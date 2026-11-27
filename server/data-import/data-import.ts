@@ -47,7 +47,7 @@ import {
 } from '../../shared/strength-training.ts';
 
 // 解析版本绑定项目规则；旧草稿须重解析，已入库回执仍保留。
-export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v36-workbook-headers-' + SPORT_RULES_VERSION;
+export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v37-daily-training-source-' + SPORT_RULES_VERSION;
 
 export type ImportAthlete = {
   id: number;
@@ -2312,7 +2312,12 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
     const trainingProjectFields = fields.filter(field => reportedUnits.has(field.source) &&
       reportedUnits.get(field.source) !== null && (!field.unit || field.unit === reportedUnits.get(field.source)));
     const source = { sourceSheet: DAILY_TRAINING_SHEET, sourceAddress: cellAddress(index, columns[0]),
-      rawAthleteName: athleteName, eventDate, sessionLabel: trainingContent };
+      rawAthleteName: athleteName, eventDate, sessionLabel: trainingContent,
+      payload: { sourceRow: {
+        rowIndex: index, templateSheet: DAILY_TRAINING_SHEET, headers: matrix[0].map(text),
+        columns: DAILY_TRAINING_HEADERS.flatMap((header, column) => column === 1 ? [] : [[normalizedText(header), columns[column]]]),
+        values: matrix[index].map((value, column) => column === columns[1] ? '' : typeof value === 'number' ? value : text(value)),
+      } } };
     if (messages.length || person.kind !== 'matched') {
       items.push(itemBase({ ...source, itemType: 'invalid_row', quality: 'error', messages,
         rawValue: JSON.stringify(values.filter((_, column) => column !== 1)) }));
@@ -2335,6 +2340,7 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
       businessKey: `${athleteId}|${eventDate}|session|${order}`,
       rawValue: JSON.stringify(values.filter((_, column) => column !== 1)),
       payload: {
+        ...source.payload,
         projectCode: project, team, dateSource: 'row', dateAddress: cellAddress(index, columns[2]),
         sessionOrder: order, sessionOrderProvided: true, content: trainingContent,
         durationMin, durationReported: durationMin !== null,
@@ -4297,6 +4303,14 @@ export function updateDataImportItems(input: {
     input.authorizeBatch?.();
     assertImportRevision(input.batchId, input.userId, input.expectedRevision);
     const sourceGroups = new Map<string, { item: DataImportItemView; cells: Record<string, string | number | null> }>();
+    const dailyOrders = new Map<string, Set<number>>();
+    for (const item of batch.items) {
+      if (item.itemType !== 'training_session') continue;
+      const key = JSON.stringify([item.athleteId, item.eventDate]);
+      const orders = dailyOrders.get(key) ?? new Set<number>();
+      orders.add(Number(item.payload.sessionOrder));
+      dailyOrders.set(key, orders);
+    }
     for (const correction of input.corrections) {
       const item = batch.items.find(entry => entry.id === correction.id);
       if (!item) throw new Error('校对记录不属于当前批次');
@@ -4309,7 +4323,7 @@ export function updateDataImportItems(input: {
       sourceGroups.set(key, { item, cells: correction.sourceCells });
     }
     for (const { item, cells } of sourceGroups.values()) {
-      const source = item.payload.sourceRow as { rowIndex: number; templateSheet?: string; columns: [string, number][]; values: (string | number)[]; filename: string; defaultDate: string; simplified: boolean; fallbackDate?: string };
+      const source = item.payload.sourceRow as { rowIndex: number; templateSheet?: string; headers?: string[]; columns: [string, number][]; values: (string | number)[]; filename: string; defaultDate: string; simplified: boolean; fallbackDate?: string };
       if (!cells || typeof cells !== 'object' || Array.isArray(cells) || Object.keys(cells).length > 200) throw new Error('源行修复格式无效');
       const related = batch.items.filter(entry => entry.sourceSheet === item.sourceSheet && (entry.payload.sourceRow as { rowIndex?: number } | undefined)?.rowIndex === source.rowIndex);
       if (related.some(entry => entry.payload.sourceRowOutdated)) throw new Error('该源行已通过业务字段校对，请继续使用业务字段校对；如需修改源单元格请修正原文件后重新上传');
@@ -4323,12 +4337,29 @@ export function updateDataImportItems(input: {
       }
       const matrix: Matrix = Array.from({ length: source.rowIndex + 1 }, () => []);
       for (const [label, column] of source.columns) matrix[0][column] = label;
+      if (source.headers) matrix[0] = source.headers;
       matrix[source.rowIndex] = values;
-      const parsed = parseStandardSheet(matrix, source.templateSheet ?? item.sourceSheet, batch.project, source.filename, source.defaultDate, input.athletes, source.simplified, source.fallbackDate, batch.summary.team);
+      const dailyTraining = importTemplateSheet(item) === DAILY_TRAINING_SHEET;
+      const parsed = dailyTraining
+        ? parseDailyTrainingSheet(matrix, batch.project, batch.summary.team || '', input.athletes)
+        : parseStandardSheet(matrix, source.templateSheet ?? item.sourceSheet, batch.project, source.filename, source.defaultDate, input.athletes, source.simplified, source.fallbackDate, batch.summary.team);
       for (const entry of parsed) {
         entry.payload.templateSheet = source.templateSheet ?? importTemplateSheet(item);
         entry.sourceSheet = item.sourceSheet;
         entry.messages = entry.messages.map(message => message.replaceAll(`${source.templateSheet ?? importTemplateSheet(item)}!`, `${item.sourceSheet}!`));
+        if (dailyTraining && entry.itemType === 'training_session') {
+          const key = JSON.stringify([entry.athleteId, entry.eventDate]);
+          const orders = dailyOrders.get(key) ?? new Set<number>();
+          const previous = related.find(previous => previous.itemType === 'training_session' &&
+            previous.athleteId === entry.athleteId && previous.eventDate === entry.eventDate);
+          // 修复错误行时避开同批已有课次；修改原课次时保留其原序号。
+          const order = previous ? Number(previous.payload.sessionOrder)
+            : Math.max(Number(entry.payload.sessionOrder), ...[...orders].map(order => order + 1));
+          entry.payload.sessionOrder = order;
+          entry.businessKey = `${entry.athleteId}|${entry.eventDate}|session|${order}`;
+          orders.add(order);
+          dailyOrders.set(key, orders);
+        }
       }
       if (!parsed.length) throw new Error('修复后没有可导入业务记录；如不需导入请明确排除此行');
       const projectColumn = source.columns.find(([label]) => label === '运动项目')?.[1];

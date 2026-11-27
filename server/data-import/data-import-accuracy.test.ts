@@ -56,6 +56,69 @@ const athletes: ImportAthlete[] = [
   { id: 3, name: '钱某', project: PROJECT, team: 'A队', gender: '男', birthDate: '' },
 ];
 
+it('改名每日训练的 A100 姓名错误可以在线修正，并保留原行坐标和训练值', () => {
+  const rows: unknown[][] = Array.from({ length: 100 }, () => []);
+  rows[0] = ['姓名', '录入检查', '训练日期', '训练内容', '强度（数值）', '强度单位', '次数', '组数', '时长（分钟）', 'PRE'];
+  rows[99] = ['合成错名', '', '2025-11-25', '杠铃深蹲', 0, 'kg', 8, 3, 12, 0];
+  const batch = analyze({ 周五力量训练: rows }, { team: 'A队' });
+  expect(batch.items[0]).toMatchObject({ itemType: 'invalid_row', sourceSheet: '周五力量训练', sourceAddress: 'A100' });
+  expect(batch.items[0].payload.sourceRow).toMatchObject({ rowIndex: 99, columns: expect.arrayContaining([['姓名', 0]]) });
+  const fixed = updateDataImportItems({ batchId: batch.id, userId: USER_ID, athletes,
+    corrections: [{ id: batch.items[0].id, sourceCells: { 姓名: '张某' } }] });
+  expect(fixed.errorCount).toBe(0);
+  expect(fixed.items[0]).toMatchObject({ itemType: 'training_session', athleteId: 1,
+    sourceSheet: '周五力量训练', sourceAddress: 'A100', valueNum: 12,
+    payload: { templateSheet: '每日训练', trainingRecordRowDetails: expect.arrayContaining([
+      { order: 1, field: '强度', unit: 'kg', number: 0, text: null },
+      { order: 1, field: 'PRE', unit: '', number: 0, text: null },
+    ]) } });
+  expect(commit(fixed.id, 'skip').createdRecords).toBe(1);
+});
+
+it('每日训练在线改名不会占用同批其他课次，重复校对保留课次序号', () => {
+  const batch = analyze({ 每日训练: [
+    ['姓名', '录入检查', '训练日期', '训练内容', '强度（数值）', '强度单位', '次数', '组数', '时长（分钟）', 'PRE'],
+    [], [], ['张某', '', '2025-11-25', '训练一', 40, 'kg'],
+    ['错名甲', '', '2025-11-25', '训练二', 50, 'kg'], ['错名乙', '', '2025-11-25', '训练三', 60, 'kg'],
+  ] }, { team: 'A队' });
+  const fixed = updateDataImportItems({ batchId: batch.id, userId: USER_ID, athletes,
+    corrections: batch.items.filter(item => item.itemType === 'invalid_row').map(item => ({ id: item.id, sourceCells: { 姓名: '张某' } })) });
+  expect(fixed.errorCount).toBe(0);
+  expect(fixed.items.map(item => item.payload.sessionOrder)).toEqual([1, 2, 3]);
+  const again = updateDataImportItems({ batchId: fixed.id, userId: USER_ID, athletes,
+    corrections: [{ id: fixed.items[0].id, sourceCells: { '强度（数值）': 45 } }] });
+  expect(again.errorCount).toBe(0);
+  expect(again.items.find(item => item.sourceAddress === 'A4')?.payload.sessionOrder).toBe(1);
+  expect(commit(again.id, 'skip').createdRecords).toBe(3);
+});
+
+it('每日训练在线校对不能绕过队伍和数值校验', () => {
+  const batch = analyze({ 训练安排: [
+    ['姓名', '录入检查', '训练日期', '训练内容', '强度（数值）', '强度单位', '次数', '组数', '时长（分钟）', 'PRE'],
+    [], [], ['错名', '', '2025-11-25', '训练一', 40, 'kg', 8],
+  ] }, { team: 'A队' });
+  const stillInvalid = updateDataImportItems({ batchId: batch.id, userId: USER_ID, athletes,
+    corrections: [{ id: batch.items[0].id, sourceCells: { 姓名: '赵某', 次数: 0 } }] });
+  expect(stillInvalid.errorCount).toBe(1);
+  expect(stillInvalid.items[0].messages.join('；')).toMatch(/训练安排!A4.*训练安排!G4/);
+  expect(() => commit(stillInvalid.id, 'skip')).toThrow();
+});
+
+it('每日训练修复错误行时避开同批其他模板中的训练课次', () => {
+  const batch = analyze({
+    训练课次: [['姓名', '日期', '课次序号', '训练内容', '时长分钟'], ['张某', '2025-11-25', 1, '早操', 30]],
+    每日训练: [
+      ['姓名', '录入检查', '训练日期', '训练内容', '强度（数值）', '强度单位', '次数', '组数', '时长（分钟）', 'PRE'],
+      [], [], ['错名', '', '2025-11-25', '力量课', 40, 'kg'],
+    ],
+  }, { team: 'A队' });
+  const fixed = updateDataImportItems({ batchId: batch.id, userId: USER_ID, athletes,
+    corrections: [{ id: batch.items.find(item => item.itemType === 'invalid_row')!.id, sourceCells: { 姓名: '张某' } }] });
+  expect(fixed.errorCount).toBe(0);
+  expect(fixed.items.find(item => item.sourceSheet === '每日训练')?.payload.sessionOrder).toBe(2);
+  expect(commit(fixed.id, 'skip').createdRecords).toBe(2);
+});
+
 it('每日训练按表头识别改名和重排列，保留原始来源且重复上传不重复入库', () => {
   const sheets = { '11月力量安排': [
     ['PRE', '训练内容', '训练日期', '强度单位', '强度（数值）', '组数', '次数', '时长（分钟）', '录入检查', '姓名'],
