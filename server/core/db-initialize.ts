@@ -1021,6 +1021,7 @@ export function initializeDatabase(
     const basicProfileColumns = {
       event_item: "TEXT NOT NULL DEFAULT ''",
       representative_unit: "TEXT NOT NULL DEFAULT ''",
+      training_start_year: 'INTEGER CHECK(training_start_year BETWEEN 1000 AND 9999)',
       training_years: 'REAL CHECK(training_years >= 0)',
       best_result_event: "TEXT NOT NULL DEFAULT ''",
       best_result_date: "TEXT NOT NULL DEFAULT ''",

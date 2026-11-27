@@ -16,10 +16,12 @@ export const BASIC_PROFILE_LAYOUT = [
       "填写取得该成绩的赛事全称及组别（如适用）。\n示例：示例省锦标赛",
       "输入实际日期，格式 YYYY-MM-DD。\n示例：2025-09-12",
       "填写当前主要目标赛事，无确定目标时留空。\n示例：示例全国锦标赛",
-      "仅记教练需执行的限制与适用周期，无限制留空。\n示例：至 11 月 28 日暂不做最大速度跑"
+      "仅记教练需执行的限制与适用周期，无限制留空。\n示例：至 11 月 28 日暂不做最大速度跑",
+      "填写开始训练的四位年份，可留空。\n示例：2018",
+      "用文字填写运动员的优势，可留空。\n示例：起跑快，弯道技术好"
     ],
     "formulas": {
-      "B": "IF(COUNTA(A4,C4:O4)=0,\"\",IF(LEN(TRIM(A4))=0,\"缺姓名\",IF(G4=\"\",\"缺运动项目\",IF(AND(C4<>\"\",C4<>\"男\",C4<>\"女\"),\"请检查性别\",IF(AND(D4<>\"\",IFERROR(OR(LEN(D4)<>7,MID(D4,5,1)<>\"-\",--LEFT(D4,4)<1900,--RIGHT(D4,2)<1,--RIGHT(D4,2)>12,DATE(--LEFT(D4,4),--RIGHT(D4,2),1)>TODAY(),TEXT(DATE(--LEFT(D4,4),--RIGHT(D4,2),1),\"yyyy-mm\")<>D4),TRUE)),\"出生年月须填 YYYY-MM\",IF(AND(E4<>\"\",OR(NOT(ISNUMBER(E4)),E4<=0)),\"身高须填厘米数值\",IF(AND(F4<>\"\",OR(NOT(ISNUMBER(F4)),F4<=0)),\"体重须填公斤数值\",IF(AND(K4=\"\",OR(L4<>\"\",M4<>\"\")),\"缺最好成绩\",IF(AND(K4<>\"\",OR(L4=\"\",M4=\"\")),\"请补成绩赛事与日期\",IF(AND(M4<>\"\",IFERROR(OR(NOT(ISNUMBER(M4)),M4<DATE(1900,1,1),M4>TODAY(),M4<>INT(M4)),TRUE)),\"请检查成绩日期\",\"\"))))))))))"
+      "B": "IF(COUNTA(A4,C4:Q4)=0,\"\",IF(LEN(TRIM(A4))=0,\"缺姓名\",IF(G4=\"\",\"缺运动项目\",IF(AND(C4<>\"\",C4<>\"男\",C4<>\"女\"),\"请检查性别\",IF(AND(D4<>\"\",IFERROR(OR(LEN(D4)<>7,MID(D4,5,1)<>\"-\",--LEFT(D4,4)<1900,--RIGHT(D4,2)<1,--RIGHT(D4,2)>12,DATE(--LEFT(D4,4),--RIGHT(D4,2),1)>TODAY(),TEXT(DATE(--LEFT(D4,4),--RIGHT(D4,2),1),\"yyyy-mm\")<>D4),TRUE)),\"出生年月须填 YYYY-MM\",IF(AND(E4<>\"\",OR(NOT(ISNUMBER(E4)),E4<=0)),\"身高须填厘米数值\",IF(AND(F4<>\"\",OR(NOT(ISNUMBER(F4)),F4<=0)),\"体重须填公斤数值\",IF(AND(K4=\"\",OR(L4<>\"\",M4<>\"\")),\"缺最好成绩\",IF(AND(K4<>\"\",OR(L4=\"\",M4=\"\")),\"请补成绩赛事与日期\",IF(AND(M4<>\"\",IFERROR(OR(NOT(ISNUMBER(M4)),M4<DATE(1900,1,1),M4>TODAY(),M4<>INT(M4)),TRUE)),\"请检查成绩日期\",\"\"))))))))))"
     }
   },
   {

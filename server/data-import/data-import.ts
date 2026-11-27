@@ -1472,7 +1472,8 @@ function parseStandardSheet(
         originPlace: standardText(row, header.columns, '输送地'),
         originUnit: standardText(row, header.columns, '输送单位'),
         originCoach: standardText(row, header.columns, '输送教练'),
-        specialties: standardText(row, header.columns, '优势项'),
+        trainingStartYear: standardText(row, header.columns, '初始训练时间'),
+        specialties: String(standardValue(row, header.columns, '优势项') ?? '').trim(),
         notes: standardText(row, header.columns, '备注'),
         birthMonth: athleteProfile ? standardText(row, header.columns, '出生年月') : '',
         trainingRestriction: athleteProfile ? standardText(row, header.columns, '当前训练限制') : '',
@@ -1481,7 +1482,7 @@ function parseStandardSheet(
         payload.education, payload.originUnit, payload.bestResult, payload.notes, payload.eventItem,
         payload.representativeUnit, payload.trainingYears, payload.bestResultEvent, payload.bestResultDate,
         payload.technicalLevel, payload.startSportDate, payload.birthMonth, payload.currentEvent,
-        payload.trainingRestriction].some(isProvided);
+        payload.trainingRestriction, payload.trainingStartYear, payload.specialties].some(isProvided);
       if (!basicProfile || !existingProfileName || hasProfileData ||
           (athleteCode && resolvePerson({ name: rawName, project, team: selectedTeam, athleteCode }, athletes).kind !== 'matched')) items.push(
         itemBase({
@@ -3749,6 +3750,11 @@ function validateImportItem(
     const birthMonth = text(payload.birthMonth);
     if (birthMonth && (!/^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(birthMonth) || !parseImportBirthDate(`${birthMonth}-01`)))
       profileError('出生年月', '请按 YYYY-MM 填写，且不能晚于当前月份');
+    if (isProvided(payload.trainingStartYear)) {
+      const year = text(payload.trainingStartYear);
+      if (/^[1-9]\d{3}$/.test(year)) payload.trainingStartYear = Number(year);
+      else profileError('初始训练时间', '只填四位年份，例如 2018');
+    }
     if (isProvided(payload.trainingYears)) {
       const years = parseTrainingYears(payload.trainingYears);
       if (years === null || !Number.isFinite(years))
@@ -3971,7 +3977,7 @@ const PAYLOAD_EDITABLE: Record<DataImportItemType, Set<string>> = {
     'city',
     'county',
     'technicalLevel',
-    'bestResult', 'eventItem', 'representativeUnit', 'trainingYears', 'bestResultEvent', 'bestResultDate',
+    'bestResult', 'eventItem', 'representativeUnit', 'trainingYears', 'trainingStartYear', 'specialties', 'bestResultEvent', 'bestResultDate',
   ]),
   wellness: new Set([...WELLNESS_NUMBER_FIELDS, 'status', 'note']),
   training_session: new Set([
@@ -4996,6 +5002,7 @@ const PROFILE_DETAIL_FIELDS: Array<[string, string, string]> = [
   ['bestResult', '最好成绩', 'best_result'],
   ['eventItem', '具体小项', 'event_item'],
   ['representativeUnit', '代表单位', 'representative_unit'],
+  ['trainingStartYear', '初始训练时间', 'training_start_year'],
   ['trainingYears', '训练年限', 'training_years'],
   ['bestResultEvent', '对应赛事', 'best_result_event'],
   ['bestResultDate', '成绩日期', 'best_result_date'],
@@ -5022,6 +5029,12 @@ function importedProfileNotes(payload: Record<string, unknown>, existing: unknow
   const lines = prior ? prior.split(/\r?\n/) : [];
   return [...lines.filter(line => !provided.some(([label]) => line.startsWith(`${label}：`))),
     ...provided.map(([label, value]) => `${label}：${value}`)].join('\n');
+}
+
+function importedProfileValue(payload: Record<string, unknown>, key: string, existingNotes?: unknown) {
+  if (key === 'notes') return importedProfileNotes(payload, existingNotes);
+  if (key === 'specialties') return String(payload[key] ?? '').trim();
+  return text(payload[key]);
 }
 
 /**
@@ -5096,7 +5109,7 @@ function upsertAthleteProfileItem(
   const detailSets: string[] = [];
   const detailParams: SqlValue[] = [];
   for (const [key, , column] of PROFILE_DETAIL_FIELDS) {
-    const newValue = key === 'notes' ? importedProfileNotes(p, details?.notes) : text(p[key]);
+    const newValue = importedProfileValue(p, key, details?.notes);
     if (!isProvided(newValue)) continue;
     const currentValue = details?.[column];
     const current = currentValue === null || currentValue === undefined ? '' : String(currentValue);
@@ -5124,11 +5137,11 @@ function upsertAthleteProfileItem(
     ).run(
       item.athleteId,
       ...PROFILE_DETAIL_FIELDS.map(([key]) => {
-        const value = key === 'notes' ? importedProfileNotes(p, '') : text(p[key]);
-        return isProvided(value) ? value : key === 'trainingYears' ? null : '';
+        const value = importedProfileValue(p, key);
+        return isProvided(value) ? value : ['trainingYears', 'trainingStartYear'].includes(key) ? null : '';
       })
     );
-    filled += PROFILE_DETAIL_FIELDS.filter(([key]) => isProvided(key === 'notes' ? importedProfileNotes(p, '') : text(p[key]))).length;
+    filled += PROFILE_DETAIL_FIELDS.filter(([key]) => isProvided(importedProfileValue(p, key))).length;
   }
   const region = text(p.region);
   const city = text(p.city);

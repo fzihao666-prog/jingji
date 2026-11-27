@@ -109,6 +109,7 @@ export type Athlete = {
   bestResult: string;
   eventItem?: string;
   representativeUnit?: string;
+  trainingStartYear?: number | null;
   trainingYears?: number | null;
   bestResultEvent?: string;
   bestResultDate?: string;

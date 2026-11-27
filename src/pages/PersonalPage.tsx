@@ -551,6 +551,7 @@ export function PersonalPage(props: Props) {
                   : `${ageAtDate(selectedAthlete.birthDate, props.to)} 岁 / ${selectedAthlete.gender || '未填写'}`,
             },
             ...(props.user.role === 'OBS' ? [] : []),
+            { label: '初始训练时间', value: selectedAthlete.trainingStartYear?.toString() },
             { label: '专项特长', value: selectedAthlete.specialties },
           ] satisfies ProfileDetail[],
         },

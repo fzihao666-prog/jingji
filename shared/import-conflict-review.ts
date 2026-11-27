@@ -169,7 +169,7 @@ const schemas: Record<string, ReviewField[]> = {
     originCoach: '输送教练',
     specialties: '优势项',
     notes: '备注',
-  }), ...numeric({ trainingYears: '训练年限' })],
+  }), ...numeric({ trainingStartYear: '初始训练时间', trainingYears: '训练年限' })],
   scoring_rule: [...numeric({ valueNum: '评分阈值' }), ...textual({ comparison: '比较方式' })],
 };
 const topFields = new Set([

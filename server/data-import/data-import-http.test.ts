@@ -658,7 +658,7 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
       运动员编号: 'ATL00701', 姓名: '虚构队员', 录入检查: '自动检查结果', 出生年月: '2000-08',
       运动项目: '赛艇', 代表队伍: '虚构代表队', '小项／场上位置': '单人艇', 技术等级: '一级',
       最好成绩: '7:22.50', 最好成绩对应赛事: '虚构赛事', 成绩日期: '2026-11-10',
-      备战赛事: '虚构目标赛事', 当前训练限制: '避免最大强度划行', '身高（cm）': 176,
+      初始训练时间: 2018, 优势项: '起跑快，\n弯道技术好', 备战赛事: '虚构目标赛事', 当前训练限制: '避免最大强度划行', '身高（cm）': 176,
       '体重（kg）': 68.5, 身体测量日期: '2026-11-12',
     })], ATHLETE_PROFILE_SHEET, 'HTTP甲队');
     expect(batch.items.map(item => item.itemType)).toEqual(['athlete_profile', 'body_measurement']);
@@ -666,16 +666,27 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
     expect(result.status, JSON.stringify(result.body)).toBe(200);
     expect(db.prepare('SELECT birth_date, team FROM athletes WHERE id=701').get())
       .toEqual({ birth_date: '2000-08-22', team: 'HTTP甲队' });
-    expect(db.prepare('SELECT event_item, representative_unit, best_result, best_result_event, current_event, notes FROM athlete_profiles WHERE athlete_id=701').get())
-      .toEqual({ event_item: '单人艇', representative_unit: '虚构代表队', best_result: '7:22.50',
+    expect(db.prepare('SELECT training_start_year, specialties, event_item, representative_unit, best_result, best_result_event, current_event, notes FROM athlete_profiles WHERE athlete_id=701').get())
+      .toEqual({ training_start_year: 2018, specialties: '起跑快，\n弯道技术好', event_item: '单人艇', representative_unit: '虚构代表队', best_result: '7:22.50',
         best_result_event: '虚构赛事', current_event: '虚构目标赛事', notes: '原备注\n出生年月：2000-08\n当前训练限制：避免最大强度划行' });
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
     expect(db.prepare('SELECT height_cm, weight_kg FROM athlete_body_measurements WHERE athlete_id=701 AND measurement_date=?').get(today))
       .toEqual({ height_cm: 176, weight_kg: 68.5 });
+    for (const [headers, values] of [
+      [['姓名', '初始训练时间'], ['虚构队员', '2019']],
+      [['姓名', '初始训练时间', '优势项', '备战赛事'], ['虚构队员', '', '', '虚构赛事乙']],
+      [['姓名', '备战赛事'], ['虚构队员', '虚构赛事丙']],
+    ]) {
+      const update = await upload([headers, values], ATHLETE_PROFILE_SHEET, 'HTTP甲队');
+      expect((await request(`/batches/${update.id}/commit`, 'POST', {})).status).toBe(200);
+      expect(db.prepare('SELECT training_start_year, specialties FROM athlete_profiles WHERE athlete_id=701').get())
+        .toEqual({ training_start_year: 2019, specialties: '起跑快，\n弯道技术好' });
+    }
     const invalid = await upload([[...ATHLETE_PROFILE_HEADERS], row({
-      姓名: '虚构队员', 出生年月: '2000-13', '身高（cm）': 176,
+      姓名: '虚构队员', 出生年月: '2000-13', 初始训练时间: '2018-09', '身高（cm）': 176,
     })], ATHLETE_PROFILE_SHEET, 'HTTP甲队');
     expect(invalid.items.flatMap(item => item.messages).join(' ')).toMatch(/E2 出生年月/);
+    expect(invalid.items.flatMap(item => item.messages).join(' ')).toMatch(/R2 初始训练时间/);
     expect((await request(`/batches/${invalid.id}/commit`, 'POST', {})).status).toBe(400);
   } finally {
     db.prepare("UPDATE athletes SET birth_date='' WHERE id=701").run();
