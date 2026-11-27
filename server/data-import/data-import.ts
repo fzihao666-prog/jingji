@@ -47,7 +47,7 @@ import {
 } from '../../shared/strength-training.ts';
 
 // 解析版本绑定项目规则；旧草稿须重解析，已入库回执仍保留。
-export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v37-daily-training-source-' + SPORT_RULES_VERSION;
+export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v38-daily-training-create-' + SPORT_RULES_VERSION;
 
 export type ImportAthlete = {
   id: number;
@@ -2285,7 +2285,6 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
       messages.push(`错误：${DAILY_TRAINING_SHEET}!${cellAddress(index, columns[column])} ${message}`);
     const person = resolvePerson({ name: athleteName, project, team }, candidates);
     if (!athleteName) error(0, '请填写姓名。');
-    else if (person.kind !== 'matched') error(0, '无法在所选队伍内唯一匹配姓名，请核对队伍和运动员档案。');
     if (!eventDate || eventDate > today) error(2, '请填写有效且不晚于今天的训练日期。');
     if (!trainingContent) error(3, '请填写训练内容。');
     const readNumber = (column: number, raw: unknown, valid: (value: number) => boolean, hint: string) => {
@@ -2318,14 +2317,15 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
         columns: DAILY_TRAINING_HEADERS.flatMap((header, column) => column === 1 ? [] : [[normalizedText(header), columns[column]]]),
         values: matrix[index].map((value, column) => column === columns[1] ? '' : typeof value === 'number' ? value : text(value)),
       } } };
-    if (messages.length || person.kind !== 'matched') {
+    if (messages.length) {
       items.push(itemBase({ ...source, itemType: 'invalid_row', quality: 'error', messages,
         rawValue: JSON.stringify(values.filter((_, column) => column !== 1)) }));
       continue;
     }
-    const athleteId = person.athlete.id;
-    const key = JSON.stringify([athleteId, eventDate]);
-    const order = (nextOrders.get(key) ?? Number(highestOrder.get(athleteId, eventDate)?.highest)) + 1;
+    const athleteId = person.kind === 'matched' ? person.athlete.id : null;
+    const identity = athleteId ?? normalizedName(athleteName);
+    const key = JSON.stringify([identity, eventDate]);
+    const order = (nextOrders.get(key) ?? (athleteId ? Number(highestOrder.get(athleteId, eventDate)?.highest) : 0)) + 1;
     nextOrders.set(key, order);
     const details: TrainingRecordDetail[] = [];
     const add = (field: string, unit: string, number: number | null) => {
@@ -2337,7 +2337,7 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
     add('PRE', '', preValue);
     items.push(itemBase({
       ...source, itemType: 'training_session', athleteId, valueNum: durationMin, unit: 'min',
-      businessKey: `${athleteId}|${eventDate}|session|${order}`,
+      businessKey: `${identity}|${eventDate}|session|${order}`,
       rawValue: JSON.stringify(values.filter((_, column) => column !== 1)),
       payload: {
         ...source.payload,
@@ -3788,7 +3788,7 @@ function validateImportItem(
       const project = text(payload.projectCode);
       if (!text(payload.content)) messages.push('错误：请填写训练内容。');
       if (item.eventDate > currentImportDate()) messages.push('错误：训练日期不能晚于今天。');
-      if (!db.prepare(`SELECT 1 FROM athletes a JOIN project_teams t ON t.id=a.team_id
+      if (item.athleteId && !db.prepare(`SELECT 1 FROM athletes a JOIN project_teams t ON t.id=a.team_id
         WHERE a.id=? AND a.project=? AND t.project=a.project AND t.active=1 AND t.id=? AND t.name=?`)
         .get(item.athleteId, project, Number(payload.trainingRecordTeamId), text(payload.team)))
         messages.push('错误：运动员不在每日训练的导入队伍内，请重新上传。');
