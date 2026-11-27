@@ -1087,14 +1087,14 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
                   className={batch?.id === item.id ? 'active' : ''}
                   onClick={() => void loadBatch(item.id)}
                   disabled={Boolean(busy)}
-                  aria-label={`查看导入批次：${item.filename}`}
+                  aria-label={`查看导入批次：${item.filename}，导入人：${item.importerName || '未记录'}`}
                 >
                   <span className={`batch-state ${item.status}`}>
                     {STATUS_LABELS[item.status as DataImportBatch['status']] || item.status}
                   </span>
                   <strong title={item.filename}>{item.filename}</strong>
                   <small>
-                    {item.itemCount}条 · 错误{item.errorCount} ·{' '}
+                    导入人：{item.importerName || '未记录'} · {item.itemCount}条 · 错误{item.errorCount} ·{' '}
                     {new Date(item.createdAt).toLocaleString('zh-CN')}
                   </small>
                 </button>

@@ -195,6 +195,8 @@ it.each(['REG', 'TD', 'DMD'])('%s 可按队伍查看其他账号已入库批次�
   const ids = (listed.body as { batches: Array<{ id: string }> }).batches.map(batch => batch.id);
   expect(ids).toContain(committed.id);
   expect(ids).not.toContain(draft.id);
+  const listedBatch = (listed.body as { batches: Array<{ id: string; importerName: string }> }).batches.find(batch => batch.id === committed.id);
+  expect(listedBatch?.importerName).toBe('虚构教练');
   const detail = await request(`/batches/${committed.id}`, 'GET', undefined, manager);
   expect(detail.status).toBe(200);
   expect(detail.body.batch).toMatchObject({ id: committed.id, status: 'committed', itemCount: 1 });

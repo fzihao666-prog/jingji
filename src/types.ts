@@ -405,7 +405,7 @@ export type DataImportBatch = {
 export type DataImportBatchSummary = Omit<
   DataImportBatch,
   'revision' | 'sheetCount' | 'summary' | 'items' | 'counts' | 'athleteCandidates'
->;
+> & { importerName: string };
 
 export type InjuryStatus = 'healthy' | 'observation' | 'restricted' | 'rehab' | 'suspended';
 

@@ -3576,15 +3576,16 @@ export function listDataImportBatches(project: string, userId: number, canView: 
   const rows = db
     .prepare(
       `
-    SELECT id, source_filename AS filename, project, status, parser_version AS parserVersion,
-      item_count AS itemCount, valid_count AS validCount, warning_count AS warningCount,
-      error_count AS errorCount, imported_count AS importedCount, skipped_count AS skippedCount,
-      created_at AS createdAt, committed_at AS committedAt
-    FROM data_import_batches WHERE project = ? AND (created_by = ? OR (? = 1 AND status = 'committed'))
-      AND (? = '' OR json_extract(summary_json, '$.team') = ? OR
-        (COALESCE(json_extract(summary_json, '$.team'), '') = '' AND EXISTS (
-          SELECT 1 FROM data_import_athlete_candidates p WHERE p.batch_id = data_import_batches.id AND p.team = ?
-        ))) ORDER BY created_at DESC, rowid DESC
+    SELECT b.id, b.source_filename AS filename, b.project, b.status, b.parser_version AS parserVersion,
+      b.item_count AS itemCount, b.valid_count AS validCount, b.warning_count AS warningCount,
+      b.error_count AS errorCount, b.imported_count AS importedCount, b.skipped_count AS skippedCount,
+      b.created_at AS createdAt, b.committed_at AS committedAt, u.display_name AS importerName
+    FROM data_import_batches b LEFT JOIN users u ON u.id = b.created_by
+    WHERE b.project = ? AND (b.created_by = ? OR (? = 1 AND b.status = 'committed'))
+      AND (? = '' OR json_extract(b.summary_json, '$.team') = ? OR
+        (COALESCE(json_extract(b.summary_json, '$.team'), '') = '' AND EXISTS (
+          SELECT 1 FROM data_import_athlete_candidates p WHERE p.batch_id = b.id AND p.team = ?
+        ))) ORDER BY b.created_at DESC, b.rowid DESC
   `
     )
     .iterate(project, userId, Number(Boolean(options.includeOtherCommitted)), options.team || '', options.team || '', options.team || '');
@@ -3597,6 +3598,7 @@ export function listDataImportBatches(project: string, userId: number, canView: 
   return visible.map((row) => ({
     id: text(row.id),
     filename: normalizeImportFilename(text(row.filename)),
+    importerName: text(row.importerName),
     project: text(row.project),
     status: text(row.status),
     parserVersion: text(row.parserVersion),
