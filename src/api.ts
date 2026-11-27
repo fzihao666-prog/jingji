@@ -843,9 +843,9 @@ export const api = {
       body,
     });
   },
-  async dataImportBatches(project: Project) {
+  async dataImportBatches(project: Project, team?: string) {
     return request<{ batches: DataImportBatchSummary[] }>(
-      `/api/data-import/batches?project=${encodeURIComponent(project)}`
+      `/api/data-import/batches?project=${encodeURIComponent(project)}${team ? `&team=${encodeURIComponent(team)}` : ''}`
     );
   },
   async dataImportBatch(id: string) {

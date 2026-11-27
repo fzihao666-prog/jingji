@@ -140,6 +140,8 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [templateTeam, setTemplateTeam] = useState('');
+  const historyScopeRef = useRef({ project, team: templateTeam });
+  historyScopeRef.current = { project, team: templateTeam };
   const [templateTeamsProject, setTemplateTeamsProject] = useState<Project | null>(null);
   const [teams, setTeams] = useState<ProjectTeam[]>([]);
   const [batch, setBatch] = useState<DataImportBatch | null>(null);
@@ -220,14 +222,20 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
     } finally { setBusy(current => current === 'cleanup' ? '' : current); }
   };
 
-  const refreshBatches = async () => {
+  const refreshBatches = useCallback(async () => {
     try {
-      const list = await api.dataImportBatches(project);
-      if (cleanupProjectRef.current === project) setBatches(list.batches);
+      const list = await api.dataImportBatches(project, templateTeam);
+      if (historyScopeRef.current.project === project && historyScopeRef.current.team === templateTeam) setBatches(list.batches);
     } catch (nextError) {
-      if (cleanupProjectRef.current === project) setError(nextError instanceof Error ? nextError.message : '导入记录加载失败。');
+      if (historyScopeRef.current.project === project && historyScopeRef.current.team === templateTeam) setError(nextError instanceof Error ? nextError.message : '导入记录加载失败。');
     }
-  };
+  }, [project, templateTeam]);
+
+  useEffect(() => {
+    if (templateTeamsProject !== project) return;
+    setBatches([]);
+    void refreshBatches();
+  }, [project, templateTeamsProject, refreshBatches]);
 
   useEffect(() => {
     let cancelled = false;
@@ -251,7 +259,6 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
     setPersonDialogOpen(false);
     setConfirmDialogOpen(false);
     setDuplicateDialogOpen(false);
-    void refreshBatches();
     void api
       .adminTeams()
       .then((list) => {
@@ -274,7 +281,7 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
     const savedPosition = readImportReviewPosition(positionKey);
     const restoring = !confirmIfReady && savedPosition?.batchId === next.id ? savedPosition : null;
     setReviewGroupPage(restoring?.reviewGroupPage ?? 0);
-    setFilter(restoring?.filter ?? 'exception');
+    setFilter(restoring?.filter ?? (next.status === 'committed' ? 'all' : 'exception'));
     setQuery(restoring?.query ?? '');
     setBatch(next);
     setCorrections(new Map());
@@ -1060,7 +1067,7 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
             <Clock3 size={20} />
             <div>
               <strong>最近导入批次</strong>
-              <span>当前项目：{projectLabel(project)}</span>
+              <span>当前项目：{projectLabel(project)}{templateTeam ? ` · ${templateTeam}` : ''}</span>
             </div>
             <button type="button" disabled={Boolean(busy) || hasUnsavedChanges} title={hasUnsavedChanges ? '请先保存当前校对' : '预览过期草稿，不会立即删除'} onClick={() => void previewExpiredDrafts()}>清理过期草稿</button>
           </div>

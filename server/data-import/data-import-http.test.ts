@@ -177,6 +177,52 @@ async function upload(rows: unknown[][], sheet = '身体测量', team?: string) 
   return response.body.batch!;
 }
 
+it.each(['REG', 'TD', 'DMD'])('%s 可按队伍查看其他账号已入库批次，不能查看草稿、越权或执行写操作', async role => {
+  const id = 76001 + ['REG', 'TD', 'DMD'].indexOf(role);
+  db.prepare("INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,'test','合成管理者',?)").run(id, `batch-reader-${role}`, role);
+  db.prepare("INSERT INTO user_area_permissions(user_id,area_level,granted_by) VALUES(?,'national',?)").run(id, id);
+  db.prepare("INSERT INTO user_project_permissions(user_id,project,granted_by) VALUES(?,'ROWING',?)").run(id, id);
+  db.prepare("INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES(?,'ROWING','HTTP甲队',?)").run(id, id);
+  const { jwtSecret } = await import('../core/auth.ts');
+  const manager = jwt.sign({ id, sessionVersion: 1 }, jwtSecret);
+  const header = ['姓名', '测量日期', '身高cm'];
+  const committed = await upload([header, ['虚构队员', '2026-06-01', 180]], '身体测量', 'HTTP甲队');
+  expect((await request(`/batches/${committed.id}/commit`, 'POST', { conflictPolicy: 'update' })).status).toBe(200);
+  const draft = await upload([header, ['虚构队员', '2026-06-02', 181]], '身体测量', 'HTTP甲队');
+  const path = `/batches?${new URLSearchParams({ project: 'ROWING', team: 'HTTP甲队' })}`;
+  const listed = await request(path, 'GET', undefined, manager);
+  expect(listed.status).toBe(200);
+  const ids = (listed.body as { batches: Array<{ id: string }> }).batches.map(batch => batch.id);
+  expect(ids).toContain(committed.id);
+  expect(ids).not.toContain(draft.id);
+  const detail = await request(`/batches/${committed.id}`, 'GET', undefined, manager);
+  expect(detail.status).toBe(200);
+  expect(detail.body.batch).toMatchObject({ id: committed.id, status: 'committed', itemCount: 1 });
+  expect(detail.body.batch!.items[0].committedEntityId).not.toBeNull();
+  expect((await request(`/batches/${draft.id}`, 'GET', undefined, manager)).status).toBe(404);
+  expect((await request(`/batches/${committed.id}`, 'GET', undefined, otherToken)).status).toBe(404);
+  for (const [suffix, method, body] of [
+    ['/commit', 'POST', {}], ['/items', 'PUT', { corrections: [] }], ['/athletes', 'PUT', { corrections: [] }],
+  ] as const) expect((await request(`/batches/${committed.id}${suffix}`, method, body, manager)).status).toBe(404);
+  const deletion = await request(`/batches/${committed.id}?project=ROWING`, 'DELETE', undefined, manager);
+  expect(deletion.status).toBe(400);
+  expect(deletion.body.message).toMatch(/无权/);
+  expect((await request(`/batches/${committed.id}`, 'GET', undefined, manager)).status).toBe(200);
+  expect((await request(`/batches?${new URLSearchParams({ project: 'ROWING', team: 'HTTP乙队' })}`, 'GET', undefined, manager)).status).toBe(403);
+  expect((await request('/batches?project=CANOE_SPRINT', 'GET', undefined, manager)).status).toBe(403);
+  db.prepare("INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES(?,'ROWING','HTTP乙队',?)").run(id, id);
+  db.prepare("INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES(701,'ROWING','HTTP乙队',701)").run();
+  let outsideTeam: DataImportPreview;
+  try {
+    outsideTeam = await upload([header, [`隔离合成队员${role}`, '2026-06-03', 182]], '身体测量', 'HTTP乙队');
+    expect((await request(`/batches/${outsideTeam.id}/commit`, 'POST', { conflictPolicy: 'update' })).status).toBe(200);
+  } finally { db.prepare("DELETE FROM user_team_permissions WHERE user_id=701 AND team='HTTP乙队'").run(); }
+  const filtered = await request(path, 'GET', undefined, manager);
+  expect((filtered.body as { batches: Array<{ id: string }> }).batches.map(batch => batch.id)).not.toContain(outsideTeam.id);
+  db.prepare('DELETE FROM user_project_permissions WHERE user_id=?').run(id);
+  expect((await request(`/batches/${committed.id}`, 'GET', undefined, manager)).status).toBe(403);
+});
+
 it('收回部分队伍权限后，历史列表只返回仍有权限的批次', async () => {
   const path = '/batches?project=ROWING';
   const headers = ['姓名', '测量日期', '身高cm'];

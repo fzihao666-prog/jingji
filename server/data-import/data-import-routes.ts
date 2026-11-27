@@ -10,7 +10,7 @@ export { buildUnifiedDataExport, writeUnifiedExportRows } from './data-import-ex
 import { UNIFIED_IMPORT_HEADERS, IMPORT_PURPOSE_SHEETS } from '../../shared/data-import-template.ts';
 import { templateHeaderKey } from '../../shared/import-template-fields.ts';
 import { buildImportWorkbook } from './template-workbook.ts';
-import { dataImportScope, assertDataImportBatchAccess } from './data-import-access.ts';
+import { dataImportScope, assertDataImportBatchAccess, canReadCommittedImports } from './data-import-access.ts';
 export { dataImportScope } from './data-import-access.ts';
 import ExcelJS from 'exceljs';
 import { discardDataImport } from './discard-data-import.ts';
@@ -177,8 +177,8 @@ function expectedImportRevision(value: unknown): number {
     throw new ImportRequestError('草稿修订号格式无效。', 400);
   return revision;
 }
-function authorizeImportBatch(user: AuthUser, batchId: string) {
-  return assertDataImportBatchAccess(user, batchId, dataImportCandidates(user));
+function authorizeImportBatch(user: AuthUser, batchId: string, readOnly = false) {
+  return assertDataImportBatchAccess(user, batchId, dataImportCandidates(user), readOnly);
 }
 
 export function registerDataImportRoutes(app: Express, legacyTestFixtures = false) {
@@ -265,8 +265,8 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
     requireRole('SCC', 'REG', 'TD', 'DMD'),
     async (req, res) => {
       try {
-        authorizeImportBatch(req.authUser!, cleanString(req.params.id));
-        const batch = getDataImportBatch(cleanString(req.params.id), req.authUser!.id);
+        authorizeImportBatch(req.authUser!, cleanString(req.params.id), true);
+        const batch = getDataImportBatch(cleanString(req.params.id), req.authUser!.id, false, undefined, req.authUser!);
         const workbook = buildImportErrorReport(batch);
         const buffer = await workbook.xlsx.writeBuffer();
         const filename = `竞迹导入问题清单_${batch.filename.replace(/\.(xls|xlsx)$/i, '')}.xlsx`;
@@ -382,20 +382,24 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
       const project = cleanString(req.query.project);
       if (!isProject(project))
         return res.status(400).json({ message: '请选择有效的运动项目。' });
-      if (!dataImportScope(req.authUser!, project).allowed)
+      const scope = dataImportScope(req.authUser!, project);
+      if (!scope.allowed)
         return res.status(403).json({ message: '当前账号无权查看该项目的导入记录。' });
+      const team = cleanString(req.query.team);
+      if (team && !scope.allowedTeams.has(team))
+        return res.status(403).json({ message: '当前账号无权查看该队伍的导入记录。' });
       const user = req.authUser!;
       const candidates = dataImportCandidates(user);
       const batches = listDataImportBatches(project, user.id, id => {
         try {
-          assertDataImportBatchAccess(user, id, candidates);
+          assertDataImportBatchAccess(user, id, candidates, true);
           return true;
         } catch (error) {
           if (error instanceof ImportRequestError && (error.status === 403 || error.status === 404))
             return false;
           throw error;
         }
-      });
+      }, { includeOtherCommitted: canReadCommittedImports(user), team });
       res.setHeader('Cache-Control', 'no-store');
       res.json({ batches });
     }
@@ -438,8 +442,8 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
     requireRole('SCC', 'REG', 'TD', 'DMD'),
     (req, res) => {
       try {
-        authorizeImportBatch(req.authUser!, cleanString(req.params.id));
-        res.json({ batch: getDataImportBatch(cleanString(req.params.id), req.authUser!.id) });
+        authorizeImportBatch(req.authUser!, cleanString(req.params.id), true);
+        res.json({ batch: getDataImportBatch(cleanString(req.params.id), req.authUser!.id, false, undefined, req.authUser!) });
       } catch (error) {
         res
           .status(error instanceof ImportRequestError ? error.status : 404)

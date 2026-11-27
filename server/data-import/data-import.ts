@@ -36,6 +36,8 @@ import * as XLSX from '@e965/xlsx';
 import { db } from '../core/db.ts';
 import { dataImportPersonKey, normalizeImportPersonName } from '../../shared/data-import-person.ts';
 import { normalizeImportFilename } from './import-filename.ts';
+import { canReadCommittedImports } from './data-import-access.ts';
+import type { AuthUser } from '../core/shared-server.ts';
 import { DAILY_TRAINING_HEADERS, recognizeImportSheet } from './import-sheet-recognition.ts';
 import { recognizeWorkbookHeaders, workbookHeaderColumns } from './workbook-headers.ts';
 import { validateRegistrationDemographics } from '../../shared/registration-demographics.ts';
@@ -3441,7 +3443,8 @@ export function getDataImportBatch(
   batchId: string,
   userId: number,
   duplicateFile = false,
-  reviewTargetId?: number
+  reviewTargetId?: number,
+  committedReader?: Pick<AuthUser, 'id' | 'role'>
 ): DataImportPreview {
   const row = db
     .prepare(
@@ -3455,7 +3458,7 @@ export function getDataImportBatch(
   `
     )
     .get(batchId) as Record<string, unknown> | undefined;
-  if (!row || Number(row.createdBy) !== userId)
+  if (!row || Number(row.createdBy) !== userId && !(committedReader?.id === userId && canReadCommittedImports(committedReader) && row.status === 'committed'))
     throw new Error('未找到该导入批次，或当前账号无权访问。');
   const itemRows = db
     .prepare(
@@ -3569,7 +3572,7 @@ export function getDataImportBatch(
   };
 }
 
-export function listDataImportBatches(project: string, userId: number, canView: (id: string) => boolean) {
+export function listDataImportBatches(project: string, userId: number, canView: (id: string) => boolean, options: { includeOtherCommitted?: boolean; team?: string } = {}) {
   const rows = db
     .prepare(
       `
@@ -3577,10 +3580,14 @@ export function listDataImportBatches(project: string, userId: number, canView: 
       item_count AS itemCount, valid_count AS validCount, warning_count AS warningCount,
       error_count AS errorCount, imported_count AS importedCount, skipped_count AS skippedCount,
       created_at AS createdAt, committed_at AS committedAt
-    FROM data_import_batches WHERE project = ? AND created_by = ? ORDER BY created_at DESC, rowid DESC
+    FROM data_import_batches WHERE project = ? AND (created_by = ? OR (? = 1 AND status = 'committed'))
+      AND (? = '' OR json_extract(summary_json, '$.team') = ? OR
+        (COALESCE(json_extract(summary_json, '$.team'), '') = '' AND EXISTS (
+          SELECT 1 FROM data_import_athlete_candidates p WHERE p.batch_id = data_import_batches.id AND p.team = ?
+        ))) ORDER BY created_at DESC, rowid DESC
   `
     )
-    .iterate(project, userId);
+    .iterate(project, userId, Number(Boolean(options.includeOtherCommitted)), options.team || '', options.team || '', options.team || '');
   const visible = [];
   for (const row of rows) {
     if (!canView(text(row.id))) continue;
