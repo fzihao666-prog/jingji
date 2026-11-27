@@ -49,7 +49,8 @@ export function ImportSourceRowEditor({
       <p>此行无法在页面上修改。请在 Excel 修正后重新上传，或排除此行。</p>
     ) : null;
 
-  const definitions = importTemplateFields(item.sourceSheet);
+  const templateSheet = typeof item.payload.templateSheet === 'string' ? item.payload.templateSheet : item.sourceSheet;
+  const definitions = importTemplateFields(templateSheet);
   const errors = item.messages.filter(message => message.startsWith('错误：'));
   const locations = new Set(errors.flatMap(message => {
     const prefix = `错误：${item.sourceSheet}!`;
@@ -82,7 +83,7 @@ export function ImportSourceRowEditor({
               pending && Object.hasOwn(pending, header)
                 ? (pending[header] ?? '')
                 : (row.values[index] ?? '');
-            const metricNames = item.sourceSheet !== '体能与专项测试' && ['指标名称', '测试项目'].includes(key)
+            const metricNames = templateSheet !== '体能与专项测试' && ['指标名称', '测试项目'].includes(key)
               ? metrics.map((metric) => `${metric.label}${metric.unit ? `（${metric.unit}）` : ''}`)
               : null;
             const choices = metricNames?.length ? metricNames : field?.choices;
@@ -90,7 +91,7 @@ export function ImportSourceRowEditor({
             return (
               <label key={`${header}-${index}`}>
                 <span>
-                  {item.sourceSheet === '体能与专项测试' && key === '指标名称' ? '测试项目' : field?.displayName || key}
+                  {templateSheet === '体能与专项测试' && key === '指标名称' ? '测试项目' : field?.displayName || key}
                   {field?.unit ? `（${field.unit}）` : ''}
                 </span>
                 {choices?.length ? (
