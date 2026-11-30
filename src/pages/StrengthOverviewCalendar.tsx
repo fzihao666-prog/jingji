@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
-import type { StrengthDayStatus } from '../../shared/strength-day-status';
 import { addDays, startOfWeek, toIsoDate } from '../utils';
+import type { StrengthDayStatus } from '../../shared/strength-day-status';
 
 const periods = [['day', '日'], ['week', '周'], ['month', '月']] as const;
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -18,7 +18,6 @@ export function useStrengthOverviewCalendar() {
   const [period, setPeriod] = useState<Period>('day');
   const [monthPage, setMonthPage] = useState<number | null>(null);
   const [showMonth, setShowMonth] = useState(false);
-  const [statusHint, setStatusHint] = useState<string | null>(null);
   const year = Number(date.slice(0, 4));
   const month = Number(date.slice(5, 7));
   const monthStart = `${date.slice(0, 7)}-01`;
@@ -43,22 +42,19 @@ export function useStrengthOverviewCalendar() {
     const planHint = marker === 'complete' ? '已完成' : marker === 'incomplete' ? '未完成' : '有计划';
     const hint = statuses
       ? planned ? `在训 · ${planHint}` : status === '在训' ? '在训 · 待添加计划'
-        : status ? `${status} · 无训练` : '未记录 · 无训练'
+        : status ? `${status} · 无需填写训练计划` : '未记录 · 无训练计划'
       : '无训练';
     return (
       <button
         type="button"
         key={day}
         aria-label={day}
-        aria-description={hint}
+        aria-description={hint ?? undefined}
+        title={hint ?? undefined}
         aria-pressed={date === day}
-        onMouseEnter={() => setStatusHint(hint)}
-        onFocus={() => setStatusHint(hint)}
-        onBlur={() => setStatusHint(null)}
         onClick={() => {
           chooseDate(day);
           if (period === 'month') setPeriod('day');
-          setStatusHint(hint);
         }}
       >
         {weekday && <span>{weekday}</span>}
@@ -87,14 +83,7 @@ export function useStrengthOverviewCalendar() {
   function renderCalendar(days: StrengthDayStatus[] | null) {
     const statuses = days && new Map(days.map((day) => [day.date, day]));
     return (
-    <section className="strength-calendar" aria-label="体能训练日历"
-      onMouseLeave={() => setStatusHint(null)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setStatusHint(null);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') setStatusHint(null);
-      }}>
+    <section className="strength-calendar" aria-label="体能训练日历">
       <div className="strength-calendar-scroll">
         <div className="strength-calendar-strip">
           <button type="button" className="secondary-button" aria-label={period === 'month' ? '上一屏月份' : '上一周'}
@@ -129,7 +118,12 @@ export function useStrengthOverviewCalendar() {
           </div>
         )}
       </div>
-      {statusHint && <span className="strength-calendar-status-hint" aria-hidden="true">{statusHint}</span>}
+      <ul className="strength-calendar-legend" aria-label="训练状态图例">
+        <li><span className="planned" />有计划</li>
+        <li><span className="complete" />已完成</li>
+        <li><span className="incomplete" />未完成</li>
+        <li><span className="empty" />无训练</li>
+      </ul>
     </section>
     );
   }
