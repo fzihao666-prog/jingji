@@ -7,3 +7,14 @@ export type StrengthDayStatus = {
   hasPlan: boolean;
   actualComplete: boolean;
 };
+
+export type StrengthTeamAttendance = {
+  baseline: { expected: number; planned: number } | null;
+  canSetBaseline: boolean;
+};
+
+export type StrengthPersonalAttendance = {
+  dayStatus: '已参训' | '待完成' | '未参训';
+  isRestDay: boolean;
+  period: { planned: number; completed: number; incomplete: number; noTraining: number };
+};

@@ -5,7 +5,8 @@ import type { StrengthDayStatus } from '../../shared/strength-day-status';
 
 const periods = [['day', '日'], ['week', '周'], ['month', '月']] as const;
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-type Period = typeof periods[number][0];
+export type StrengthOverviewPeriod = typeof periods[number][0];
+export const strengthOverviewPeriodLabel = { day: '当日', week: '本周', month: '本月' } as const;
 const beijingDateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' });
 
 function weekOffset(date: string) {
@@ -15,7 +16,7 @@ function weekOffset(date: string) {
 export function useStrengthOverviewCalendar() {
   const today = beijingDateFormat.format(new Date());
   const [date, setDate] = useState(today);
-  const [period, setPeriod] = useState<Period>('day');
+  const [period, setPeriod] = useState<StrengthOverviewPeriod>('day');
   const [monthPage, setMonthPage] = useState<number | null>(null);
   const [showMonth, setShowMonth] = useState(false);
   const year = Number(date.slice(0, 4));

@@ -47,3 +47,14 @@ it('体能总览在顶部提供单一运动员筛选', () => {
   expect(header).not.toMatch(/训练情况|训练计划|Enode VBT/);
   expect(html).not.toContain('athlete-analysis-selector');
 });
+
+it('训练计划区直接使用所选队伍名称，包括队伍暂无运动员时', () => {
+  const html = renderToStaticMarkup(createElement(StrengthTrainingDashboard, {
+    project: 'ROWING',
+    teamId: 12,
+    teamName: '测试队',
+    athletes: [],
+    renderFilters: (filters) => filters,
+  }));
+  expect(html).toContain('测试队 当日训练计划情况');
+});

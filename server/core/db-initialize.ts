@@ -201,6 +201,15 @@ export function initializeDatabase(
     PRIMARY KEY (project, athlete_id, training_date)
   );
 
+  CREATE TABLE IF NOT EXISTS strength_attendance_baselines (
+    project TEXT NOT NULL,
+    team_id INTEGER NOT NULL REFERENCES project_teams(id),
+    athlete_ids_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by INTEGER NOT NULL REFERENCES users(id),
+    PRIMARY KEY (project, team_id)
+  );
+
   CREATE TABLE IF NOT EXISTS training_plans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     athlete_id INTEGER NOT NULL,

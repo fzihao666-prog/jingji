@@ -1,21 +1,26 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import { isProject } from '../../shared/projects.ts';
-import { ATHLETE_TRAINING_STATUSES } from '../../shared/strength-day-status.ts';
+import { ATHLETE_TRAINING_STATUSES, type StrengthPersonalAttendance, type StrengthTeamAttendance } from '../../shared/strength-day-status.ts';
 import type { StrengthPlannedAction } from '../../shared/strength-day-plan.ts';
+import { trainingLoadCategory, type TrainingContentSource } from '../../shared/training-content-category.ts';
 import { requireAuth, requireRole } from '../core/auth.ts';
+import { beijingDate } from '../core/coach-daily-todos.ts';
 import type { AuthUser } from '../core/shared-server.ts';
 import { isValidIsoDate } from '../core/date-utils.ts';
 import { db } from '../core/db.ts';
-import { accessibleAthleteIds, hasAthleteAccess } from '../core/permissions.ts';
+import { accessibleAthleteIds, accountPermissions, hasAthleteAccess, permissionsAllowProjectTeam } from '../core/permissions.ts';
 import { readStrengthDayActual, saveStrengthDayActual } from './strength-day-actual.ts';
 
 const athleteIdSchema = z.string().regex(/^[1-9]\d{0,15}$/).transform(Number).refine(Number.isSafeInteger);
 const date = z.string().length(10).refine(isValidIsoDate);
 const project = z.string().max(64).refine(isProject);
-const range = z.object({ project, from: date, to: date }).strict().refine(({ from, to }) =>
-  from <= to && Date.parse(to) - Date.parse(from) < 31 * 86_400_000
-);
+const dateRange = z.object({ project, from: date, to: date }).strict();
+const validRange = ({ from, to }: { from: string; to: string }) =>
+  from <= to && Date.parse(to) - Date.parse(from) < 31 * 86_400_000;
+const range = dateRange.refine(validRange);
+const baselineSetup = dateRange.extend({ teamId: z.number().int().positive() }).refine(validRange);
+const attendanceEditorRoles = ['SCC', 'REG', 'TD', 'DMD'] as const;
 const update = z.object({ project, date, status: z.enum(ATHLETE_TRAINING_STATUSES) }).strict();
 const planScope = z.object({ project, date }).strict();
 const plannedSet = z.object({
@@ -55,7 +60,93 @@ function permitted(user: AuthUser, athleteId: number, project: string) {
   );
 }
 
+function teamAttendanceScope(user: AuthUser, project: string, teamId: number) {
+  if (user.role === 'ATL') return false;
+  const team = db.prepare('SELECT name FROM project_teams WHERE id = ? AND project = ? AND active = 1')
+    .get(teamId, project);
+  if (typeof team?.name !== 'string') return false;
+  const permissions = accountPermissions(user.id);
+  if (user.role === 'OBS')
+    return permissions.projects.includes(project)
+      && permissions.teams.some((item) => item.project === project && item.team === team.name);
+  return permissionsAllowProjectTeam(permissions, project, team.name);
+}
+
+function readTeamAttendance(project: string, teamId: number, from: string, to: string, user: AuthUser): StrengthTeamAttendance | null {
+  if (!teamAttendanceScope(user, project, teamId)) return null;
+  const baseline = db.prepare(`
+    SELECT json_array_length(b.athlete_ids_json) AS expected,
+      (SELECT COUNT(DISTINCT s.athlete_id)
+        FROM json_each(b.athlete_ids_json) member
+        JOIN athletes a ON a.id = member.value AND a.team_id = b.team_id AND a.project = b.project
+        JOIN strength_day_statuses s ON s.athlete_id = a.id AND s.project = b.project
+        WHERE s.training_date BETWEEN ? AND ? AND json_array_length(s.plan_json) > 0
+      ) AS planned
+    FROM strength_attendance_baselines b WHERE b.project = ? AND b.team_id = ?
+  `).get(from, to, project, teamId) as StrengthTeamAttendance['baseline'] | undefined;
+  return {
+    baseline: baseline ?? null,
+    canSetBaseline: !baseline && attendanceEditorRoles.some((role) => role === user.role),
+  };
+}
+
+function readPersonalAttendance(
+  project: string, athleteId: number, from: string, to: string,
+  entries: { date: string; status: string; actions: StrengthPlannedAction[] }[],
+): StrengthPersonalAttendance {
+  const today = beijingDate(new Date());
+  const sessions = db.prepare(`
+    SELECT session_date AS date, training_category AS trainingCategory, activity_code AS activityCode,
+      training_type AS trainingType, structure_type AS structureType, content
+    FROM training_sessions
+    WHERE athlete_id = ? AND project_code = ? AND project_status = 'confirmed'
+      AND session_date BETWEEN ? AND ? AND session_date <= ?
+      AND is_demo = 0 AND quality IN ('valid', 'partial')
+      AND lower(source) NOT LIKE '%synthetic%' AND lower(source) NOT LIKE '%simulation%'
+  `).all(athleteId, project, from, to, today) as (TrainingContentSource & { date: string })[];
+  const done = new Set(sessions.filter(session => trainingLoadCategory(session) === 'physical').map(session => session.date));
+  const scheduled = entries.filter(entry => entry.status === '在训' && entry.actions.length > 0);
+  const outstanding = scheduled.filter(entry => !done.has(entry.date));
+  const incomplete = outstanding.filter(entry => entry.date < today).length;
+  const planned = outstanding.length - incomplete;
+  const completed = done.size;
+  const periodDays = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+
+  return {
+    dayStatus: done.has(from) ? '已参训'
+      : from >= today && scheduled.some(entry => entry.date === from) ? '待完成' : '未参训',
+    isRestDay: entries.some(entry => entry.date === from && entry.status === '休整'),
+    period: { planned, completed, incomplete, noTraining: periodDays - outstanding.length - completed },
+  };
+}
+
 export function registerStrengthDayStatusRoutes(app: Express) {
+  app.post('/api/strength-attendance-baseline', requireAuth, requireRole(...attendanceEditorRoles), (req, res) => {
+    const input = baselineSetup.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ message: '请选择有效的项目、队伍和汇总范围。' });
+    const { project, teamId, from, to } = input.data;
+    const user = req.authUser!;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (!teamAttendanceScope(user, project, teamId)) {
+        db.exec('ROLLBACK');
+        return res.status(403).json({ message: '无权设置该队伍的应参训基准。' });
+      }
+      db.prepare(`
+        INSERT INTO strength_attendance_baselines (project, team_id, athlete_ids_json, created_by)
+        VALUES (?, ?, (SELECT json_group_array(id) FROM athletes WHERE project = ? AND team_id = ? AND active = 1), ?)
+        ON CONFLICT (project, team_id) DO NOTHING
+      `).run(project, teamId, project, teamId, user.id);
+      const attendance = readTeamAttendance(project, teamId, from, to, user);
+      db.exec('COMMIT');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ attendance });
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  });
+
   app.get('/api/strength-day-summary', requireAuth, (req, res) => {
     const query = range.safeParse(Object.fromEntries(Object.entries(req.query).filter(([key]) => key !== 'athleteId' && key !== 'teamId')));
     const athlete = athleteIdSchema.optional().safeParse(req.query.athleteId);
@@ -82,15 +173,14 @@ export function registerStrengthDayStatusRoutes(app: Express) {
       const measured = actual.flatMap(set => set.actualReps !== null && set.actualWeightKg !== null ? [set.actualReps * set.actualWeightKg] : []);
       return { date, plannedLoad, actualLoad: measured.length ? measured.reduce((sum, value) => sum + value, 0) : null };
     });
-    const pre = db.prepare(`SELECT AVG(d.value_num) AS average FROM training_record_details d
-      JOIN training_sessions s ON s.id = d.session_id
-      WHERE d.template_name = '每日训练' AND d.field = 'PRE' AND d.detail_order = 1
-      AND s.project_code = ? AND s.project_status = 'confirmed' AND s.is_demo = 0
-      AND s.quality IN ('valid', 'partial') AND s.session_date BETWEEN ? AND ?
-      AND s.athlete_id IN (SELECT value FROM json_each(?)) AND (? IS NULL OR d.team_id = ?)`)
-      .get(project, from, to, ids, team.data ?? null, team.data ?? null)?.average ?? null;
+    const attendance = team.data !== undefined && athlete.data === undefined
+      ? readTeamAttendance(project, team.data, from, to, req.authUser!)
+      : null;
+    const personalAttendance = athlete.data !== undefined && roster.length > 0
+      ? readPersonalAttendance(project, athlete.data, from, to, entries)
+      : null;
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ days, pre, entries });
+    return res.json({ days, entries, attendance, personalAttendance });
   });
   const path = '/api/athletes/:athleteId/strength-day-statuses';
   app.get(path, requireAuth, (req, res) => {

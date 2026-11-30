@@ -1,6 +1,6 @@
 import type { TrainingRecordTemplate } from '../shared/training-record-template';
 import type { DailyTrainingData } from '../shared/daily-training';
-import type { StrengthDayStatus } from '../shared/strength-day-status';
+import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance } from '../shared/strength-day-status';
 import type { StrengthActualSet, StrengthDayPlan } from '../shared/strength-day-plan';
 import type { CustomTestTrend } from '../shared/custom-test-trend';
 import type { ProjectCatalogSettings, ProjectNameCatalog, ProjectNameMapping } from '../shared/project-name-catalog';
@@ -985,10 +985,17 @@ export const api = {
     if (athleteId !== null) params.set('athleteId', String(athleteId));
     return request<{
       days: { date: string; plannedLoad: number; actualLoad: number | null }[];
-      pre: number | null;
       entries: (Omit<StrengthDayPlan, 'version'> & { date: string; athleteId: number; status: string })[];
+      attendance: StrengthTeamAttendance | null;
+      personalAttendance: StrengthPersonalAttendance | null;
     }>(
       `/api/strength-day-summary?${params}`, { signal });
+  },
+  setStrengthAttendanceBaseline(project: Project, teamId: number, from: string, to: string) {
+    return request<{ attendance: StrengthTeamAttendance }>('/api/strength-attendance-baseline', {
+      method: 'POST',
+      body: JSON.stringify({ project, teamId, from, to }),
+    });
   },
   saveStrengthDayPlan(athleteId: number, project: Project, date: string, plan: Pick<StrengthDayPlan, 'actions' | 'version'>) {
     return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-plan`, {

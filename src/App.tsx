@@ -623,6 +623,7 @@ export default function App() {
             athletes={projectAthletes}
             project={project}
             teamId={teamId}
+            teamName={teams.find((team) => team.id === teamId)?.name}
             canEditDailyStatus={['SCC', 'REG', 'TD', 'DMD'].includes(user.role)}
           />
         )}

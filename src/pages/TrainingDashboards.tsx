@@ -44,7 +44,7 @@ import {
 } from '../../shared/strength-training';
 import '../pages/SpecialTrainingPage.css';
 import './StrengthOverview.css';
-import { useStrengthOverviewCalendar } from './StrengthOverviewCalendar';
+import { strengthOverviewPeriodLabel, useStrengthOverviewCalendar } from './StrengthOverviewCalendar';
 import { StrengthDayStatusPanel, useStrengthDayStatuses } from './StrengthDayStatusPanel';
 import { StrengthPeriodSummary } from './StrengthPeriodSummary';
 
@@ -67,6 +67,7 @@ type ScopedStrengthSession = StrengthTrainingSession & { athleteId: number };
 type StrengthProps = {
   renderFilters: (scopeFilters: ReactNode) => ReactNode;
   teamId?: number | null;
+  teamName?: string;
   athletes: Athlete[];
   project: Project;
   canEditDailyStatus?: boolean;
@@ -103,19 +104,18 @@ function metricsFromTests(tests: StrengthTest[], project: Project) {
 
 function PhysicalCoreMetrics({
   sessions,
-  athleteId,
+  attendanceCard,
+  loadCard,
 }: {
   sessions: ScopedStrengthSession[];
-  athleteId: number | null;
+  attendanceCard: ReactNode;
+  loadCard: ReactNode;
 }) {
   const summary = strengthSessionSummary(sessions);
   const durations = sessions.filter((session) => session.durationReported !== false);
-  const participants = new Set(sessions.map((session) => session.athleteId)).size;
   const cards: Array<[string, string | number, string, string]> = [
     ['累计体能训练时长', durations.length ? formatNumber(durations.reduce((sum, session) => sum + session.durationMin, 0) / 60, 1) : '—', 'h', '按当前周期已记录时长汇总'],
-    ['累计训练负荷', summary.load === null ? '—' : formatNumber(summary.load), 'AU', '按当前周期有效 SRPE 汇总'],
     ['平均 RPE', summary.rpe === null ? '—' : formatNumber(summary.rpe, 1), '分', '按当前周期有效 RPE 取平均'],
-    ['训练参与人数', participants, '人', athleteId ? '当前运动员' : '当前周期有训练记录的运动员'],
   ];
   // 测试结果在下方测试模块展示，顶部集中呈现训练投入。
   return (
@@ -130,6 +130,8 @@ function PhysicalCoreMetrics({
           <em>{note}</em>
         </AppCard>
       ))}
+      {attendanceCard}
+      {loadCard}
     </section>
   );
 }
@@ -443,12 +445,12 @@ function TrainingLoadTrend({ sessions }: { sessions: StrengthTrainingSession[] }
 export function StrengthTrainingDashboard({
   renderFilters,
   teamId,
+  teamName,
   athletes,
   project,
   canEditDailyStatus = false,
 }: StrengthProps) {
   const { date, from, to, period, chooseDate, toolbar, renderCalendar, calendarFrom, calendarTo } = useStrengthOverviewCalendar();
-  const trainingTitle = period === 'week' ? '当周训练' : period === 'month' ? '当月训练' : '当日训练';
   const trainingDateLabel = period === 'day' ? date : `${from} 至 ${to}`;
   const [selection, setSelection] = useState<{ project: Project; teamId: number | null | undefined; athleteId: number } | null>(null);
   const [query, setQuery] = useState('');
@@ -469,6 +471,7 @@ export function StrengthTrainingDashboard({
     ? athletes.find((athlete) => athlete.id === selection.athleteId)
     : undefined;
   const athleteId = selectedAthlete?.id ?? null;
+  const trainingTitle = `${selectedAthlete?.name ?? teamName ?? ''} ${strengthOverviewPeriodLabel[period]}训练计划情况`.trimStart();
   const dailyStatus = useStrengthDayStatuses(athleteId, project, calendarFrom, calendarTo);
   const athleteOptions = filterAnalysisAthletes(teamId == null ? [] : athletes, query);
   useEffect(() => {
@@ -594,9 +597,9 @@ export function StrengthTrainingDashboard({
       </div>
 
         <StrengthPeriodSummary key={`${project}:${teamId}:${athleteId}:${from}:${to}`}
-          project={project} teamId={teamId ?? null} athleteId={athleteId} athletes={athletes} from={from} to={to}
-          showPeriod={period !== 'day'} revision={factsRevision}
-          overview={loading ? (
+          project={project} teamId={teamId ?? null} teamName={teamName} athleteId={athleteId} athletes={athletes} from={from} to={to}
+          period={period} revision={factsRevision}
+          overview={(attendanceCard, loadCard) => loading ? (
         <ContentState
           kind="loading"
           title="正在同步体能训练数据"
@@ -616,7 +619,8 @@ export function StrengthTrainingDashboard({
             />
             <PhysicalCoreMetrics
               sessions={analysisSessions}
-              athleteId={athleteId}
+              attendanceCard={attendanceCard}
+              loadCard={loadCard}
             />
           </>
       )}
@@ -625,7 +629,9 @@ export function StrengthTrainingDashboard({
             if (memberId !== undefined) chooseAthlete(memberId);
           }}>
       {teamId == null ? (
-        <ChartCard title={trainingTitle} variant="compact"><p>请先选择队伍</p></ChartCard>
+        <ChartCard title={{ day: '当日训练', week: '当周训练', month: '当月训练' }[period]} variant="compact">
+          <p>请先选择队伍</p>
+        </ChartCard>
       ) : selectedAthlete ? (
         <StrengthDayStatusPanel
           title={trainingTitle}
@@ -645,10 +651,9 @@ export function StrengthTrainingDashboard({
           }}
         />
       ) : (
-        <ChartCard title={trainingTitle} description={<>
-          <span className="strength-training-period">{trainingDateLabel}</span>
-          {athletes[0]?.team && ` · ${athletes[0].team}`}
-        </>} variant="compact">
+        <ChartCard title={trainingTitle}
+          description={<span className="strength-training-period">{trainingDateLabel}</span>}
+          variant="compact">
           {athletes.length === 0 && <p>当前队伍暂无可查看的运动员。</p>}
         </ChartCard>
       )}

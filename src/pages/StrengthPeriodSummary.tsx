@@ -1,21 +1,26 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { Project } from '../types';
-import { addDays, formatNumber } from '../utils';
+import { addDays } from '../utils';
 import { StrengthDayPlanTable, withActual } from './StrengthDayPlanTable';
+import { StrengthLoadCard } from './StrengthLoadCard';
+import type { StrengthOverviewPeriod } from './StrengthOverviewCalendar';
+import { StrengthPersonalAttendanceCard } from './StrengthPersonalAttendanceCard';
+import { StrengthTeamAttendanceCard } from './StrengthTeamAttendanceCard';
 
 type Summary = Awaited<ReturnType<typeof api.strengthDaySummary>>;
 
-export function StrengthPeriodSummary({ project, teamId, athleteId, athletes, from, to, showPeriod, revision, overview, onSelect, children }: {
+export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, athletes, from, to, period, revision, overview, onSelect, children }: {
   project: Project;
   teamId: number | null;
+  teamName?: string;
   athleteId: number | null;
   athletes: ReadonlyArray<{ id: number; name: string }>;
   from: string;
   to: string;
-  showPeriod: boolean;
+  period: StrengthOverviewPeriod;
   revision: number;
-  overview: ReactNode;
+  overview: (attendanceCard: ReactNode, loadCard: ReactNode) => ReactNode;
   onSelect: (date: string, athleteId?: number) => void;
   children: ReactNode;
 }) {
@@ -32,16 +37,6 @@ export function StrengthPeriodSummary({ project, teamId, athleteId, athletes, fr
     return () => controller.abort();
   }, [project, from, to, teamId, athleteId, revision, retry]);
 
-  const totals = new Map<string, { planned: number; actual: number | null }>();
-  for (const day of result?.days ?? []) {
-    const prior = totals.get(day.date);
-    totals.set(day.date, {
-      planned: (prior?.planned ?? 0) + day.plannedLoad,
-      actual: day.actualLoad === null ? prior?.actual ?? null : (prior?.actual ?? 0) + day.actualLoad,
-    });
-  }
-  const measured = [...totals.values()].flatMap(({ actual }) => actual === null ? [] : [actual]);
-  const display = (value: number | null) => value === null ? '—' : formatNumber(value, 2);
   const dates = [];
   for (let day = from; day <= to; day = addDays(day, 1)) dates.push(day);
   const detailIndex = new Map((result?.entries ?? []).map(entry => [`${entry.date}:${entry.athleteId}`, entry]));
@@ -60,21 +55,20 @@ export function StrengthPeriodSummary({ project, teamId, athleteId, athletes, fr
   return (
     <>
       <section aria-label="整体体能指标" className="strength-period-summary">
-        {overview}
-        {showPeriod && result && (
-          <dl>
-            <div><dt>计划总负荷（kg）</dt><dd>{display(totals.size ? result.days.reduce((sum, day) => sum + day.plannedLoad, 0) : null)}</dd></div>
-            <div><dt>实际总负荷（kg）</dt><dd>{display(measured.length ? measured.reduce((sum, value) => sum + value, 0) : null)}</dd></div>
-            <div><dt>平均 PRE</dt><dd>{display(result.pre)}</dd></div>
-          </dl>
-        )}
+        {overview(athleteId === null ? (
+          <StrengthTeamAttendanceCard project={project} teamId={teamId} teamName={teamName} period={period} from={from} to={to}
+            attendance={result?.attendance} loadError={error} />
+        ) : (
+          <StrengthPersonalAttendanceCard athleteName={visibleAthletes[0]?.name ?? ''} period={period}
+            attendance={result?.personalAttendance} loadError={error} />
+        ), <StrengthLoadCard days={result?.days} loadError={error} />)}
       </section>
       <section className="strength-plan-section" aria-label="训练计划区">
         {children}
         {teamId !== null && (error ? <div role="alert"><p>{error}</p><button type="button" className="secondary-button"
           onClick={() => setRetry(value => value + 1)}>重试</button></div>
           : !result ? <p role="status">正在读取训练计划…</p>
-          : entries.length > 0 && <StrengthDayPlanTable entries={entries} showDate={showPeriod}
+          : entries.length > 0 && <StrengthDayPlanTable entries={entries} showDate={period !== 'day'}
             team={athleteId === null} athleteIds={athletes.map(athlete => athlete.id)} onSelect={onSelect} />)}
       </section>
     </>

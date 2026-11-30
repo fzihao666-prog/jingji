@@ -111,7 +111,7 @@ export function StrengthDayStatusPanel({
     : status ? `${status}，无需填写训练计划。` : '未记录当天的训练情况。';
   return (
     <ChartCard title={title ?? '当日训练'} description={<>
-      <span className="strength-training-period">{dateLabel}</span>{` · ${name}`}
+      <span className="strength-training-period">{dateLabel}</span>{!title && ` · ${name}`}
     </>} className="strength-day-status" variant="compact"
       actions={canEdit && status === '在训' && plan && !planError && (
         <>
