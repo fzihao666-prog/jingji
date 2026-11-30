@@ -69,6 +69,7 @@
 }
 
 .strength-calendar {
+  position: relative;
   padding: 6px 12px 0;
   color: var(--ink);
 }
@@ -117,27 +118,18 @@
   font-size: var(--text-caption);
 }
 
-.strength-calendar-legend {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: end;
-  gap: 4px 12px;
-  margin: 5px 0 0;
-  padding: 0;
-  list-style: none;
+.strength-calendar-status-hint {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--surface, white);
   font-size: var(--text-caption);
-}
-
-.strength-calendar-legend li {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.strength-calendar-legend span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  white-space: nowrap;
 }
 
 .strength-calendar-status-dot {
@@ -145,16 +137,12 @@
   width: 6px;
   height: 6px;
   margin: 2px auto 0;
-  flex: 0 0 6px;
+  border-radius: 50%;
 }
 
-.strength-calendar-legend .planned,
 .strength-calendar-status-dot.planned { background: #1971c6; }
-.strength-calendar-legend .complete,
 .strength-calendar-status-dot.complete { background: #138349; }
-.strength-calendar-legend .incomplete,
 .strength-calendar-status-dot.incomplete { background: #b85b0c; }
-.strength-calendar-legend .empty,
 .strength-calendar-status-dot.empty { background: #697981; }
 
 .strength-day-status > .app-section-header {
