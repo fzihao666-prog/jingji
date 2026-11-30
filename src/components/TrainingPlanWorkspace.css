@@ -22,7 +22,7 @@
 
 .plan-workspace-status {
   color: var(--river);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .plan-workspace-layout {
@@ -123,11 +123,11 @@
   margin: 16px 0;
 }
 .plan-workspace-parameters dt {
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 .plan-workspace-parameters dd {
   margin: 4px 0 0;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 .plan-workspace-items {
   display: grid;
@@ -141,7 +141,7 @@
 }
 .plan-workspace-items li::marker {
   color: var(--river);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 .plan-workspace-items p {
   margin: 6px 0 0;

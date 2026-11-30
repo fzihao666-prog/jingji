@@ -106,7 +106,7 @@
 
 .template-preview-heading h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--text-heading);
 }
 
 .template-preview-pinned {
@@ -143,7 +143,7 @@
   padding: 8px 12px;
   border-bottom: 1px solid #82959b;
   text-align: start;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .template-preview-sheet th {
@@ -222,7 +222,7 @@
 
 .template-project-field > span {
   flex-basis: 100%;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 

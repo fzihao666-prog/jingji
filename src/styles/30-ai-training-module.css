@@ -15,7 +15,7 @@
 
 .recharts-tooltip-label {
   color: #12303b !important;
-  font-weight: 600 !important;
+  font-weight: var(--weight-semibold) !important;
   margin-bottom: 4px !important;
 }
 

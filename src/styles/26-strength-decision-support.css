@@ -15,8 +15,8 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .strength-advice-head {
@@ -69,13 +69,13 @@
 
 .strength-advice-empty strong {
   color: #143d49;
-  font-size: 15px;
+  font-size: var(--text-body);
 }
 
 .strength-advice-empty p {
   max-width: 520px;
-  font-size: 10px;
-  line-height: 1.6;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 .strength-advice-document.web {
@@ -308,7 +308,7 @@
   border-radius: 50%;
   background: #edf3f4;
   color: #587077;
-  font-weight: 900;
+  font-weight: var(--weight-bold);
 }
 
 .rank-1 {

@@ -31,8 +31,8 @@
 .strength-kpi-grid article span {
   display: block;
   color: #71858c;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .strength-kpi-grid article strong {
@@ -40,14 +40,14 @@
   margin-top: 5px;
   color: #073b4c;
   font:
-    850 22px Bahnschrift,
+    var(--weight-bold) var(--text-heading-large) Bahnschrift,
     sans-serif;
 }
 
 .strength-kpi-grid article strong small {
   margin-left: 4px;
   color: #84969b;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .strength-kpi-grid article.featured {
@@ -133,8 +133,8 @@
 .strength-chart-card header span,
 .strength-assessment-table header span {
   color: #0d9488;
-  font-size: 8px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   letter-spacing: 0.12em;
 }
 
@@ -142,12 +142,12 @@
 .strength-assessment-table h2 {
   margin-top: 4px;
   color: #073b4c;
-  font-size: 15px;
+  font-size: var(--text-body);
 }
 
 .strength-chart-card header small {
   color: #87989d;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .strength-chart-area {
@@ -208,15 +208,15 @@
 
 .strength-native-radar text {
   fill: #536d74;
-  font-size: 8px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .strength-radar-legend {
   display: grid;
   gap: 9px;
   color: #637a81;
-  font-size: 8px;
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 
@@ -244,7 +244,7 @@
   justify-items: center;
   gap: 7px;
   color: #95a5a9;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .strength-round-chart {
@@ -315,17 +315,17 @@
 .strength-ratio-orb strong {
   max-width: 92px;
   font:
-    850 19px Bahnschrift,
+    var(--weight-bold) var(--text-heading) Bahnschrift,
     sans-serif;
-  line-height: 1.08;
+  line-height: var(--leading-tight);
   overflow-wrap: anywhere;
 }
 
 .strength-ratio-orb small {
   margin-top: 4px;
   color: #7d9096;
-  font-size: 8px;
-  font-weight: 750;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .strength-orb-tooltip {
@@ -345,8 +345,8 @@
 .strength-orb-tooltip strong {
   display: block;
   max-width: none;
-  font-size: 10px;
-  line-height: 1.2;
+  font-size: var(--text-caption);
+  line-height: var(--leading-tight);
 }
 
 .strength-orb-tooltip span {
@@ -354,7 +354,7 @@
   margin-top: 3px;
   color: #0d9488;
   font:
-    850 13px Bahnschrift,
+    var(--weight-bold) var(--text-small) Bahnschrift,
     sans-serif;
 }
 
@@ -362,7 +362,7 @@
   display: block;
   margin-top: 1px;
   color: #7b8f95;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .strength-round-list {
@@ -379,7 +379,7 @@
   align-items: center;
   gap: 8px;
   color: #637a81;
-  font-size: 9px;
+  font-size: var(--text-caption);
   cursor: pointer;
 }
 
@@ -408,7 +408,7 @@
 .strength-round-list strong {
   color: #244e5a;
   font:
-    800 9px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
 }
 
@@ -442,15 +442,15 @@
 
 .load-split-hero span {
   color: #748991;
-  font-size: 9px;
-  font-weight: 760;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .load-split-hero strong {
   margin-top: 5px;
   color: #073b4c;
   font:
-    900 32px Bahnschrift,
+    var(--weight-bold) var(--text-number) Bahnschrift,
     sans-serif;
   line-height: 1;
 }
@@ -458,15 +458,15 @@
 .load-split-hero strong small {
   margin-left: 3px;
   color: #82959a;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .load-split-hero em {
   margin-top: 6px;
   color: #0d9488;
-  font-size: 9px;
+  font-size: var(--text-caption);
   font-style: normal;
-  font-weight: 800;
+  font-weight: var(--weight-bold);
 }
 
 .load-split-hero > div:last-child em {
@@ -520,13 +520,13 @@
 
 .load-split-table header strong {
   color: #244e5a;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .load-split-table header span {
   margin-left: auto;
   color: #87989d;
-  font-size: 8px;
+  font-size: var(--text-caption);
   letter-spacing: 0;
 }
 
@@ -539,14 +539,14 @@
 
 .load-split-table dt {
   color: #8a9ba0;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .load-split-table dd {
   margin: 3px 0 0;
   color: #073b4c;
   font:
-    800 10px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   white-space: nowrap;
 }
@@ -571,24 +571,24 @@
 
 .lesson-summary span {
   color: #0d9488;
-  font-size: 8px;
-  font-weight: 850;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   letter-spacing: 0.12em;
 }
 
 .lesson-summary strong {
   margin-top: 8px;
   color: #073b4c;
-  font-size: 20px;
-  line-height: 1.18;
+  font-size: var(--text-heading-large);
+  line-height: var(--leading-tight);
   overflow-wrap: anywhere;
 }
 
 .lesson-summary small {
   margin-top: 9px;
   color: #657b82;
-  font-size: 9px;
-  line-height: 1.6;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 .lesson-rank-list {
@@ -617,8 +617,8 @@
   align-items: center;
   gap: 7px;
   color: #415f68;
-  font-size: 10px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   letter-spacing: 0;
 }
 
@@ -632,7 +632,7 @@
 .lesson-rank-list header strong {
   color: #073b4c;
   font:
-    850 12px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
 }
 
@@ -657,7 +657,7 @@
   justify-content: space-between;
   gap: 7px;
   color: #82959a;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .strength-category-execution {
@@ -686,8 +686,8 @@
 
 .category-execution-summary span {
   color: #748991;
-  font-size: 8px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   letter-spacing: 0.08em;
 }
 
@@ -695,22 +695,22 @@
   margin-top: 4px;
   color: #073b4c;
   font:
-    900 21px Bahnschrift,
+    var(--weight-bold) var(--text-heading-large) Bahnschrift,
     sans-serif;
-  line-height: 1.12;
+  line-height: var(--leading-tight);
   overflow-wrap: anywhere;
 }
 
 .category-execution-summary strong small {
   margin-left: 3px;
   color: #82959a;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .category-execution-summary small {
   margin-top: 5px;
   color: #7e9297;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .category-execution-list {
@@ -740,8 +740,8 @@
   align-items: center;
   gap: 7px;
   color: #415f68;
-  font-size: 10px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   letter-spacing: 0;
 }
 
@@ -755,16 +755,16 @@
 .category-execution-list header strong {
   color: #244e5a;
   font:
-    800 10px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   white-space: nowrap;
 }
 
 .category-execution-list header em {
   color: #0d9488;
-  font-size: 9px;
+  font-size: var(--text-caption);
   font-style: normal;
-  font-weight: 850;
+  font-weight: var(--weight-bold);
   text-align: right;
 }
 
@@ -799,7 +799,7 @@
   justify-content: space-between;
   gap: 8px;
   color: #82959a;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .strength-body-position-map {
@@ -997,8 +997,8 @@
   color: #fff;
   background: currentcolor;
   box-shadow: 0 4px 10px rgb(7 59 76 / 18%);
-  font-size: 9px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .body-map-label span {
@@ -1020,20 +1020,20 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .body-map-label strong small {
   color: #809398;
-  font-size: 7px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .body-map-label em {
   color: #0d9488;
-  font-size: 8px;
+  font-size: var(--text-caption);
   font-style: normal;
-  font-weight: 800;
+  font-weight: var(--weight-bold);
   white-space: nowrap;
 }
 
@@ -1056,22 +1056,22 @@
 
 .body-map-detail > article span {
   color: #0d9488;
-  font-size: 8px;
-  font-weight: 850;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   letter-spacing: 0.12em;
 }
 
 .body-map-detail > article strong {
   margin-top: 6px;
   color: #073b4c;
-  font-size: 21px;
+  font-size: var(--text-heading-large);
 }
 
 .body-map-detail > article small {
   margin-top: 5px;
   color: #657b82;
-  font-size: 8px;
-  line-height: 1.55;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 
 .body-map-detail > div {
@@ -1099,8 +1099,8 @@
   align-items: center;
   gap: 6px;
   color: #415f68;
-  font-size: 10px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   letter-spacing: 0;
 }
 
@@ -1113,13 +1113,13 @@
 
 .body-map-detail section header span small {
   color: #8a9ba0;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .body-map-detail section header strong {
   color: #073b4c;
   font:
-    850 12px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
 }
 
@@ -1145,7 +1145,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 9px;
   color: #82959a;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .body-map-detail section footer span:last-child {
@@ -1199,14 +1199,14 @@
 
 .strength-css-donut > i strong {
   font:
-    850 22px Bahnschrift,
+    var(--weight-bold) var(--text-heading-large) Bahnschrift,
     sans-serif;
 }
 
 .strength-css-donut > i small {
   margin-top: 3px;
   color: #82959a;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .strength-donut.labeled > strong {
@@ -1217,7 +1217,7 @@
   justify-items: center;
   color: #073b4c;
   font:
-    850 21px Bahnschrift,
+    var(--weight-bold) var(--text-heading-large) Bahnschrift,
     sans-serif;
   pointer-events: none;
 }
@@ -1225,8 +1225,8 @@
 .strength-donut.labeled > strong small {
   margin-top: 2px;
   color: #83959a;
-  font-size: 8px;
-  font-weight: 650;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .strength-chart-list {
@@ -1240,7 +1240,7 @@
   align-items: center;
   gap: 7px;
   color: #637a81;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .strength-chart-list i {
@@ -1252,7 +1252,7 @@
 .strength-chart-list strong {
   color: #244e5a;
   font:
-    750 9px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
 }
 
@@ -1268,7 +1268,7 @@
   gap: 8px;
   align-items: center;
   color: #6d8187;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .strength-completion-list strong {
@@ -1278,7 +1278,7 @@
 .strength-completion-list em {
   color: #0d9488;
   font-style: normal;
-  font-weight: 800;
+  font-weight: var(--weight-bold);
   text-align: right;
 }
 
@@ -1322,21 +1322,21 @@
 
 .strength-analysis-summary span {
   color: #758a90;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .strength-analysis-summary strong {
   margin-top: 6px;
   color: #073b4c;
   font:
-    850 22px Bahnschrift,
+    var(--weight-bold) var(--text-heading-large) Bahnschrift,
     sans-serif;
 }
 
 .strength-analysis-summary small {
   color: #87989d;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .strength-analysis-summary article.load {
@@ -1362,8 +1362,8 @@
   border-radius: 5px;
   color: #70858b;
   background: transparent;
-  font-size: 8px;
-  font-weight: 750;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -1383,7 +1383,7 @@
   text-align: center;
   color: #073b4c;
   font:
-    900 34px Bahnschrift,
+    var(--weight-bold) var(--text-number) Bahnschrift,
     sans-serif;
   letter-spacing: 0.06em;
 }
@@ -1391,7 +1391,7 @@
 .water-land-ratio > strong small {
   margin: 0 9px;
   color: #9aacb0;
-  font-size: 16px;
+  font-size: var(--text-subheading);
 }
 
 .ratio-track {
@@ -1412,7 +1412,7 @@
   display: flex;
   justify-content: space-between;
   color: #5c747c;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .water-land-ratio b {
@@ -1422,7 +1422,7 @@
 .water-land-ratio > small {
   margin-top: 22px;
   color: #95a5a9;
-  font-size: 8px;
+  font-size: var(--text-caption);
   text-align: center;
 }
 
@@ -1450,13 +1450,13 @@
 
 .strength-assessment-meta span {
   color: #819399;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .strength-assessment-meta strong {
   margin-top: 5px;
   color: #073b4c;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-assessment-cards {
@@ -1490,28 +1490,28 @@
 
 .strength-assessment-cards span {
   color: #75898f;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .strength-assessment-cards strong {
   margin-top: 3px;
   color: #073b4c;
   font:
-    850 17px Bahnschrift,
+    var(--weight-bold) var(--text-subheading) Bahnschrift,
     sans-serif;
 }
 
 .strength-assessment-cards strong small {
   color: #84969b;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .strength-assessment-cards em {
   margin-top: 5px;
   color: #0d9488;
-  font-size: 8px;
+  font-size: var(--text-caption);
   font-style: normal;
-  font-weight: 750;
+  font-weight: var(--weight-bold);
 }
 
 .strength-assessment-cards em.down {
@@ -1540,15 +1540,15 @@
   min-height: 34px;
   color: #87989d;
   background: #f7fafa;
-  font-size: 8px;
-  font-weight: 750;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .assessment-row {
   min-height: 48px;
   border-top: 1px solid #edf1f2;
   color: #5d757d;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .assessment-row > strong {
@@ -1569,7 +1569,7 @@
   border-radius: 99px;
   color: #087b72;
   background: #dff5f1;
-  font-size: 8px;
+  font-size: var(--text-caption);
   font-style: normal;
 }
 
@@ -1593,8 +1593,8 @@
   border-radius: 9px;
   color: #637a81;
   background: transparent;
-  font-size: 9px;
-  font-weight: 760;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
   transition: 0.18s ease;
 }
@@ -1727,7 +1727,7 @@
   }
 
   .load-split-hero strong {
-    font-size: 25px;
+    font-size: var(--text-section);
   }
 
   .load-split-table dl {

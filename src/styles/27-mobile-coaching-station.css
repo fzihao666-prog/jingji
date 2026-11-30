@@ -34,8 +34,8 @@
 
   .page-heading h1 {
     margin-top: 2px;
-    font-size: 26px;
-    line-height: 1.12;
+    font-size: var(--text-section);
+    line-height: var(--leading-tight);
   }
 
   .date-toolbar {
@@ -73,7 +73,7 @@
   .date-input input {
     min-width: 0;
     width: calc(50% - 17px);
-    font-size: 10px;
+    font-size: var(--text-caption);
   }
 
   .project-select,
@@ -156,7 +156,7 @@
   }
 
   .weekday-row span::after {
-    font-size: 9px;
+    font-size: var(--text-caption);
   }
 
   .weekday-row span:nth-child(1)::after {
@@ -246,7 +246,7 @@
   }
 
   .strength-poster-header h2 {
-    font-size: 17px;
+    font-size: var(--text-subheading);
   }
 
   .strength-poster-identity {
@@ -276,11 +276,11 @@
   }
 
   .strength-callout span {
-    font-size: 7px;
+    font-size: var(--text-caption);
   }
 
   .strength-callout strong {
-    font-size: 9px;
+    font-size: var(--text-caption);
   }
 
   .strength-body-figure img {
@@ -359,7 +359,7 @@
   .plan-matrix-title > span::before {
     content: '左右滑动查看全部训练阶段 · ';
     color: #11847e;
-    font-weight: 900;
+    font-weight: var(--weight-bold);
   }
 
   .plan-matrix-scroll {
@@ -470,12 +470,12 @@
 
 .slalom-champion-title small {
   color: #8de9df;
-  font-size: 11px;
+  font-size: var(--text-caption);
   letter-spacing: 0.12em;
 }
 
 .slalom-champion-title strong {
-  font-size: 24px;
+  font-size: var(--text-section);
 }
 
 .slalom-champion-summary {
@@ -487,17 +487,17 @@
 }
 
 .slalom-champion-summary > span {
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: #b9d8dc;
 }
 
 .slalom-champion-summary > strong {
-  font-size: 22px;
+  font-size: var(--text-heading-large);
 }
 
 .slalom-champion-summary > strong small {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
   color: #d6ecee;
 }
 
@@ -524,7 +524,7 @@
   border-radius: 12px;
   background: #edf8f7;
   color: #28656b;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .slalom-comparison-groups {
@@ -540,7 +540,7 @@
 
 .slalom-comparison-group h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-body);
   color: #083c48;
 }
 
@@ -570,17 +570,17 @@
 
 .slalom-metric-copy > span {
   color: #59747a;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .slalom-metric-copy strong {
   color: #073948;
-  font-size: 17px;
+  font-size: var(--text-subheading);
 }
 
 .slalom-metric-copy small {
   color: #82979b;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .slalom-metric-progress {
@@ -607,7 +607,7 @@
 .slalom-metric-progress span {
   width: 48px;
   text-align: right;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: #58737a;
 }
 
@@ -617,9 +617,9 @@
   border-radius: 99px;
   color: var(--champion-color);
   background: color-mix(in srgb, var(--champion-color) 10%, white);
-  font-size: 11px;
+  font-size: var(--text-caption);
   font-style: normal;
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 
 .slalom-champion-card > footer {
@@ -629,7 +629,7 @@
   padding: 13px 28px;
   color: #6d858a;
   background: #f3f7f8;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 @media (width <= 1050px) {

@@ -1,8 +1,8 @@
 import { latestStrengthMetricTests } from '../components/strength-test-samples';
 import { metricAppliesToProject } from '../../shared/import-metric-choice';
 import { StrengthSessionAnalysis, strengthSessionSummary } from '../components/StrengthSessionAnalysis';
-import { Activity } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Activity, Check, ChevronDown, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
   Bar,
@@ -20,8 +20,7 @@ import { api } from '../api';
 import { PhysicalChampionModel } from '../components/PhysicalChampionModel';
 import { PhysicalTestModule } from '../components/PhysicalTestModule';
 import { TREND_CONNECTS_NULLS } from '../components/trend-connection';
-import { DailyTrainingTeamCard } from '../components/DailyTrainingCards';
-import { AthleteAnalysisSelector } from '../components/AthleteAnalysisSelector';
+import { filterAnalysisAthletes } from '../../shared/athlete-analysis-filter';
 import {
   AppCard,
   ChartCard,
@@ -44,14 +43,16 @@ import {
   inferStrengthContentAnalysisCategory,
 } from '../../shared/strength-training';
 import '../pages/SpecialTrainingPage.css';
+import './StrengthOverview.css';
+import { useStrengthOverviewCalendar } from './StrengthOverviewCalendar';
+import { StrengthDayStatusPanel, useStrengthDayStatuses } from './StrengthDayStatusPanel';
+import { StrengthPeriodSummary } from './StrengthPeriodSummary';
 
 const strengthTooltipStyle = {
   borderRadius: 12, border: '1px solid var(--line)', padding: '12px 16px',
   background: 'var(--surface, white)', color: 'var(--ink)', fontSize: 12,
   boxShadow: '0 8px 24px rgb(18 61 74 / 12%)', lineHeight: 1.8,
 };
-
-type Navigation = (page: 'special-schedule' | 'strength-plan' | 'strength-enode') => void;
 
 type CurrentMetric = {
   key: StrengthMetricKey;
@@ -64,13 +65,11 @@ type CurrentMetric = {
 type ScopedStrengthSession = StrengthTrainingSession & { athleteId: number };
 
 type StrengthProps = {
-  filters?: ReactNode;
+  renderFilters: (scopeFilters: ReactNode) => ReactNode;
   teamId?: number | null;
   athletes: Athlete[];
   project: Project;
-  from: string;
-  to: string;
-  onNavigate: Navigation;
+  canEditDailyStatus?: boolean;
 };
 
 function configuredMetrics(project: Project) {
@@ -110,12 +109,12 @@ function PhysicalCoreMetrics({
   athleteId: number | null;
 }) {
   const summary = strengthSessionSummary(sessions);
+  const durations = sessions.filter((session) => session.durationReported !== false);
   const participants = new Set(sessions.map((session) => session.athleteId)).size;
   const cards: Array<[string, string | number, string, string]> = [
-    ['累计体能训练时长', sessions.length ? formatNumber(summary.duration / 60, 1) : '—', 'h', '按当前周期已记录时长汇总'],
-    ['体能训练课次', sessions.length, '课', '按运动员课次统计'],
-    ['累计训练负荷', summary.load === null ? '—' : formatNumber(summary.load), 'AU', `SRPE · 有效 ${summary.loadCount}/${sessions.length} 课`],
-    ['平均 RPE', summary.rpe === null ? '—' : formatNumber(summary.rpe, 1), '分', `课次均值 · 有效 ${summary.rpeCount}/${sessions.length} 课`],
+    ['累计体能训练时长', durations.length ? formatNumber(durations.reduce((sum, session) => sum + session.durationMin, 0) / 60, 1) : '—', 'h', '按当前周期已记录时长汇总'],
+    ['累计训练负荷', summary.load === null ? '—' : formatNumber(summary.load), 'AU', '按当前周期有效 SRPE 汇总'],
+    ['平均 RPE', summary.rpe === null ? '—' : formatNumber(summary.rpe, 1), '分', '按当前周期有效 RPE 取平均'],
     ['训练参与人数', participants, '人', athleteId ? '当前运动员' : '当前周期有训练记录的运动员'],
   ];
   // 测试结果在下方测试模块展示，顶部集中呈现训练投入。
@@ -367,9 +366,10 @@ function TrainingLoadTrend({ sessions }: { sessions: StrengthTrainingSession[] }
     .map((date) => {
       const items = sessions.filter((session) => session.trainingDate === date);
       const loads = items.filter((item) => item.srpe != null);
+      const durations = items.filter((item) => item.durationReported !== false);
       return {
         date,
-        duration: items.reduce((sum, item) => sum + item.durationMin, 0),
+        duration: durations.length ? durations.reduce((sum, item) => sum + item.durationMin, 0) : null,
         load: loads.length ? loads.reduce((sum, item) => sum + (item.srpe ?? 0), 0) : null,
       };
     });
@@ -441,20 +441,57 @@ function TrainingLoadTrend({ sessions }: { sessions: StrengthTrainingSession[] }
 }
 
 export function StrengthTrainingDashboard({
-  filters,
+  renderFilters,
   teamId,
   athletes,
   project,
-  from,
-  to,
-  onNavigate,
+  canEditDailyStatus = false,
 }: StrengthProps) {
-  const [athleteId, setAthleteId] = useState<number | null>(null);
-  useEffect(() => { setAthleteId(null); }, [project, teamId]);
+  const { date, from, to, period, chooseDate, toolbar, renderCalendar, calendarFrom, calendarTo } = useStrengthOverviewCalendar();
+  const trainingTitle = period === 'week' ? '当周训练' : period === 'month' ? '当月训练' : '当日训练';
+  const trainingDateLabel = period === 'day' ? date : `${from} 至 ${to}`;
+  const [selection, setSelection] = useState<{ project: Project; teamId: number | null | undefined; athleteId: number } | null>(null);
+  const [query, setQuery] = useState('');
+  const athleteMenu = useRef<HTMLDetailsElement>(null);
+  const athleteSearch = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    function dismissOutside(event: PointerEvent) {
+      const menu = athleteMenu.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) {
+        menu.open = false;
+        setQuery('');
+      }
+    }
+    document.addEventListener('pointerdown', dismissOutside);
+    return () => document.removeEventListener('pointerdown', dismissOutside);
+  }, []);
+  const selectedAthlete = teamId != null && selection?.project === project && selection.teamId === teamId
+    ? athletes.find((athlete) => athlete.id === selection.athleteId)
+    : undefined;
+  const athleteId = selectedAthlete?.id ?? null;
+  const dailyStatus = useStrengthDayStatuses(athleteId, project, calendarFrom, calendarTo);
+  const athleteOptions = filterAnalysisAthletes(teamId == null ? [] : athletes, query);
+  useEffect(() => {
+    setSelection(null);
+    setQuery('');
+  }, [project, teamId]);
+
+  function closeAthleteMenu(returnFocus = false) {
+    if (!athleteMenu.current?.open) return;
+    athleteMenu.current.open = false;
+    setQuery('');
+    if (returnFocus) athleteMenu.current.querySelector('summary')?.focus();
+  }
+
+  function chooseAthlete(id: number | null) {
+    setSelection(id === null ? null : { project, teamId, athleteId: id });
+    closeAthleteMenu(true);
+  }
   const [sessions, setSessions] = useState<ScopedStrengthSession[]>([]);
   const [tests, setTests] = useState<StrengthTest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [factsRevision, setFactsRevision] = useState(0);
   const athleteKey = athletes.map((item) => item.id).join(',');
   useEffect(() => {
     let ignored = false;
@@ -481,7 +518,7 @@ export function StrengthTrainingDashboard({
     return () => {
       ignored = true;
     };
-  }, [athleteKey, from, to]);
+  }, [athleteKey, from, to, factsRevision]);
   const periodSessions = useMemo(
     () => sessions.filter((item) => item.trainingDate >= from && item.trainingDate <= to),
     [sessions, from, to]
@@ -498,58 +535,68 @@ export function StrengthTrainingDashboard({
     () => (athleteId ? periodSessions.filter((session) => session.athleteId === athleteId) : periodSessions),
     [athleteId, periodSessions]
   );
-  const selectorAthletes = useMemo(
-    () =>
-      athletes.map((athlete) => {
-        const athleteSessions = periodSessions.filter((session) => session.athleteId === athlete.id);
-        return {
-          ...athlete,
-          summary: {
-            sessionCount: athleteSessions.length,
-            durationMin: athleteSessions.length
-              ? athleteSessions.reduce((sum, session) => sum + session.durationMin, 0)
-              : null,
-            distanceKm: null,
-            load: athleteSessions.some((session) => session.srpe != null)
-              ? athleteSessions.reduce((sum, session) => sum + (session.srpe ?? 0), 0)
-              : null,
-          },
-        };
-      }),
-    [athletes, periodSessions]
-  );
   const displayMetrics = useMemo(
     () => metricsFromTests(selectedTests, project),
     [selectedTests, project]
   );
   return (
     <PageContainer className="professional-overview training-dashboard-page strength-dashboard-page">
-      <PageHeader
-        variant="dashboard"
-        className="overview-page-heading"
-        title="体能训练"
-        filters={filters}
-        filterActions={
+      <PageHeader variant="dashboard" className="overview-page-heading" title="体能训练" />
+      <div className="strength-overview-fixed">
+        <div className="app-page-header-filters strength-overview-filters">
+          {renderFilters(
           <>
-            <button type="button" className="primary-button" onClick={() => onNavigate('strength-plan')}>
-              训练计划
-            </button>
-            <button type="button" className="secondary-button" onClick={() => onNavigate('strength-enode')}>
-              Enode VBT
-            </button>
-            {athleteId ? (
-              <button type="button" className="secondary-button" onClick={() => setAthleteId(null)}>
-                当前运动员：{athletes.find((athlete) => athlete.id === athleteId)?.name || '已选运动员'} · 清除
-              </button>
-            ) : null}
+            <details
+              ref={athleteMenu}
+              className="strength-overview-athlete-filter"
+              onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) closeAthleteMenu(); }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && athleteMenu.current?.open) {
+                  event.preventDefault();
+                  closeAthleteMenu(true);
+                }
+              }}
+            >
+              <summary className="project-select-trigger">
+                运动员：{selectedAthlete?.name ?? '全部运动员'}
+                <ChevronDown size={14} aria-hidden="true" />
+              </summary>
+              <div className="strength-overview-athlete-options">
+                <div className="strength-athlete-search">
+                  <Search size={17} aria-hidden="true" />
+                  <input ref={athleteSearch} type="search" aria-label="搜索运动员" value={query}
+                    onChange={(event) => setQuery(event.target.value)} placeholder="姓名、编号、队伍或小项" />
+                  {query && <button type="button" aria-label="清空搜索" onClick={() => {
+                    athleteSearch.current?.focus();
+                    setQuery('');
+                  }}><X size={16} aria-hidden="true" /></button>}
+                </div>
+                <div className="strength-athlete-results">
+                  <button type="button" className="strength-athlete-option" aria-pressed={athleteId === null} onClick={() => chooseAthlete(null)}>
+                    <strong>全部运动员</strong>{athleteId === null && <Check size={16} aria-hidden="true" />}
+                  </button>
+                  {athleteOptions.map((athlete) => (
+                    <button key={athlete.id} type="button" className="strength-athlete-option" aria-pressed={athlete.id === athleteId} onClick={() => chooseAthlete(athlete.id)}>
+                      <strong>{athlete.name}</strong>
+                      <small>{[athlete.athleteNumber, athlete.team].filter(Boolean).join(' · ')}</small>
+                      {athlete.id === athleteId && <Check size={16} aria-hidden="true" />}
+                    </button>
+                  ))}
+                  {!athleteOptions.length && <p role="status">{teamId == null ? '请先选择队伍。' : '当前范围内没有匹配的运动员。'}</p>}
+                </div>
+              </div>
+            </details>
+            {toolbar}
           </>
-        }
-      />
+          )}
+        </div>
+        {renderCalendar(dailyStatus.result?.days ?? null)}
+      </div>
 
-      <DailyTrainingTeamCard key={`${project}:${teamId ?? ''}`} project={project}
-        teamId={teamId ?? null} from={from} to={to} />
-
-      {loading ? (
+        <StrengthPeriodSummary key={`${project}:${teamId}:${athleteId}:${from}:${to}`}
+          project={project} teamId={teamId ?? null} athleteId={athleteId} athletes={athletes} from={from} to={to}
+          showPeriod={period !== 'day'} revision={factsRevision}
+          overview={loading ? (
         <ContentState
           kind="loading"
           title="正在同步体能训练数据"
@@ -558,10 +605,9 @@ export function StrengthTrainingDashboard({
       ) : error ? (
         <ContentState kind="error" title="体能训练数据加载失败" description="请刷新页面重试。" />
       ) : (
-        <>
-          <section aria-label="整体体能指标">
+          <>
             <SectionHeader
-              title={athleteId ? '体能核心指标概览' : '整体体能指标概览'}
+              title="整体体能指标概览"
               description={
                 athleteId
                   ? '当前运动员在所选周期内的体能训练汇总'
@@ -572,7 +618,47 @@ export function StrengthTrainingDashboard({
               sessions={analysisSessions}
               athleteId={athleteId}
             />
-          </section>
+          </>
+      )}
+          onSelect={(day, memberId) => {
+            chooseDate(day);
+            if (memberId !== undefined) chooseAthlete(memberId);
+          }}>
+      {teamId == null ? (
+        <ChartCard title={trainingTitle} variant="compact"><p>请先选择队伍</p></ChartCard>
+      ) : selectedAthlete ? (
+        <StrengthDayStatusPanel
+          title={trainingTitle}
+          dateLabel={trainingDateLabel}
+          key={`${project}:${selectedAthlete.id}:${date}`}
+          athleteId={selectedAthlete.id}
+          name={selectedAthlete.name}
+          project={project}
+          date={date}
+          canEdit={canEditDailyStatus}
+          canEditStatus={canEditDailyStatus && period === 'day'}
+          days={dailyStatus.result?.days}
+          loadError={dailyStatus.result?.error}
+          refresh={() => {
+            dailyStatus.refresh();
+            setFactsRevision((value) => value + 1);
+          }}
+        />
+      ) : (
+        <ChartCard title={trainingTitle} description={<>
+          <span className="strength-training-period">{trainingDateLabel}</span>
+          {athletes[0]?.team && ` · ${athletes[0].team}`}
+        </>} variant="compact">
+          {athletes.length === 0 && <p>当前队伍暂无可查看的运动员。</p>}
+        </ChartCard>
+      )}
+
+      </StrengthPeriodSummary>
+
+      <hr className="strength-overview-divider" aria-label="体能训练数据分析" />
+
+      {!loading && !error && (
+        <>
           <section className="training-dashboard-grid physical-dashboard-grid">
             <ChartCard
               title={athleteId ? '体能能力画像' : '团队体能能力画像'}
@@ -617,15 +703,6 @@ export function StrengthTrainingDashboard({
             athleteId={athleteId}
             athletes={athletes}
           />
-          <ChartCard title="运动员" description={`当前范围共 ${athletes.length} 名运动员 · 默认显示约5条`}>
-            <AthleteAnalysisSelector
-              athletes={selectorAthletes}
-              selectedAthleteId={athleteId}
-              onSelect={setAthleteId}
-              onClear={() => setAthleteId(null)}
-              renderSummary={(athlete) => <span className="athlete-analysis-selector-meta">课次 {athlete.summary?.sessionCount ?? '—'} · 时长 {athlete.summary?.durationMin === null ? '—' : `${formatNumber((athlete.summary?.durationMin || 0) / 60, 1)} h`} · 负荷 {athlete.summary?.load === null ? '—' : `${formatNumber(athlete.summary?.load || 0)} AU`}</span>}
-            />
-          </ChartCard>
         </>
       )}
     </PageContainer>

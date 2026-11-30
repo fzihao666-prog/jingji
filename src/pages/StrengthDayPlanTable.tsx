@@ -1,0 +1,169 @@
+import type { StrengthDayPlan } from '../../shared/strength-day-plan';
+import { formatNumber } from '../utils';
+
+export type StrengthDayPlanAction = {
+  id: string;
+  name: string;
+  sets: {
+    id: string;
+    plannedReps: number;
+    plannedWeightKg: number;
+    actualReps: number | null;
+    actualWeightKg: number | null;
+  }[];
+};
+
+type PlanSet = StrengthDayPlanAction['sets'][number];
+
+function actualLoad(set: PlanSet) {
+  if (set.actualReps === null || set.actualWeightKg === null) return null;
+  return set.actualReps * set.actualWeightKg;
+}
+
+function sumRecorded(values: (number | null)[]) {
+  return values.some((value) => value !== null)
+    ? values.reduce<number>((sum, value) => sum + (value ?? 0), 0)
+    : null;
+}
+
+function completion(sets: PlanSet[]) {
+  const planned = sets.reduce((sum, set) => sum + set.plannedReps, 0);
+  const actual = sumRecorded(sets.map((set) => set.actualReps));
+  return actual === null || planned === 0 ? null : actual / planned * 100;
+}
+
+function display(value: number | null) {
+  return value === null ? '—' : formatNumber(value, 2);
+}
+
+function displayCompletion(sets: PlanSet[]) {
+  const rate = completion(sets);
+  return rate === null ? '—' : `${formatNumber(rate, 1)}%`;
+}
+
+export function withActual(plan: Pick<StrengthDayPlan, 'actions' | 'actual'>): StrengthDayPlanAction[] {
+  const actual = new Map(plan.actual.map(set => [set.id, set]));
+  return plan.actions.map(action => ({
+    ...action,
+    sets: action.sets.map(set => ({
+      ...set,
+      actualReps: actual.get(set.id)?.actualReps ?? null,
+      actualWeightKg: actual.get(set.id)?.actualWeightKg ?? null,
+    })),
+  }));
+}
+
+export type StrengthPlanTableEntry = {
+  date: string;
+  athleteId: number;
+  athleteName: string;
+  status: string;
+  actions: StrengthDayPlanAction[];
+};
+
+export function StrengthDayPlanTable({ actions = [], entries, team = false, showDate = Boolean(entries), athleteIds, onSelect }: {
+  actions?: StrengthDayPlanAction[];
+  entries?: StrengthPlanTableEntry[];
+  team?: boolean;
+  showDate?: boolean;
+  athleteIds?: number[];
+  onSelect?: (date: string, athleteId: number) => void;
+}) {
+  const scoped = entries ?? [{ date: '', athleteId: 0, athleteName: '', status: '', actions }];
+  const sets = scoped.flatMap(entry => entry.actions.flatMap(action => action.sets));
+  const scopeColumns = Number(showDate) + Number(team);
+  const dates = new Map<string, StrengthPlanTableEntry[]>();
+  const memberTones = new Map<number, number>();
+  for (const id of athleteIds ?? []) {
+    if (!memberTones.has(id)) memberTones.set(id, memberTones.size % 6);
+  }
+  for (const entry of scoped) {
+    if (!memberTones.has(entry.athleteId)) memberTones.set(entry.athleteId, memberTones.size % 6);
+    const day = dates.get(entry.date);
+    if (day) day.push(entry);
+    else dates.set(entry.date, [entry]);
+  }
+  const countRows = (entry: StrengthPlanTableEntry) =>
+    Math.max(1, entry.actions.reduce((sum, action) => sum + action.sets.length, 0));
+
+  return (
+    <div className="table-scroll strength-day-plan-scroll" role="region" aria-label="每日训练计划表格" tabIndex={0}>
+      <table className="data-table strength-day-plan-table">
+        <caption>训练计划与实际</caption>
+        {scopeColumns > 0 && <colgroup span={scopeColumns} />}
+        <colgroup span={2} />
+        <colgroup span={3} />
+        <colgroup span={3} />
+        <colgroup />
+        <thead>
+          <tr>
+            {showDate && <th scope="col" rowSpan={2}>日期</th>}
+            {team && <th scope="col" rowSpan={2}>运动员</th>}
+            <th scope="col" rowSpan={2}>动作</th>
+            <th scope="col" rowSpan={2}>组序</th>
+            <th scope="colgroup" colSpan={3}>计划</th>
+            <th scope="colgroup" colSpan={3}>实际</th>
+            <th scope="col" rowSpan={2}>组完成率</th>
+          </tr>
+          <tr>
+            <th scope="col">次数</th>
+            <th scope="col">重量（kg）</th>
+            <th scope="col">负荷（kg）</th>
+            <th scope="col">次数</th>
+            <th scope="col">重量（kg）</th>
+            <th scope="col">负荷（kg）</th>
+          </tr>
+        </thead>
+        {[...dates].map(([date, members], dayIndex) => (
+          <tbody key={date}>
+            {members.flatMap((entry, memberIndex) => {
+              const groups = entry.actions.filter(action => action.sets.length > 0);
+              const memberTone = entries ? memberTones.get(entry.athleteId) : undefined;
+              const scopeCells = () => <>
+                {showDate && memberIndex === 0 && <th scope="rowgroup" className="strength-plan-date"
+                  rowSpan={members.reduce((sum, member) => sum + countRows(member), 0)}>
+                  {team ? date : <button type="button" className="secondary-button" onClick={() => onSelect?.(date, entry.athleteId)}>{date}</button>}
+                </th>}
+                {team && <th className="strength-plan-member" rowSpan={countRows(entry)}>
+                  <button type="button" className="secondary-button"
+                    aria-label={`打开 ${date} ${entry.athleteName}的训练明细`}
+                    onClick={() => onSelect?.(date, entry.athleteId)}>{entry.athleteName}</button>
+                  <small>{entry.status}</small>
+                </th>}
+              </>;
+              if (!groups.length) return <tr key={entry.athleteId} data-tone={memberTone}>{scopeCells()}<td colSpan={9}>{showDate ? '无训练计划' : '暂无当日训练计划'}</td></tr>;
+              return groups.flatMap(({ id, name, sets }, actionIndex) => sets.map((set, index) => (
+              <tr key={`${entry.athleteId}:${id}:${set.id}`} data-tone={memberTone}>
+                {actionIndex === 0 && index === 0 && scopeCells()}
+                {index === 0 && <th scope="rowgroup" rowSpan={sets.length}><span className="strength-plan-action-tag"
+                  data-tone={(dayIndex + memberIndex + actionIndex + 4) % 6}>{name}</span><small>{displayCompletion(sets)}</small></th>}
+                <th scope="row">第 {index + 1} 组</th>
+                <td>{display(set.plannedReps)}</td>
+                <td>{display(set.plannedWeightKg)}</td>
+                <td>{display(set.plannedReps * set.plannedWeightKg)}</td>
+                <td>{display(set.actualReps)}</td>
+                <td>{display(set.actualWeightKg)}</td>
+                <td>{display(actualLoad(set))}</td>
+                <td className={set.actualReps === null ? undefined : set.actualReps >= set.plannedReps
+                  ? 'strength-rate-complete' : 'strength-rate-partial'}>{displayCompletion([set])}</td>
+              </tr>
+              )));
+            })}
+          </tbody>
+        ))}
+        {sets.length > 0 && (
+          <tfoot>
+            <tr>
+              <th scope="row" colSpan={scopeColumns + 2}>合计</th>
+              <td colSpan={2} />
+              <td>{display(sets.reduce((sum, set) => sum + set.plannedReps * set.plannedWeightKg, 0))}</td>
+              <td colSpan={2} />
+              <td>{display(sumRecorded(sets.map(actualLoad)))}</td>
+              <td>{displayCompletion(sets)}</td>
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </div>
+  );
+}

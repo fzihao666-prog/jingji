@@ -33,7 +33,7 @@
 .enode-trends p,
 .enode-import p {
   color: var(--muted);
-  line-height: 1.6;
+  line-height: var(--leading-relaxed);
 }
 
 .enode-import-result {
@@ -51,7 +51,7 @@
 .enode-table-wrap table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .enode-table-wrap th,
@@ -65,7 +65,7 @@
 .enode-trends summary {
   cursor: pointer;
   padding-block: 12px;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 @media (width <= 640px) {

@@ -528,13 +528,15 @@ export default function App() {
     page.startsWith('special-') ||
     page.startsWith('strength-');
 
-  const trainingFilters = usesGlobalTrainingFilter ? (
+  const renderTrainingFilters = (scopeFilters?: ReactNode, showDates = true) => (
     <DateToolbar
       {...shared}
       presetMode="period"
       layout="scope-first"
       teams={teams}
       teamError={teamError}
+      scopeFilters={scopeFilters}
+      showDates={showDates}
       onTeamChange={(id) => {
         if (page === 'special-overview' && focusTrainingStats) changePage(page);
         setTeamSelection(id === null ? null : { project, id });
@@ -542,7 +544,8 @@ export default function App() {
         setRecords([]);
       }}
     />
-  ) : null;
+  );
+  const trainingFilters = usesGlobalTrainingFilter ? renderTrainingFilters() : null;
 
   return (
     <AppShell
@@ -616,13 +619,11 @@ export default function App() {
         )}
         {page === 'strength-overview' && (
           <StrengthTrainingDashboard
-            filters={trainingFilters}
+            renderFilters={(scopeFilters) => renderTrainingFilters(scopeFilters, false)}
             athletes={projectAthletes}
             project={project}
             teamId={teamId}
-            from={from}
-            to={to}
-            onNavigate={changePage}
+            canEditDailyStatus={['SCC', 'REG', 'TD', 'DMD'].includes(user.role)}
           />
         )}
         {page === 'strength-enode' && <EnodePage filters={trainingFilters} athletes={projectAthletes} athleteId={athleteId} project={project} from={from} to={to} onNavigate={changePage} />}

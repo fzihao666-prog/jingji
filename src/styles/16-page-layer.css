@@ -18,7 +18,7 @@
   margin-bottom: 5px;
   color: var(--teal);
   font:
-    700 10px/1 Bahnschrift,
+    var(--weight-bold) var(--text-caption)/1 Bahnschrift,
     'Microsoft YaHei UI',
     sans-serif;
   letter-spacing: 0.14em;
@@ -162,14 +162,14 @@
 
 .app-content-state strong {
   color: #365660;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .app-content-state span {
   max-width: 360px;
   color: var(--muted);
-  font-size: 10px;
-  line-height: 1.6;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 .app-content-state-error {
@@ -224,7 +224,7 @@
   grid-column: 1 / -1;
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .radar-dimension-list {
@@ -250,22 +250,22 @@
 
 .radar-dimension-list span {
   color: #58717a;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .radar-dimension-list strong {
   margin-top: 3px;
   color: #0c746e;
   font:
-    800 14px Bahnschrift,
+    var(--weight-bold) var(--text-body) Bahnschrift,
     sans-serif;
 }
 
 .radar-dimension-list small {
   margin-top: 3px;
   color: #819198;
-  font-size: 7px;
-  line-height: 1.35;
+  font-size: var(--text-caption);
+  line-height: var(--leading-heading);
 }
 
 .single-test-metrics {
@@ -291,26 +291,26 @@
 
 .single-test-metrics span {
   color: #60777f;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .single-test-metrics strong {
   margin-top: 7px;
   color: #0f5660;
   font:
-    800 18px Bahnschrift,
+    var(--weight-bold) var(--text-heading) Bahnschrift,
     sans-serif;
 }
 
 .single-test-metrics strong small {
   margin-left: 3px;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .single-test-metrics p {
   margin-top: 5px;
   color: #839399;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .movement-matrix {
@@ -348,18 +348,18 @@
 
 .movement-matrix span strong {
   color: #244c57;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .movement-matrix span small {
   margin-top: 2px;
   color: #809096;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .movement-matrix b {
   color: #819197;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .movement-matrix .available b {

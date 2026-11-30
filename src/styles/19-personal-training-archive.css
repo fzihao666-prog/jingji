@@ -33,11 +33,11 @@
 
 .personal-empty strong {
   color: var(--ink);
-  font-size: 18px;
+  font-size: var(--text-heading);
 }
 
 .personal-empty p {
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .performance-athlete-picker {
@@ -62,19 +62,19 @@
 .performance-picker-copy span {
   color: #168f88;
   font:
-    850 8px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   letter-spacing: 0.14em;
 }
 
 .performance-picker-copy strong {
   color: #123f4b;
-  font-size: 16px;
+  font-size: var(--text-subheading);
 }
 
 .performance-picker-copy small {
   color: #758a91;
-  font-size: 9px;
+  font-size: var(--text-caption);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -88,8 +88,8 @@
   border-radius: 9px;
   color: #143f4a;
   background: #fff;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   outline: 0;
 }
 
@@ -124,7 +124,7 @@
   outline: 0;
   color: var(--ink);
   background: transparent;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .performance-athlete-search input::placeholder {
@@ -135,7 +135,7 @@
   grid-column: 2 / -1;
   margin: -3px 0 0;
   color: #7f9298;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .personal-dossier {
@@ -193,8 +193,8 @@
 
 .personal-dossier .personal-identity-copy h2 {
   color: #fff;
-  font-size: clamp(30px, 3vw, 42px);
-  line-height: 1.05;
+  font-size: clamp(var(--text-page), 3vw, var(--text-display));
+  line-height: var(--leading-tight);
 }
 
 .personal-dossier .personal-inline-details {
@@ -264,8 +264,8 @@
 
 .personal-header-metrics span {
   color: var(--dossier-label);
-  font-size: 9px;
-  font-weight: 750;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   white-space: nowrap;
 }
 
@@ -273,7 +273,7 @@
   overflow-wrap: anywhere;
   color: var(--dossier-value);
   font:
-    900 22px/1 Bahnschrift,
+    var(--weight-bold) var(--text-heading-large)/1 Bahnschrift,
     'Microsoft YaHei UI',
     sans-serif;
   font-variant-numeric: tabular-nums;
@@ -284,7 +284,7 @@
   margin-left: 4px;
   color: #b9ded7;
   font:
-    700 9px 'Microsoft YaHei UI',
+    var(--weight-bold) var(--text-caption) 'Microsoft YaHei UI',
     sans-serif;
 }
 
@@ -322,15 +322,15 @@
 
 .personal-dossier-group dt {
   color: var(--dossier-label);
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .personal-dossier-group dd {
   margin: 4px 0 0;
   color: #fff;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1.4;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-heading);
   overflow-wrap: anywhere;
 }
 
@@ -343,15 +343,15 @@
   background: #dff4ef;
   display: grid;
   place-items: center;
-  font-size: 27px;
-  font-weight: 900;
+  font-size: var(--text-page);
+  font-weight: var(--weight-bold);
 }
 
 .personal-identity-copy > span {
   overflow-wrap: anywhere;
   color: #168f88;
   font:
-    700 10px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   letter-spacing: 0.12em;
 }
@@ -359,13 +359,13 @@
 .personal-identity-copy h2 {
   margin-top: 5px;
   color: var(--ink);
-  font-size: 28px;
+  font-size: var(--text-page);
 }
 
 .personal-identity-copy p {
   margin-top: 8px;
   color: #71878e;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .personal-position-editor {
@@ -384,8 +384,8 @@
   display: block;
   margin-bottom: 4px;
   color: #71878e;
-  font-size: 8px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .personal-position-editor input {
@@ -413,8 +413,8 @@
   gap: 5px;
   color: #fff;
   background: #0d776f;
-  font-size: 10px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .personal-position-editor button:disabled {
@@ -424,7 +424,7 @@
 
 .personal-position-editor > small {
   color: #0d776f;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .personal-inline-details > div.wide {
@@ -464,7 +464,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .model-note svg {
@@ -475,6 +475,6 @@
 .period-actions .secondary-button {
   min-height: 36px;
   padding: 0 12px;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 

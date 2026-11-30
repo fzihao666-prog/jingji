@@ -66,38 +66,30 @@ function TeamAthleteRecords({ scope, athleteId }: { scope: Scope; athleteId: num
   </>;
 }
 
-export function DailyTrainingTeamCard(scope: Scope) {
+export function DailyTrainingTeamCard({ athleteId, visibleAthletes, ...scope }: Scope & {
+  athleteId: number | null;
+  visibleAthletes: { id: number }[];
+}) {
   const { result, retry } = useDailyTraining(scope);
-  const [athleteId, setAthleteId] = useState<number>();
-  const athletes = result?.data?.athletes ?? [];
-  const selected = athletes.find(athlete => athlete.id === athleteId);
-  const max = athletes.reduce((highest, athlete) => Math.max(highest, athlete.recordCount), 1);
+  const visibleIds = new Set(visibleAthletes.map((athlete) => athlete.id));
+  const athletes = result?.data?.athletes.filter((athlete) => visibleIds.has(athlete.id)) ?? [];
   return <ChartCard title="队伍每日训练" description="按队员汇总所选日期内已导入的训练记录。">
     {scope.teamId === null ? <ContentState kind="empty" title="请在页面上方选择队伍" />
+      : athleteId !== null ? <TeamAthleteRecords scope={scope} athleteId={athleteId} />
       : !result?.data ? <TrainingState error={result?.error} retry={retry} />
       : !athletes.length ? <ContentState kind="empty" title="所选队伍暂无可查看的运动员" />
       : <>
         <div className="table-scroll"><table className="data-table">
           <caption>队员训练汇总</caption>
-          <thead><tr>{['运动员', '训练课次', '训练天数', '已记录时长（分钟）', '最近训练日'].map(label =>
+          <thead><tr>{['运动员', '训练天数', '已记录时长（分钟）', '最近训练日'].map(label =>
             <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>{athletes.map(athlete => <tr key={athlete.id}>
             <th scope="row">{athlete.name}</th>
-            <td><meter min={0} max={max} value={athlete.recordCount}
-                aria-label={`${athlete.name}的训练课次数`} /> {dailyTrainingNumber(athlete.recordCount)} 课</td>
             <td>{dailyTrainingNumber(athlete.trainingDays)}</td>
             <td>{dailyTrainingNumber(athlete.durationMin)}</td>
             <td>{athlete.latestDate ?? '—'}</td>
           </tr>)}</tbody>
         </table></div>
-        <label className="custom-test-trend-select">
-          <span>查看队员训练明细</span>
-          <select value={selected?.id ?? ''} onChange={event => setAthleteId(Number(event.target.value) || undefined)}>
-            <option value="">请选择运动员</option>
-            {athletes.map(athlete => <option key={athlete.id} value={athlete.id}>{athlete.name}</option>)}
-          </select>
-        </label>
-        {selected && <TeamAthleteRecords scope={scope} athleteId={selected.id} />}
       </>}
   </ChartCard>;
 }

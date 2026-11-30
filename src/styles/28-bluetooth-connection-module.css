@@ -58,8 +58,8 @@
   align-items: center;
   gap: 7px;
   color: #67818a;
-  font-size: 12px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .bluetooth-status-card strong {
@@ -67,7 +67,7 @@
   margin-top: 10px;
   color: #0b3947;
   font:
-    900 22px Bahnschrift,
+    var(--weight-bold) var(--text-heading-large) Bahnschrift,
     'Microsoft YaHei UI',
     sans-serif;
   overflow-wrap: anywhere;
@@ -76,7 +76,7 @@
 .bluetooth-status-card small {
   margin-top: 8px;
   color: #789098;
-  line-height: 1.5;
+  line-height: var(--leading-body);
 }
 
 .bluetooth-warning {
@@ -117,8 +117,8 @@
   gap: 6px;
   color: #6c8188;
   background: #edf4f5;
-  font-size: 12px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   white-space: nowrap;
 }
 
@@ -139,8 +139,8 @@
   display: grid;
   gap: 6px;
   color: #5e747c;
-  font-size: 12px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .bluetooth-form-grid input,
@@ -183,7 +183,7 @@
   color: #244a55;
   background: #f8fbfb;
   font-family: SFMono-Regular, Consolas, monospace;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .bluetooth-empty {
@@ -228,7 +228,7 @@
   }
 
   .bluetooth-status-card strong {
-    font-size: 20px;
+    font-size: var(--text-heading-large);
   }
 }
 

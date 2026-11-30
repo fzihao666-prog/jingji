@@ -39,7 +39,7 @@
 }
 
 .champion-model-head .panel-heading h2 {
-  line-height: 1.1;
+  line-height: var(--leading-tight);
 }
 
 .champion-model-section {
@@ -62,14 +62,14 @@
 
 .champion-model-section-title strong {
   color: #203f48;
-  font-size: 12px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .champion-model-section-title span {
   color: #7b9096;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .champion-model-groups {
@@ -91,7 +91,7 @@
   border-bottom: 1px solid #dce7e9;
   color: #234b55;
   background: #f3f8f8;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .champion-table-scroll {
@@ -113,8 +113,8 @@
   color: #45656d;
   text-align: left;
   vertical-align: middle;
-  font-size: 10px;
-  line-height: 1.35;
+  font-size: var(--text-caption);
+  line-height: var(--leading-heading);
 }
 
 .champion-model-table thead th {
@@ -123,8 +123,8 @@
   z-index: 1;
   color: #607980;
   background: #f8fbfb;
-  font-size: 8px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   white-space: nowrap;
 }
 
@@ -142,8 +142,8 @@
 
 .champion-model-table tbody > tr > th {
   color: #234b55;
-  font-size: 10px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .champion-model-table tbody td {
@@ -187,13 +187,13 @@
 .rowing-world-best-table tbody > tr > th {
   white-space: normal;
   word-break: keep-all;
-  line-height: 1.45;
+  line-height: var(--leading-body);
 }
 
 .rowing-world-best-table tbody td:nth-child(3),
 .rowing-world-best-table tbody td:nth-child(4) {
   color: #0f756f;
-  font-weight: 850;
+  font-weight: var(--weight-bold);
 }
 
 .champion-standard-cell {
@@ -204,29 +204,29 @@
 
 .champion-standard-cell strong {
   color: #087b74;
-  font-size: 16px;
+  font-size: var(--text-subheading);
   font-variant-numeric: tabular-nums;
-  line-height: 1.05;
+  line-height: var(--leading-tight);
 }
 
 .champion-standard-cell b {
   color: #405d65;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .champion-standard-cell span {
   overflow: hidden;
   color: #7b9096;
-  font-size: 8px;
-  line-height: 1.35;
+  font-size: var(--text-caption);
+  line-height: var(--leading-heading);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .champion-pending {
   color: #9aa9ad;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .ergometer-model-grid {
@@ -257,16 +257,16 @@
 .ergometer-model-head strong {
   display: block;
   color: #173f49;
-  font-size: 12px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .ergometer-model-head span {
   display: block;
   margin-top: 3px;
   color: #71878e;
-  font-size: 9px;
-  font-weight: 750;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .ergometer-model-tabs {
@@ -287,8 +287,8 @@
   color: #607980;
   background: transparent;
   font: inherit;
-  font-size: 9px;
-  font-weight: 850;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -350,13 +350,13 @@
 .training-dashboard-metric span,
 .training-dashboard-metric em {
   color: #71878e;
-  font-size: 10px;
+  font-size: var(--text-caption);
   font-style: normal;
 }
 
 .training-dashboard-metric strong {
   color: #163e48;
-  font-size: 24px;
+  font-size: var(--text-section);
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -364,7 +364,7 @@
 .training-dashboard-metric strong small {
   margin-left: 4px;
   color: #668087;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .special-athlete-list {
@@ -398,7 +398,7 @@
 .special-athlete-identity strong {
   overflow: hidden;
   color: #234b55;
-  font-size: 12px;
+  font-size: var(--text-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -406,7 +406,7 @@
 .special-athlete-identity span,
 .special-athlete-meta {
   color: #7a9096;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .special-athlete-meta {
@@ -435,15 +435,15 @@
 
 .special-athlete-summary dt {
   color: #80949a;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .special-athlete-summary dd {
   margin: 4px 0 0;
   overflow: hidden;
   color: #117d76;
-  font-size: 11px;
-  font-weight: 850;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -488,8 +488,8 @@
   gap: 5px;
   color: #117d76;
   font: inherit;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
   padding: 9px 12px;
   border: 1px solid #bfdfdc;
@@ -513,13 +513,13 @@
   align-items: center;
   padding: 10px 2px;
   border-bottom: 1px solid #e7eeee;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .champion-comparison-head {
   color: #7a9096;
-  font-size: 9px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .champion-current-comparison strong {
@@ -539,7 +539,7 @@
   display: block;
   margin-top: 10px;
   color: #83959a;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .physical-core-metrics {
@@ -552,8 +552,8 @@
   align-items: center;
   gap: 7px;
   color: #71878e;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .physical-athlete-filter select {
@@ -565,13 +565,13 @@
   color: #274c55;
   background: #fff;
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .special-team-filter {
   width: auto;
   gap: 6px;
-  font-size: 9px;
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 
@@ -580,7 +580,7 @@
   min-width: 142px;
   max-width: 210px;
   padding-left: 9px;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .physical-dashboard-grid .app-content-state {
@@ -615,7 +615,7 @@
   align-items: center;
   gap: 8px;
   color: #4d6870;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .physical-radar i {
@@ -635,7 +635,7 @@
 
 .physical-radar strong {
   color: #234b55;
-  font-size: 10px;
+  font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -646,13 +646,13 @@
 
 .physical-ability-profile aside > span {
   color: #83969b;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .physical-ability-profile h3 {
   margin: 4px 0 12px;
   color: #234b55;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .physical-ability-profile p {
@@ -663,12 +663,12 @@
 
 .physical-ability-profile p b {
   color: #687f86;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .physical-ability-profile p em {
   color: #117d76;
-  font-size: 9px;
+  font-size: var(--text-caption);
   font-style: normal;
 }
 
@@ -685,7 +685,7 @@
   gap: 6px;
   padding: 9px 14px 0;
   color: #71878e;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .physical-trend select {
@@ -694,7 +694,7 @@
   border-radius: 6px;
   color: #34545d;
   background: #fff;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .physical-chart-canvas {
@@ -743,12 +743,12 @@
   padding: 6px 0;
   border-bottom: 1px solid #edf1f1;
   color: #60777e;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .physical-structure b {
   color: #35545d;
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 
 .physical-structure strong {
@@ -761,7 +761,7 @@
   display: block;
   margin-top: 12px;
   color: #87989d;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 @media (width <= 1200px) {
@@ -820,7 +820,7 @@
   .champion-current-comparison > div:not(.champion-comparison-head) {
     grid-template-columns: minmax(80px, 1.2fr) repeat(3, minmax(56px, 1fr));
     gap: 6px;
-    font-size: 8px;
+    font-size: var(--text-caption);
   }
 
   .physical-ability-profile {
@@ -859,7 +859,7 @@
   }
 
   .special-athlete-summary dd {
-    font-size: 10px;
+    font-size: var(--text-caption);
   }
 
   .dashboard-span-4,
@@ -916,8 +916,8 @@
   border: 0;
   color: #71858c;
   background: transparent;
-  font-size: 10px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -1025,7 +1025,7 @@
   align-items: center;
   gap: 7px;
   color: #577078;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .special-legend i {
@@ -1056,7 +1056,7 @@
   padding: 0 10px;
   color: #668087;
   background: #f3f7f7;
-  font-size: 9px;
+  font-size: var(--text-caption);
   text-align: left;
 }
 
@@ -1065,7 +1065,7 @@
   padding: 7px 10px;
   border-bottom: 1px solid #e6edef;
   color: #567078;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .special-table-wrap td strong {
@@ -1080,7 +1080,7 @@
 
 .special-table-wrap .table-value {
   color: #10877f;
-  font-weight: 800;
+  font-weight: var(--weight-bold);
 }
 
 .rank {
@@ -1091,7 +1091,7 @@
   place-items: center;
   color: #526c73;
   background: #edf2f3;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .rank-1 {
@@ -1112,7 +1112,7 @@
 .status {
   padding: 4px 7px;
   border-radius: 99px;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .status.good {
@@ -1142,8 +1142,8 @@
   gap: 9px;
   color: #526d75;
   background: #f9fbfb;
-  font-size: 9px;
-  line-height: 1.6;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 .insight-list i {
@@ -1173,7 +1173,7 @@
   gap: 7px;
   color: #7658c0;
   background: #f3effb;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .technique-note svg {
@@ -1191,7 +1191,7 @@
   align-items: center;
   justify-content: space-between;
   color: #526c74;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .zone-bars header span {
@@ -1224,7 +1224,7 @@
   justify-items: center;
   gap: 9px;
   color: #71878e;
-  font-size: 10px;
+  font-size: var(--text-caption);
   text-align: center;
 }
 
@@ -1233,7 +1233,7 @@
 }
 
 .special-training-page > .special-empty span {
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 @media (width <= 1200px) {
@@ -1309,7 +1309,7 @@
 
 .strength-dashboard-page .physical-trend > label {
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .strength-dashboard-page .physical-trend select {
@@ -1340,8 +1340,8 @@
   margin: 0;
   padding: 14px 18px;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
   overflow-wrap: anywhere;
 }
 
@@ -1354,7 +1354,7 @@
 .strength-dashboard-page .strength-data-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1368,7 +1368,7 @@
 
 .strength-dashboard-page .strength-data-table th {
   color: var(--muted);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   white-space: nowrap;
 }
 
@@ -1446,10 +1446,10 @@
 .special-dashboard-page .training-dashboard-metric > span,
 .special-dashboard-page .training-dashboard-metric > em {
   color: #52636a;
-  font-size: 12px;
+  font-size: var(--text-caption);
   white-space: normal;
   overflow-wrap: anywhere;
-  line-height: 1.5;
+  line-height: var(--leading-body);
 }
 
 .special-dashboard-page .special-analysis-grid {
@@ -1476,7 +1476,7 @@
 .special-dashboard-page .ergometer-model-head strong {
   white-space: normal;
   overflow-wrap: anywhere;
-  line-height: 1.5;
+  line-height: var(--leading-body);
 }
 
 .special-dashboard-page .app-echart {
@@ -1497,7 +1497,7 @@
 
 .special-dashboard-page .data-table {
   min-width: 380px;
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1505,7 +1505,7 @@
 .special-dashboard-page .data-table td {
   padding: 12px 16px;
   vertical-align: top;
-  line-height: 1.5;
+  line-height: var(--leading-body);
 }
 
 .special-dashboard-page .data-table td:first-child {
@@ -1520,26 +1520,26 @@
 .special-dashboard-page .champion-model-section-title strong,
 .special-dashboard-page .ergometer-model-head strong {
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .special-dashboard-page .champion-model-section-title span,
 .special-dashboard-page .ergometer-model-head span {
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 
 .special-dashboard-page .champion-model-table th,
 .special-dashboard-page .champion-model-table td {
   padding: 12px;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 
 .special-dashboard-page .champion-model-table thead th {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-caption);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1561,7 +1561,7 @@
   min-height: 36px;
   height: auto;
   padding: 8px;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .special-dashboard-page .athlete-analysis-selector > header {
@@ -1617,8 +1617,8 @@
   align-items: center;
   gap: 10px;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .strength-dashboard-page .physical-core-metrics strong {
@@ -1626,14 +1626,14 @@
   align-items: baseline;
   gap: 6px;
   margin-top: 12px;
-  font-size: clamp(24px, 2.2vw, 32px);
+  font-size: clamp(var(--text-section), 2.2vw, var(--text-number));
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
+  line-height: var(--leading-tight);
 }
 
 .strength-dashboard-page .physical-core-metrics strong small {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
   color: var(--muted);
 }
 
@@ -1645,8 +1645,8 @@
 
 .strength-dashboard-page .physical-ability-profile aside {
   min-width: 0;
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
   overflow-wrap: anywhere;
 }
 
@@ -1656,22 +1656,22 @@
 
 .strength-dashboard-page .recharts-tooltip-label {
   margin-bottom: 6px;
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 
 /* 专项卡片内部：以数值、单位、来源区分信息层级。 */
 .special-dashboard-page .training-dashboard-metric strong {
   color: var(--ink);
-  font-size: clamp(24px, 2.2vw, 32px);
-  font-weight: 600;
-  line-height: 1.25;
+  font-size: clamp(var(--text-section), 2.2vw, var(--text-number));
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-heading);
   overflow-wrap: anywhere;
 }
 
 .special-dashboard-page .training-dashboard-metric strong small {
   margin-left: 4px;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
   color: #52636a;
   white-space: nowrap;
 }
@@ -1679,13 +1679,13 @@
 .special-dashboard-page .champion-model-table td,
 .special-dashboard-page .rowing-world-best-table td {
   font-variant-numeric: tabular-nums;
-  line-height: 1.65;
+  line-height: var(--leading-relaxed);
   vertical-align: top;
 }
 
 .special-dashboard-page .champion-model-table td strong,
 .special-dashboard-page .rowing-world-best-table td strong {
-  font-size: 14px;
+  font-size: var(--text-body);
   color: var(--ink);
 }
 
@@ -1693,6 +1693,6 @@
 .special-dashboard-page .rowing-world-best-table td small {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
