@@ -29,8 +29,8 @@
   display: block;
   margin: 0 0 6px 2px;
   color: #74888f;
-  font-size: 9px;
-  font-weight: 750;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   letter-spacing: 0.02em;
 }
 
@@ -72,13 +72,13 @@
   outline: 0;
   color: var(--ink);
   background: transparent;
-  font-size: 11px;
-  font-weight: 650;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .roster-search-field input::placeholder {
   color: #9aabae;
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 .roster-filter-field select {
@@ -101,21 +101,21 @@
   grid-column: 1;
   margin: 0;
   color: #a9c4cb;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .roster-filter-summary strong {
   grid-column: 1;
   color: #fff;
   font:
-    800 18px Bahnschrift,
+    var(--weight-bold) var(--text-heading) Bahnschrift,
     sans-serif;
 }
 
 .roster-filter-summary strong span {
   color: #b8ced3;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   font-family: inherit;
 }
 
@@ -131,8 +131,8 @@
   gap: 3px;
   color: #d8e8eb;
   background: rgb(255 255 255 / 8%);
-  font-size: 8px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -151,7 +151,7 @@
 }
 
 .roster-result-line span {
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .roster-result-line strong {
@@ -160,7 +160,7 @@
 
 .roster-result-line small {
   font:
-    650 9px Bahnschrift,
+    var(--weight-semibold) var(--text-caption) Bahnschrift,
     sans-serif;
 }
 
@@ -185,11 +185,11 @@
 
 .roster-empty strong {
   color: #365660;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .roster-empty span {
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .roster-empty button {
@@ -200,8 +200,8 @@
   border-radius: 8px;
   color: #176f6d;
   background: #edf8f6;
-  font-size: 9px;
-  font-weight: 750;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -228,7 +228,7 @@
   color: #597179;
   background: #fff;
   font:
-    700 10px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   cursor: pointer;
   white-space: nowrap;
@@ -247,7 +247,7 @@
   min-width: 0;
   color: #49666d;
   font:
-    800 12px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   white-space: nowrap;
 }
@@ -270,7 +270,7 @@
   text-align: center;
   color: #819399;
   font:
-    700 12px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   user-select: none;
 }
@@ -304,7 +304,7 @@
   width: 42px;
   height: 42px;
   border-radius: 11px;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 .athlete-card-top > div:nth-child(2) {
@@ -313,13 +313,13 @@
 
 .athlete-card h2 {
   color: var(--ink);
-  font-size: 15px;
+  font-size: var(--text-body);
 }
 
 .athlete-card-top p {
   color: #7b8f96;
   margin-top: 4px;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .athlete-card-top > span {
@@ -327,7 +327,7 @@
   border-radius: 99px;
   color: #5c747c;
   background: #edf3f4;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .team-directory-toolbar {
@@ -420,7 +420,7 @@
 
 .team-create-dialog h2 {
   margin: 0 0 16px;
-  font-size: 20px;
+  font-size: var(--text-heading-large);
 }
 
 .team-create-panel {
@@ -451,8 +451,8 @@
 .team-create-panel label span {
   white-space: nowrap;
   color: #48616a;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .team-create-panel input,
@@ -494,13 +494,13 @@
 
 .team-project-card > header strong {
   color: var(--ink);
-  font-size: 17px;
+  font-size: var(--text-subheading);
 }
 
 .team-project-card > header small {
   margin-left: 8px;
   color: #7b8f96;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .team-directory-list {
@@ -543,7 +543,7 @@
 .team-directory-list strong {
   overflow: hidden;
   color: #294852;
-  font-size: 12px;
+  font-size: var(--text-caption);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -552,14 +552,14 @@
   grid-column: 2;
   margin-top: 3px;
   color: #81939a;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .team-directory-list p {
   padding: 26px 8px;
   color: #8a9ba1;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .team-directory-list .icon-button:disabled {
@@ -583,8 +583,8 @@
   align-items: center;
   gap: 5px;
   color: #617981;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .athlete-region-row > span svg {
@@ -593,7 +593,7 @@
 
 .athlete-region-row strong {
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .athlete-region-row select {
@@ -604,8 +604,8 @@
   border-radius: 7px;
   color: var(--ink);
   background: #fff;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .assignment-heading {
@@ -621,12 +621,12 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .assignment-heading small {
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .coach-options {
@@ -645,7 +645,7 @@
   gap: 6px;
   color: #647b83;
   background: #fff;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .coach-option-item.checked {
@@ -686,7 +686,7 @@
 
 .coach-readonly {
   color: #315560;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .save-assignment {
@@ -701,8 +701,8 @@
   gap: 6px;
   color: #fff;
   background: var(--ink);
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 

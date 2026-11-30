@@ -215,6 +215,7 @@ export type StrengthTrainingSession = {
   rpe: number | null;
   volume: number;
   durationMin: number;
+  durationReported?: boolean;
   distanceKm: number;
   trainingType: string;
   structureType: string;

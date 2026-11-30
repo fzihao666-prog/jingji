@@ -1,5 +1,7 @@
 import type { TrainingRecordTemplate } from '../shared/training-record-template';
 import type { DailyTrainingData } from '../shared/daily-training';
+import type { StrengthDayStatus } from '../shared/strength-day-status';
+import type { StrengthActualSet, StrengthDayPlan } from '../shared/strength-day-plan';
 import type { CustomTestTrend } from '../shared/custom-test-trend';
 import type { ProjectCatalogSettings, ProjectNameCatalog, ProjectNameMapping } from '../shared/project-name-catalog';
 import type { TestTemplateGroup, TestTemplateGroupInput, TestTemplateMetric, TestTemplateMetricInput, TestTemplatePreview } from '../shared/test-template';
@@ -962,6 +964,43 @@ export const api = {
     const params = new URLSearchParams({ project, teamId: String(teamId), from, to });
     if (athleteId !== undefined) params.set('athleteId', String(athleteId));
     return request<DailyTrainingData>(`/api/daily-training?${params}`, { signal });
+  },
+  strengthDayStatuses(athleteId: number, project: Project, from: string, to: string, signal: AbortSignal) {
+    const params = new URLSearchParams({ project, from, to });
+    return request<{ days: StrengthDayStatus[] }>(`/api/athletes/${athleteId}/strength-day-statuses?${params}`, { signal });
+  },
+  saveStrengthDayStatus(athleteId: number, project: Project, day: Pick<StrengthDayStatus, 'date' | 'status'>) {
+    return request<Pick<StrengthDayStatus, 'date' | 'status'>>(`/api/athletes/${athleteId}/strength-day-statuses`, {
+      method: 'PUT',
+      body: JSON.stringify({ project, ...day }),
+    });
+  },
+  strengthDayPlan(athleteId: number, project: Project, date: string, signal: AbortSignal) {
+    const params = new URLSearchParams({ project, date });
+    return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-plan?${params}`, { signal });
+  },
+  strengthDaySummary(project: Project, from: string, to: string, teamId: number | null, athleteId: number | null, signal: AbortSignal) {
+    const params = new URLSearchParams({ project, from, to });
+    if (teamId !== null) params.set('teamId', String(teamId));
+    if (athleteId !== null) params.set('athleteId', String(athleteId));
+    return request<{
+      days: { date: string; plannedLoad: number; actualLoad: number | null }[];
+      pre: number | null;
+      entries: (Omit<StrengthDayPlan, 'version'> & { date: string; athleteId: number; status: string })[];
+    }>(
+      `/api/strength-day-summary?${params}`, { signal });
+  },
+  saveStrengthDayPlan(athleteId: number, project: Project, date: string, plan: Pick<StrengthDayPlan, 'actions' | 'version'>) {
+    return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-plan`, {
+      method: 'PUT',
+      body: JSON.stringify({ project, date, ...plan }),
+    });
+  },
+  saveStrengthDayActual(athleteId: number, project: Project, date: string, version: number, sets: StrengthActualSet[]) {
+    return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-actual`, {
+      method: 'PUT',
+      body: JSON.stringify({ project, date, version, sets }),
+    });
   },
   customTrainingDetails(athleteId: number, project: Project, teamId: number, from: string, to: string, signal?: AbortSignal) {
     const params = new URLSearchParams({ project, teamId: String(teamId), from, to });

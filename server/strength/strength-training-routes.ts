@@ -3,6 +3,7 @@ import { runAiJob } from '../core/ai-usage.ts';
 import { strengthReadScope } from './strength-read-scope.ts';
 import { normalizeProject } from '../../shared/projects.ts';
 import { SPORT_RULES_VERSION } from '../../shared/sport-rules.ts';
+import { STRENGTH_DAY_ACTUAL_SOURCE } from '../../shared/strength-day-plan.ts';
 import { templateHeaderKey, IMPORT_TEMPLATE_VERSION } from '../../shared/import-template-fields.ts';
 import ExcelJS from 'exceljs';
 import { randomUUID } from 'node:crypto';
@@ -502,7 +503,8 @@ export function registerStrengthTrainingRoutes(app: Express) {
         `
       SELECT ts.athlete_id AS athleteId, ts.id AS sessionId, ts.session_date AS trainingDate, ts.session_order AS sessionOrder,
         ts.content AS sessionLabel, ts.rpe AS sessionRpe, ts.smvl AS volume, ts.source,
-        ts.duration_min AS sessionDurationMin, ts.distance_km AS sessionDistanceKm,
+        ts.duration_min AS sessionDurationMin, ts.duration_reported AS durationReported,
+        ts.distance_km AS sessionDistanceKm,
         ts.training_type AS trainingType, ts.structure_type AS structureType,
         ts.intensity_zone AS sessionIntensityZone, ts.srpe,
         srs.id, srs.exercise_name AS exerciseName, srs.set_index AS setIndex,
@@ -519,11 +521,12 @@ export function registerStrengthTrainingRoutes(app: Express) {
       JOIN strength_result_sets srs ON srs.training_session_id = ts.id
       LEFT JOIN data_import_batches dib ON dib.id = srs.data_import_batch_id
       WHERE ts.athlete_id IN (${scope.ids.map(() => '?').join(',')})
+      AND (ts.source <> ? OR ts.project_code = (SELECT project FROM athletes WHERE id = ts.athlete_id))
       ${scope.from ? 'AND ts.session_date BETWEEN ? AND ?' : ''}
       ORDER BY ts.session_date DESC, ts.session_order DESC, srs.exercise_name, srs.set_index
     `
       )
-      .all(...scope.ids, ...(scope.from ? [scope.from, scope.to!] : [])) as Array<Record<string, unknown> & { sessionId: number }>;
+      .all(...scope.ids, STRENGTH_DAY_ACTUAL_SOURCE, ...(scope.from ? [scope.from, scope.to!] : [])) as Array<Record<string, unknown> & { sessionId: number }>;
     const grouped = new Map<
       number,
       {
@@ -535,6 +538,7 @@ export function registerStrengthTrainingRoutes(app: Express) {
         rpe: number | null;
         volume: number;
         durationMin: number;
+        durationReported?: boolean;
         distanceKm: number;
         trainingType: string;
         structureType: string;
@@ -559,6 +563,7 @@ export function registerStrengthTrainingRoutes(app: Express) {
           rpe: row.sessionRpe === null ? null : Number(row.sessionRpe),
           volume: Number(row.volume || 0),
           durationMin: Number(row.sessionDurationMin || 0),
+          ...(row.source === STRENGTH_DAY_ACTUAL_SOURCE ? { durationReported: Boolean(row.durationReported) } : {}),
           distanceKm: Number(row.sessionDistanceKm || 0),
           trainingType: cleanString(row.trainingType),
           structureType: cleanString(row.structureType),
@@ -774,11 +779,11 @@ export function registerStrengthTrainingRoutes(app: Express) {
                     .prepare(
                       `
             SELECT id FROM training_sessions
-            WHERE athlete_id = ? AND session_date = ? AND training_type = '力量训练' AND content = ?
+            WHERE athlete_id = ? AND session_date = ? AND training_type = '力量训练' AND content = ? AND source <> ?
             ORDER BY session_order DESC LIMIT 1
           `
                     )
-                    .get(row.athleteId, row.trainingDate, row.sessionLabel) as
+                    .get(row.athleteId, row.trainingDate, row.sessionLabel, STRENGTH_DAY_ACTUAL_SOURCE) as
                     { id: number } | undefined);
             if (existing) sessionId = existing.id;
             else {

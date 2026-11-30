@@ -27,7 +27,7 @@
 .strength-import-dialog > header span {
   color: var(--strength-teal);
   font:
-    800 9px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   letter-spacing: 0.18em;
 }
@@ -82,13 +82,13 @@
 
 .strength-filter-intro strong {
   color: var(--strength-ink);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-filter-intro small {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 
@@ -113,8 +113,8 @@
   gap: 5px;
   margin: 0 0 6px 2px;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .strength-command-controls select,
@@ -128,8 +128,8 @@
   outline: 0;
   color: var(--strength-ink);
   background: #fff;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .exercise-cell select {
@@ -140,7 +140,7 @@
   border-radius: 6px;
   color: var(--strength-ink);
   background: #fff;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .exercise-meta-row {
@@ -154,7 +154,7 @@
   display: block;
   margin-bottom: 2px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .exercise-meta-row input {
@@ -163,7 +163,7 @@
   padding: 0 6px;
   border: 1px solid #cbdadc;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-command-controls select:focus,
@@ -193,8 +193,8 @@
   gap: 2px;
   color: #71858b;
   background: #f8fbfb;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
   cursor: pointer;
 }
 
@@ -216,8 +216,8 @@
   gap: 6px;
   color: var(--strength-ink);
   background: #fff;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
   cursor: pointer;
 }
 
@@ -307,8 +307,8 @@
   gap: 7px;
   color: #365660;
   background: transparent;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
   cursor: pointer;
 }
 
@@ -344,8 +344,8 @@
   color: #fff;
   background: linear-gradient(145deg, #0d9488, #075d68);
   box-shadow: 0 7px 16px rgb(13 148 136 / 20%);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
 }
 
 .strength-training-athlete {
@@ -357,21 +357,21 @@
 .strength-training-athlete > span {
   display: block;
   color: #83949a;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-training-athlete strong {
   display: block;
   margin-top: 4px;
-  font-size: 14px;
-  line-height: 1.2;
+  font-size: var(--text-body);
+  line-height: var(--leading-tight);
 }
 
 .strength-training-athlete small {
   display: block;
   margin-top: 5px;
   color: var(--strength-muted);
-  font-size: 11px;
+  font-size: var(--text-caption);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -402,7 +402,7 @@
 
 .strength-training-context dt {
   color: #83949a;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-training-context dd {
@@ -410,9 +410,9 @@
   overflow: hidden;
   color: var(--strength-ink);
   font:
-    780 10px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
-  line-height: 1.35;
+  line-height: var(--leading-heading);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -438,8 +438,8 @@
   gap: 6px;
   color: #667b82;
   background: transparent;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
   cursor: pointer;
 }
 
@@ -456,7 +456,7 @@
   color: inherit;
   background: rgb(255 255 255 / 15%);
   font:
-    800 8px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
 }
 
@@ -486,14 +486,14 @@
 .strength-status-rail span {
   grid-column: 1 / span 2;
   color: #72868c;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .strength-status-rail strong {
   color: var(--strength-ink);
   font:
-    850 24px Bahnschrift,
+    var(--weight-bold) var(--text-section) Bahnschrift,
     sans-serif;
   letter-spacing: -0.03em;
 }
@@ -503,7 +503,7 @@
   padding-bottom: 4px;
   color: #91a1a6;
   font:
-    750 7px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   letter-spacing: 0.08em;
 }
@@ -531,14 +531,14 @@
 .strength-comparison-panel h2,
 .strength-results-panel h2 {
   margin-top: 4px;
-  font-size: 18px;
+  font-size: var(--text-heading);
 }
 
 .strength-comparison-panel header p,
 .strength-results-panel header p {
   margin-top: 4px;
   color: var(--strength-muted);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-mini-week {
@@ -554,7 +554,7 @@
   color: #647a82;
   background: #f9fbfb;
   font:
-    750 9px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   cursor: pointer;
 }
@@ -583,20 +583,20 @@
   min-height: 36px;
   color: var(--muted);
   background: #f7fafa;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .comparison-row {
   min-height: 54px;
   border-top: 1px solid #edf1f2;
   color: #425e67;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .comparison-row > strong {
   color: var(--strength-ink);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .comparison-row .muted {
@@ -627,7 +627,7 @@
 .completion-cell em {
   color: #577078;
   font:
-    750 8px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   font-style: normal;
 }
@@ -647,8 +647,8 @@
   gap: 4px;
   color: #5e757d;
   background: #fff;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
   cursor: pointer;
 }
 
@@ -672,7 +672,7 @@
   top: 10px;
   right: 9px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-add-exercise {
@@ -687,8 +687,8 @@
   gap: 5px;
   color: var(--strength-teal);
   background: #f2faf8;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
   cursor: pointer;
 }
 
@@ -721,20 +721,20 @@
 .strength-load-visual header > div:first-child > span {
   color: var(--strength-teal);
   font:
-    800 8px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   letter-spacing: 0.15em;
 }
 
 .strength-load-visual h3 {
   margin-top: 3px;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 .strength-load-visual p {
   margin-top: 3px;
   color: var(--strength-muted);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-load-legend {
@@ -742,7 +742,7 @@
   align-items: center;
   gap: 13px;
   color: #60777f;
-  font-size: 11px;
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 
@@ -805,20 +805,20 @@
 
 .strength-record-browser > div:first-child strong {
   color: var(--strength-ink);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-record-browser > div:first-child span {
   color: var(--strength-muted);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-record-browser label {
   display: grid;
   gap: 4px;
   color: #60777f;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .strength-record-browser label > span {
@@ -836,7 +836,7 @@
   color: var(--strength-ink);
   background: #fff;
   font:
-    750 9px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
 }
 
@@ -850,8 +850,8 @@
   gap: 5px;
   color: var(--strength-teal);
   background: #fff;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
   cursor: pointer;
 }
 
@@ -901,12 +901,12 @@
 .strength-session-card time {
   color: var(--strength-teal);
   font:
-    800 10px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
 }
 
 .strength-session-card header strong {
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-session-card header span {
@@ -914,7 +914,7 @@
   border-radius: 99px;
   color: #5f767e;
   background: #e5eeee;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-session-card header small {
@@ -923,7 +923,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #85979c;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-result-table {
@@ -944,15 +944,15 @@
   min-height: 30px;
   color: var(--muted);
   background: #fbfcfc;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .result-row {
   min-height: 42px;
   border-top: 1px solid #edf1f2;
   color: #536c74;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .result-row > strong {
@@ -983,11 +983,11 @@
 
 .strength-empty strong {
   color: #365660;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .strength-empty span {
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-empty.compact {
@@ -1012,7 +1012,7 @@
   gap: 6px;
   color: #1a746d;
   background: #edf8f6;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-inline-message.error {
@@ -1043,13 +1043,13 @@
 
 .strength-import-dialog h2 {
   margin-top: 3px;
-  font-size: 18px;
+  font-size: var(--text-heading);
 }
 
 .strength-import-dialog header p {
   margin-top: 3px;
   color: var(--strength-muted);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-import-start {
@@ -1081,12 +1081,12 @@
 
 .strength-dropzone strong {
   color: var(--strength-ink);
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .strength-dropzone span {
   color: var(--strength-muted);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-import-guidance {
@@ -1097,7 +1097,7 @@
   border-radius: 8px;
   color: #5f767e;
   background: #eaf2f2;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-import-guidance strong {
@@ -1138,12 +1138,12 @@
 
 .strength-import-summary span {
   color: #a9c4cb;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-import-summary strong {
   font:
-    800 16px Bahnschrift,
+    var(--weight-bold) var(--text-subheading) Bahnschrift,
     sans-serif;
 }
 
@@ -1154,7 +1154,7 @@
 .strength-import-summary small {
   justify-self: end;
   color: #c7d9dc;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-import-table-wrap {
@@ -1175,7 +1175,7 @@
   padding: 0 6px;
   color: var(--muted);
   background: #f3f7f7;
-  font-size: 11px;
+  font-size: var(--text-caption);
   text-align: left;
 }
 
@@ -1199,7 +1199,7 @@
 .strength-import-table select {
   height: 32px;
   padding: 0 7px;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-import-table tr.invalid {
@@ -1222,7 +1222,7 @@
 .import-row-state small {
   display: block;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-conflict-policy {
@@ -1234,13 +1234,13 @@
   align-items: center;
   gap: 18px;
   color: #526a72;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .strength-conflict-policy legend {
   padding: 0 5px;
   color: var(--strength-ink);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .strength-conflict-policy label {
@@ -1310,7 +1310,7 @@
   .strength-command-actions .strength-button {
     width: 100%;
     padding: 0 7px;
-    font-size: 11px;
+    font-size: var(--text-caption);
   }
 
   .strength-command-actions .strength-more {

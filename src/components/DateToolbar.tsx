@@ -1,5 +1,5 @@
 import { CalendarRange, Check, ChevronDown } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Project, ProjectTeam } from '../types';
 import { addDays, toIsoDate } from '../utils';
 import { projectEnglish, projectKey, projectLabel } from '../../shared/projects';
@@ -19,6 +19,8 @@ type Props = {
   presetMode?: 'default' | 'period';
   layout?: 'default' | 'scope-first';
   projectControl?: 'select' | 'segments';
+  scopeFilters?: ReactNode;
+  showDates?: boolean;
 };
 
 export function DateToolbar({
@@ -32,6 +34,8 @@ export function DateToolbar({
   presetMode = 'default',
   layout = 'default',
   projectControl = 'select',
+  scopeFilters,
+  showDates = true,
 }: Props) {
   const [teamOpen, setTeamOpen] = useState(false);
   const [teamSearch, setTeamSearch] = useState('');
@@ -135,7 +139,7 @@ export function DateToolbar({
   );
   return (
     <div className={scopeFirst ? 'date-toolbar date-toolbar-scope-first' : 'date-toolbar'}>
-      {!scopeFirst && <>{quickPeriods}{dateInputs}</>}
+      {showDates && !scopeFirst && <>{quickPeriods}{dateInputs}</>}
       {projectControl === 'segments' ? (
         <div className="toolbar-project-segments" aria-label="选择运动种类">
           {projects.map((item) => (
@@ -218,7 +222,8 @@ export function DateToolbar({
         </div>
         {teamError && <span role="alert">{teamError}</span>}
       </div>}
-      {scopeFirst && <>{dateInputs}{quickPeriods}</>}
+      {scopeFilters}
+      {showDates && scopeFirst && <>{dateInputs}{quickPeriods}</>}
     </div>
   );
 }

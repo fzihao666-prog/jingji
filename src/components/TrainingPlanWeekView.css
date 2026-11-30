@@ -14,7 +14,7 @@
 
 .training-plan-week-toolbar h3 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--text-subheading);
   color: var(--ink);
 }
 
@@ -38,7 +38,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .training-plan-week-summary {
@@ -56,13 +56,13 @@
 
 .training-plan-week-summary dt {
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .training-plan-week-summary dd {
   color: var(--ink);
-  font-size: 18px;
-  font-weight: 700;
+  font-size: var(--text-heading);
+  font-weight: var(--weight-bold);
   margin: 6px 0 0;
 }
 
@@ -109,14 +109,14 @@
 }
 
 .training-plan-week-today {
-  font-size: 11px;
+  font-size: var(--text-caption);
   border-bottom: 2px solid var(--river);
   color: var(--river);
 }
 
 .training-plan-week-day time {
   margin-top: 5px;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .training-plan-week-day-counts {
@@ -128,7 +128,7 @@
 }
 
 .training-plan-week-category {
-  font-size: 12px;
+  font-size: var(--text-caption);
   line-height: 20px;
   padding: 0 6px;
   border-radius: 4px;
@@ -149,12 +149,12 @@
 }
 
 .training-plan-week-empty {
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .training-plan-week-adjusted {
   margin-top: auto;
-  font-size: 11px;
+  font-size: var(--text-caption);
   color: var(--ink);
 }
 
@@ -184,11 +184,11 @@
   display: grid;
   gap: 3px;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 .training-plan-week-lessons small {
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 @media (width <= 1000px) {
   .training-plan-week-grid {

@@ -1,0 +1,553 @@
+.strength-dashboard-page .date-toolbar {
+  flex-wrap: wrap;
+}
+
+.strength-overview-fixed {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding-block: 8px;
+  background: var(--surface, white);
+  border-radius: 14px;
+}
+
+.strength-overview-filters {
+  padding-inline: 12px;
+}
+
+.strength-overview-fixed :is(.app-page-header-filters, .date-toolbar) {
+  width: 100%;
+}
+
+.strength-overview-fixed .date-toolbar {
+  display: flex;
+}
+
+.strength-calendar-controls,
+.strength-calendar-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.strength-period-summary dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin-block: 8px 16px;
+}
+
+.strength-period-summary dd {
+  margin: 4px 0 0;
+  font-weight: var(--weight-bold);
+}
+
+.strength-period-summary .table-scroll {
+  max-height: 18rem;
+  overflow: auto;
+}
+
+.strength-overview-divider {
+  width: 100%;
+  margin-block: 12px;
+  border: 0;
+  border-top: 2px solid var(--line);
+}
+
+.strength-calendar-controls {
+  margin-inline-start: auto;
+}
+
+.strength-calendar-controls input {
+  width: auto;
+  min-height: 36px;
+  padding-inline: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface, white);
+  color: var(--ink);
+}
+
+.strength-calendar {
+  padding: 6px 12px 0;
+  color: var(--ink);
+}
+
+.strength-calendar-scroll {
+  max-height: min(32dvh, 260px);
+  overflow: auto;
+}
+
+.strength-calendar-week,
+.strength-calendar-months {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.strength-calendar-months {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.strength-calendar :is(.strength-calendar-week, .strength-calendar-months) button {
+  display: grid;
+  place-content: center;
+  min-height: 38px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface, white);
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-small);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.strength-calendar :is(.strength-calendar-week, .strength-calendar-months) button[aria-pressed='true'] {
+  border-color: #007d76;
+  background: #e1f4f1;
+  color: #005e58;
+}
+
+.strength-calendar-month-grid {
+  margin-top: 6px;
+  text-align: center;
+  font-size: var(--text-caption);
+}
+
+.strength-calendar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 4px 12px;
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-caption);
+}
+
+.strength-calendar-legend li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.strength-calendar-legend span,
+.strength-calendar-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.strength-calendar-status-dot {
+  margin-inline: auto;
+}
+
+.strength-calendar-legend .planned,
+.strength-calendar-status-dot.planned { background: #1971c6; }
+.strength-calendar-legend .complete,
+.strength-calendar-status-dot.complete { background: #138349; }
+.strength-calendar-legend .incomplete,
+.strength-calendar-status-dot.incomplete { background: #b85b0c; }
+.strength-calendar-legend .empty,
+.strength-calendar-status-dot.empty { background: #697981; }
+
+.strength-day-status > .app-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.strength-day-status > .app-section-header h2 {
+  color: #172c3d;
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-semibold);
+}
+
+.strength-day-status .app-section-header-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.strength-day-status .app-section-header-meta small {
+  color: #62798a;
+  font-size: var(--text-caption);
+}
+
+.strength-training-period {
+  white-space: nowrap;
+}
+
+.strength-day-status .app-section-header-meta button {
+  min-height: 42px;
+  height: 42px;
+  border-radius: 10px;
+}
+
+.strength-day-status-line,
+.strength-day-status-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.strength-day-status-line {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.strength-day-status-line p {
+  margin: 0;
+  color: #526d7d;
+}
+
+.strength-day-status-field select {
+  width: 110px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface, white);
+  color: var(--ink);
+}
+
+.strength-day-plan-scroll {
+  margin-top: 12px;
+  height: min(45dvh, 26rem);
+  overflow: auto;
+}
+
+.strength-plan-section {
+  min-width: 0;
+  padding: 12px;
+  background: var(--surface, white);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.strength-day-plan-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.strength-day-plan-table th[rowspan] { vertical-align: middle; }
+
+.strength-plan-action-tag {
+  background: var(--plan-tone, #eef5f7);
+  color: var(--plan-ink, #264954);
+}
+
+.strength-plan-action-tag {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 99px;
+}
+
+.strength-day-plan-table tbody tr[data-tone] > :is(td, th:not(.strength-plan-date)) {
+  background: color-mix(in srgb, var(--plan-tone) 45%, var(--surface, white));
+}
+
+.strength-day-plan-table tbody .strength-plan-date,
+.strength-day-plan-table .strength-plan-date button {
+  background: transparent;
+}
+
+.strength-day-plan-table th small { display: block; margin-top: 2px; }
+.strength-day-plan-table [data-tone='0'] { --plan-tone: #e7f1fd; --plan-ink: #214e7d; }
+.strength-day-plan-table [data-tone='1'] { --plan-tone: #e4f3e9; --plan-ink: #205a3d; }
+.strength-day-plan-table [data-tone='2'] { --plan-tone: #f0eafb; --plan-ink: #583b7c; }
+.strength-day-plan-table [data-tone='3'] { --plan-tone: #fff0e0; --plan-ink: #784719; }
+.strength-day-plan-table [data-tone='4'] { --plan-tone: #f7f2d8; --plan-ink: #66531a; }
+.strength-day-plan-table [data-tone='5'] { --plan-tone: #f9e8ee; --plan-ink: #7c3553; }
+.strength-day-plan-table .strength-rate-complete { color: #17633f; }
+.strength-day-plan-table .strength-rate-partial { color: #865019; }
+
+
+.strength-day-plan-scroll:focus-visible {
+  outline: 2px solid #007d76;
+  outline-offset: 2px;
+}
+
+.strength-day-plan-table {
+  min-width: 660px;
+  font-variant-numeric: tabular-nums;
+}
+
+.strength-day-plan-table caption {
+  padding-block: 6px 10px;
+  text-align: start;
+  font-weight: var(--weight-bold);
+}
+
+.strength-day-plan-table :is(th, td) {
+  padding: 8px 10px;
+  color: var(--ink);
+  font-size: var(--text-small);
+  text-align: center;
+}
+
+.strength-day-plan-table thead th {
+  background: #edf5f7;
+}
+
+.strength-day-plan-table tbody th {
+  background: transparent;
+}
+
+.strength-day-plan-table tbody + tbody {
+  border-top: 1px solid var(--line);
+}
+
+.strength-day-plan-table tfoot {
+  border-top: 1px solid var(--line);
+  font-weight: var(--weight-bold);
+}
+
+.strength-plan-dialog {
+  width: min(760px, calc(100% - 24px));
+  max-height: 90dvh;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper, white);
+  color: var(--ink);
+}
+
+.strength-plan-dialog::backdrop {
+  background: rgb(18 46 58 / 42%);
+}
+
+.strength-plan-dialog form {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: 89dvh;
+}
+
+.strength-plan-dialog :is(header, footer, .strength-plan-dialog-body) {
+  padding: 14px 18px;
+}
+
+.strength-plan-dialog header {
+  border-bottom: 1px solid var(--line);
+}
+
+.strength-plan-dialog footer {
+  border-top: 1px solid var(--line);
+}
+
+.strength-plan-dialog-body {
+  overflow-y: auto;
+}
+
+.strength-plan-dialog fieldset {
+  min-inline-size: 0;
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.strength-plan-dialog legend {
+  padding-inline: 4px;
+  font-weight: var(--weight-bold);
+}
+
+.strength-plan-action-heading,
+.strength-plan-group,
+.strength-plan-dialog-actions {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+}
+
+.strength-plan-action-heading label {
+  flex: 1;
+}
+
+.strength-plan-group {
+  flex-wrap: wrap;
+  margin-block: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.strength-plan-group label {
+  flex: 1 1 100px;
+}
+
+.strength-plan-group div strong,
+.strength-plan-dialog input {
+  display: block;
+}
+
+.strength-actual-group > div:first-child {
+  flex: 1 1 140px;
+}
+
+.strength-actual-group > div:first-child span {
+  font-size: var(--text-small);
+}
+
+.strength-plan-dialog input {
+  width: 100%;
+  min-height: 36px;
+  padding-inline: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface, white);
+  color: var(--ink);
+}
+
+.strength-plan-dialog-actions {
+  justify-content: end;
+}
+
+@media (width <= 650px) {
+  .strength-calendar-controls { margin-inline-start: 0; }
+  .strength-calendar :is(.strength-calendar-week, .strength-calendar-months) button {
+    padding-inline: 0;
+    font-size: var(--text-caption);
+  }
+  .strength-calendar-strip > button { padding-inline: 4px; }
+}
+
+@media (width <= 820px) {
+  html:has(.strength-overview-fixed),
+  body:has(.strength-overview-fixed),
+  #root:has(.strength-overview-fixed) {
+    overflow-x: clip;
+  }
+}
+
+.strength-overview-athlete-filter {
+  position: relative;
+  min-width: 0;
+}
+
+.strength-overview-athlete-filter summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.strength-overview-athlete-filter summary::-webkit-details-marker {
+  display: none;
+}
+
+.strength-overview-athlete-options {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-start: 0;
+  width: min(380px, 90vw);
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 20px rgb(18 61 74 / 14%);
+}
+
+.strength-athlete-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding-inline: 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: #516976;
+}
+
+.strength-athlete-search:focus-within { border-color: #007d76; }
+
+.strength-athlete-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+}
+
+.strength-athlete-search input::-webkit-search-cancel-button { display: none; }
+
+.strength-athlete-search button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.strength-athlete-results {
+  max-height: 264px;
+  overflow: auto;
+  margin-top: 6px;
+}
+
+.strength-athlete-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+}
+
+.strength-athlete-option small {
+  min-width: 0;
+  overflow: hidden;
+  color: #516976;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strength-athlete-option svg { margin-inline-start: auto; flex-shrink: 0; }
+
+.strength-athlete-option:hover,
+.strength-athlete-search button:hover {
+  background: #edf7f6;
+}
+
+.strength-athlete-option[aria-pressed='true'] {
+  background: #e1f4f1;
+  color: #00635d;
+}
+
+@media (width <= 820px) {
+  .strength-overview-athlete-filter { position: static; }
+  .strength-overview-athlete-options {
+    inset-inline: 8px;
+    width: auto;
+  }
+}
+
+.strength-overview-fixed .strength-overview-athlete-filter summary {
+  min-height: 44px;
+}
+
+@media (width > 1100px) {
+  .strength-dashboard-page .physical-core-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
