@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
-import { addDays, startOfWeek, toIsoDate } from '../utils';
 import type { StrengthDayStatus } from '../../shared/strength-day-status';
+import { addDays, startOfWeek, toIsoDate } from '../utils';
 
 const periods = [['day', '日'], ['week', '周'], ['month', '月']] as const;
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
