@@ -43,7 +43,7 @@ export function useStrengthOverviewCalendar() {
     const hint = statuses
       ? planned ? `在训 · ${planHint}` : status === '在训' ? '在训 · 待添加计划'
         : status ? `${status} · 无需填写训练计划` : '未记录 · 无训练计划'
-      : '无训练';
+      : null;
     return (
       <button
         type="button"
@@ -59,7 +59,7 @@ export function useStrengthOverviewCalendar() {
       >
         {weekday && <span>{weekday}</span>}
         <strong>{label}</strong>
-        <span className={`strength-calendar-status-dot ${marker}`} aria-hidden="true" />
+        {hint && <span className={`strength-calendar-status-dot ${marker}`} aria-hidden="true" />}
       </button>
     );
   }

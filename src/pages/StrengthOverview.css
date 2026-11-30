@@ -134,18 +134,15 @@
   gap: 4px;
 }
 
-.strength-calendar-legend span {
+.strength-calendar-legend span,
+.strength-calendar-status-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
 }
 
 .strength-calendar-status-dot {
-  display: block;
-  width: 6px;
-  height: 6px;
-  margin: 2px auto 0;
-  flex: 0 0 6px;
+  margin-inline: auto;
 }
 
 .strength-calendar-legend .planned,
