@@ -38,7 +38,11 @@ export function useStrengthOverviewCalendar() {
     const entry = statuses?.get(day);
     const status = entry?.status;
     const planned = entry?.status === '在训' && entry.hasPlan;
-    const marker = planned ? day >= today ? 'planned' : entry?.actualComplete ? 'complete' : 'incomplete' : 'empty';
+    let marker = 'empty';
+    if (planned) {
+      if (day <= today && entry.actualComplete) marker = 'complete';
+      else marker = day < today ? 'incomplete' : 'planned';
+    }
     const planHint = marker === 'complete' ? '已完成' : marker === 'incomplete' ? '未完成' : '有计划';
     const hint = statuses
       ? planned ? `在训 · ${planHint}` : status === '在训' ? '在训 · 待添加计划'
