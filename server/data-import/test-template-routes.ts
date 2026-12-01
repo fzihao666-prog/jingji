@@ -1,3 +1,4 @@
+import { testTemplateIdentityHeaders } from '../../shared/test-template.ts';
 import { basicTestInTeam } from './basic-test-scope.ts';
 import { formatAthleteNumber } from '../../shared/athlete-number.ts';
 import { testTemplateHeaders, testTemplateInputColumns } from '../../shared/test-template.ts';
@@ -18,7 +19,7 @@ import { dataImportScope } from './data-import-access.ts';
 import { ImportRequestError } from './data-import-revision.ts';
 import {
   createTestTemplateGroup, createTestTemplateMetric, testTemplateCatalog, testTemplateCodes, testTemplateGroups, testTemplateTeamId, TestTemplateInputError,
-  TEST_TEMPLATE_SHEET, TEST_TEMPLATE_META, TEST_TEMPLATE_FORMAT, TEST_TEMPLATE_IDENTITY_HEADERS,
+  TEST_TEMPLATE_SHEET, TEST_TEMPLATE_META, TEST_TEMPLATE_FORMAT,
   type TestTemplateColumn,
 } from './test-template-store.ts';
 
@@ -139,7 +140,7 @@ function errorResponse(res: Response, error: unknown) {
   return res.status(500).json({ message: '测试模板操作失败，请稍后重试。' });
 }
 
-export function registerTestTemplateRoutes(app: Express, legacyTestFixtures: boolean) {
+export function registerTestTemplateRoutes(app: Express) {
   const access = [requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD')];
   const path = '/api/data-import/test-template';
 
@@ -383,9 +384,8 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures: boo
     } catch (error) { errorResponse(res, error); }
   });
 
-  // 正式运行停发旧模板，兼容测试仍可生成旧版样张来验证回传解析。
+  // 预览和下载共用列定义，下载时保存列、侧别与协议快照。
   app.all(`${path}/download`, ...access, (req, res) => {
-    if (!legacyTestFixtures) return res.status(410).json({ message: '请使用基础数据模板填写测试成绩。' });
     if (req.method === 'GET' || req.method === 'POST') return testDownload(req, res);
     return res.sendStatus(405);
   });
@@ -397,16 +397,17 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures: boo
         : z.object({ codes: codesSchema, saveTeam: z.boolean() }).strict().parse(req.body);
       if (!codes.length) throw new ImportRequestError('请先保存本队 Excel 列。', 400);
       const metrics = throwOnInvalidCodes(s.project, codes);
-      const headers = testTemplateHeaders(metrics).slice(TEST_TEMPLATE_IDENTITY_HEADERS.length);
-      const columns: TestTemplateColumn[] = testTemplateInputColumns(metrics).map(({ metric, fmsInput }, index) => ({
-        ...metric, fmsInput, header: headers[index],
+      const identityHeaders = testTemplateIdentityHeaders(metrics);
+      const headers = testTemplateHeaders(metrics).slice(identityHeaders.length);
+      const columns: TestTemplateColumn[] = testTemplateInputColumns(metrics).map(({ metric, fmsInput, side }, index) => ({
+        ...metric, fmsInput, side, header: headers[index],
       }));
       const id = randomUUID();
       const book = new ExcelJS.Workbook();
       const sheet = book.addWorksheet(TEST_TEMPLATE_SHEET, { views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }] });
       sheet.columns = [
-        ...TEST_TEMPLATE_IDENTITY_HEADERS.map((header, index) => ({ header, width: 20, style: { numFmt: index === 3 ? 'yyyy-mm-dd' : '@' } })),
-        ...columns.map(column => ({ header: column.header, width: 24, style: { numFmt: column.valueKind === 'time' || column.fmsInput?.startsWith('clearing') ? '@' : '0.###' } })),
+        ...identityHeaders.map((header, index) => ({ header, width: 20, style: { numFmt: index === 3 ? 'yyyy-mm-dd' : '@' } })),
+        ...columns.map(column => ({ header: column.header, width: 24, style: { numFmt: column.valueKind === 'time' || column.fmsInput?.startsWith('clearing') ? '@' : column.displayPrecision == null ? '0.###' : column.displayPrecision === 0 ? '0' : `0.${'0'.repeat(column.displayPrecision)}` } })),
       ];
       const heading = sheet.getRow(1);
       heading.height = 34;
@@ -414,12 +415,13 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures: boo
       heading.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF183655' } };
       heading.alignment = { vertical: 'middle', wrapText: true };
       heading.getCell(1).note = '系统预填，可留空。按所选队伍和姓名自动关联。';
+      if (identityHeaders.includes('试次序号')) heading.getCell(5).note = '首试可留空。多次测试请复制运动员和日期到新行，并填写不同试次序号。';
       columns.forEach((column, index) => {
         const instructions = column.fmsInput?.startsWith('clearing') ? '填写阴性或阳性。阳性时该动作计0分。'
           : column.testType === 'FMS测试' ? '评分填 0、1、2 或 3，未测留空。'
           : column.valueKind === 'time' ? '填写秒数或分:秒（例如 6:42.5）。' : '填写实际成绩，未测留空。';
         const notes = [column.protocol, instructions];
-        heading.getCell(TEST_TEMPLATE_IDENTITY_HEADERS.length + index + 1).note = notes.filter(Boolean).join('\n');
+        heading.getCell(identityHeaders.length + index + 1).note = notes.filter(Boolean).join('\n');
       });
       const athletes = roster(s);
       for (const athlete of athletes) sheet.addRow([formatAthleteNumber(athlete.id), athlete.name, s.team]);
@@ -427,7 +429,7 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures: boo
         if (!column.fmsInput) return;
         const choices = column.fmsInput.startsWith('clearing') ? '阴性,阳性' : '0,1,2,3';
         for (let row = 2; row <= Math.max(501, athletes.length + 1); row += 1)
-          sheet.getRow(row).getCell(TEST_TEMPLATE_IDENTITY_HEADERS.length + index + 1).dataValidation =
+          sheet.getRow(row).getCell(identityHeaders.length + index + 1).dataValidation =
             { type: 'list', allowBlank: true, formulae: [`"${choices}"`], showErrorMessage: true };
       });
       const meta = book.addWorksheet(TEST_TEMPLATE_META, { state: 'veryHidden' });

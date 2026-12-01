@@ -87,6 +87,7 @@ export function ProjectCatalogEditor({
       onSaved={onSaved}
       submitLabel="保存项目"
       canSave={Boolean(name.trim() && (nameChanged || fieldsEdited))}
+      dirty={nameChanged || fieldsEdited}
       save={() =>
         api.saveProjectCatalog({
           kind: project.kind,

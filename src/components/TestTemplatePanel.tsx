@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Save } from 'lucide-react';
-import { TEST_TEMPLATE_IDENTITY_HEADERS, testTemplateHeaders, testTemplateInputColumns, type TestTemplateMetric, type TestTemplateMetricInput, type TestTemplatePreview } from '../../shared/test-template';
+import { Download, Save } from 'lucide-react';
+import { testTemplateIdentityHeaders, testTemplateHeaders, testTemplateInputColumns, type TestTemplatePreview } from '../../shared/test-template';
 import { api } from '../api';
 import type { Project } from '../types';
 import type { TrainingRecordTemplate } from '../../shared/training-record-template';
@@ -8,15 +8,11 @@ import { TemplateProjectPicker } from './TemplateProjectPicker';
 import { TemplateProjectEditor } from './TemplateProjectEditor';
 import { TemplatePreviewColumns, TemplateWorkspace } from './TemplatePreviewDialog';
 
-const emptyMetric: TestTemplateMetricInput = {
-  label: '', unit: '', protocol: '', valueKind: 'number', direction: 'neutral',
-};
-
 export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
   project: Project;
   team: string;
   onClose: () => void;
-  teamPicker?: ReactNode;
+  teamPicker?: (canLeave: () => boolean) => ReactNode;
 }) {
   const [preview, setPreview] = useState<TestTemplatePreview | null>(null);
   const [codes, setCodes] = useState<string[]>([]);
@@ -27,8 +23,6 @@ export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
   const [groupDraft, setGroupDraft] = useState<{
     name: string; protocol: string; fields: TrainingRecordTemplate['fields'];
   } | null>(null);
-  const [editor, setEditor] = useState<{ mode: 'create' | 'rename' | 'version'; metric?: TestTemplateMetric } | null>(null);
-  const [draft, setDraft] = useState<TestTemplateMetricInput>(emptyMetric);
   const [pending, setPending] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -87,39 +81,6 @@ export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
     void run(() => updateColumns(next, 'Excel 列顺序已更新。'));
   }
 
-  function openEditor(mode: 'create' | 'rename' | 'version', metric?: TestTemplateMetric) {
-    setGroupDraft(null);
-    setEditor({ mode, metric });
-    const { label, unit, protocol, valueKind, direction } = metric ?? emptyMetric;
-    setDraft({ label, unit, protocol, valueKind, direction });
-  }
-
-  function saveMetric(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!editor) return;
-    void run(async () => {
-      const result = editor.mode === 'rename' && editor.metric
-        ? await api.renameTestTemplateMetric(project, team, editor.metric.code, draft.label)
-        : await api.createTestTemplateMetric(project, team, {
-            ...draft, ...(editor.mode === 'version' ? { previousCode: editor.metric?.code } : {}),
-          });
-      setPreview(current => current && {
-        ...current,
-        catalog: [...current.catalog.filter(metric => metric.code !== result.metric.code), result.metric]
-          .sort((a, b) => a.label.localeCompare(b.label, 'zh-CN')),
-      });
-      setEditor(null);
-      if (editor.mode === 'rename') {
-        setStatus('指标名称已更新。');
-        return;
-      }
-      const next = editor.mode === 'version' && editor.metric && codes.includes(editor.metric.code)
-        ? codes.map(code => code === editor.metric?.code ? result.metric.code : code)
-        : [...codes, result.metric.code];
-      await updateColumns(next, '指标已添加到 Excel 列。');
-    });
-  }
-
   function saveGroup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!groupDraft) return;
@@ -153,18 +114,25 @@ export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
 
   const columnsChanged = Boolean(preview && (codes.length !== preview.codes.length || codes.some((code, index) => code !== preview.codes[index])));
 
+  const groupDirty = Boolean(groupDraft && (groupDraft.name || groupDraft.protocol || groupDraft.fields.length));
+  const canLeave = () => !pending && (!columnsChanged && !groupDirty || window.confirm('还有未保存的模板配置，确定放弃吗？'));
+
   return (
-    <TemplateWorkspace title="测试项目与指标" team={team} athleteCount={preview?.athleteCount} busy={pending} onClose={onClose}
+    <TemplateWorkspace title="测试项目与指标" team={team} athleteCount={preview?.athleteCount} busy={pending} onClose={() => { if (canLeave()) onClose(); }}
       error={error} status={status || (!loaded ? '正在加载测试指标…' : '')}
       preview={preview && <TemplatePreviewColumns headers={testTemplateHeaders(selected)}
-        fixedColumns={TEST_TEMPLATE_IDENTITY_HEADERS.length} columnGroups={testTemplateInputColumns(selected).map(column => column.metricIndex)} busy={pending} onMove={move}
+        fixedColumns={testTemplateIdentityHeaders(selected).length} columnGroups={testTemplateInputColumns(selected).map(column => column.metricIndex)} busy={pending} onMove={move}
         onRemove={index => void run(() => updateColumns(codes.filter((_, position) => position !== index), 'Excel 列已移除。'))} />}
       actions={preview && <>
           {projectMode ? <button type="button" className="primary-button" disabled={pending || !codes.length} onClick={() => configure('project')}><Save size={16} aria-hidden />保存项目默认</button> : <>
             {columnsChanged && <button type="button" className="secondary-button" disabled={pending} onClick={() => configure('team')}>重试保存</button>}
+            <button type="button" className="primary-button" disabled={pending || columnsChanged || !codes.length}
+              onClick={() => void run(async () => { await api.downloadTestTemplate(project, team); setStatus('测试模板已下载。'); })}>
+              <Download size={16} aria-hidden="true" />下载测试模板
+            </button>
           </>}
       </>}>
-      {teamPicker && <fieldset disabled={pending}>{teamPicker}</fieldset>}
+      {teamPicker && <fieldset disabled={pending}>{teamPicker(canLeave)}</fieldset>}
       {loaded && !preview && <button type="button" className="secondary-button" onClick={() => {
         setLoaded(false);
         setError('');
@@ -178,7 +146,7 @@ export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
           { label: '单项指标', options: options.map(metric => ({
             value: metric.code, label: `${metric.label}${metric.unit ? `（${metric.unit}）` : ''}${metric.protocol ? ` · ${metric.protocol}` : ''}`,
           })) },
-        ]} value={candidate} onChange={setCandidate} disabled={pending || Boolean(groupDraft || editor)}
+        ]} value={candidate} onChange={setCandidate} disabled={pending || Boolean(groupDraft)}
           newLabel="新建测试项目" newButton={newGroupButton} onNew={() => {
             setGroupDraft({ name: '', protocol: '', fields: [] });
           }} onAdd={() => {
@@ -203,6 +171,7 @@ export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
               <div className="test-template-actions">
                 <button type="submit" className="primary-button" disabled={!groupDraft.fields.length}><Save size={16} aria-hidden />添加</button>
                 <button type="button" className="secondary-button" onClick={() => {
+                  if (groupDirty && !window.confirm('还有未保存的新建内容，确定放弃吗？')) return;
                   setGroupDraft(null);
                   requestAnimationFrame(() => newGroupButton.current?.focus());
                 }}>结束新建</button>
@@ -210,52 +179,14 @@ export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
             </div>
           </fieldset>
         </form>}
-        {editor && <form className="test-template-editor" onSubmit={saveMetric}>
-          <fieldset disabled={pending}>
-            <legend>{editor.mode === 'rename' ? '修改指标名称' : editor.mode === 'version' ? '新建指标版本' : '新建单项指标'}</legend>
-            <div className="test-template-actions">
-              <label className="data-import-template-team">指标名称<input autoFocus required maxLength={80} value={draft.label} onChange={event => setDraft({ ...draft, label: event.target.value })} /></label>
-              {editor.mode !== 'rename' && <>
-                <label className="data-import-template-team">成绩格式<select value={draft.valueKind} onChange={event => {
-                  const valueKind = event.target.value === 'time' ? 'time' : 'number';
-                  setDraft({ ...draft, valueKind, unit: valueKind === 'time' ? 's' : draft.unit });
-                }}><option value="number">数值</option><option value="time">计时</option></select></label>
-                <label className="data-import-template-team">单位<input maxLength={24} readOnly={draft.valueKind === 'time'} value={draft.unit} onChange={event => setDraft({ ...draft, unit: event.target.value })} /></label>
-                <label className="data-import-template-team">成绩方向<select value={draft.direction} onChange={event => {
-                  const direction = event.target.value;
-                  if (direction === 'higher_better' || direction === 'lower_better' || direction === 'neutral') setDraft({ ...draft, direction });
-                }}><option value="neutral">不评价</option><option value="higher_better">越大越好</option><option value="lower_better">越小越好</option></select></label>
-                <label className="data-import-template-team test-template-protocol">测试协议（选填）<input maxLength={160} value={draft.protocol} onChange={event => setDraft({ ...draft, protocol: event.target.value })} /></label>
-              </>}
-              <button type="submit" className="primary-button">{editor.mode === 'rename' ? '保存名称' : '添加'}</button>
-              <button type="button" className="secondary-button" onClick={() => setEditor(null)}>取消</button>
-            </div>
-          </fieldset>
-        </form>}
         {!codes.length && <p>添加本次要测的项目，系统会生成填写列。</p>}
         <details>
           <summary>模板设置</summary>
-          <button type="button" className="secondary-button" disabled={pending || Boolean(groupDraft || editor)} onClick={() => openEditor('create')}>新建单项指标</button>
-          <ol className="test-template-columns">
-            {selected.map((metric) => (
-              <li key={metric.code}>
-                <div><strong>{metric.label}{metric.unit && `（${metric.unit}）`}</strong>
-                  <div>协议 {metric.protocol || '未登记'}{metric.protocolVersion && ` · 版本 ${metric.protocolVersion}`}</div>
-                </div>
-                <div className="test-template-actions">
-                  {metric.editable &&
-                    <button type="button" className="secondary-button" disabled={pending} aria-label={`修改${metric.label}名称`} onClick={() => openEditor('rename', metric)}>改名</button>}
-                  <button type="button" className="secondary-button" disabled={pending} aria-label={`为${metric.label}建新版本`} onClick={() => openEditor('version', metric)}>建新版本</button>
-                </div>
-              </li>
-            ))}
-          </ol>
-
           <div className="test-template-actions">
             {preview.canManageProject && <button type="button" className="secondary-button" disabled={pending} onClick={() => {
+              if (!canLeave()) return;
               setProjectMode(!projectMode);
               setCodes(projectMode ? preview.codes : preview.projectCodes);
-              setEditor(null);
               setGroupDraft(null);
               setStatus('');
             }}>{projectMode ? '返回队伍模板' : '编辑项目默认'}</button>}

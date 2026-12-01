@@ -1,3 +1,9 @@
+import {
+  TEST_MEASUREMENT_MODES,
+  TEST_TRIAL_MODES,
+  testMeasurementModeLabels,
+  testTrialModeLabels,
+} from '../../shared/test-template';
 import { useState } from 'react';
 import { api } from '../api';
 import type { MetricDefinition } from '../../shared/data-management';
@@ -50,6 +56,8 @@ export const sideLabels: Record<string, string> = {
 type Actions = { close: () => void; onSaved: () => void };
 const emptyMetric: MetricDefinition = {
   code: '',
+  measurementMode: 'single',
+  trialMode: 'single',
   label: '',
   domain: 'fitness',
   unit: '',
@@ -78,13 +86,20 @@ export function MetricEditor({
   metric,
   project,
   domains,
+  version = false,
   ...actions
 }: Actions & {
   metric?: MetricDefinition;
   project: Project;
   domains: string[];
+  version?: boolean;
 }) {
-  const [draft, setDraft] = useState(() => metric ?? { ...emptyMetric, projects: [project] });
+  const [draft, setDraft] = useState(() =>
+    metric
+      ? { ...metric, active: version ? 1 : metric.active }
+      : { ...emptyMetric, projects: [project] }
+  );
+  const locked = Boolean(metric?.measurementLocked && !version);
   const [projectSpecific, setProjectSpecific] = useState(() =>
     Boolean(draft.projects.length && !draft.projects.includes('*'))
   );
@@ -105,23 +120,29 @@ export function MetricEditor({
       maximum,
     } = draft;
     return api.updateDataManagementMetric(
-      metric?.code ?? `custom_${crypto.randomUUID().replaceAll('-', '')}`,
+      (!version && metric?.code) || `custom_${crypto.randomUUID().replaceAll('-', '')}`,
       {
         label,
         unit,
         domain,
         active: Boolean(active),
-        projects: projectSpecific
-          ? projects.flatMap((value) => normalizeProject(value) ?? [])
-          : metric?.projects.includes('*')
-            ? metric.projects
-            : [],
-        direction,
-        protocol,
-        valueKind,
+        ...(!locked && {
+          projects: projectSpecific
+            ? projects.flatMap((value) => normalizeProject(value) ?? [])
+            : metric?.projects.includes('*')
+              ? metric.projects
+              : [],
+          direction,
+          protocol,
+          valueKind,
+          measurementMode: draft.measurementMode,
+          trialMode: draft.trialMode,
+        }),
         minimum,
         maximum,
-        create: !metric,
+        displayPrecision: draft.displayPrecision ?? null,
+        create: !metric || version,
+        ...(version && metric ? { previousCode: metric.code } : {}),
       }
     );
   }
@@ -139,12 +160,7 @@ export function MetricEditor({
             onChange={(e) => update('label', e.target.value)}
           />
         </label>
-        {metric && (
-          <label>
-            指标编码
-            <input readOnly value={metric.code} />
-          </label>
-        )}
+
         <label>
           指标分类
           <input
@@ -166,6 +182,7 @@ export function MetricEditor({
           标准单位
           <input
             maxLength={24}
+            disabled={locked}
             value={draft.unit}
             onChange={(e) => update('unit', e.target.value)}
           />
@@ -173,6 +190,7 @@ export function MetricEditor({
         <label>
           适用项目
           <select
+            disabled={locked}
             value={projectSpecific ? 'specific' : 'all'}
             onChange={(e) => {
               const specific = e.target.value === 'specific';
@@ -190,6 +208,7 @@ export function MetricEditor({
             指定项目（可多选）
             <select
               multiple
+              disabled={locked}
               required
               size={5}
               value={draft.projects.flatMap((value) => normalizeProject(value) ?? [])}
@@ -208,74 +227,173 @@ export function MetricEditor({
             </select>
           </label>
         )}
-        <label>
-          状态
-          <select value={draft.active} onChange={(e) => update('active', Number(e.target.value))}>
-            <option value={1}>启用</option>
-            <option value={0}>停用</option>
-          </select>
-        </label>
       </fieldset>
       <fieldset>
-        <legend>测试规则</legend>
+        <legend>测量方式</legend>
+        {locked && (
+          <p className="management-muted">
+            已有模板、成绩或评价引用。调整采集口径请从指标详情建立新版本。
+          </p>
+        )}
         <label>
-          测试协议
-          <input
-            maxLength={160}
-            value={draft.protocol}
-            onChange={(e) => update('protocol', e.target.value)}
-          />
-        </label>
-        <label>
-          成绩方向
+          采集方式
           <select
-            value={draft.direction}
-            onChange={(e) => {
-              const value = e.target.value;
-              if (value === 'higher_better' || value === 'lower_better' || value === 'neutral')
-                update('direction', value);
+            value={draft.measurementMode}
+            disabled={locked || metric?.testType === 'FMS测试'}
+            onChange={(event) => {
+              const mode = TEST_MEASUREMENT_MODES.find((value) => value === event.target.value);
+              if (mode) update('measurementMode', mode);
             }}
           >
-            {Object.entries(directionLabels).map(([value, label]) => (
-              <option value={value} key={value}>
-                {label}
+            {TEST_MEASUREMENT_MODES.map((mode) => (
+              <option key={mode} value={mode}>
+                {testMeasurementModeLabels[mode]}
               </option>
             ))}
           </select>
         </label>
         <label>
-          数值类型
+          试次与取值
           <select
-            value={draft.valueKind}
-            onChange={(e) =>
-              setDraft((previous) => ({
-                ...previous,
-                valueKind: e.target.value === 'time' ? 'time' : 'number',
-                unit: e.target.value === 'time' ? 's' : previous.unit,
-              }))
-            }
+            disabled={locked || metric?.testType === 'FMS测试'}
+            value={draft.trialMode}
+            onChange={(event) => {
+              const mode = TEST_TRIAL_MODES.find((value) => value === event.target.value);
+              if (mode) update('trialMode', mode);
+            }}
           >
-            <option value="number">数值</option>
-            <option value="time">计时（秒）</option>
+            {TEST_TRIAL_MODES.map((mode) => (
+              <option key={mode} value={mode}>
+                {testTrialModeLabels[mode]}
+              </option>
+            ))}
           </select>
         </label>
-        {(['minimum', 'maximum'] as const).map((bound) => (
-          <label key={bound}>
-            {bound === 'minimum' ? '有效下限' : '有效上限'}
+        {draft.trialMode !== 'single' && (
+          <p className="management-muted">
+            每次实测均保留。最佳值按成绩方向选取，平均值按已测的同侧试次计算。
+          </p>
+        )}
+        <p className="management-muted">
+          {metric?.testType === 'FMS测试'
+            ? 'FMS 使用内置筛查协议。'
+            : draft.measurementMode === 'left_right'
+              ? '模板生成左侧和右侧两列，未测的一侧留空。'
+              : draft.measurementMode === 'bilateral'
+                ? '双侧同时测量只录一个独立成绩。'
+                : '模板录入一个测量成绩。'}
+        </p>
+      </fieldset>
+      <details
+        open={
+          version || draft.measurementMode !== 'single' || draft.trialMode !== 'single' || undefined
+        }
+      >
+        <summary>高级设置</summary>
+        <fieldset>
+          {metric && !version && (
+            <label>
+              指标编码
+              <input readOnly value={metric.code} />
+            </label>
+          )}
+          <label>
+            测试协议
             <input
-              type="number"
-              step="any"
-              value={draft[bound] ?? ''}
-              onChange={(e) => update(bound, e.target.value === '' ? null : e.target.valueAsNumber)}
+              required={draft.measurementMode !== 'single' || draft.trialMode !== 'single'}
+              onInvalid={(event) => {
+                const details = event.currentTarget.closest('details');
+                if (details) details.open = true;
+              }}
+              maxLength={160}
+              disabled={locked}
+              value={draft.protocol}
+              onChange={(e) => update('protocol', e.target.value)}
             />
           </label>
-        ))}
-      </fieldset>
+          <label>
+            成绩方向
+            <select
+              disabled={locked}
+              value={draft.direction}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (value === 'higher_better' || value === 'lower_better' || value === 'neutral')
+                  update('direction', value);
+              }}
+            >
+              {Object.entries(directionLabels).map(([value, label]) => (
+                <option value={value} key={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            数值类型
+            <select
+              disabled={locked}
+              value={draft.valueKind}
+              onChange={(e) =>
+                setDraft((previous) => ({
+                  ...previous,
+                  valueKind: e.target.value === 'time' ? 'time' : 'number',
+                  unit: e.target.value === 'time' ? 's' : previous.unit,
+                }))
+              }
+            >
+              <option value="number">数值</option>
+              <option value="time">计时（秒）</option>
+            </select>
+          </label>
+          {(['minimum', 'maximum'] as const).map((bound) => (
+            <label key={bound}>
+              {bound === 'minimum' ? '有效下限' : '有效上限'}
+              <input
+                type="number"
+                step="any"
+                value={draft[bound] ?? ''}
+                onChange={(e) =>
+                  update(bound, e.target.value === '' ? null : e.target.valueAsNumber)
+                }
+              />
+            </label>
+          ))}
+          <label>
+            显示小数位
+            <select
+              value={draft.displayPrecision ?? ''}
+              onChange={(event) =>
+                update('displayPrecision', event.target.value ? Number(event.target.value) : null)
+              }
+            >
+              <option value="">自动</option>
+              {Array.from({ length: 9 }, (_, digits) => (
+                <option value={digits} key={digits}>
+                  {digits} 位
+                </option>
+              ))}
+            </select>
+          </label>
+        </fieldset>
+      </details>
+      {metric && !version && (
+        <details>
+          <summary>更多</summary>{' '}
+          <label>
+            状态
+            <select value={draft.active} onChange={(e) => update('active', Number(e.target.value))}>
+              <option value={1}>启用</option>
+              <option value={0}>停用</option>
+            </select>
+          </label>
+        </details>
+      )}
       {deactivating && (
         <p className="management-muted">停用后，新模板和导入将停止选用该指标，历史成绩保留。</p>
       )}
       <p className="management-muted">
-        空白范围表示无相应边界。模板、成绩或评价已引用的测试口径须通过测试模板创建新版本。
+        空白范围表示无相应边界。模板、成绩或评价已引用的测试口径须在指标详情建立新版本。
       </p>
     </ManagementForm>
   );
@@ -389,16 +507,22 @@ export function ExerciseEditor({
           onChange={(e) => setAliases(e.target.value)}
         />
       </label>
-      <label>
-        状态
-        <select
-          value={String(draft.active)}
-          onChange={(e) => update('active', e.target.value === 'true')}
-        >
-          <option value="true">启用</option>
-          <option value="false">停用</option>
-        </select>
-      </label>
+
+      {exercise && (
+        <details>
+          <summary>更多</summary>{' '}
+          <label>
+            状态
+            <select
+              value={String(draft.active)}
+              onChange={(e) => update('active', e.target.value === 'true')}
+            >
+              <option value="true">启用</option>
+              <option value="false">停用</option>
+            </select>
+          </label>
+        </details>
+      )}
       {deactivating && (
         <p className="management-muted">停用后，新计划的动作建议中将移除此项，历史记录保留。</p>
       )}
@@ -461,45 +585,52 @@ export function AliasEditor({
             ))}
         </select>
       </label>
-      <label>
-        表内来源值
-        <input
-          maxLength={80}
-          value={draft.source}
-          onChange={(e) => update('source', e.target.value)}
-          placeholder="留空表示不限来源"
-        />
-      </label>
-      <label>
-        适用项目
-        <select value={draft.project} onChange={(e) => update('project', e.target.value)}>
-          <option value="">通用</option>
-          {PROJECT_DEFINITIONS.map((item) => (
-            <option key={item.code} value={item.code}>
-              {item.nameZh}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        测试协议
-        <input
-          maxLength={160}
-          value={draft.protocol}
-          onChange={(e) => update('protocol', e.target.value)}
-          placeholder="留空表示不限协议"
-        />
-      </label>
-      <label>
-        侧别
-        <select value={draft.side} onChange={(e) => update('side', e.target.value)}>
-          {Object.entries(sideLabels).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <details
+        open={Boolean(draft.source || draft.protocol || draft.side !== 'center') || undefined}
+      >
+        <summary>高级设置</summary>
+        <fieldset>
+          <label>
+            表内来源值
+            <input
+              maxLength={80}
+              value={draft.source}
+              onChange={(e) => update('source', e.target.value)}
+              placeholder="留空表示不限来源"
+            />
+          </label>
+          <label>
+            适用项目
+            <select value={draft.project} onChange={(e) => update('project', e.target.value)}>
+              <option value="">通用</option>
+              {PROJECT_DEFINITIONS.map((item) => (
+                <option key={item.code} value={item.code}>
+                  {item.nameZh}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            测试协议
+            <input
+              maxLength={160}
+              value={draft.protocol}
+              onChange={(e) => update('protocol', e.target.value)}
+              placeholder="留空表示不限协议"
+            />
+          </label>
+          <label>
+            侧别
+            <select value={draft.side} onChange={(e) => update('side', e.target.value)}>
+              {Object.entries(sideLabels).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </fieldset>
+      </details>
     </ManagementForm>
   );
 }

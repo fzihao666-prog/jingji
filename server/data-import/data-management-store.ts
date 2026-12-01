@@ -1,3 +1,5 @@
+import { physicalReferenceDraftSchema } from '../../shared/physical-champion.ts';
+import { TEST_MEASUREMENT_MODES, TEST_TRIAL_MODES } from '../../shared/test-template.ts';
 import { radarMetricAliases, ROWING_RADAR_DIMENSIONS } from '../../shared/athlete-radar-model.ts';
 import { ERGOMETER_LEVELS } from '../../shared/champion-model.ts';
 import type { DatabaseSync } from 'node:sqlite';
@@ -17,16 +19,42 @@ import {
 } from '../analysis/physical-champion-service.ts';
 import {
   readTestMetricDefinitions,
+  nextTestMetricVersion,
   testTemplateCodes,
   testTemplateGroups,
   testTemplateCatalog,
 } from './test-template-store.ts';
+
+const metricReferencesSql = `
+  SELECT metric_code AS code FROM test_measurements
+  UNION SELECT metric_code FROM metric_scoring_rules
+  UNION SELECT metric_code FROM champion_model_standards
+  UNION SELECT c.value FROM radar_reference_values r, json_each(r.measurement_codes) c
+  UNION SELECT json_extract(c.value,'$.code') FROM test_template_downloads d, json_each(d.columns_json) c
+  UNION SELECT c.value FROM test_template_projects p, json_each(p.codes_json) c
+  UNION SELECT c.value FROM test_template_teams t, json_each(t.codes_json) c
+  UNION SELECT c.value FROM test_template_groups g, json_each(g.codes_json) c
+  UNION SELECT c.value FROM test_collection_expectations e, json_each(e.metric_codes_json) c
+`;
+
+export function protectedMetricCodes(db: DatabaseSync) {
+  return new Set(
+    db
+      .prepare(metricReferencesSql)
+      .all()
+      .map((row) => String(row.code))
+  );
+}
 
 export const metricInputSchema = z.strictObject({
   label: z.string().trim().min(1).max(80),
   unit: z.string().trim().max(24),
   active: z.boolean().optional(),
   create: z.boolean().optional(),
+  previousCode: z.string().min(1).max(81).optional(),
+  measurementMode: z.enum(TEST_MEASUREMENT_MODES).optional(),
+  trialMode: z.enum(TEST_TRIAL_MODES).optional(),
+  displayPrecision: z.number().int().min(0).max(8).nullable().optional(),
   domain: z.string().trim().min(1).max(40).optional(),
   projects: z
     .array(z.union([z.enum(PROJECTS), z.literal('*')]))
@@ -58,7 +86,24 @@ export function saveMetricDefinition(
     const [current] = readTestMetricDefinitions(db, code);
     if (input.create && current) throw new MetricDefinitionError('指标编码已存在，请编辑原指标。');
     if (!input.create && !current) throw new MetricDefinitionError('指标不存在。', 404);
+    const [previous] = input.previousCode ? readTestMetricDefinitions(db, input.previousCode) : [];
+    if (input.previousCode && (!input.create || !previous || previous.testType === 'FMS测试'))
+      throw new MetricDefinitionError('无法为该指标建立新版本。', 400);
     const { label, unit } = input;
+    const measurementMode =
+      input.measurementMode ?? current?.measurementMode ?? previous?.measurementMode ?? 'single';
+    const trialMode = input.trialMode ?? current?.trialMode ?? previous?.trialMode ?? 'single';
+    const displayPrecision =
+      input.displayPrecision === undefined
+        ? (current?.displayPrecision ?? previous?.displayPrecision ?? null)
+        : input.displayPrecision;
+    if (current?.testType === 'FMS测试' && (measurementMode !== 'single' || trialMode !== 'single'))
+      throw new MetricDefinitionError('FMS 沿用系统既有筛查表和侧别逻辑。', 400);
+    if (
+      (measurementMode !== 'single' || trialMode !== 'single') &&
+      !String(input.protocol ?? current?.protocol ?? '').trim()
+    )
+      throw new MetricDefinitionError('请填写适用于该测量方式的测试协议。', 400);
     const active = input.active ?? Boolean(current?.active ?? 1);
     const domain = input.domain ?? current?.domain ?? 'fitness';
     const normalizeScope = (values: string[]) =>
@@ -67,6 +112,8 @@ export function saveMetricDefinition(
         : [...new Set(values.map((value) => normalizeProject(value) ?? value))].sort();
     const projects = normalizeScope(input.projects ?? current?.projects ?? []);
     const direction = input.direction ?? current?.direction ?? 'neutral';
+    if (trialMode === 'best' && direction === 'neutral')
+      throw new MetricDefinitionError('多次取最佳值时须指定成绩方向。', 400);
     const valueKind = input.valueKind ?? current?.valueKind ?? (unit === 's' ? 'time' : 'number');
     const protocol = input.protocol ?? current?.protocol ?? '';
     const minimum = input.minimum === undefined ? (current?.minimum ?? null) : input.minimum;
@@ -87,29 +134,28 @@ export function saveMetricDefinition(
       (unit !== current.unit ||
         protocol !== current.protocol ||
         valueKind !== current.valueKind ||
+        measurementMode !== current.measurementMode ||
+        trialMode !== current.trialMode ||
         direction !== current.direction ||
         scopeChanged);
     if (
       semanticsChanged &&
-      db
-        .prepare(
-          `
-      SELECT 1 WHERE EXISTS (SELECT 1 FROM test_measurements WHERE metric_code=@code)
-        OR EXISTS (SELECT 1 FROM metric_scoring_rules WHERE metric_code=@code)
-        OR EXISTS (SELECT 1 FROM champion_model_standards WHERE metric_code=@code)
-        OR EXISTS (SELECT 1 FROM radar_reference_values r, json_each(r.measurement_codes) c WHERE c.value=@code)
-        OR EXISTS (SELECT 1 FROM test_template_downloads d, json_each(d.columns_json) c WHERE json_extract(c.value,'$.code')=@code)
-        OR EXISTS (SELECT 1 FROM test_template_projects p, json_each(p.codes_json) c WHERE c.value=@code)
-        OR EXISTS (SELECT 1 FROM test_template_teams t, json_each(t.codes_json) c WHERE c.value=@code)
-        OR EXISTS (SELECT 1 FROM test_template_groups g, json_each(g.codes_json) c WHERE c.value=@code)
-        OR EXISTS (SELECT 1 FROM test_collection_expectations e, json_each(e.metric_codes_json) c WHERE c.value=@code)
-    `
-        )
-        .get({ code })
+      db.prepare(`SELECT 1 FROM (${metricReferencesSql}) WHERE code=?`).get(code)
     )
       throw new MetricDefinitionError(
-        '指标已有模板、成绩或评价引用，请通过测试模板创建新版本以修改测试口径。'
+        '指标已有模板、成绩或评价引用，请从指标详情建立新版本以修改测试口径。'
       );
+    if (
+      previous &&
+      previous.unit === unit &&
+      previous.protocol === protocol &&
+      previous.valueKind === valueKind &&
+      previous.direction === direction &&
+      previous.measurementMode === measurementMode &&
+      previous.trialMode === trialMode &&
+      JSON.stringify(normalizeScope(previous.projects)) === JSON.stringify(projects)
+    )
+      throw new MetricDefinitionError('请先调整测试口径，再建立新版本。', 400);
     const identityChanged =
       !current ||
       normalizeMetricName(label) !== normalizeMetricName(current.label) ||
@@ -122,6 +168,7 @@ export function saveMetricDefinition(
       readTestMetricDefinitions(db).some(
         (metric) =>
           metric.code !== code &&
+          metric.code !== previous?.code &&
           metric.protocol === protocol &&
           normalizeMetricName(metric.label) === normalizeMetricName(label) &&
           canConvertMeasurementUnit(metric.unit, unit) &&
@@ -154,13 +201,30 @@ export function saveMetricDefinition(
       maximum,
       Number(active)
     );
-    if (!current || protocol !== current.protocol || valueKind !== current.valueKind) {
+    if (
+      !current ||
+      protocol !== current.protocol ||
+      valueKind !== current.valueKind ||
+      measurementMode !== current.measurementMode ||
+      trialMode !== current.trialMode ||
+      displayPrecision !== current.displayPrecision
+    ) {
       db.prepare(
         `
-        INSERT INTO test_template_metric_details(metric_code,value_kind,protocol,version) VALUES (?,?,?,1)
-        ON CONFLICT(metric_code) DO UPDATE SET protocol=excluded.protocol,value_kind=excluded.value_kind
+        INSERT INTO test_template_metric_details(metric_code,value_kind,protocol,version,previous_code,measurement_mode,trial_mode,display_precision)
+        VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(metric_code) DO UPDATE SET protocol=excluded.protocol,
+          value_kind=excluded.value_kind,measurement_mode=excluded.measurement_mode,trial_mode=excluded.trial_mode,display_precision=excluded.display_precision
       `
-      ).run(code, valueKind, protocol);
+      ).run(
+        code,
+        valueKind,
+        protocol,
+        previous ? nextTestMetricVersion(db, previous.code) : 1,
+        previous?.code ?? null,
+        measurementMode,
+        trialMode,
+        displayPrecision
+      );
     }
     db.exec('COMMIT');
   } catch (error) {
@@ -218,7 +282,12 @@ export function metricReferences(
   return result;
 }
 
-export function evaluationStandards(db: DatabaseSync, project: string, canEditPhysical = false) {
+export function evaluationStandards(
+  db: DatabaseSync,
+  project: string,
+  permissions = { canEditPhysical: false, canManagePhysical: false }
+) {
+  const { canEditPhysical, canManagePhysical } = permissions;
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
   const result: EvaluationStandard[] = readPhysicalReferences(db, project).map((ref) => {
     const displayable = isDisplayPhysicalReference(ref, today);
@@ -231,11 +300,41 @@ export function evaluationStandards(db: DatabaseSync, project: string, canEditPh
         : ref.reviewStatus === 'reviewed'
           ? '已审核'
           : '已停用';
+    const versionDraft = canManagePhysical
+      ? physicalReferenceDraftSchema.safeParse({
+          project: ref.project,
+          key: ref.key,
+          referenceLabel: ref.referenceLabel || ref.label,
+          value: ref.value,
+          unit: ref.unit,
+          protocol: ref.protocol,
+          protocolVersion: ref.protocolVersion,
+          testContext: ref.testContext,
+          side: ref.side,
+          direction: ref.direction,
+          sourceType: ref.sourceType,
+          sourceNature: ref.sourceNature,
+          sourceNote: ref.sourceNote,
+          gender: ref.gender,
+          event: ref.event,
+          weightClass: ref.weightClass,
+          ageGroup: ref.ageGroup,
+          position: ref.position,
+          referenceLevel: ref.referenceLevel,
+          effectiveFrom: ref.effectiveFrom,
+          effectiveTo: ref.effectiveTo,
+          dimensionVersion: ref.dimensionVersion,
+          measurementCodes: ref.measurementCodes,
+          measurementUnit: ref.measurementUnit,
+          weightRelative: ref.weightRelative,
+        })
+      : null;
     return {
       key: `radar-${ref.id}`,
       name: ref.label,
       metrics: ref.measurementCodes,
       type: '体能参考值',
+      category: '单一参考值',
       audience: [
         ref.gender === 'open' ? '不限性别' : ref.gender,
         ref.ageGroup === 'adult' ? '成人组' : ref.ageGroup === 'open' ? '' : ref.ageGroup,
@@ -269,8 +368,28 @@ export function evaluationStandards(db: DatabaseSync, project: string, canEditPh
           : '仅在参考值生效且适用条件匹配时进入体能模型。',
       maintenance: editable
         ? '修改沿用体能冠军模型的保存流程。保存后仍为估算参考，保留现有审核状态。'
-        : '正式参考通过独立的全局参考版本接口维护，本页可查阅。',
+        : canManagePhysical
+          ? '正式参考保留历史版本。调整值或范围时建立新版本。'
+          : '正式参考由具有全国及全部项目和队伍权限的 DMD 维护。',
       review,
+      version: ref.version,
+      physicalSlot: {
+        key: ref.key,
+        group: JSON.stringify([
+          ref.gender,
+          ref.event,
+          ref.weightClass,
+          ref.ageGroup,
+          ref.position,
+          ref.referenceLevel,
+        ]),
+      },
+      ...(versionDraft?.success
+        ? { versionEditor: { id: ref.id, revision: ref.revision, draft: versionDraft.data } }
+        : {}),
+      ...(canManagePhysical && ref.reviewStatus !== 'disabled'
+        ? { disableTarget: { id: ref.id, revision: ref.revision } }
+        : {}),
       validity: ref.effectiveFrom
         ? `${ref.effectiveFrom} 至 ${ref.effectiveTo || '长期有效'}`
         : '未设置生效日期',
@@ -293,6 +412,7 @@ export function evaluationStandards(db: DatabaseSync, project: string, canEditPh
       name: `${metric?.label ?? row.metric_code} · ${row.model_version}`,
       metrics: [String(row.metric_code)],
       type: '历史综合基线',
+      category: '综合能力评价',
       audience: String(row.gender),
       protocol: metric?.protocol ?? '',
       source: [row.source_note, row.rationale].filter(Boolean).join('；'),
@@ -338,6 +458,7 @@ export function evaluationStandards(db: DatabaseSync, project: string, canEditPh
           ? [String(row.metric_key)]
           : [],
       type: '专项雷达参考值',
+      category: '单一参考值',
       audience: [row.gender, row.boat_class, row.applicability].filter(Boolean).join(' · '),
       protocol: String(row.protocol || row.source_protocol || ''),
       source: [row.source_name, row.source_type === 'estimated' ? '估算' : '']
@@ -378,6 +499,7 @@ export function evaluationStandards(db: DatabaseSync, project: string, canEditPh
       name: `${metric?.label ?? row.metric_code} · ${row.rule_version}`,
       metrics: [String(row.metric_code)],
       type: '测试评分阈值',
+      category: '评分规则',
       audience: String(row.gender),
       protocol: metric?.protocol ?? '',
       source: 'Excel 评分规则导入',
@@ -403,6 +525,7 @@ export function evaluationStandards(db: DatabaseSync, project: string, canEditPh
       name: String(row.event_name),
       metrics: [],
       type: '专项最好成绩',
+      category: '单一参考值',
       audience: String(row.event_name),
       protocol: '',
       source: [row.competition, row.country, row.location].filter(Boolean).join(' · '),
@@ -437,6 +560,7 @@ export function evaluationStandards(db: DatabaseSync, project: string, canEditPh
       name: test?.label ?? String(row.test_type),
       metrics: (test?.codes ?? []).filter((code) => units.has(code)),
       type: '测功仪能力等级',
+      category: '等级区间',
       audience: `${row.gender === 'MALE' ? '男' : row.gender === 'FEMALE' ? '女' : row.gender} · ${row.body_weight_kg} kg`,
       protocol: test?.label ?? '',
       source: '专项冠军模型 · 测功仪等级表',

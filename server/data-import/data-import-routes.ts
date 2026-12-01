@@ -1,5 +1,5 @@
-import { canEditPhysicalChampionValues } from '../../shared/physical-champion-policy.ts';
-import { evaluationStandards, exerciseReferences, metricInputSchema, metricReferences, MetricDefinitionError, saveMetricDefinition } from './data-management-store.ts';
+import { canEditPhysicalChampionValues, canManageGlobalPhysicalReferences } from '../../shared/physical-champion-policy.ts';
+import { evaluationStandards, exerciseReferences, metricInputSchema, metricReferences, MetricDefinitionError, protectedMetricCodes, saveMetricDefinition } from './data-management-store.ts';
 import { exerciseDefinitions, saveExercise } from '../core/exercise-catalog.ts';
 import { STRENGTH_BODY_POSITIONS, STRENGTH_TRAINING_CATEGORIES } from '../../shared/strength-training.ts';
 import { formatAthleteNumber } from '../../shared/athlete-number.ts';
@@ -215,7 +215,7 @@ function authorizeImportBatch(user: AuthUser, batchId: string, readOnly = false)
 }
 
 export function registerDataImportRoutes(app: Express, legacyTestFixtures = false) {
-  registerTestTemplateRoutes(app, legacyTestFixtures);
+  registerTestTemplateRoutes(app);
   registerProjectCatalogRoutes(app);
   app.get('/api/data-import/metrics', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {
     const project = normalizeProject(cleanString(req.query.project));
@@ -660,7 +660,9 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
       const mappingIssues = project ? readImportMappingIssues(user, project) : [];
       res.setHeader('Cache-Control', 'no-store');
       const aliases = readMetricAliases(db);
-      res.json({ metrics: readTestMetricDefinitions(db), aliases, conflictingAliasIds: project ? conflictingMetricAliasIds(aliases, project) : [],
+      const locked = project && (user.role === 'TD' || user.role === 'DMD') ? protectedMetricCodes(db) : null;
+      const metrics = readTestMetricDefinitions(db).map(metric => ({ ...metric, measurementLocked: locked?.has(metric.code) ?? false }));
+      res.json({ metrics, aliases, conflictingAliasIds: project ? conflictingMetricAliasIds(aliases, project) : [],
         exercises: exerciseDefinitions(db), references, exerciseReferences: movementReferences, mappingIssues });
     }
   );
@@ -735,9 +737,16 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
       if (project && !dataImportScope(user, project).allowed)
         return res.status(403).json({ message: '无权读取该项目。' });
       res.setHeader('Cache-Control', 'no-store');
+      const permissions = accountPermissions(user.id);
+      const canManagePhysical = canManageGlobalPhysicalReferences(user.role, permissions);
+      const canEditPhysical = Boolean(project && canEditPhysicalChampionValues(user.role, permissions, project));
       res.json({
+        canManagePhysical,
+        canEditPhysical,
         evaluations: project
-          ? evaluationStandards(db, project, canEditPhysicalChampionValues(user.role, accountPermissions(user.id), project))
+          ? evaluationStandards(db, project, {
+              canEditPhysical, canManagePhysical,
+            })
           : [],
         athlete: ['athletes', 'athlete_profiles', 'athlete_origins', 'athlete_aliases'],
         training: {

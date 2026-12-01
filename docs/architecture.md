@@ -393,6 +393,9 @@ Web 的账号权限和账户审核页面仅向 REG、TD、DMD 开放。注册审
 
 测试增加 `protocol_code`、`protocol_version`、`context_key` 与正整数 `attempt_order`，保留原协议。唯一键包含运动员、发生时项目、日期、类型、规范协议、版本、上下文和试次；NULL 项目亦受去重约束。重建只移除旧三键约束，保留全部原列与 ID、`test_measurements` 和 `strength_ai_advice` 等子表、索引、触发器及自增范围。迁移在外层事务之外管理 foreign_keys，在短事务内重建并核对行数和外键，失败整体回滚并恢复原 PRAGMA；既有外键损坏时拒绝继续启动。
 
+测试指标的测量方式、试次展示规则和显示精度复用 `test_template_metric_details`。新增列支持重复初始化，历史配置按单项、单次和自动精度读取，历史侧别及成绩不改写。队伍测试模板的预览和下载共用列定义，下载快照保留每列侧别和协议，原始试次仍写入 `test_sessions.attempt_order` 和 `test_measurements`。趋势仅按同侧、同协议及同版本计算最佳值或平均值，保留全部原始试次。显示精度只影响 Excel 和趋势呈现。
+
+
 已有文件库首次升级前通过 VACUUM INTO 生成同目录 `backups/before-multi-sport-*.db`（0600）；重复执行不重复迁移或覆盖旧备份。`training_submission_keys.payload_version` 将历史摘要标为 v1，新请求使用 v2；旧编号仍先认证授权再按原摘要版本比对，首次响应不重算。部署须停写备份，失败恢复与旧版本回退见 [部署说明](deployment-ubuntu-24.md#6-日常更新与回滚)。隔离内存和临时备份测试覆盖幂等、失败恢复、子表及唯一键，不代表生产库已经迁移或验收。
 
 ### 项目内容适用边界

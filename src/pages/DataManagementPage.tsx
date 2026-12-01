@@ -1,13 +1,22 @@
+import {
+  PHYSICAL_CHAMPION_DIMENSIONS,
+  physicalReferenceDraftSchema,
+} from '../../shared/physical-champion';
+import { testMeasurementModeLabels, testTrialModeLabels } from '../../shared/test-template';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BookOpen, Dumbbell, GitMerge, Plus, RefreshCw, Ruler, Target } from 'lucide-react';
 import { api } from '../api';
 import { PageContainer, PageHeader } from '../components/PageLayout';
-import { EvaluationStandardEditor } from '../components/EvaluationStandardEditor';
+import {
+  EvaluationStandardEditor,
+  PhysicalReferenceEditor,
+} from '../components/EvaluationStandardEditor';
 import { ProjectCatalogEditor } from '../components/ProjectCatalogEditor';
 import { ProjectNameCatalogPanel } from '../components/ProjectNameCatalogPanel';
 import { TestTemplatePanel } from '../components/TestTemplatePanel';
 import {
   ManagementDetails,
+  ManagementForm,
   ManagementDrawer,
   ManagementStatus,
   ManagementTable,
@@ -52,12 +61,21 @@ const modules = [
 ] as const;
 
 type Module = (typeof modules)[number]['id'];
+const relativeStrengthCodes = new Set<string>(
+  PHYSICAL_CHAMPION_DIMENSIONS.flatMap((item) => (item.weightRelative ? [...item.codes] : []))
+);
 type Dictionary = Awaited<ReturnType<typeof api.dataManagementMetrics>>;
 type Overlay =
-  | { kind: 'metric'; item?: MetricDefinition; edit?: boolean }
+  | { kind: 'metric'; item?: MetricDefinition; edit?: boolean; version?: boolean }
   | { kind: 'exercise'; item?: ExerciseDefinition; edit?: boolean }
   | { kind: 'alias'; item?: Alias; metricCode?: string; field?: string; edit?: boolean }
-  | { kind: 'standard'; item: EvaluationStandard; edit?: boolean }
+  | {
+      kind: 'standard';
+      item: EvaluationStandard;
+      edit?: boolean;
+      operation?: 'version' | 'disable';
+    }
+  | { kind: 'new-standard' }
   | {
       kind: 'project-field';
       name: string;
@@ -80,6 +98,15 @@ const scopeLabel = (projects: string[]) =>
   hasScope(projects) ? projects.map(projectLabel).join('、') : '通用';
 const aliasSource = (alias: Alias) =>
   alias.source || (alias.project || alias.protocol ? '按项目或协议' : '通用别名');
+const standardStatusLabels: Record<EvaluationStandard['status'], string> = {
+  可正式对标: '正式使用',
+  展示用: '仅供参考',
+  仅供参考: '仅供参考',
+  未生效: '未生效',
+  未接入计算: '未接入计算',
+  停用: '已停用',
+};
+const standardStatusLabel = (status: EvaluationStandard['status']) => standardStatusLabels[status];
 const activeFilters: [string, string][] = [
   ['active', '启用'],
   ['inactive', '停用'],
@@ -118,6 +145,11 @@ export function DataManagementPage({
   const [overlay, setOverlay] = useState<Overlay>();
   const [dictionary, setDictionary] = useState<Dictionary>();
   const [standards, setStandards] = useState<EvaluationStandard[]>();
+  const [canManagePhysical, setCanManagePhysical] = useState(false);
+  const [canEditPhysical, setCanEditPhysical] = useState(false);
+  const referenceProject = physicalReferenceDraftSchema.shape.project.options.find(
+    (item) => item === project
+  );
   const [projectCatalog, setProjectCatalog] = useState<ProjectNameCatalog>();
   const [projectCatalogError, setProjectCatalogError] = useState('');
   const [teams, setTeams] = useState<ProjectTeam[]>();
@@ -149,6 +181,8 @@ export function DataManagementPage({
       (data) => {
         if (!cancelled) {
           setStandards(data.evaluations);
+          setCanManagePhysical(data.canManagePhysical);
+          setCanEditPhysical(data.canEditPhysical);
           setStandardsError('');
         }
       },
@@ -256,12 +290,27 @@ export function DataManagementPage({
       </button>
     );
 
+  const occupiedSlots = new Set(
+    standards?.flatMap(({ physicalSlot }) =>
+      physicalSlot ? [`${physicalSlot.group}:${physicalSlot.key}`] : []
+    )
+  );
+  const availableSlots =
+    canEditPhysical && standards
+      ? ['男', '女'].flatMap((gender) => {
+          const group = JSON.stringify([gender, 'open', 'open', 'adult', 'open', 'open']);
+          return PHYSICAL_CHAMPION_DIMENSIONS.filter(
+            (item) => !occupiedSlots.has(`${group}:${item.key}`)
+          ).map(({ key, label, unit }) => ({ key, label, unit, gender, group }));
+        })
+      : [];
+  const canAddGlobalStandard = Boolean(canManagePhysical && referenceProject);
   let columns: string[];
   let rows: ManagementRow[];
   let filters: Parameters<typeof ManagementTable>[0]['filters'];
   let actions: ReactNode;
   if (module === 'metrics') {
-    columns = ['指标名称', '分类', '标准单位', '成绩方向', '适用项目', '业务引用', '状态'];
+    columns = ['指标名称', '分类', '标准单位', '测量方式', '适用项目', '状态'];
     filters = [
       { label: '分类', options: domains },
       {
@@ -291,15 +340,6 @@ export function DataManagementPage({
       </>
     );
     rows = metrics.map((item) => {
-      const refs = referencesByCode.get(item.code);
-      const standardCount = standardsByCode.get(item.code)?.length ?? 0;
-      const counts = [
-        refs?.templates.length ? `${refs.templates.length} 模板` : '',
-        refs?.measurements ? `${refs.measurements} 成绩` : '',
-        standardCount ? `${standardCount} 标准` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ');
       return {
         key: item.code,
         cells: [
@@ -309,9 +349,10 @@ export function DataManagementPage({
           </>,
           metricDomainLabel(item.domain),
           item.unit || '—',
-          directionLabels[item.direction],
+          item.testType === 'FMS测试'
+            ? '按筛查协议'
+            : testMeasurementModeLabels[item.measurementMode],
           scopeLabel(item.projects),
-          counts || '—',
           <ManagementStatus value={Boolean(item.active)} />,
         ],
         searchable: [
@@ -325,6 +366,7 @@ export function DataManagementPage({
           [activeKey(item.active)],
         ],
         open: () => setOverlay({ kind: 'metric', item }),
+        edit: editable ? () => setOverlay({ kind: 'metric', item, edit: true }) : undefined,
       };
     });
   } else if (module === 'exercises') {
@@ -350,47 +392,74 @@ export function DataManagementPage({
       searchable: [item.name, item.code, ...(item.aliases ?? [])],
       filters: [[item.category], [activeKey(item.active)]],
       open: () => setOverlay({ kind: 'exercise', item }),
+      edit: editable ? () => setOverlay({ kind: 'exercise', item, edit: true }) : undefined,
     }));
   } else if (module === 'standards') {
     columns = ['标准名称', '标准类型', '适用对象', '参考值或规则', '使用状态'];
     filters = [
-      { label: '标准类型', options: options((standards ?? []).map((item) => item.type)) },
-      { label: '使用状态', options: options((standards ?? []).map((item) => item.status)) },
+      { label: '标准类型', options: options((standards ?? []).map((item) => item.category)) },
+      {
+        label: '使用状态',
+        options: options((standards ?? []).map((item) => standardStatusLabel(item.status))),
+      },
     ];
+    actions = (canAddGlobalStandard || availableSlots.length > 0) && (
+      <button
+        className="primary-button"
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => setOverlay({ kind: 'new-standard' })}
+      >
+        <Plus size={16} aria-hidden="true" />
+        {canAddGlobalStandard ? '新增体能标准' : '新增估算参考'}
+      </button>
+    );
     rows = (standards ?? []).map((item) => {
       const names = metricNames(item.metrics);
       return {
         key: item.key,
         cells: [
           item.name,
-          item.type,
+          <>
+            {item.category}
+            <small>{item.type}</small>
+          </>,
           item.audience || '—',
           item.values.length > 1 ? `${item.values.length} 项` : item.values[0] || '—',
           <>
-            <ManagementStatus value={item.status} />
+            <ManagementStatus value={standardStatusLabel(item.status)} />
             {item.review === '未审核草案' && <small>{item.review}</small>}
           </>,
         ],
         searchable: [item.name, ...names, item.audience, item.type, item.source, item.review ?? ''],
-        filters: [[item.type], [item.status]],
+        filters: [[item.category], [standardStatusLabel(item.status)]],
         open: () => setOverlay({ kind: 'standard', item }),
+        edit: item.editableValue
+          ? () => setOverlay({ kind: 'standard', item, edit: true })
+          : item.versionEditor && referenceProject
+            ? () => setOverlay({ kind: 'standard', item, operation: 'version' })
+            : undefined,
       };
     });
   } else if (module === 'mapping') {
-    columns = ['原始字段', '数据来源', '标准目标', '标准单位', '状态'];
+    columns = ['原始名称', '标准名称', '适用范围', '状态'];
     const projectRows = (projectCatalog?.settings ?? []).flatMap((setting) => {
       const source = `${setting.kind === 'test' ? '测试项目' : '训练项目'} · ${setting.name}`;
       return setting.fields.map((field) => ({
         key: JSON.stringify(['project', setting.kind, setting.name, field.source]),
-        cells: [
-          field.source,
-          source,
-          field.name,
-          field.unit || '—',
-          <ManagementStatus value="已配置" />,
-        ],
+        cells: [field.source, field.name, source, <ManagementStatus value="已配置" />],
         searchable: [field.source, field.name, source],
-        filters: [[source], ['已配置']],
+        filters: [[source], ['已配置'], ['field']],
+        edit: editable
+          ? () =>
+              setOverlay({
+                kind: 'project-field',
+                name: setting.name,
+                type: setting.kind,
+                field,
+                edit: true,
+              })
+          : undefined,
         open: () =>
           setOverlay({ kind: 'project-field', name: setting.name, type: setting.kind, field }),
       }));
@@ -405,6 +474,14 @@ export function DataManagementPage({
         ]),
       },
       { label: '状态', options: options(['已匹配', '已配置', '待处理', '指标停用', '冲突']) },
+      {
+        label: '配置类型',
+        options: [
+          ['alias', '指标别名'],
+          ['field', '项目字段映射'],
+          ['issue', '待处理问题'],
+        ],
+      },
     ];
     actions = (
       <>
@@ -430,22 +507,22 @@ export function DataManagementPage({
           key: `alias-${item.id}`,
           cells: [
             item.alias,
-            aliasSource(item),
             item.canonicalLabel,
-            item.unit || '—',
+            item.project ? projectLabel(item.project) : aliasSource(item),
             <ManagementStatus value={status} />,
           ],
           searchable: [item.alias, item.canonicalLabel, item.metricCode, aliasSource(item)],
-          filters: [[aliasSource(item)], [status]],
+          filters: [[aliasSource(item)], [status], ['alias']],
           open: () => setOverlay({ kind: 'alias', item }),
+          edit: editable ? () => setOverlay({ kind: 'alias', item, edit: true }) : undefined,
         };
       }),
       ...projectRows,
       ...issues.map((item, index) => ({
         key: `issue-${index}`,
-        cells: [item.field, item.batch, '—', '—', <ManagementStatus value="待处理" />],
+        cells: [item.field, '—', item.batch, <ManagementStatus value="待处理" />],
         searchable: [item.field, item.batch, item.sheet, item.message],
-        filters: [[item.batch], ['待处理']],
+        filters: [[item.batch], ['待处理'], ['issue']],
         open: () => setOverlay({ kind: 'issue', item }),
       })),
     ];
@@ -513,15 +590,22 @@ export function DataManagementPage({
 
   let drawer: { title: string; content: ReactNode } | undefined;
   if (overlay?.kind === 'metric') {
-    const { item, edit } = overlay;
+    const { item, edit, version } = overlay;
     const refs = item ? referencesByCode.get(item.code) : undefined;
     const metricAliases = item ? (aliasesByCode.get(item.code) ?? []) : [];
     const references = item ? (standardsByCode.get(item.code) ?? []) : [];
     drawer = {
-      title: edit ? (item ? '编辑指标' : '新增指标') : (item?.label ?? ''),
+      title: edit
+        ? version
+          ? '建立指标新版本'
+          : item
+            ? '编辑指标'
+            : '新增指标'
+        : (item?.label ?? ''),
       content: edit ? (
         <MetricEditor
           metric={item}
+          version={version}
           project={project}
           domains={domains.map(([value]) => value)}
           close={close}
@@ -533,58 +617,119 @@ export function DataManagementPage({
             <ManagementDetails
               title="基本定义"
               fields={[
-                ['指标编码', item.code],
                 ['分类', metricDomainLabel(item.domain)],
                 ['标准单位', item.unit || '无单位'],
                 ['适用项目', scopeLabel(item.projects)],
+                ['成绩方向', directionLabels[item.direction]],
                 ['状态', <ManagementStatus value={Boolean(item.active)} />],
               ]}
             />
             <ManagementDetails
-              title="测试规则"
+              title="测量方式"
               fields={[
                 [
-                  '测试协议',
-                  [item.protocol, item.protocolVersion && `版本 ${item.protocolVersion}`]
-                    .filter(Boolean)
-                    .join(' · ') || '未设置',
+                  '采集方式',
+                  item.testType === 'FMS测试'
+                    ? '按内置筛查协议'
+                    : testMeasurementModeLabels[item.measurementMode],
                 ],
-                ['成绩方向', directionLabels[item.direction]],
-                ['数值类型', item.valueKind === 'time' ? '计时（秒）' : '数值'],
-                ['有效范围', formatRange(item)],
-                ['数值精度', '导入保留实测精度'],
-              ]}
-            />
-            <ManagementDetails
-              title="数据来源"
-              fields={[
                 [
-                  '别名与映射',
-                  metricAliases.length ? (
-                    <ul>
-                      {metricAliases.map((alias) => (
-                        <li key={alias.id}>
-                          <button
-                            className="secondary-button"
-                            type="button"
-                            onClick={() => setOverlay({ kind: 'alias', item: alias })}
-                          >
-                            {alias.alias} · {aliasSource(alias)}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    '暂无'
-                  ),
+                  '结果记录',
+                  item.measurementMode === 'left_right'
+                    ? '按左侧、右侧独立记录，未测侧留空'
+                    : item.measurementMode === 'bilateral'
+                      ? '一个双侧同步测量结果'
+                      : '一个实测结果',
                 ],
+                ['试次与取值', testTrialModeLabels[item.trialMode]],
+                ...(relativeStrengthCodes.has(item.code)
+                  ? [
+                      ['派生结果', '相对力量由同课次实测重量除以体重计算，缺体重时不计算。'] as [
+                        string,
+                        string,
+                      ],
+                    ]
+                  : []),
+                ...(['height_cm', 'weight_kg'].includes(item.code)
+                  ? [
+                      [
+                        '派生结果',
+                        '档案按体重除以身高（米）的平方计算 BMI，缺任一输入时不计算。',
+                      ] as [string, string],
+                    ]
+                  : []),
               ]}
             />
+            <details className="management-advanced">
+              <summary>高级设置</summary>
+              <ManagementDetails
+                title="测试规则"
+                fields={[
+                  ['指标编码', item.code],
+                  [
+                    '测试协议',
+                    [item.protocol, item.protocolVersion && `版本 ${item.protocolVersion}`]
+                      .filter(Boolean)
+                      .join(' · ') || '未设置',
+                  ],
+                  ['数值类型', item.valueKind === 'time' ? '计时（秒）' : '数值'],
+                  ['有效范围', formatRange(item)],
+                  [
+                    '显示精度',
+                    item.displayPrecision == null ? '自动' : `小数 ${item.displayPrecision} 位`,
+                  ],
+                ]}
+              />
+              <ManagementDetails
+                title="数据来源"
+                fields={[
+                  [
+                    '别名与映射',
+                    metricAliases.length ? (
+                      <ul>
+                        {metricAliases.map((alias) => (
+                          <li key={alias.id}>
+                            <button
+                              className="secondary-button"
+                              type="button"
+                              onClick={() => setOverlay({ kind: 'alias', item: alias })}
+                            >
+                              {alias.alias} · {aliasSource(alias)}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      '暂无'
+                    ),
+                  ],
+                ]}
+              />
+            </details>
             <ManagementDetails
-              title={`业务引用 · ${projectLabel(project)}`}
+              title={`使用情况 · ${projectLabel(project)}`}
               fields={[
                 ['测试模板', refs?.templates.join('、') || '暂无'],
                 ['授权范围内成绩', refs?.measurements ?? 0],
+                [
+                  '上一版本',
+                  item.previousCode
+                    ? (() => {
+                        const previous = metricsByCode.get(item.previousCode);
+                        return previous ? (
+                          <button
+                            className="secondary-button"
+                            type="button"
+                            onClick={() => setOverlay({ kind: 'metric', item: previous })}
+                          >
+                            {previous.label} · 版本 {previous.protocolVersion || '1'}
+                          </button>
+                        ) : (
+                          item.previousCode
+                        );
+                      })()
+                    : '—',
+                ],
                 [
                   '评价标准',
                   references.length ? (
@@ -609,6 +754,18 @@ export function DataManagementPage({
             />
             <div className="management-actions">
               {editButton(() => setOverlay({ ...overlay, edit: true }))}
+              {editable && item.testType !== 'FMS测试' && (
+                <details className="management-advanced">
+                  <summary>更多</summary>
+                  <button
+                    className="secondary-button"
+                    type="button"
+                    onClick={() => setOverlay({ ...overlay, edit: true, version: true })}
+                  >
+                    建立新版本
+                  </button>
+                </details>
+              )}
               {editable && Boolean(item.active) && (
                 <button
                   className="secondary-button"
@@ -732,16 +889,61 @@ export function DataManagementPage({
           </>
         ),
     };
-  } else if (overlay?.kind === 'standard') {
-    const { item, edit } = overlay;
+  } else if (overlay?.kind === 'new-standard') {
     drawer = {
-      title: edit ? `修改参考值 · ${item.name}` : item.name,
+      title: canAddGlobalStandard ? '新增体能标准' : '新增估算参考',
       content:
-        edit && item.editableValue ? (
+        canAddGlobalStandard && referenceProject ? (
+          <PhysicalReferenceEditor project={referenceProject} close={close} onSaved={saved} />
+        ) : (
+          <EvaluationStandardEditor
+            project={project}
+            slots={availableSlots}
+            close={close}
+            onSaved={saved}
+          />
+        ),
+    };
+  } else if (overlay?.kind === 'standard') {
+    const { item, edit, operation } = overlay;
+    const returnToDetails = () => setOverlay({ kind: 'standard', item });
+    const disableTarget = item.disableTarget;
+    drawer = {
+      title:
+        operation === 'version'
+          ? `建立新版本 · ${item.name}`
+          : operation === 'disable'
+            ? `停用 · ${item.name}`
+            : edit
+              ? `修改参考值 · ${item.name}`
+              : item.name,
+      content:
+        operation === 'version' && item.versionEditor && referenceProject ? (
+          <PhysicalReferenceEditor
+            project={referenceProject}
+            previous={item.versionEditor}
+            close={returnToDetails}
+            onSaved={saved}
+          />
+        ) : operation === 'disable' && disableTarget ? (
+          <ManagementForm
+            close={returnToDetails}
+            onSaved={saved}
+            submitLabel="确认停用"
+            save={() =>
+              api.reviewPhysicalReference(disableTarget.id, {
+                expectedRevision: disableTarget.revision,
+                status: 'disabled',
+              })
+            }
+          >
+            <p>停用后，该版本将从可用的体能参考中移除，历史配置保留。</p>
+          </ManagementForm>
+        ) : edit && item.editableValue ? (
           <EvaluationStandardEditor
             reference={item.editableValue}
             project={project}
-            close={() => setOverlay({ ...overlay, edit: false })}
+            close={returnToDetails}
             onSaved={saved}
           />
         ) : (
@@ -749,7 +951,7 @@ export function DataManagementPage({
             <ManagementDetails
               title="用途与维护"
               fields={[
-                ['使用状态', <ManagementStatus value={item.status} />],
+                ['使用状态', <ManagementStatus value={standardStatusLabel(item.status)} />],
                 ['实际用途', item.purpose],
                 ['数据来源', item.source || '—'],
                 ...(item.review ? [['审核状态', item.review] as [string, string]] : []),
@@ -775,10 +977,36 @@ export function DataManagementPage({
                 </button>
               </div>
             )}
+            {(item.versionEditor || item.disableTarget) && (
+              <details className="management-advanced">
+                <summary>更多</summary>
+                <div className="management-actions">
+                  {item.versionEditor && referenceProject && (
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={() => setOverlay({ kind: 'standard', item, operation: 'version' })}
+                    >
+                      建立新版本
+                    </button>
+                  )}
+                  {item.disableTarget && (
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={() => setOverlay({ kind: 'standard', item, operation: 'disable' })}
+                    >
+                      停用版本
+                    </button>
+                  )}
+                </div>
+              </details>
+            )}
             <ManagementDetails
               title="适用条件"
               fields={[
-                ['标准类型', item.type],
+                ['标准类型', `${item.category} · ${item.type}`],
+                ...(item.version ? [['版本', item.version] as [string, number]] : []),
                 ['运动项目', projectLabel(project)],
                 ['适用对象', item.audience || '—'],
                 ['关联指标', metricNames(item.metrics).join('、') || '—'],
@@ -876,24 +1104,6 @@ export function DataManagementPage({
           </button>
         }
       />
-      <dl className="management-summary">
-        <div>
-          <dt>标准指标</dt>
-          <dd>{dictionary ? metrics.length : '—'}</dd>
-        </div>
-        <div>
-          <dt>训练动作</dt>
-          <dd>{dictionary ? exercises.length : '—'}</dd>
-        </div>
-        <div>
-          <dt>评价标准</dt>
-          <dd>{standards?.length ?? '—'}</dd>
-        </div>
-        <div>
-          <dt>待处理映射与单位异常</dt>
-          <dd>{dictionary ? issues.length + dictionary.conflictingAliasIds.length : '—'}</dd>
-        </div>
-      </dl>
       <nav className="management-nav" aria-label="数据标准模块">
         {modules.map(({ id, label, icon: Icon }) => (
           <button
@@ -907,6 +1117,13 @@ export function DataManagementPage({
           </button>
         ))}
       </nav>
+      {module === 'mapping' &&
+        dictionary &&
+        (issues.length > 0 || dictionary.conflictingAliasIds.length > 0) && (
+          <p className="management-muted">
+            待处理导入问题 {issues.length} 项 · 冲突别名 {dictionary.conflictingAliasIds.length} 条
+          </p>
+        )}
       <div role="status">{message}</div>
       {loadError && (
         <div className="management-notice" role="alert">
@@ -928,6 +1145,8 @@ export function DataManagementPage({
           title={currentModule.label}
           columns={columns}
           rows={rows}
+          nameOpens
+          rowActions={rows.some((row) => Boolean(row.edit))}
           filters={filters}
           actions={actions}
         />
@@ -943,21 +1162,25 @@ export function DataManagementPage({
           project={project}
           team={selectedTeam}
           teamPicker={
-            teams && teams.length > 1 ? (
-              <label className="management-template-team">
-                队伍
-                <select
-                  value={selectedTeam}
-                  onChange={(event) => setSelectedTeam(event.target.value)}
-                >
-                  {teams.map((team) => (
-                    <option key={team.id} value={team.name}>
-                      {team.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : undefined
+            teams && teams.length > 1
+              ? (canLeave) => (
+                  <label className="management-template-team">
+                    队伍
+                    <select
+                      value={selectedTeam}
+                      onChange={(event) => {
+                        if (canLeave()) setSelectedTeam(event.target.value);
+                      }}
+                    >
+                      {teams.map((team) => (
+                        <option key={team.id} value={team.name}>
+                          {team.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )
+              : undefined
           }
           onClose={() => {
             close();

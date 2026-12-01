@@ -1,3 +1,4 @@
+import { testTemplateIdentityHeaders } from '../../shared/test-template.ts';
 import { exerciseResolver, findStrengthSet } from '../core/exercise-catalog.ts';
 import { canConvertMeasurementUnit, convertMeasurementUnit, parseMeasurementNumber } from '../../shared/measurement-normalization.ts';
 import { resolvePerson, activeTeamNameMatches, toSuggestion, type ImportAthlete, type DataImportPersonSuggestion, type PersonResolution } from '../athlete/athlete-identity.ts';
@@ -11,7 +12,7 @@ import {
 import { readTrainingRecordDownload, type TrainingRecordDownload } from './test-template-store.ts';
 import {
   basicTestProjects, importedTestFieldCode, saveImportedTestField, type ImportedTestField, testTemplateCatalog, readTestTemplateDownload, testTemplateTeamId, TEST_TEMPLATE_SHEET, TEST_TEMPLATE_META, TEST_TEMPLATE_FORMAT,
-  TEST_TEMPLATE_IDENTITY_HEADERS, type TestTemplateDownload,
+  type TestTemplateDownload,
 } from './test-template-store.ts';
 import { ATHLETE_PROFILE_HEADERS, ATHLETE_PROFILE_SHEET, BASIC_PROFILE_HEADERS, BASIC_PROFILE_SHEET, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET } from './basic-profile-workbook.ts';
 import { parseTrainingYears } from '../../shared/training-years.ts';
@@ -925,7 +926,8 @@ function parseTestTemplateSheet(
   team: string,
   athletes: ImportAthlete[],
 ): ParsedImportItem[] {
-  const headers = [...TEST_TEMPLATE_IDENTITY_HEADERS, ...snapshot.columns.map(column => column.header)];
+  const identityHeaders = testTemplateIdentityHeaders(snapshot.columns);
+  const headers = [...identityHeaders, ...snapshot.columns.map(column => column.header)];
   const positions = workbookHeaderColumns(matrix[0] ?? [], headers, TEST_TEMPLATE_SHEET);
   const athletesById = new Map(athletes.map(athlete => [athlete.id, athlete]));
   const items: ParsedImportItem[] = [];
@@ -933,8 +935,9 @@ function parseTestTemplateSheet(
     const row = matrix[rowIndex] ?? [];
     if (row.some((value, column) => !positions.includes(column) && text(value)))
       throw new Error(`测试模板第 ${rowIndex + 1} 行包含未配置的列，请在模板预览中添加指标后下载。`);
-    if (!positions.slice(TEST_TEMPLATE_IDENTITY_HEADERS.length).some(column => text(row[column]))) continue;
-    const [id, name, teamCell, date] = positions.slice(0, TEST_TEMPLATE_IDENTITY_HEADERS.length).map(column => row[column]);
+    if (!positions.slice(identityHeaders.length).some(column => text(row[column]))) continue;
+    const [id, name, teamCell, date, attempt] = positions.slice(0, identityHeaders.length).map(column => row[column]);
+    const attemptOrder = text(attempt) ? parseMeasurementNumber(attempt) ?? text(attempt) : 1;
     const athleteCode = text(id);
     const athlete = athletesById.get(parseAthleteNumber(athleteCode) ?? 0);
     const rawAthleteName = text(name) || athlete?.name || '';
@@ -953,7 +956,7 @@ function parseTestTemplateSheet(
     }
     const fmsRows = new Map<string, { column: TestTemplateDownload['columns'][number]; index: number; entries: Array<{ key: FmsInputKey; raw: unknown }> }>();
     snapshot.columns.forEach((column, index) => {
-      const columnIndex = positions[index + TEST_TEMPLATE_IDENTITY_HEADERS.length];
+      const columnIndex = positions[index + identityHeaders.length];
       const raw = row[columnIndex];
       const rawValue = text(raw);
       if (!rawValue) return;
@@ -967,12 +970,12 @@ function parseTestTemplateSheet(
       items.push(itemBase({
         itemType: 'test_measurement', eventDate, rawAthleteName,
         sourceSheet: TEST_TEMPLATE_SHEET, sourceAddress: cellAddress(rowIndex, columnIndex),
-        testType: column.testType, metricCode: column.code, metricLabel: column.label, unit: column.unit,
+        testType: column.testType, metricCode: column.code, metricLabel: column.label, unit: column.unit, side: column.side ?? 'center',
         valueNum: value !== null && Number.isFinite(value) ? value : null, rawValue,
         payload: {
           athleteCode: person.kind === 'matched' ? String(person.athlete.id) : athleteCode, team, projectCode: snapshot.project, protocol: column.protocol,
           protocolVersion: column.protocolVersion, rawDate: text(date), dateAddress: cellAddress(rowIndex, positions[3]),
-          sourceMetricName: column.header, testTemplateColumn: column,
+          sourceMetricName: column.header, testTemplateColumn: column, attemptOrder,
         },
       }));
     });
@@ -985,7 +988,7 @@ function parseTestTemplateSheet(
         rawValue: entries.map(entry => text(entry.raw)).join(' / '),
         payload: { athleteCode: person.kind === 'matched' ? String(person.athlete.id) : athleteCode, team, projectCode: snapshot.project,
           protocol: column.protocol, protocolVersion: column.protocolVersion, rawDate: text(date), dateAddress: cellAddress(rowIndex, positions[3]),
-          sourceMetricName: column.header, testTemplateColumn: column, fmsObservation: observation, fmsErrors: errors },
+          sourceMetricName: column.header, testTemplateColumn: column, attemptOrder, fmsObservation: observation, fmsErrors: errors },
       }));
     }
   }
@@ -1767,7 +1770,10 @@ function parseStandardSheet(
       if (selectionError) messages.push(selectionError);
       if (valueNum === null) messages.push('错误：测试数值不能为空');
       if (durationMin !== null && durationMin <= 0) messages.push('错误：测试时长分钟须大于0');
-      const side = alias?.side ?? canonicalCode(sideText, TEST_SIDE_CODES, 'center') as ParsedImportItem['side'];
+      const explicitSide = alias?.side ?? canonicalCode(sideText, TEST_SIDE_CODES, 'center') as ParsedImportItem['side'];
+      // 历史文件的明确指标编码和侧别保持原状，新增填报才使用已配置的测量方式。
+      const mode = selectedMetric?.measurementMode;
+      const side = mode === 'bilateral' && !sideText && !alias?.side ? 'bilateral' : explicitSide;
       if (!['left', 'right', 'bilateral', 'center'].includes(side))
         messages.push('错误：测试侧别只能使用center、left、right或bilateral');
       if (!explicitTestType && bodyField && bodyField[1] !== 'armSpanCm' && side === 'center') {
@@ -1795,6 +1801,7 @@ function parseStandardSheet(
             ...(basicTest || resolvedProjectName !== projectName ? { rawTestProjectName: projectName } : {}),
             sourceMetricName: [projectName, field && field !== projectName ? field : ''].filter(Boolean).join(' · '),
             metricSelectionError: selectionError || '',
+            ...(mode && mode !== 'single' ? { useConfiguredMeasurementMode: true } : {}),
             ...(newTestField ? { newTestField, protocolVersion: configured ? configured.version || '1' : protocol ? '' : '1' } : {}),
             protocol: configured?.protocol ?? (protocol || configuredProtocol),
             ...(!configured && catalogMetric?.protocolVersion && (!protocol || protocol === catalogMetric.protocol)
@@ -2878,7 +2885,7 @@ export function analyzeDataImport(input: {
     if (hasTemplateMarker && /^[a-f0-9-]{36}$/.test(templateId)) testTemplate = readTestTemplateDownload(db, templateId);
     if (!testTemplate || workbook.SheetNames.length !== 2)
       throw new Error('测试模板识别信息缺失或无效，请重新下载测试成绩模板。');
-    testSheetName = snapshotSheet(TEST_TEMPLATE_SHEET, [...TEST_TEMPLATE_IDENTITY_HEADERS, ...testTemplate.columns.map(column => column.header)]);
+    testSheetName = snapshotSheet(TEST_TEMPLATE_SHEET, [...testTemplateIdentityHeaders(testTemplate.columns), ...testTemplate.columns.map(column => column.header)]);
     if (testTemplate.project !== input.project || testTemplate.teamId !== testTemplateTeamId(db, input.project, team))
       throw new Error('模板的项目或队伍与当前选择不一致，请切换到模板所属项目和队伍。');
     const roster = new Set((db.prepare('SELECT id FROM athletes WHERE project=? AND team_id=?').all(input.project, testTemplate.teamId) as { id: number }[]).map(athlete => athlete.id));
@@ -3722,7 +3729,15 @@ function validateImportItem(
     const templateColumn = payload.testTemplateColumn as TestTemplateDownload['columns'][number] | undefined;
     const newTestField = importTemplateSheet(item) === BASIC_TEST_SHEET ? payload.newTestField as ImportedTestField | undefined : undefined;
     const pendingTest = newTestField && item.metricCode === importedTestFieldCode(text(payload.projectCode), newTestField);
-    if (!templateColumn && !pendingTest && item.metricCode && !testTemplateCatalog(db, text(payload.projectCode) || text((db.prepare('SELECT project FROM athletes WHERE id=?').get(item.athleteId || 0) as { project: string } | undefined)?.project), item.metricCode).length) messages.push('错误：测试项目不适用于当前运动项目');
+    if (!templateColumn && !pendingTest && item.metricCode) {
+      const project = text(payload.projectCode) || text(db.prepare('SELECT project FROM athletes WHERE id=?').get(item.athleteId || 0)?.project);
+      const [definition] = testTemplateCatalog(db, project, item.metricCode);
+      if (!definition) messages.push('错误：测试项目不适用于当前运动项目');
+      if (payload.useConfiguredMeasurementMode && definition?.measurementMode === 'left_right' && item.side !== 'left' && item.side !== 'right')
+        messages.push('错误：该指标须填写左侧或右侧，或使用对应的队伍测试模板。');
+      if (payload.useConfiguredMeasurementMode && definition?.measurementMode === 'bilateral' && item.side !== 'bilateral')
+        messages.push('错误：该指标使用双侧同时测量。');
+    }
     const attempt = optionalNumber(payload.attemptOrder);
     if (isProvided(payload.attemptOrder) && (attempt === null || !Number.isInteger(attempt) || attempt < 1)) messages.push('错误：试次序号须为正整数');
     const metricDefinition = db.prepare('SELECT unit, active, minimum, maximum FROM metric_definitions WHERE code=?')
@@ -3730,8 +3745,8 @@ function validateImportItem(
     if (templateColumn) {
       if (!metricDefinition || item.metricCode !== templateColumn.code || item.unit !== templateColumn.unit
           || text(payload.protocol) !== templateColumn.protocol || text(payload.protocolVersion) !== templateColumn.protocolVersion
-          || text(payload.testContext) || (attempt ?? 1) !== 1 || item.side !== 'center')
-        messages.push('错误：测试指标和协议必须与下载模板一致。');
+          || text(payload.testContext) || ((!templateColumn.trialMode || templateColumn.trialMode === 'single') && (attempt ?? 1) !== 1) || item.side !== (templateColumn.side ?? 'center'))
+        messages.push('错误：测试指标和协议必须与下载模板一致，包括侧别和试次。');
       if (templateColumn.valueKind === 'time' && item.valueNum !== null && item.valueNum < 0)
         messages.push('错误：计时成绩须填写非负秒数或分:秒。');
     } else if (pendingTest && !metricDefinition && !item.unit) messages.push('错误：新测试指标须填写实测值单位');
@@ -3947,6 +3962,7 @@ function applyCorrection(
     delete next.payload.aliasSide;
     next.metricCode = metric.code;
     next.metricLabel = metric.label;
+    next.payload.useConfiguredMeasurementMode = Boolean(metric.measurementMode && metric.measurementMode !== 'single');
     next.unit = metric.unit;
     delete next.payload.metricSelectionError;
     delete next.payload.newTestField;

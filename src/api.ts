@@ -4,7 +4,7 @@ import type { TrainingRecordTemplate } from '../shared/training-record-template'
 import type { DailyTrainingData } from '../shared/daily-training';
 import type { CustomTestTrend } from '../shared/custom-test-trend';
 import type { ProjectCatalogSettings, ProjectNameCatalog, ProjectNameMapping } from '../shared/project-name-catalog';
-import type { TestTemplateGroup, TestTemplateGroupInput, TestTemplateMetric, TestTemplateMetricInput, TestTemplatePreview } from '../shared/test-template';
+import type { TestTemplateGroup, TestTemplateGroupInput, TestTemplateMetric, TestTemplatePreview } from '../shared/test-template';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
 import type { TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod, TeamTrainingBoard } from '../shared/team-training-stats';
 import type { AiManagementData, AiSettings } from '../shared/ai-management';
@@ -995,6 +995,18 @@ export const api = {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   },
+  async downloadTestTemplate(project: Project, team: string) {
+    const blob = await request<Blob>(`/api/data-import/test-template/download?${new URLSearchParams({ project, team })}`,
+      { responseType: 'xlsx' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `竞迹${team}测试成绩模板.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  },
   testTemplatePreview(project: Project, team: string, signal?: AbortSignal) {
     return request<TestTemplatePreview>(`/api/data-import/test-template?${new URLSearchParams({ project, team })}`, { signal });
   },
@@ -1002,14 +1014,6 @@ export const api = {
     return request<{ group: TestTemplateGroup; metrics: TestTemplateMetric[] }>(
       `/api/data-import/test-template/groups?${new URLSearchParams({ project, team })}`,
       { method: 'POST', body: JSON.stringify(input) });
-  },
-  createTestTemplateMetric(project: Project, team: string, input: TestTemplateMetricInput & { previousCode?: string }) {
-    return request<{ metric: TestTemplateMetric }>(`/api/data-import/test-template/metrics?${new URLSearchParams({ project, team })}`,
-      { method: 'POST', body: JSON.stringify(input) });
-  },
-  renameTestTemplateMetric(project: Project, team: string, code: string, label: string) {
-    return request<{ metric: TestTemplateMetric }>(`/api/data-import/test-template/metrics/${encodeURIComponent(code)}?${new URLSearchParams({ project, team })}`,
-      { method: 'PUT', body: JSON.stringify({ label }) });
   },
   saveTestTemplateConfig(project: Project, team: string, input: { action: 'project' | 'team'; codes: string[] } | { action: 'inherit' }) {
     return request<Pick<TestTemplatePreview, 'source' | 'codes' | 'projectCodes'>>(
@@ -1063,7 +1067,7 @@ export const api = {
   },
   async updateDataManagementMetric(
     code: string,
-    input: Pick<MetricDefinition, 'label' | 'unit'> & Partial<Pick<MetricDefinition, 'domain' | 'projects' | 'direction' | 'valueKind' | 'protocol' | 'minimum' | 'maximum'>> & { active: boolean; create?: boolean }
+    input: Pick<MetricDefinition, 'label' | 'unit'> & Partial<Pick<MetricDefinition, 'domain' | 'projects' | 'direction' | 'valueKind' | 'protocol' | 'minimum' | 'maximum' | 'measurementMode' | 'trialMode' | 'displayPrecision'>> & { active: boolean; create?: boolean; previousCode?: string }
   ) {
     return request<{ message: string }>(
       `/api/data-management/metrics/${encodeURIComponent(code)}`,
@@ -1079,6 +1083,8 @@ export const api = {
   async dataManagementStandards(project?: Project) {
     return request<{
       evaluations: EvaluationStandard[];
+      canManagePhysical: boolean;
+      canEditPhysical: boolean;
       athlete: string[];
       training: { types: string[]; structures: string[]; zoneSystems: string[] };
       testing: string[];

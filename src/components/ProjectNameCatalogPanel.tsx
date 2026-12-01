@@ -67,6 +67,7 @@ function MappingEditor({
         return api.saveProjectNameMapping({ ...next, previousSource: mapping?.source });
       }}
       close={restoring ? cancelRestore : close}
+      dirty={!restoring && Boolean((source || target) && hasChanges)}
       onSaved={() => saved(restoring ? '已恢复原名。' : '名称映射已保存。')}
       submitLabel={restoring ? '确认恢复原名' : '保存映射'}
       canSave={restoring || Boolean(source && target && hasChanges && !sameName)}

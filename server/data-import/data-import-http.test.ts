@@ -769,12 +769,12 @@ it('基础数据 FMS 仅填写动作评分也能导入七项并计算总分', as
   expect(scores).toEqual({ count: 7, total: 14 });
 });
 
-it('正式入口关闭旧测试模板下载，基础数据模板可继续下载', async () => {
+it('正式入口提供队伍配置的测试模板，继续支持基础数据模板', async () => {
   const headers = { authorization: `Bearer ${token}` };
   const scope = new URLSearchParams({ project: 'ROWING', team: 'HTTP甲队' });
   for (const path of [`/template?kind=test&${scope}`, `/test-template/download?${scope}`]) {
     const response = await fetch(`${base}/current/api/data-import${path}`, { headers });
-    expect(response.status).toBe(410);
+    expect(response.status).toBe(path.startsWith('/test-template/') ? 200 : 410);
   }
   expect((await fetch(`${base}/current/api/data-import/template?kind=profile&${scope}`, { headers })).status).toBe(200);
 });
@@ -2308,5 +2308,123 @@ it('评价标准区分估算草案和正式用途，并沿用体能参考值的�
   const official = await find();
   expect(official).toMatchObject({ status: '可正式对标', review: '已审核' });
   expect(official?.editableValue).toBeUndefined();
+
+  db.exec(`INSERT INTO users(id,username,password_hash,display_name,role) VALUES
+    (797,'reference-spec-admin','test','虚构管理员','DMD');
+    INSERT INTO user_area_permissions(user_id,area_level,granted_by) VALUES (797,'national',797);
+    INSERT INTO user_project_permissions(user_id,project,granted_by) VALUES (797,'*',797);
+    INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES (797,'*','*',797);`);
+  const { jwtSecret } = await import('../core/auth.ts');
+  const globalHeaders = { ...headers, Authorization: `Bearer ${jwt.sign({ id: 797, sessionVersion: 1 }, jwtSecret)}` };
+  const managed = await fetch(url, { headers: globalHeaders });
+  expect(managed.status).toBe(200);
+  const directory = await managed.json() as { canManagePhysical: boolean; evaluations: import('../../shared/data-management.ts').EvaluationStandard[] };
+  expect(directory.canManagePhysical).toBe(true);
+  const formal = directory.evaluations.find(item => item.key === `radar-${reference.id}`);
+  expect(formal?.versionEditor).toMatchObject({ id: reference.id, revision: reference.revision + 1 });
+  expect(formal?.disableTarget?.id).toBe(reference.id);
+
+});
+
+
+it('真实队伍模板支持独立左右侧、单侧缺测、原始试次和最佳值趋势', async () => {
+  const { jwtSecret } = await import('../core/auth.ts');
+  db.exec(`INSERT INTO users(id,username,password_hash,display_name,role) VALUES
+    (796,'measurement-spec-admin','test','虚构管理员','TD')`);
+  const adminHeaders = { authorization: `Bearer ${jwt.sign({ id: 796, sessionVersion: 1 }, jwtSecret)}`,
+    'content-type': 'application/json' };
+  const code = 'spec_grip_v2';
+  const definition = { create: true, label: '虚构左右握力', unit: 'kg', projects: ['ROWING'],
+    protocol: '专项虚构握力', measurementMode: 'left_right', trialMode: 'best', displayPrecision: 2, direction: 'higher_better' };
+  const created = await fetch(`${base}/api/data-management/metrics/${code}`, {
+    method: 'PUT', headers: adminHeaders, body: JSON.stringify(definition),
+  });
+  expect(created.status, await created.text()).toBe(200);
+  const scope = 'project=ROWING&team=HTTP甲队';
+  const path = `${base}/current/api/data-import/test-template`;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const config = await fetch(`${path}/config?${scope}`, {
+    method: 'PUT', headers, body: JSON.stringify({ action: 'team', codes: [code] }),
+  });
+  expect(config.status, await config.text()).toBe(200);
+  const downloaded = await fetch(`${path}/download?${scope}`, { headers });
+  expect(downloaded.status).toBe(200);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await downloaded.arrayBuffer());
+  const sheet = book.getWorksheet('运动员测试成绩')!;
+  expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(['试次序号', '左侧虚构左右握力（kg）', '右侧虚构左右握力（kg）']));
+  const first = sheet.getRows(2, sheet.rowCount - 1)!.find(row => row.getCell(1).value === formatAthleteNumber(701))!;
+  first.getCell(4).value = '2026-08-15';
+  first.getCell(6).value = 42.123;
+  expect(sheet.getColumn(6).numFmt).toBe('0.00');
+  sheet.addRow([formatAthleteNumber(701), '虚构队员', 'HTTP甲队', '2026-08-16', 1, 44, 45]);
+  sheet.addRow([formatAthleteNumber(701), '虚构队员', 'HTTP甲队', '2026-08-16', 2, 48, 43]);
+  const form = new FormData();
+  form.set('project', 'ROWING');
+  form.set('team', 'HTTP甲队');
+  form.set('file', new Blob([await book.xlsx.writeBuffer()]), '左右握力定向测试.xlsx');
+  const preview = await request('/analyze', 'POST', form);
+  expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+  expect(preview.body.batch?.errorCount).toBe(0);
+  const committed = await request(`/batches/${preview.body.batch!.id}/commit`, 'POST', {});
+  expect(committed.status, JSON.stringify(committed.body)).toBe(200);
+  expect(db.prepare(`SELECT s.test_date AS date,s.attempt_order AS attempt,m.side,m.value_num AS value FROM test_measurements m
+    JOIN test_sessions s ON s.id=m.test_session_id WHERE m.metric_code=? ORDER BY date,attempt,m.side`).all(code)).toEqual([
+    { date: '2026-08-15', attempt: 1, side: 'left', value: 42.123 },
+    { date: '2026-08-16', attempt: 1, side: 'left', value: 44 },
+    { date: '2026-08-16', attempt: 1, side: 'right', value: 45 },
+    { date: '2026-08-16', attempt: 2, side: 'left', value: 48 },
+    { date: '2026-08-16', attempt: 2, side: 'right', value: 43 },
+  ]);
+  const teamId = db.prepare("SELECT id FROM project_teams WHERE name='HTTP甲队'").get()?.id;
+  const trendQuery = new URLSearchParams({ project: 'ROWING', teamId: String(teamId), from: '2026-08-15', to: '2026-08-16', metricCode: code });
+  const trendPath = `${base}/api/athletes/701/custom-test-trend`;
+  const response = await fetch(`${trendPath}?${trendQuery}`, { headers });
+  expect(response.status).toBe(200);
+  const trend = await response.json() as import('../../shared/custom-test-trend.ts').CustomTestTrend;
+  const right = trend.metrics.find(metric => metric.code === code && metric.side === 'right');
+  expect(trend.metrics.find(metric => metric.code === code && metric.side === 'left')).toMatchObject({ label: '虚构左右握力 · 左侧', trialMode: 'best' });
+  expect(right).toMatchObject({ label: '虚构左右握力 · 右侧', trialMode: 'best' });
+  trendQuery.set('seriesKey', right!.seriesKey!);
+  const selected = await fetch(`${trendPath}?${trendQuery}`, { headers });
+  expect(await selected.json()).toMatchObject({
+    points: [{ date: '2026-08-16', value: 45 }],
+    rawPoints: [{ date: '2026-08-16', value: 45, attempt: 1 }, { date: '2026-08-16', value: 43, attempt: 2 }],
+  });
+
+  const revisedCode = 'spec_grip_bilateral_v2';
+  const version = await fetch(`${base}/api/data-management/metrics/${revisedCode}`, {
+    method: 'PUT', headers: adminHeaders,
+    body: JSON.stringify({ ...definition, previousCode: code, measurementMode: 'bilateral', trialMode: 'average' }),
+  });
+  expect(version.status, await version.text()).toBe(200);
+  const previous = db.prepare('SELECT previous_code AS previous,version,measurement_mode AS mode FROM test_template_metric_details WHERE metric_code=?').get(revisedCode);
+  expect(previous).toEqual({ previous: code, version: 2, mode: 'bilateral' });
+  const fresh = await fetch(`${path}/download?${scope}`, {
+    method: 'POST', headers, body: JSON.stringify({ codes: [revisedCode], saveTeam: false }),
+  });
+  expect(fresh.status).toBe(200);
+  const revisedBook = new ExcelJS.Workbook();
+  await revisedBook.xlsx.load(await fresh.arrayBuffer());
+  const revisedSheet = revisedBook.getWorksheet('运动员测试成绩')!;
+  expect((revisedSheet.getRow(1).values as unknown[]).slice(5)).toEqual(['试次序号', '双侧虚构左右握力（kg）']);
+  revisedSheet.addRow([formatAthleteNumber(701), '虚构队员', 'HTTP甲队', '2026-08-16', 1, 6]);
+  revisedSheet.addRow([formatAthleteNumber(701), '虚构队员', 'HTTP甲队', '2026-08-16', 2, 10]);
+  const revisedForm = new FormData();
+  revisedForm.set('project', 'ROWING');
+  revisedForm.set('team', 'HTTP甲队');
+  revisedForm.set('file', new Blob([await revisedBook.xlsx.writeBuffer()]), '双侧独立测量定向测试.xlsx');
+  const revisedPreview = await request('/analyze', 'POST', revisedForm);
+  expect(revisedPreview.status, JSON.stringify(revisedPreview.body)).toBe(200);
+  const revisedCommit = await request(`/batches/${revisedPreview.body.batch!.id}/commit`, 'POST', {});
+  expect(revisedCommit.status, JSON.stringify(revisedCommit.body)).toBe(200);
+  trendQuery.delete('seriesKey');
+  trendQuery.set('metricCode', revisedCode);
+  const average = await fetch(`${trendPath}?${trendQuery}`, { headers });
+  expect(await average.json()).toMatchObject({
+    metrics: expect.arrayContaining([expect.objectContaining({ code: revisedCode, side: 'bilateral', trialMode: 'average' })]),
+    points: [{ date: '2026-08-16', value: 8 }],
+    rawPoints: [{ date: '2026-08-16', value: 6, attempt: 1 }, { date: '2026-08-16', value: 10, attempt: 2 }],
+  });
 
 });

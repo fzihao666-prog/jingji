@@ -4,41 +4,11 @@
   min-width: 0;
 }
 
-.management-summary {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper);
-}
-
-.management-summary div {
-  display: grid;
-  align-content: start;
-  gap: 4px;
-  padding: 12px 16px;
-}
-
-.management-summary div + div {
-  border-inline-start: 1px solid var(--line);
-}
-
-.management-summary dt,
 .management-result-count,
 .management-muted,
 .management-table small {
   color: var(--muted);
   font-size: 0.8rem;
-}
-
-.management-summary dd {
-  margin: 0;
-  color: var(--ink);
-  font-size: 1.5rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 
 .management-nav,
@@ -338,20 +308,6 @@
   outline-offset: -2px;
 }
 
-@media (width <= 600px) {
-  .management-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .management-summary div:nth-child(odd) {
-    border-inline-start: 0;
-  }
-
-  .management-summary div:nth-child(n + 3) {
-    border-block-start: 1px solid var(--line);
-  }
-}
-
 .management-drawer-wide {
   width: min(100%, 920px);
 }
@@ -363,4 +319,33 @@
   padding-block: 10px;
   border-block-start: 1px solid var(--line);
   background: var(--paper);
+}
+
+.management-record-name {
+  padding: 0;
+  border: 0;
+  color: var(--action-hover);
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.management-record-name:hover {
+  text-decoration: underline;
+}
+
+.management-table-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-end: 12px;
+}
+
+.management-advanced summary,
+.management-form details summary {
+  padding-block: 8px;
+  color: var(--action-hover);
+  cursor: pointer;
 }

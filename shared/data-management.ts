@@ -1,4 +1,5 @@
-import type { TestTemplateMetric } from './test-template.js';
+import type { PhysicalReferenceDraft } from './physical-champion.js';
+import type { TestMeasurementMode, TestTemplateMetric, TestTrialMode } from './test-template.js';
 
 export type MetricDefinition = Omit<TestTemplateMetric, 'editable' | 'domain' | 'projects'> & {
   domain: string;
@@ -7,6 +8,10 @@ export type MetricDefinition = Omit<TestTemplateMetric, 'editable' | 'domain' | 
   frequency: string;
   minimum: number | null;
   maximum: number | null;
+  measurementMode: TestMeasurementMode;
+  trialMode: TestTrialMode;
+  previousCode?: string | null;
+  measurementLocked?: boolean;
 };
 
 export type ExerciseReferences = { plans: number; sets: number };
@@ -18,6 +23,7 @@ export type EvaluationStandard = {
   name: string;
   metrics: string[];
   type: string;
+  category: '单一参考值' | '等级区间' | '评分规则' | '综合能力评价';
   audience: string;
   protocol: string;
   source: string;
@@ -27,6 +33,10 @@ export type EvaluationStandard = {
   maintenance: string;
   review?: string;
   validity?: string;
+  version?: number;
+  physicalSlot?: { key: string; group: string };
+  versionEditor?: { id: number; revision: number; draft: PhysicalReferenceDraft };
+  disableTarget?: { id: number; revision: number };
   editableValue?: { id: number; revision: number; value: number; unit: string };
 };
 
