@@ -57,6 +57,7 @@ function ImportCountSummary({ counts }: { counts: ImportStatistics }) {
 
 type Props = {
   user: User;
+  initialTeamId?: number;
   project: Project;
   projects: Project[];
   onProjectChange: (project: Project) => void;
@@ -91,7 +92,7 @@ type AthleteCorrection = {
   confirmed?: boolean;
 };
 
-type TemplateKind = 'profile' | 'training' | 'daily-training';
+type TemplateKind = 'profile' | 'training' | 'test' | 'daily-training';
 
 const ITEM_LABELS: Record<DataImportItem['itemType'], string> = {
   athlete_profile: '运动员档案',
@@ -138,7 +139,7 @@ function templateBodyField(item: DataImportItem) {
   return column && typeof column === 'object' && 'bodyField' in column ? column.bodyField : undefined;
 }
 
-export function DataImportPage({ user, project, projects, onProjectChange, athletes, onChanged, onNavigationGuardChange, onViewEnode, onViewTeamTraining, onViewTestResults }: Props) {
+export function DataImportPage({ user, initialTeamId, project, projects, onProjectChange, athletes, onChanged, onNavigationGuardChange, onViewEnode, onViewTeamTraining, onViewTestResults }: Props) {
   const positionKey = `jingji:import-review:${user.id}:${project}`;
   const reviewRef = useRef<HTMLElement>(null);
   const reviewScrollRef = useRef<HTMLDivElement>(null);
@@ -281,7 +282,8 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
         if (cancelled) return;
         const available = list.teams.filter((team) => team.project === project);
         setTeams(available);
-        setTemplateTeam(available.length === 1 ? available[0].name : '');
+        const initialTeam = available.find((team) => team.id === initialTeamId);
+        setTemplateTeam(initialTeam?.name ?? (available.length === 1 ? available[0].name : ''));
         setTemplateTeamsProject(project);
       })
       .catch((nextError) => {
@@ -289,7 +291,7 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
       });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project]);
+  }, [project, initialTeamId]);
 
   const startReview = (next: DataImportBatch, confirmIfReady = false) => {
     setCleanupPreview(null);
@@ -998,6 +1000,18 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
             <div>
               <strong>训练记录模板</strong>
               <span>训练课次、力量组次和每日恢复</span>
+            </div>
+          </button>
+          <button
+            type="button"
+            className="data-import-template"
+            disabled={Boolean(busy) || templateTeamsProject !== project || !templateTeam}
+            onClick={() => downloadTemplate('test')}
+          >
+            <Download size={19} aria-hidden="true" />
+            <div>
+              <strong>身体测量与通用测试模板</strong>
+              <span>按测量日期录入身高、体重及测试结果</span>
             </div>
           </button>
           <button

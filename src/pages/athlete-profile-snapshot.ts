@@ -30,9 +30,15 @@ export function profileTestHighlights(radar: AthleteRadarModelsPayload | undefin
           .sort((left, right) => right.date.localeCompare(left.date));
         const latest = points[0];
         if (!latest) return [];
+        const attemptCount = points.filter((point) => point.date === latest.date).length;
+        const earlier = points.find((point) => point.date < latest.date);
         const previous =
-          metric.protocol.trim() && metric.protocolVersion?.trim()
-            ? points.find((point) => point.date < latest.date)
+          attemptCount === 1 &&
+          metric.protocol.trim() &&
+          metric.protocolVersion?.trim() &&
+          earlier &&
+          points.filter((point) => point.date === earlier.date).length === 1
+            ? earlier
             : undefined;
         return [
           {
@@ -43,7 +49,8 @@ export function profileTestHighlights(radar: AthleteRadarModelsPayload | undefin
             category: kind === 'special' ? '专项测试' : '体能测试',
             unit: metric.unit,
             date: latest.date,
-            value: latest.value,
+            value: attemptCount === 1 ? latest.value : null,
+            attemptCount,
             previousDate: previous?.date ?? null,
             difference: previous ? latest.value - previous.value : null,
           },

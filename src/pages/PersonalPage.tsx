@@ -108,6 +108,8 @@ type Props = {
   onAthleteChange: (athleteId: number | null) => void;
   project: Project;
   onChanged: () => void;
+  onEditProfile?: (athlete: Athlete) => void;
+  onImportRecords?: (athlete: Athlete) => void;
 };
 
 type PeriodScope = {
@@ -147,6 +149,12 @@ const loadStrength = ({ id }: { id: number }) => api.strengthTests(id);
 const loadRadar = ({ id, from, to }: PeriodScope) => api.radarModels(id, from, to);
 const loadPreviousTraining = ({ id, project, previous }: PeriodScope) =>
   api.records(previous.from, previous.to, id, project);
+
+function focusProfileSection(id: string) {
+  const section = document.getElementById(id);
+  section?.scrollIntoView({ block: 'start' });
+  section?.focus({ preventScroll: true });
+}
 
 function ageAtDate(birthDate: string | null, date: string) {
   if (!birthDate) return null;
@@ -243,7 +251,6 @@ export function PersonalPage(props: Props) {
   const comparison = useProfileData(trainingScope, loadComparison);
   const wellness = useProfileData(trainingScope, loadWellness);
   const radar = useProfileData(radarScope, loadRadar);
-  const bodyComposition = useProfileData(selectedId ?? null, api.getBodyCompositionHistory);
   const strength = useProfileData(strengthScope, loadStrength);
   const [strengthEdit, setStrengthEdit] = useState<{ scope: { id: number }; tests: StrengthTest[] }>();
   const recentStrength = strengthEdit && strengthEdit.scope === strengthScope
@@ -251,9 +258,11 @@ export function PersonalPage(props: Props) {
     : strength.data?.tests;
   const profileMeasurements = overview.data?.overview.measurements ?? [];
   const physiologyRecords = overview.data?.overview.physiologyRecords ?? [];
-  const bodyCompositionHistory = bodyComposition.data?.history;
-  const bodyCompositionLoading = bodyComposition.status === 'loading';
-  const bodyCompositionError = bodyComposition.status === 'error';
+  const bodyCompositionHistory = overview.data?.overview.profiles.find(
+    (profile) => profile.athleteId === selectedId
+  )?.bodyCompositionHistory;
+  const bodyCompositionLoading = overview.status === 'loading';
+  const bodyCompositionError = overview.status === 'error';
   const testScope = `${selectedId}:${project}:${from}:${to}`;
 
   useEffect(() => {
@@ -377,7 +386,32 @@ export function PersonalPage(props: Props) {
             to={to}
             age={ageAtDate(selectedAthlete.birthDate, to)}
             experience={trainingExperience(selectedAthlete.startSportDate, to)}
-            body={bodyComposition}
+            actions={
+              <div className="profile-record-actions">
+                {props.onEditProfile && (
+                  <button type="button" className="secondary-button" onClick={() => props.onEditProfile?.(selectedAthlete)}>
+                    编辑运动员资料
+                  </button>
+                )}
+                {props.onImportRecords && (
+                  <button type="button" className="secondary-button" onClick={() => props.onImportRecords?.(selectedAthlete)}>
+                    导入或修正记录
+                  </button>
+                )}
+                <button type="button" className="secondary-button" onClick={() => focusProfileSection('profile-training-records')}>
+                  {props.user.role === 'OBS' ? '查看训练记录' : '查看或填写训练'}
+                </button>
+                <button type="button" className="secondary-button" onClick={() => focusProfileSection('profile-test-records')}>
+                  查看测试明细
+                </button>
+                {props.user.role !== 'OBS' && (
+                  <button type="button" className="secondary-button" onClick={() => focusProfileSection('profile-injury-records')}>
+                    查看或记录伤病
+                  </button>
+                )}
+                {props.user.role === 'ATL' && <small>恢复日报可在小程序填写或修改。</small>}
+              </div>
+            }
             overview={overview}
             previous={previousTraining}
             wellness={wellness}
@@ -422,7 +456,7 @@ export function PersonalPage(props: Props) {
               </Suspense>
             )}
           </details>
-          <section className="personal-profile-section personal-test-section" aria-label="测试模块">
+          <section id="profile-test-records" tabIndex={-1} className="personal-profile-section personal-test-section" aria-label="测试模块">
             <div className="functional-test-grid">
               <AppCard variant="chart" className="professional-panel body-composition-profile-card">
                 <header className="personal-analysis-card-heading">
@@ -582,13 +616,15 @@ export function PersonalPage(props: Props) {
               kind="wellness"
             />
             {props.user.role !== 'OBS' && (
-              <InjuryRecoveryModule
-                key={selectedAthlete.id}
-                athlete={selectedAthlete}
-                user={props.user}
-                asOfDate={props.to}
-                onSaved={() => setInjuryRevision((revision) => revision + 1)}
-              />
+              <div id="profile-injury-records" tabIndex={-1} role="region" aria-label="伤病与恢复">
+                <InjuryRecoveryModule
+                  key={selectedAthlete.id}
+                  athlete={selectedAthlete}
+                  user={props.user}
+                  asOfDate={props.to}
+                  onSaved={() => setInjuryRevision((revision) => revision + 1)}
+                />
+              </div>
             )}
             <StrengthProfileModule
               key={selectedAthlete.id}
@@ -607,6 +643,7 @@ export function PersonalPage(props: Props) {
             />
           </ProfileSection>
           <ProfileSection
+            id="profile-training-records"
             title="训练记录"
             subtitle={
               props.user.role === 'OBS'
@@ -707,16 +744,18 @@ function DeferredProfileContent({ children, label, className }: { children: Reac
 }
 
 function ProfileSection({
+  id,
   title,
   subtitle,
   children,
 }: {
+  id?: string;
   title: string;
   subtitle: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="personal-profile-section" aria-label={title}>
+    <section id={id} tabIndex={id ? -1 : undefined} className="personal-profile-section" aria-label={title}>
       <header className="personal-profile-section-heading">
         <div>
           <span>ATHLETE DOSSIER</span>

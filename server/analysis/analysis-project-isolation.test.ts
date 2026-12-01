@@ -567,3 +567,44 @@ it('能力评价优先使用协议与人群匹配的参考，并排除其他队�
     score: null, metrics: [{ value: null, date: null }],
   });
 });
+
+it('档案快照只显示截止日已有的有效身高和体重，分别保留测量日期', async () => {
+  db.exec(`INSERT INTO athlete_body_measurements(athlete_id, measurement_date, height_cm, weight_kg, quality, is_demo) VALUES
+    (9001,'2026-01-03',185,NULL,'valid',0),
+    (9001,'2026-01-05',NULL,77,'valid',0),
+    (9001,'2026-01-08',190,82,'estimated',0),
+    (9001,'2026-01-09',195,85,'valid',1),
+    (9001,'2026-02-01',198,88,'valid',0)`);
+  expect(await read(`/api/athletes/9001/overview?project=ROWING&${range}`)).toMatchObject({
+    overview: { profiles: [{
+      recordedAnthropometrics: {
+        height: { date: '2026-01-03', value: 185 },
+        weight: { date: '2026-01-05', value: 77 },
+      },
+      bodyCompositionHistory: [
+        { measurementDate: '2026-01-05', weightKg: 77 },
+        { measurementDate: '2026-01-03', heightCm: 185 },
+      ],
+    }] },
+  });
+});
+
+it('无队伍的运动员仍可查看自己的实测恢复记录，不生成队均', async () => {
+  db.exec(`INSERT INTO daily_wellness(athlete_id, wellness_date, sleep_hours) VALUES (9001,'2026-01-03',8)`);
+  const result = await read(`/api/athletes/9001/wellness-trends?project=ROWING&${range}`);
+  expect(result).toMatchObject({ trends: expect.arrayContaining([
+    expect.objectContaining({ key: 'sleepHours', points: [
+      expect.objectContaining({ date: '2026-01-03', personalValue: 8, teamMean: null }),
+    ] }),
+  ]) });
+});
+
+it('个人档案的伤病摘要跳过截止日之后的记录和模拟记录', async () => {
+  db.exec(`INSERT INTO injury_records(athlete_id, record_type, injury_name, body_part, status, onset_date, note, created_by) VALUES
+    (9001,'formal','已记录伤病','肩部','rehab','2026-01-10','',9001),
+    (9001,'formal','模拟记录','膝部','suspended','2026-01-20','模拟数据',9001),
+    (9001,'formal','后续伤病','腕部','restricted','2026-02-03','',9001)`);
+  expect(await read(`/api/athletes/9001/overview?project=ROWING&${range}`)).toMatchObject({
+    overview: { injuries: [{ injuryName: '已记录伤病', status: 'rehab' }] },
+  });
+});

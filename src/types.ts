@@ -959,6 +959,10 @@ export type OverviewAthleteProfile = {
   birthDate: string | null;
   startSportDate: string | null;
   age: number | null;
+  recordedAnthropometrics?: {
+    height: { date: string; value: number } | null;
+    weight: { date: string; value: number } | null;
+  };
   bodyMeasurementDate: string | null;
   heightCm: number | null;
   weightKg: number | null;

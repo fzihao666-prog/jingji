@@ -23,7 +23,7 @@ it('保留零值变化，跳过零分母、无数据和不完整覆盖', () => {
   expect(profilePeriodChange(30, 20, false)).toBeNull();
 });
 
-it('只比较同指标协议下更早日期的实测值，不使用同日的另一组成绩', () => {
+it('只比较协议完整的同一指标，保留真实的零值成绩', () => {
   const series = {
     key: 'pull',
     label: '卧拉',
@@ -35,7 +35,6 @@ it('只比较同指标协议下更早日期的实测值，不使用同日的另�
     side: 'center',
     points: [
       { date: '2026-12-01', value: 0 },
-      { date: '2026-12-01', value: 40 },
       { date: '2026-11-30', value: 50 },
     ],
   };
@@ -55,4 +54,32 @@ it('只比较同指标协议下更早日期的实测值，不使用同日的另�
 it('清空日期或颠倒日期时不请求上一周期', () => {
   expect(previousProfilePeriod('', '2026-12-01')).toBeNull();
   expect(previousProfilePeriod('2026-12-02', '2026-12-01')).toBeNull();
+});
+
+it('同日有多个实测试次时不擅自选取一个作为正式成绩', () => {
+  const metric = {
+    key: 'cmj',
+    label: '纵跳',
+    unit: 'cm',
+    testType: 'physical',
+    protocol: 'cmj',
+    protocolVersion: '1',
+    testContext: '',
+    side: 'center',
+    points: [
+      { date: '2026-12-01', value: 41 },
+      { date: '2026-12-01', value: 45 },
+      { date: '2026-11-30', value: 40 },
+    ],
+  };
+  const result = profileTestHighlights({
+    special: { kind: 'special', dimensions: [] },
+    physical: { kind: 'physical', dimensions: [], series: [metric] },
+  });
+  expect(result[0]).toMatchObject({
+    date: '2026-12-01',
+    value: null,
+    attemptCount: 2,
+    difference: null,
+  });
 });

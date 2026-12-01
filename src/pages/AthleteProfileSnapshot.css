@@ -159,7 +159,6 @@
 }
 
 .profile-identity-list,
-.profile-recent-list,
 .profile-comparison {
   display: grid;
   gap: 8px;
@@ -168,8 +167,7 @@
   list-style: none;
 }
 
-.profile-identity-list li,
-.profile-recent-list li {
+.profile-identity-list li {
   display: flex;
   align-items: start;
   gap: 8px;
@@ -179,7 +177,6 @@
 }
 
 .profile-identity-list svg,
-.profile-recent-list svg,
 .profile-snapshot h3 svg,
 .profile-summary-card h3 svg,
 .profile-key-metric dt svg {
@@ -400,17 +397,8 @@
   background: var(--paper);
 }
 
-.profile-recent-list,
 .profile-comparison {
   margin-block-start: 8px;
-}
-
-.profile-recent-list strong {
-  margin-inline-end: 6px;
-}
-
-.profile-recent-list span {
-  color: var(--muted);
 }
 
 .profile-insights > header {
@@ -528,4 +516,22 @@
   .profile-picker-navigation {
     margin-inline-start: 0;
   }
+}
+
+.profile-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 6px;
+  margin-block-start: 8px;
+}
+
+.profile-record-actions small,
+.profile-follow-up {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.profile-follow-up {
+  margin-block: 8px 0;
 }

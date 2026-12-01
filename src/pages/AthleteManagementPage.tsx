@@ -153,11 +153,13 @@ function monthKey(value: string) {
 export function AthleteManagementPage({
   user,
   initialAthletes,
+  initialEditAthleteId,
   onChanged,
   onOpenProfile,
 }: {
   user: User;
   initialAthletes: Athlete[];
+  initialEditAthleteId?: number;
   onChanged: () => void;
   onOpenProfile: (athlete: Athlete) => void;
 }) {
@@ -189,9 +191,15 @@ export function AthleteManagementPage({
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [editingAthlete, setEditingAthlete] = useState<Athlete | null>(null);
-  const [form, setForm] = useState<AthleteForm>(blankForm);
+  const canEdit = user.role === 'SCC' || ROLE_META[user.role].level >= ROLE_META.REG.level;
+  const initialEditAthlete = canEdit
+    ? initialAthletes.find((athlete) => athlete.id === initialEditAthleteId) ?? null
+    : null;
+  const [editorOpen, setEditorOpen] = useState(Boolean(initialEditAthlete));
+  const [editingAthlete, setEditingAthlete] = useState<Athlete | null>(initialEditAthlete);
+  const [form, setForm] = useState<AthleteForm>(() =>
+    initialEditAthlete ? formFromAthlete(initialEditAthlete) : blankForm
+  );
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState('');
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -221,7 +229,6 @@ export function AthleteManagementPage({
   const [message, setMessage] = useState('');
   const [messageTone, setMessageTone] = useState<'success' | 'error'>('success');
 
-  const canEdit = user.role === 'SCC' || ROLE_META[user.role].level >= ROLE_META.REG.level;
   const canAdmin = ROLE_META[user.role].level >= ROLE_META.REG.level;
   const canDelete = user.role === 'SCC' || canAdmin;
 

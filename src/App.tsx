@@ -624,6 +624,7 @@ export default function App() {
         )}
         {page === 'data-import' && user.role !== 'ATL' && (
           <DataImportPage
+            initialTeamId={Number(trainingQuery.get('teamId')) || undefined}
             projects={shared.projects}
             onProjectChange={shared.onProjectChange}
             onViewEnode={() => changePage('strength-enode')}
@@ -659,8 +660,20 @@ export default function App() {
           />
         )}
         {page === 'personal' && (
-          <PersonalPage filters={trainingFilters} {...shared} user={user} refreshKey={refreshKey}
-            focusImportedTests={trainingQuery.get('testResults') === '1'} onChanged={() => setRefreshKey((key) => key + 1)} />
+          <PersonalPage
+            filters={trainingFilters}
+            {...shared}
+            user={user}
+            refreshKey={refreshKey}
+            focusImportedTests={trainingQuery.get('testResults') === '1'}
+            onChanged={() => setRefreshKey((key) => key + 1)}
+            onEditProfile={user.role === 'ATL' || user.role === 'OBS' ? undefined : (athlete) => {
+              changePage('athletes', `?editAthleteId=${athlete.id}`);
+            }}
+            onImportRecords={user.role === 'ATL' || user.role === 'OBS' ? undefined : (athlete) => {
+              changePage('data-import', athlete.teamId ? `?teamId=${athlete.teamId}` : undefined);
+            }}
+          />
         )}
       </>
     );
@@ -690,13 +703,16 @@ export default function App() {
         {page === 'bluetooth' && <BluetoothConnectPage user={user} />}
         {page === 'athletes' && user.role !== 'ATL' && (
           <AthleteManagementPage
+            key={trainingQuery.get('editAthleteId') || 'roster'}
+            initialEditAthleteId={Number(trainingQuery.get('editAthleteId')) || undefined}
             user={user}
             initialAthletes={athletes}
             onChanged={() => setRefreshKey((key) => key + 1)}
             onOpenProfile={(athlete) => {
-              if (isProject(athlete.project)) setProject(athlete.project);
+              if (!isProject(athlete.project) || !changePage('personal')) return;
+              setProject(athlete.project);
+              setTeamSelection(athlete.teamId ? { project: athlete.project, id: athlete.teamId } : null);
               setAthleteId(athlete.id);
-              changePage('personal');
             }}
           />
         )}

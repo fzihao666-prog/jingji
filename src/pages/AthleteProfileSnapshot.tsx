@@ -1,6 +1,6 @@
 import {
   Activity,
-  AlertCircle,
+  ClipboardList,
   Building2,
   CalendarCheck,
   ChartNoAxesCombined,
@@ -24,7 +24,6 @@ import ProtectedAthletePhoto from '../components/ProtectedAthletePhoto';
 import type {
   Athlete,
   AthleteRadarModelsPayload,
-  BodyCompositionRecord,
   InjuryStatus,
   OverviewPayload,
   ProfileComparisonPayload,
@@ -53,12 +52,6 @@ const healthLabels: Record<InjuryStatus, { text: string; tone: string }> = {
   rehab: { text: '康复中', tone: 'attention' },
   suspended: { text: '暂停训练', tone: 'alert' },
 };
-const recordedHealthLabels: Partial<Record<string, { text: string; tone: string }>> = {
-  观察: healthLabels.observation,
-  训练受限: healthLabels.restricted,
-  康复中: healthLabels.rehab,
-};
-const competitiveLabels = { peak: '巅峰', good: '良好', build: '建设', adjust: '调整' };
 const trainingCategories = [
   ['special', '专项'],
   ['physical', '体能'],
@@ -171,7 +164,7 @@ export function AthleteProfileSnapshot({
   age,
   experience,
   positionEditor,
-  body,
+  actions,
   overview,
   previous,
   wellness,
@@ -185,7 +178,7 @@ export function AthleteProfileSnapshot({
   age: number | null;
   experience: string | null;
   positionEditor?: ReactNode;
-  body: ProfileResult<{ history: BodyCompositionRecord[] }>;
+  actions: ReactNode;
   overview: ProfileResult<{ overview: OverviewPayload }>;
   previous: ProfileResult<{ records: TrainingRecord[] }>;
   wellness: ProfileResult<{ trends: WellnessTrend[] }>;
@@ -199,25 +192,15 @@ export function AthleteProfileSnapshot({
   const origin = observer || profile?.originIsDemo ? '' : athlete.originUnit?.trim();
   const canViewMap =
     !observer && !profile?.originIsDemo && !!profile?.province && profile.province !== '未设置';
-  const injuryRow = !observer
-    ? overviewData?.injuries.find((item) => item.athleteId === athlete.id)
+  const injury = !observer
+    ? overviewData?.injuries.find((item) => item.athleteId === athlete.id && !item.isDemo)
     : undefined;
-  const injury = injuryRow && !injuryRow.isDemo ? injuryRow : undefined;
-  const recordedHealth =
-    !observer && overviewData && !injuryRow
-      ? recordedHealthLabels[athlete.healthStatus]
-      : undefined;
-  const health = injury ? healthLabels[injury.status] : recordedHealth;
-  const competition =
-    profile?.competitiveLevel && !profile.isDemo
-      ? competitiveLabels[profile.competitiveLevel]
-      : dataMessage(overview.status, '未记录');
-  const event = athlete.eventItem?.trim() || athlete.currentEvent?.trim();
+  const health = injury ? healthLabels[injury.status] : undefined;
+  const event = athlete.eventItem?.trim();
   const projectEvent = [projectLabel(athlete.project), event].filter(Boolean).join(' · ');
   const teamName = athlete.teamId ? athlete.team?.trim() : undefined;
   const coach = athlete.coaches?.trim() || athlete.headCoaches?.trim();
-  // 下方身体成分模块也使用同一接口的最新测量。
-  const latestBody = body.data?.history[0];
+  const measurements = profile?.recordedAnthropometrics;
   const best =
     athlete.bestResult?.trim() && athlete.bestResultEvent?.trim()
       ? [athlete.bestResultEvent, athlete.bestResult, athlete.bestResultDate]
@@ -252,16 +235,6 @@ export function AthleteProfileSnapshot({
       : null;
     return { ...field, points, mean };
   });
-  const latestWellnessDate = wellnessMetrics
-    .flatMap(({ points }) => points.map(({ date }) => date))
-    .sort()
-    .at(-1);
-  const recentWellness = wellnessMetrics
-    .flatMap(({ label, points, unit }) => {
-      const point = points.find(({ date }) => date === latestWellnessDate);
-      return point ? [`${label} ${quantity(point.value, unit)}`] : [];
-    })
-    .join(' · ');
   const teamDuration = team.data?.comparison.items.find((item) => item.key === 'trainingDuration');
   const teamLoads =
     team.data?.trainingStatus.cards.flatMap((card) => {
@@ -276,11 +249,6 @@ export function AthleteProfileSnapshot({
       ? [{ ...metric, personalValue: metric.personalValue, teamMean: metric.teamMean }]
       : []
   );
-  const trainingNote =
-    current.sessions === null
-      ? dataMessage(overview.status)
-      : `${current.sessions} 次实际训练${current.totalDurationMin === null ? '' : ` · ${quantity(current.totalDurationMin / 60, '小时')}`}${loadChange === null ? '' : ` · 负荷 ${signedPeriod(loadChange, previous.status)}`}`;
-
   return (
     <div className="profile-first-screen">
       <p className="visually-hidden" role="status">
@@ -314,22 +282,10 @@ export function AthleteProfileSnapshot({
                 <Activity size={16} aria-hidden="true" />
                 {projectEvent}
               </li>
-              {teamName && (
-                <li>
-                  <UsersRound size={16} aria-hidden="true" />
-                  {teamName}
-                </li>
-              )}
               {origin && (
                 <li>
                   <Building2 size={16} aria-hidden="true" />
                   {origin}（输送单位）
-                </li>
-              )}
-              {coach && (
-                <li>
-                  <UserRound size={16} aria-hidden="true" />
-                  {coach}
                 </li>
               )}
             </ul>
@@ -348,7 +304,7 @@ export function AthleteProfileSnapshot({
             </div>
             {!observer && (
               <div>
-                <dt>健康</dt>
+                <dt>伤病记录</dt>
                 <dd data-tone={health?.tone}>
                   {health?.text ?? dataMessage(overview.status, '未记录')}
                 </dd>
@@ -357,10 +313,6 @@ export function AthleteProfileSnapshot({
             <div>
               <dt>技术等级</dt>
               <dd>{display(athlete.technicalLevel)}</dd>
-            </div>
-            <div>
-              <dt>竞技状态</dt>
-              <dd>{competition}</dd>
             </div>
             <div>
               <dt>专项特长</dt>
@@ -415,7 +367,7 @@ export function AthleteProfileSnapshot({
               }
             />
             <Metric
-              label="最近测试"
+              label="最近实测"
               icon={FlaskConical}
               value={lastTest?.date.slice(5) ?? null}
               note={lastTest?.category ?? dataMessage(tests.status)}
@@ -432,24 +384,31 @@ export function AthleteProfileSnapshot({
                 label: '年龄 / 性别',
                 value: `${age === null ? '未记录' : `${age} 岁`} / ${display(athlete.gender)}`,
               },
+              ...(
+                [
+                  ['身高', measurements?.height, 'cm'],
+                  ['体重', measurements?.weight, 'kg'],
+                ] as const
+              ).map(([label, measurement, unit]) => ({
+                label,
+                value: measurement ? (
+                  <>
+                    {quantity(measurement.value, unit)} <small>{measurement.date}</small>
+                  </>
+                ) : (
+                  dataMessage(overview.status, '未记录')
+                ),
+              })),
               {
-                label: '身高 / 体重',
-                value:
-                  body.status !== 'ready' ? (
-                    dataMessage(body.status)
-                  ) : (
-                    <>
-                      {quantity(latestBody?.heightCm ?? null, 'cm')} /{' '}
-                      {quantity(latestBody?.weightKg ?? null, 'kg')}
-                      {latestBody && <small>{latestBody.measurementDate}</small>}
-                    </>
-                  ),
-              },
-              { label: '出生日期', value: display(athlete.birthDate) },
-              { label: '训练年限', value: display(experience) },
-              {
-                label: '开始训练',
-                value: display(athlete.startSportDate || athlete.trainingStartYear),
+                label: '开始运动',
+                value: athlete.startSportDate ? (
+                  <>
+                    {athlete.startSportDate}
+                    {experience && <small>训练 {experience}</small>}
+                  </>
+                ) : (
+                  display(athlete.trainingStartYear)
+                ),
               },
             ]}
           />
@@ -481,62 +440,21 @@ export function AthleteProfileSnapshot({
         <Card title="竞技与成绩" icon={Trophy}>
           <Rows
             rows={[
-              { label: '技术等级', value: display(athlete.technicalLevel) },
-              { label: '竞技状态', value: competition },
-              { label: '档案最佳成绩', value: best ?? '未记录' },
-              { label: '最近比赛', value: '暂无数据' },
+              { label: '备战赛事', value: display(athlete.currentEvent) },
+              { label: '备战阶段', value: display(athlete.trainingPhase) },
+              { label: '档案最好成绩', value: best ?? '未记录' },
             ]}
           />
         </Card>
-        <Card title="近期摘要" icon={Activity}>
-          <ul className="profile-recent-list">
-            <li>
-              <Dumbbell size={16} aria-hidden="true" />
-              <div>
-                <strong>训练</strong>
-                <span>{trainingNote}</span>
-              </div>
-            </li>
-            <li>
-              <FlaskConical size={16} aria-hidden="true" />
-              <div>
-                <strong>测试</strong>
-                <span>
-                  {lastTest ? `${lastTest.date} · ${lastTest.label}` : dataMessage(tests.status)}
-                </span>
-              </div>
-            </li>
-            <li>
-              <HeartPulse size={16} aria-hidden="true" />
-              <div>
-                <strong>恢复</strong>
-                <span>
-                  {latestWellnessDate
-                    ? `${latestWellnessDate} · ${recentWellness}`
-                    : dataMessage(wellness.status)}
-                </span>
-              </div>
-            </li>
-            {!observer && (
-              <li>
-                <AlertCircle size={16} aria-hidden="true" />
-                <div>
-                  <strong>关注事项</strong>
-                  <span>
-                    {injury && injury.status !== 'healthy'
-                      ? [
-                          injury.injuryName,
-                          health?.text,
-                          injury.reviewDate ? `复查 ${injury.reviewDate}` : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')
-                      : (recordedHealth?.text ?? dataMessage(overview.status, '暂无已记录事项'))}
-                  </span>
-                </div>
-              </li>
-            )}
-          </ul>
+        <Card title={observer ? '记录明细' : '记录与维护'} icon={ClipboardList}>
+          {injury && injury.status !== 'healthy' && (
+            <p className="profile-follow-up">
+              {[injury.injuryName, injury.reviewDate && `复查 ${injury.reviewDate}`]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
+          {actions}
         </Card>
       </div>
 
@@ -557,7 +475,11 @@ export function AthleteProfileSnapshot({
         />
         <div className="profile-card-grid">
           <Card title="训练摘要" icon={Dumbbell}>
-            <p className="profile-card-meta">实际时长构成</p>
+            <p className="profile-card-meta">
+              {current.sessions === null
+                ? '实际时长构成'
+                : `时长已填 ${current.durationSampleCount}/${current.sessions} 课次 · 有效负荷 ${current.loadSampleCount}/${current.sessions} 课次`}
+            </p>
             {current.totalDurationMin === null ? (
               <p className="profile-card-empty">{dataMessage(overview.status)}</p>
             ) : (
@@ -595,7 +517,9 @@ export function AthleteProfileSnapshot({
                     .join(' · '),
                   value: (
                     <>
-                      {quantity(metric.value, metric.unit, 2)}
+                      {metric.value === null
+                        ? `${metric.attemptCount} 条实测试次`
+                        : quantity(metric.value, metric.unit, 2)}
                       <small>
                         {metric.date}
                         {metric.difference === null

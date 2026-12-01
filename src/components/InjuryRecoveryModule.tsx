@@ -53,7 +53,9 @@ export function InjuryRecoveryModule({ athlete, user, asOfDate, onSaved }: Props
   const [message, setMessage] = useState('');
   const [form, setForm] = useState(emptyForm);
   const isAthlete = user.role === 'ATL';
-  const current = records.find((record) => !asOfDate || record.onsetDate <= asOfDate) || null;
+  const current = records.find(
+    (record) => (!asOfDate || record.onsetDate <= asOfDate) && !record.note.includes('模拟数据')
+  ) ?? null;
   const currentMeta = statusMeta[current?.status || 'healthy'];
   const visibleRecords = expanded ? records : records.slice(0, 4);
 
