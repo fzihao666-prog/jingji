@@ -1,28 +1,22 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Download, Save } from 'lucide-react';
 import { testTemplateIdentityHeaders, testTemplateHeaders, testTemplateInputColumns, type TestTemplatePreview } from '../../shared/test-template';
 import { api } from '../api';
 import type { Project } from '../types';
-import type { TrainingRecordTemplate } from '../../shared/training-record-template';
 import { TemplateProjectPicker } from './TemplateProjectPicker';
-import { TemplateProjectEditor } from './TemplateProjectEditor';
 import { TemplatePreviewColumns, TemplateWorkspace } from './TemplatePreviewDialog';
 
-export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
+export function TestTemplatePanel({ project, team, onClose, onManageProjects, teamPicker }: {
   project: Project;
   team: string;
   onClose: () => void;
+  onManageProjects: () => void;
   teamPicker?: (canLeave: () => boolean) => ReactNode;
 }) {
   const [preview, setPreview] = useState<TestTemplatePreview | null>(null);
   const [codes, setCodes] = useState<string[]>([]);
   const [projectMode, setProjectMode] = useState(false);
   const [candidate, setCandidate] = useState('');
-  const newGroupButton = useRef<HTMLButtonElement>(null);
-  const groupForm = useRef<HTMLFormElement>(null);
-  const [groupDraft, setGroupDraft] = useState<{
-    name: string; protocol: string; fields: TrainingRecordTemplate['fields'];
-  } | null>(null);
   const [pending, setPending] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -45,8 +39,8 @@ export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
   }, [project, retry, team]);
 
   const catalog = new Map(preview?.catalog.map(metric => [metric.code, metric]));
-  const options = preview?.catalog.filter(metric => !codes.includes(metric.code)) ?? [];
-  const groups = preview?.groups.filter(group => group.codes.some(code => !codes.includes(code))) ?? [];
+  const options = preview?.catalog.filter(metric => !codes.includes(metric.code) && (!projectMode || !metric.teamScoped)) ?? [];
+  const groups = preview?.groups.filter(group => (!projectMode || !group.teamScoped) && group.codes.some(code => !codes.includes(code))) ?? [];
   const projectOptions = groups.map(group => ({ value: `group:${group.name}`, label: group.name, common: group.common }));
   const selectedGroup = groups.find(group => candidate === `group:${group.name}`);
   const selectedOption = options.find(metric => candidate === metric.code);
@@ -81,27 +75,6 @@ export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
     void run(() => updateColumns(next, 'Excel 列顺序已更新。'));
   }
 
-  function saveGroup(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!groupDraft) return;
-    void run(async () => {
-      const { name, protocol, fields } = groupDraft;
-      const { group, metrics } = await api.createTestTemplateGroup(project, team, {
-        name, protocol, fields: fields.map(({ name: label, unit, kind }) => ({ label, unit, valueKind: kind === 'time' ? 'time' : 'number' })),
-      });
-      const added = new Set(metrics.map(metric => metric.code));
-      setPreview(current => current && {
-        ...current,
-        catalog: [...current.catalog.filter(metric => !added.has(metric.code)), ...metrics]
-          .sort((a, b) => a.label.localeCompare(b.label, 'zh-CN')),
-        groups: [...current.groups, group],
-      });
-      setGroupDraft({ name: '', protocol: '', fields: [] });
-      await updateColumns([...new Set([...codes, ...group.codes])], `「${group.name}」已添加到 Excel 列。`);
-      requestAnimationFrame(() => groupForm.current?.querySelector('input')?.focus());
-    });
-  }
-
   function configure(action: 'project' | 'team' | 'inherit') {
     void run(async () => {
       const config = await api.saveTestTemplateConfig(project, team,
@@ -112,10 +85,10 @@ export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
     });
   }
 
-  const columnsChanged = Boolean(preview && (codes.length !== preview.codes.length || codes.some((code, index) => code !== preview.codes[index])));
+  const savedCodes = projectMode ? preview?.projectCodes : preview?.codes;
+  const columnsChanged = Boolean(savedCodes && (codes.length !== savedCodes.length || codes.some((code, index) => code !== savedCodes[index])));
 
-  const groupDirty = Boolean(groupDraft && (groupDraft.name || groupDraft.protocol || groupDraft.fields.length));
-  const canLeave = () => !pending && (!columnsChanged && !groupDirty || window.confirm('还有未保存的模板配置，确定放弃吗？'));
+  const canLeave = () => !pending && (!columnsChanged || window.confirm('还有未保存的模板配置，确定放弃吗？'));
 
   return (
     <TemplateWorkspace title="测试项目与指标" team={team} athleteCount={preview?.athleteCount} busy={pending} onClose={() => { if (canLeave()) onClose(); }}
@@ -144,41 +117,20 @@ export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
           { label: '常用项目', options: projectOptions.filter(option => option.common) },
           { label: '已有项目', options: projectOptions.filter(option => !option.common) },
           { label: '单项指标', options: options.map(metric => ({
-            value: metric.code, label: `${metric.label}${metric.unit ? `（${metric.unit}）` : ''}${metric.protocol ? ` · ${metric.protocol}` : ''}`,
+            value: metric.code, label: [
+              metric.testProjectName, `${metric.label}${metric.unit ? `（${metric.unit}）` : ''}`,
+              metric.protocol, metric.testProjectName && metric.protocolVersion ? `第 ${metric.protocolVersion} 版` : '',
+            ].filter(Boolean).join(' · '),
           })) },
-        ]} value={candidate} onChange={setCandidate} disabled={pending || Boolean(groupDraft)}
-          newLabel="新建测试项目" newButton={newGroupButton} onNew={() => {
-            setGroupDraft({ name: '', protocol: '', fields: [] });
-          }} onAdd={() => {
+        ]} value={candidate} onChange={setCandidate} disabled={pending}
+          onAdd={() => {
             const chosen = selectedGroup?.codes ?? (selectedOption ? [selectedOption.code] : []);
             setCandidate('');
             void run(() => updateColumns([...new Set([...codes, ...chosen])], '已添加到 Excel 列。'));
           }} />
-        {groupDraft && <form ref={groupForm} className="test-template-editor" onSubmit={saveGroup}>
-          <fieldset disabled={pending}>
-            <legend>新建测试项目</legend>
-            <div className="test-template-group-fields">
-              <TemplateProjectEditor name={groupDraft.name} fields={groupDraft.fields} nameLimit={40} fieldLimit={100} autoFocus
-                onName={name => setGroupDraft({ ...groupDraft, name })}
-                onFields={fields => setGroupDraft({ ...groupDraft, fields })} />
-              <details>
-                <summary>测试协议（选填）</summary>
-                <label className="data-import-template-team">测试协议
-                  <input maxLength={160} value={groupDraft.protocol}
-                    onChange={event => setGroupDraft({ ...groupDraft, protocol: event.target.value })} />
-                </label>
-              </details>
-              <div className="test-template-actions">
-                <button type="submit" className="primary-button" disabled={!groupDraft.fields.length}><Save size={16} aria-hidden />添加</button>
-                <button type="button" className="secondary-button" onClick={() => {
-                  if (groupDirty && !window.confirm('还有未保存的新建内容，确定放弃吗？')) return;
-                  setGroupDraft(null);
-                  requestAnimationFrame(() => newGroupButton.current?.focus());
-                }}>结束新建</button>
-              </div>
-            </div>
-          </fieldset>
-        </form>}
+        <button type="button" className="secondary-button" disabled={pending} onClick={() => {
+          if (canLeave()) onManageProjects();
+        }}>管理测试项目</button>
         {!codes.length && <p>添加本次要测的项目，系统会生成填写列。</p>}
         <details>
           <summary>模板设置</summary>
@@ -187,7 +139,7 @@ export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
               if (!canLeave()) return;
               setProjectMode(!projectMode);
               setCodes(projectMode ? preview.codes : preview.projectCodes);
-              setGroupDraft(null);
+              setCandidate('');
               setStatus('');
             }}>{projectMode ? '返回队伍模板' : '编辑项目默认'}</button>}
             {!projectMode && preview.source === 'team' && <button type="button" className="secondary-button" disabled={pending} onClick={() => configure('inherit')}>恢复项目默认</button>}

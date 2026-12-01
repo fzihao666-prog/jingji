@@ -976,6 +976,7 @@ function parseTestTemplateSheet(
           athleteCode: person.kind === 'matched' ? String(person.athlete.id) : athleteCode, team, projectCode: snapshot.project, protocol: column.protocol,
           protocolVersion: column.protocolVersion, rawDate: text(date), dateAddress: cellAddress(rowIndex, positions[3]),
           sourceMetricName: column.header, testTemplateColumn: column, attemptOrder,
+          ...(column.testProjectName ? { rawTestProjectName: column.testProjectName } : {}),
         },
       }));
     });
@@ -4320,7 +4321,7 @@ export function updateDataImportItems(input: {
         if (candidate?.confirmed && entry.itemType === 'athlete_profile') entry.payload.gender = candidate.gender;
       }
       const metricCodes = new Set(testTemplateCatalog(db, batch.project).map(metric => metric.code));
-      if (parsed.some(entry => entry.itemType === 'test_measurement' && entry.metricCode && !entry.payload.newTestField && !metricCodes.has(entry.metricCode))) throw new Error('源行测试项目不在当前项目正式字典中');
+      if (parsed.some(entry => entry.itemType === 'test_measurement' && entry.metricCode && !entry.payload.newTestField && !entry.payload.testTemplateColumn && !metricCodes.has(entry.metricCode))) throw new Error('源行测试项目不在当前项目正式字典中');
       for (const entry of related) db.prepare('DELETE FROM data_import_items WHERE id = ? AND batch_id = ?').run(entry.id, input.batchId);
       insertItems(input.batchId, parsed);
     }

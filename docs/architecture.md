@@ -844,7 +844,9 @@ v1 快照继续按保存内容只读渲染及导出，不根据新口径重算�
 
 基础档案的具体小项、代表单位、填报训练年限及最好成绩的对应赛事、成绩日期存于 `athlete_profiles`。迁移只补字段并保留原档案。开始运动日期、备战赛事、所属队伍和输送单位各自保留原有含义。档案模板与统一导出使用同一导入合并规则，空白保留原值。
 
-动态测试模板由 `server/data-import/test-template-routes.ts` 管理。指标复用 `metric_definitions`，`test_template_metric_details` 保存新增指标的成绩格式、协议和版本关系；`test_template_projects` 与 `test_template_teams` 分别保存项目默认与队伍完整列组合。下载时 `test_template_downloads` 保存项目、稳定队伍编号和有序列定义。工作簿只携带匹配该定义的编号，导入暂存时记录下载编号并在校对、提交时重新校验范围。解析产出的成绩继续通过统一导入事务写入 `test_sessions` 和 `test_measurements`，不引入新的测试事实源。 教练创建的测试项目存于 `test_template_groups`，按运动项目保存名称和有序指标编码。项目只定义常用字段组合，各字段仍使用标准指标编码。内置 FMS 引用既有七项编码与测试协议。
+动态测试模板由 `server/data-import/test-template-routes.ts` 管理。指标复用 `metric_definitions`，`test_template_metric_details` 保存新增指标的成绩格式、协议和版本关系；`test_template_projects` 与 `test_template_teams` 分别保存项目默认与队伍完整列组合。下载时 `test_template_downloads` 保存项目、稳定队伍编号和有序列定义。工作簿只携带匹配该定义的编号，导入暂存时记录下载编号并在校对、提交时重新校验范围。解析产出的成绩继续通过统一导入事务写入 `test_sessions` 和 `test_measurements`，不引入新的测试事实源。 内置 FMS 引用既有七项编码与测试协议。
+
+测试项目管理复用 `test_template_groups` 的组合及有序指标编码，补充队伍、分类、启停、别名字段，既有组合保留运动项目范围及原引用。队伍内配置通过同一事务写入组合与新指标，专用指标通过 `test_template_metric_details.group_key` 关联原组合。管理、模板候选、保存和下载均按当前授权项目及队伍裁剪，运动项目默认组合只接受项目级指标。全局标准可直接引用，由既有角色维护。专用指标的新口径生成新编码并保留版本关系，旧版本与停用项目的指标继续支持各自的下载快照和历史成绩。初始化迁移幂等补列，不改写既有成绩和快照。升级前备份 SQLite。若回退到不识别队伍范围的版本，先保留升级后的库，再使用升级前备份启动。
 
 基础数据模板中未登记的测试项目和指标在预览时暂存，确认导入后按批次运动项目写入现有测试项目和指标字典，与成绩在同一事务提交。已导入项目与指标列表按当前可访问运动员的正式导入成绩汇总，并按成绩归属关联项目名称。
 

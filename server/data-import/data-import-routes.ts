@@ -215,7 +215,7 @@ function authorizeImportBatch(user: AuthUser, batchId: string, readOnly = false)
 }
 
 export function registerDataImportRoutes(app: Express, legacyTestFixtures = false) {
-  registerTestTemplateRoutes(app);
+  registerTestTemplateRoutes(app, legacyTestFixtures);
   registerProjectCatalogRoutes(app);
   app.get('/api/data-import/metrics', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {
     const project = normalizeProject(cleanString(req.query.project));
@@ -616,6 +616,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
         WITH test_projects AS (
           SELECT g.project, c.value AS metricCode, GROUP_CONCAT(g.name, '、') AS projectName
           FROM test_template_groups g, json_each(g.codes_json) c
+          WHERE g.team_id IS NULL
           GROUP BY g.project, c.value
         )
         SELECT ts.test_type AS testType,
@@ -661,7 +662,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
       res.setHeader('Cache-Control', 'no-store');
       const aliases = readMetricAliases(db);
       const locked = project && (user.role === 'TD' || user.role === 'DMD') ? protectedMetricCodes(db) : null;
-      const metrics = readTestMetricDefinitions(db).map(metric => ({ ...metric, measurementLocked: locked?.has(metric.code) ?? false }));
+      const metrics = readTestMetricDefinitions(db).filter(metric => !metric.groupKey).map(({ groupKey: _groupKey, ...metric }) => ({ ...metric, measurementLocked: locked?.has(metric.code) ?? false }));
       res.json({ metrics, aliases, conflictingAliasIds: project ? conflictingMetricAliasIds(aliases, project) : [],
         exercises: exerciseDefinitions(db), references, exerciseReferences: movementReferences, mappingIssues });
     }
@@ -715,6 +716,8 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
         project: z.string().default(''), protocol: z.string().default(''),
       }).safeParse(req.body);
       if (!body.success) return res.status(400).json({ message: '别名参数无效。' });
+      if (readTestMetricDefinitions(db, body.data.metricCode)[0]?.groupKey)
+        return res.status(403).json({ message: '请在对应的测试项目中维护别名。' });
       try { saveMetricAlias(db, body.data); }
       catch (error) {
         if (error instanceof MetricAliasError) return res.status(error.status).json({ message: error.message });

@@ -36,6 +36,41 @@ export type TestTemplateMetric = TestTemplateMetricInput & {
   protocolVersion: string;
   testType: string;
   editable: boolean;
+  testProjectName?: string;
+  teamScoped?: boolean;
+};
+
+export type TestProjectMetricDefinition = Pick<TestTemplateMetricInput,
+  'label' | 'unit' | 'direction' | 'protocol' | 'trialMode'> & {
+  measurementMode: TestMeasurementMode;
+  minimum: number | null;
+  maximum: number | null;
+};
+
+export type TestProjectInput = {
+  name: string;
+  category: string;
+  active: boolean;
+  aliases: string[];
+  fields: Array<{ code: string; definition?: never } | { code?: string; definition: TestProjectMetricDefinition }>;
+};
+
+export type TestProject = Omit<TestProjectInput, 'fields'> & {
+  id: string;
+  teamScoped: boolean;
+  editable: boolean;
+  fields: Array<TestTemplateMetric & {
+    owned: boolean;
+    active: boolean;
+    minimum: number | null;
+    maximum: number | null;
+  }>;
+};
+
+export type TestProjectDirectory = {
+  projects: TestProject[];
+  metrics: TestTemplateMetric[];
+  categories: string[];
 };
 
 export type TestTemplateGroupInput = {
@@ -48,6 +83,7 @@ export type TestTemplateGroup = {
   name: string;
   codes: string[];
   common?: boolean;
+  teamScoped?: boolean;
 };
 
 export type TestTemplatePreview = {

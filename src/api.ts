@@ -4,7 +4,7 @@ import type { TrainingRecordTemplate } from '../shared/training-record-template'
 import type { DailyTrainingData } from '../shared/daily-training';
 import type { CustomTestTrend } from '../shared/custom-test-trend';
 import type { ProjectCatalogSettings, ProjectNameCatalog, ProjectNameMapping } from '../shared/project-name-catalog';
-import type { TestTemplateGroup, TestTemplateGroupInput, TestTemplateMetric, TestTemplatePreview } from '../shared/test-template';
+import type { TestProject, TestProjectDirectory, TestProjectInput, TestTemplatePreview } from '../shared/test-template';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
 import type { TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod, TeamTrainingBoard } from '../shared/team-training-stats';
 import type { AiManagementData, AiSettings } from '../shared/ai-management';
@@ -1010,10 +1010,19 @@ export const api = {
   testTemplatePreview(project: Project, team: string, signal?: AbortSignal) {
     return request<TestTemplatePreview>(`/api/data-import/test-template?${new URLSearchParams({ project, team })}`, { signal });
   },
-  createTestTemplateGroup(project: Project, team: string, input: TestTemplateGroupInput) {
-    return request<{ group: TestTemplateGroup; metrics: TestTemplateMetric[] }>(
-      `/api/data-import/test-template/groups?${new URLSearchParams({ project, team })}`,
-      { method: 'POST', body: JSON.stringify(input) });
+  testProjects(project: Project, team: string, signal?: AbortSignal) {
+    return request<TestProjectDirectory>(`/api/data-import/test-template/projects?${new URLSearchParams({ project, team })}`, { signal });
+  },
+  saveTestProject(project: Project, team: string, input: TestProjectInput, id?: string) {
+    const resource = id ? `/${encodeURIComponent(id)}` : '';
+    return request<{ project: TestProject }>(
+      `/api/data-import/test-template/projects${resource}?${new URLSearchParams({ project, team })}`,
+      { method: id ? 'PUT' : 'POST', body: JSON.stringify(input) });
+  },
+  setTestProjectActive(project: Project, team: string, id: string, active: boolean) {
+    return request<{ active: boolean }>(
+      `/api/data-import/test-template/projects/${encodeURIComponent(id)}?${new URLSearchParams({ project, team })}`,
+      { method: 'PATCH', body: JSON.stringify({ active }) });
   },
   saveTestTemplateConfig(project: Project, team: string, input: { action: 'project' | 'team'; codes: string[] } | { action: 'inherit' }) {
     return request<Pick<TestTemplatePreview, 'source' | 'codes' | 'projectCodes'>>(

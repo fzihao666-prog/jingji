@@ -4,7 +4,7 @@ import {
 } from '../../shared/physical-champion';
 import { testMeasurementModeLabels, testTrialModeLabels } from '../../shared/test-template';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BookOpen, Dumbbell, GitMerge, Plus, RefreshCw, Ruler, Target } from 'lucide-react';
+import { BookOpen, ClipboardList, Dumbbell, GitMerge, Plus, RefreshCw, Ruler, Target } from 'lucide-react';
 import { api } from '../api';
 import { PageContainer, PageHeader } from '../components/PageLayout';
 import {
@@ -14,6 +14,7 @@ import {
 import { ProjectCatalogEditor } from '../components/ProjectCatalogEditor';
 import { ProjectNameCatalogPanel } from '../components/ProjectNameCatalogPanel';
 import { TestTemplatePanel } from '../components/TestTemplatePanel';
+import { TestProjectManagement } from '../components/TestProjectManagement';
 import {
   ManagementDetails,
   ManagementForm,
@@ -54,6 +55,7 @@ import './DataManagementPage.css';
 
 const modules = [
   { id: 'metrics', label: '指标库', icon: BookOpen },
+  { id: 'test-projects', label: '测试项目', icon: ClipboardList },
   { id: 'exercises', label: '训练动作库', icon: Dumbbell },
   { id: 'standards', label: '评价标准', icon: Target },
   { id: 'mapping', label: '数据映射', icon: GitMerge },
@@ -339,20 +341,7 @@ function ProjectDataManagement({
       },
       { label: '状态', options: activeFilters },
     ];
-    actions = (
-      <>
-        <button
-          className="secondary-button"
-          type="button"
-          ref={templateOpener}
-          aria-haspopup="dialog"
-          onClick={() => setOverlay({ kind: 'templates' })}
-        >
-          测试模板
-        </button>
-        {addButton('新增指标', () => setOverlay({ kind: 'metric', edit: true }))}
-      </>
-    );
+    actions = addButton('新增指标', () => setOverlay({ kind: 'metric', edit: true }));
     rows = metrics.map((item) => {
       return {
         key: item.code,
@@ -1113,7 +1102,6 @@ function ProjectDataManagement({
     <PageContainer className="data-management-page">
       <PageHeader
         title="指标与标准"
-        supportingContent="维护测试指标、训练动作、评价规则和导入映射。"
         actions={
           <div className="management-actions">
             {projects.length > 1 ? (
@@ -1164,7 +1152,7 @@ function ProjectDataManagement({
           </p>
         )}
       <div role="status">{message}</div>
-      {loadError && (
+      {module !== 'test-projects' && loadError && (
         <div className="management-notice" role="alert">
           {loadError}
           <button className="secondary-button" type="button" onClick={reload}>
@@ -1172,7 +1160,56 @@ function ProjectDataManagement({
           </button>
         </div>
       )}
-      {waiting ? (
+      {module === 'test-projects' ? (
+        teams ? (
+          <TestProjectManagement
+            key={selectedTeam}
+            project={project}
+            team={selectedTeam}
+            revision={revision}
+            actions={
+              <>
+                {teams.length > 1 && (
+                  <label className="management-template-team">
+                    队伍
+                    <select
+                      value={selectedTeam}
+                      onChange={(event) => setSelectedTeam(event.target.value)}
+                    >
+                      {teams.map((team) => (
+                        <option key={team.id} value={team.name}>
+                          {team.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {teams.length === 1 && <span className="management-muted">{selectedTeam}</span>}
+                {selectedTeam && (
+                  <button
+                    className="secondary-button"
+                    type="button"
+                    ref={templateOpener}
+                    aria-haspopup="dialog"
+                    onClick={() => setOverlay({ kind: 'templates' })}
+                  >
+                    测试模板
+                  </button>
+                )}
+              </>
+            }
+          />
+        ) : teamsError ? (
+          <div className="management-notice" role="alert">
+            {teamsError}
+            <button className="secondary-button" type="button" onClick={() => setTeamRetry(value => value + 1)}>
+              重试
+            </button>
+          </div>
+        ) : (
+          <p className="management-notice" role="status">正在读取队伍…</p>
+        )
+      ) : waiting ? (
         !loadError && (
           <p className="management-notice" role="status">
             正在加载{currentModule.label}…
@@ -1224,6 +1261,11 @@ function ProjectDataManagement({
                 )
               : undefined
           }
+          onManageProjects={() => {
+            close();
+            switchModule('test-projects');
+            requestAnimationFrame(() => templateOpener.current?.focus());
+          }}
           onClose={() => {
             close();
             reload();

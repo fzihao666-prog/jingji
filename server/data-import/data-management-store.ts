@@ -79,15 +79,20 @@ export class MetricDefinitionError extends Error {
 export function saveMetricDefinition(
   db: DatabaseSync,
   code: string,
-  input: z.infer<typeof metricInputSchema>
+  input: z.infer<typeof metricInputSchema>,
+  groupKey?: string
 ) {
-  db.exec('BEGIN IMMEDIATE');
+  // 自定义测试项目在外层事务内同时保存组合和指标。
+  if (!groupKey) db.exec('BEGIN IMMEDIATE');
   try {
     const [current] = readTestMetricDefinitions(db, code);
+    if (current && (current.groupKey ?? undefined) !== groupKey)
+      throw new MetricDefinitionError('请在对应的测试项目中维护该指标。', 403);
     if (input.create && current) throw new MetricDefinitionError('指标编码已存在，请编辑原指标。');
     if (!input.create && !current) throw new MetricDefinitionError('指标不存在。', 404);
     const [previous] = input.previousCode ? readTestMetricDefinitions(db, input.previousCode) : [];
-    if (input.previousCode && (!input.create || !previous || previous.testType === 'FMS测试'))
+    if (input.previousCode && (!input.create || !previous || previous.testType === 'FMS测试' ||
+      (previous.groupKey && previous.groupKey !== groupKey)))
       throw new MetricDefinitionError('无法为该指标建立新版本。', 400);
     const { label, unit } = input;
     const measurementMode =
@@ -100,7 +105,7 @@ export function saveMetricDefinition(
     if (current?.testType === 'FMS测试' && (measurementMode !== 'single' || trialMode !== 'single'))
       throw new MetricDefinitionError('FMS 沿用系统既有筛查表和侧别逻辑。', 400);
     if (
-      (measurementMode !== 'single' || trialMode !== 'single') &&
+      ((!groupKey && measurementMode !== 'single') || trialMode !== 'single') &&
       !String(input.protocol ?? current?.protocol ?? '').trim()
     )
       throw new MetricDefinitionError('请填写适用于该测量方式的测试协议。', 400);
@@ -153,6 +158,7 @@ export function saveMetricDefinition(
       previous.direction === direction &&
       previous.measurementMode === measurementMode &&
       previous.trialMode === trialMode &&
+      (!groupKey || (minimum === previous.minimum && maximum === previous.maximum)) &&
       JSON.stringify(normalizeScope(previous.projects)) === JSON.stringify(projects)
     )
       throw new MetricDefinitionError('请先调整测试口径，再建立新版本。', 400);
@@ -164,10 +170,10 @@ export function saveMetricDefinition(
       scopeChanged ||
       (active && !current.active);
     if (
-      identityChanged &&
+      !groupKey && identityChanged &&
       readTestMetricDefinitions(db).some(
         (metric) =>
-          metric.code !== code &&
+          !metric.groupKey && metric.code !== code &&
           metric.code !== previous?.code &&
           metric.protocol === protocol &&
           normalizeMetricName(metric.label) === normalizeMetricName(label) &&
@@ -211,8 +217,8 @@ export function saveMetricDefinition(
     ) {
       db.prepare(
         `
-        INSERT INTO test_template_metric_details(metric_code,value_kind,protocol,version,previous_code,measurement_mode,trial_mode,display_precision)
-        VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(metric_code) DO UPDATE SET protocol=excluded.protocol,
+        INSERT INTO test_template_metric_details(metric_code,value_kind,protocol,version,previous_code,measurement_mode,trial_mode,display_precision,group_key)
+        VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(metric_code) DO UPDATE SET protocol=excluded.protocol,
           value_kind=excluded.value_kind,measurement_mode=excluded.measurement_mode,trial_mode=excluded.trial_mode,display_precision=excluded.display_precision
       `
       ).run(
@@ -223,12 +229,13 @@ export function saveMetricDefinition(
         previous?.code ?? null,
         measurementMode,
         trialMode,
-        displayPrecision
+        displayPrecision,
+        groupKey ?? null
       );
     }
-    db.exec('COMMIT');
+    if (!groupKey) db.exec('COMMIT');
   } catch (error) {
-    db.exec('ROLLBACK');
+    if (!groupKey) db.exec('ROLLBACK');
     throw error;
   }
 }
@@ -253,7 +260,11 @@ export function metricReferences(
     .all(project)) {
     const name = String(row.name);
     if (!teams.has(name)) continue;
-    const template = testTemplateCodes(db, project, Number(row.id), catalog);
+    const teamId = Number(row.id);
+    const teamCatalog = testTemplateCatalog(db, project, undefined, teamId);
+    for (const group of testTemplateGroups(db, project, teamCatalog, teamId).filter(group => group.teamScoped))
+      for (const code of group.codes) add(code, `${name} · ${group.name}`);
+    const template = testTemplateCodes(db, project, teamId, teamCatalog);
     for (const code of template.projectCodes) add(code, '项目默认测试模板');
     if (template.source === 'team') for (const code of template.codes) add(code, `${name}测试模板`);
   }

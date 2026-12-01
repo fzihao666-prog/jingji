@@ -2452,3 +2452,117 @@ it('评价标准可在有数据的授权项目继续读取，空项目保持空�
     expect.objectContaining({ type: '体能参考值' }),
   ]) });
 });
+
+it('教练在本队一次创建单项、左右侧及多指标测试，模板使用新配置并保留下载历史', async () => {
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const path = `${base}/current/api/data-import/test-template`;
+  const call = (suffix: string, team = 'HTTP甲队', method = 'GET', input?: unknown) =>
+    fetch(`${path}${suffix}?${new URLSearchParams({ project: 'ROWING', team })}`, {
+      method, headers, ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+    });
+  const field = (label: string, unit: string, measurementMode = 'single') => ({
+    definition: { label, unit, direction: 'higher_better', measurementMode, protocol: '', minimum: null, maximum: null },
+  });
+  const input = (name: string, fields: unknown[], aliases: string[] = []) => ({ name, category: 'fitness', active: true, aliases, fields });
+  const create = async (body: ReturnType<typeof input>) => {
+    const response = await call('/projects', 'HTTP甲队', 'POST', body);
+    expect(response.status, response.ok ? undefined : await response.clone().text()).toBe(201);
+    return (await response.json() as { project: import('../../shared/test-template.ts').TestProject }).project;
+  };
+  expect((await call('/projects', 'HTTP乙队', 'POST', input('无权创建', [field('次数', '次')]))).status).toBe(403);
+  expect((await call('/groups', 'HTTP甲队', 'POST', { name: '越权项目级配置', fields: [{ label: '次数', unit: '次' }] })).status).toBe(403);
+  expect((await call('/projects', 'HTTP甲队', 'POST', input('   ', [field('次数', '次')]))).status).toBe(400);
+  const before = await call('/projects').then(response => response.json());
+  expect(await call('/projects', 'HTTP甲队', 'POST', input('虚构失败回滚', [field('虚构回滚', '次'), { code: 'missing_metric' }])).then(response => response.status)).toBe(400);
+  expect(await call('/projects').then(response => response.json())).toEqual(before);
+  expect(db.prepare('SELECT 1 FROM metric_definitions WHERE label=?').get('虚构回滚')).toBeUndefined();
+
+  const pull = await create(input('虚构引体向上配置', [field('虚构完成次数', '次')]));
+  const grip = await create(input('虚构握力配置', [field('虚构握力', 'kg', 'left_right')]));
+  const power = await create(input('虚构30秒无氧功率', [
+    field('虚构峰值功率', 'W'), field('虚构平均功率', 'W'), field('虚构疲劳指数', '%'),
+  ]));
+  const standard = await create(input('虚构标准指标复用', [{ code: 'squat_kg' }], ['虚构标准别名']));
+  expect(standard.fields[0]).toMatchObject({ code: 'squat_kg', owned: false });
+  expect(standard.aliases).toEqual(['虚构标准别名']);
+  expect((await call(`/projects/${standard.id}`, 'HTTP甲队', 'PUT', input(standard.name, [{
+    code: 'squat_kg', definition: field('尝试修改标准', 'kg').definition,
+  }]))).status).toBe(403);
+
+  db.prepare("INSERT OR IGNORE INTO user_team_permissions (user_id,project,team,granted_by) VALUES (701,'ROWING','HTTP乙队',701)").run();
+  try {
+    const codes = [pull, grip, power].flatMap(project => project.fields.map(metric => metric.code));
+    const other = await call('', 'HTTP乙队').then(response => response.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
+    expect(other.catalog.some(metric => codes.includes(metric.code))).toBe(false);
+    expect(other.groups.some(group => group.name === grip.name)).toBe(false);
+    expect((await call(`/projects/${grip.id}`, 'HTTP乙队', 'PUT', input(grip.name, [field('虚构握力', 'kg')]))).status).toBe(404);
+    expect((await call('/config', 'HTTP乙队', 'PUT', { action: 'team', codes })).status).toBe(400);
+    expect((await call('/download', 'HTTP乙队', 'POST', { codes, saveTeam: false })).status).toBe(400);
+    const preview = await call('').then(response => response.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
+    expect(preview.groups).toEqual(expect.arrayContaining([pull, grip, power].map(project => ({
+      name: project.name, codes: project.fields.map(metric => metric.code), teamScoped: true,
+    }))));
+    const downloaded = await call('/download', 'HTTP甲队', 'POST', { codes, saveTeam: false });
+    expect(downloaded.status, downloaded.ok ? undefined : await downloaded.clone().text()).toBe(200);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await downloaded.arrayBuffer());
+    const sheet = book.getWorksheet('运动员测试成绩')!;
+    expect((sheet.getRow(1).values as unknown[]).slice(5)).toEqual([
+      '虚构完成次数（次）', '左侧虚构握力（kg）', '右侧虚构握力（kg）',
+      '虚构峰值功率（W）', '虚构平均功率（W）', '虚构疲劳指数（%）',
+    ]);
+
+    expect((await call('/config', 'HTTP甲队', 'PUT', { action: 'team', codes: [grip.fields[0].code] })).status).toBe(200);
+    const revised = await call(`/projects/${grip.id}`, 'HTTP甲队', 'PUT', input('虚构双侧握力配置', [{
+      ...field('虚构握力', 'kg', 'bilateral'), code: grip.fields[0].code,
+    }]));
+    expect(revised.status, revised.ok ? undefined : await revised.clone().text()).toBe(200);
+    const { project: version } = await revised.json() as { project: typeof grip };
+    expect(version.fields[0]).toMatchObject({ measurementMode: 'bilateral', protocolVersion: '2' });
+    expect(version.fields[0].code).not.toBe(grip.fields[0].code);
+    const versionedPreview = await call('').then(response => response.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
+    expect(versionedPreview.codes).toEqual([grip.fields[0].code]);
+    expect(versionedPreview.groups).toContainEqual({ name: version.name, codes: [version.fields[0].code], teamScoped: true });
+    const bilateral = await call('/download', 'HTTP甲队', 'POST', { codes: [version.fields[0].code], saveTeam: false });
+    expect(bilateral.status).toBe(200);
+    const bilateralBook = new ExcelJS.Workbook();
+    await bilateralBook.xlsx.load(await bilateral.arrayBuffer());
+    expect((bilateralBook.getWorksheet('运动员测试成绩')!.getRow(1).values as unknown[]).slice(5)).toEqual(['双侧虚构握力（kg）']);
+
+    expect((await call(`/projects/${grip.id}`, 'HTTP甲队', 'PATCH', { active: false })).status).toBe(200);
+    const disabled = await call('').then(response => response.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
+    expect(disabled.groups.some(group => group.name === version.name)).toBe(false);
+    expect(disabled.catalog.some(metric => [grip.fields[0].code, version.fields[0].code].includes(metric.code))).toBe(false);
+    expect(disabled.catalog.some(metric => metric.code === 'squat_kg')).toBe(true);
+
+    const row = sheet.getRows(2, sheet.rowCount - 1)!.find(candidate => candidate.getCell(1).value === formatAthleteNumber(701))!;
+    row.getCell(4).value = '2026-10-29';
+    [12, 41, 43, 780, 445, 36].forEach((value, index) => { row.getCell(index + 5).value = value; });
+    const form = new FormData();
+    form.set('project', 'ROWING');
+    form.set('team', 'HTTP甲队');
+    form.set('file', new Blob([await book.xlsx.writeBuffer()]), '虚构自定义测试.xlsx');
+    const imported = await request('/analyze', 'POST', form);
+    expect(imported.body.batch?.errorCount).toBe(0);
+    const committed = await request(`/batches/${imported.body.batch!.id}/commit`, 'POST', {});
+    expect(committed.status, JSON.stringify(committed.body)).toBe(200);
+    expect(db.prepare('SELECT side,value_num AS value FROM test_measurements WHERE metric_code=? ORDER BY side').all(grip.fields[0].code))
+      .toEqual([{ side: 'left', value: 41 }, { side: 'right', value: 43 }]);
+    const teamId = String(db.prepare('SELECT team_id FROM athletes WHERE id=701').get()?.team_id);
+    const query = new URLSearchParams({ project: 'ROWING', teamId, from: '2026-10-29', to: '2026-10-29' });
+    const trend = await fetch(`${base}/api/athletes/701/custom-test-trend?${query}`, { headers });
+    expect(trend.status).toBe(200);
+    expect(await trend.json()).toMatchObject({ metrics: expect.arrayContaining([
+      expect.objectContaining({ code: pull.fields[0].code, projectName: pull.name }),
+      expect.objectContaining({ code: grip.fields[0].code, projectName: grip.name, side: 'right' }),
+      ...power.fields.map(metric => expect.objectContaining({ code: metric.code, projectName: power.name })),
+    ]) });
+    expect((await call(`/projects/${grip.id}`, 'HTTP甲队', 'PATCH', { active: true })).status).toBe(200);
+    const enabled = await call('').then(response => response.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
+    expect(enabled.catalog).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: version.fields[0].code }),
+    ]));
+  } finally {
+    db.prepare("DELETE FROM user_team_permissions WHERE user_id=701 AND team='HTTP乙队'").run();
+  }
+});
