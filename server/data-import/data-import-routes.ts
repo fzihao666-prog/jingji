@@ -1,3 +1,4 @@
+import { canEditPhysicalChampionValues } from '../../shared/physical-champion-policy.ts';
 import { evaluationStandards, exerciseReferences, metricInputSchema, metricReferences, MetricDefinitionError, saveMetricDefinition } from './data-management-store.ts';
 import { exerciseDefinitions, saveExercise } from '../core/exercise-catalog.ts';
 import { STRENGTH_BODY_POSITIONS, STRENGTH_TRAINING_CATEGORIES } from '../../shared/strength-training.ts';
@@ -730,11 +731,14 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
       const project = normalizeProject(query.data?.project);
       if (!query.success || (query.data.project && !project))
         return res.status(400).json({ message: '运动项目无效。' });
-      if (project && !dataImportScope(req.authUser!, project).allowed)
+      const user = req.authUser!;
+      if (project && !dataImportScope(user, project).allowed)
         return res.status(403).json({ message: '无权读取该项目。' });
       res.setHeader('Cache-Control', 'no-store');
       res.json({
-        evaluations: project ? evaluationStandards(db, project) : [],
+        evaluations: project
+          ? evaluationStandards(db, project, canEditPhysicalChampionValues(user.role, accountPermissions(user.id), project))
+          : [],
         athlete: ['athletes', 'athlete_profiles', 'athlete_origins', 'athlete_aliases'],
         training: {
           types: ['专项训练', '体能训练', '恢复训练', '休息'],

@@ -52,6 +52,8 @@ beforeAll(async () => {
   registerAthleteRoutes(app);
   const { registerAnalysisRoutes } = await import('../analysis/analysis-routes.ts');
   registerAnalysisRoutes(app);
+  const { registerPhysicalChampionRoutes } = await import('../analysis/physical-champion-routes.ts');
+  registerPhysicalChampionRoutes(app);
   const { registerStrengthTrainingRoutes } = await import('../strength/strength-training-routes.ts');
   registerStrengthTrainingRoutes(app);
   server = await new Promise<Server>(resolve => {
@@ -2271,4 +2273,40 @@ it('指标字典沿用管理权限，支持新增定义并保护已引用的标�
 
   expect((await put('spec_fixture_metric', { ...body, create: false, direction: 'lower_better' })).status).toBe(409);
   expect((await put('spec_fixture_metric', { ...body, create: false, active: false })).status).toBe(200);
+});
+
+
+it('评价标准区分估算草案和正式用途，并沿用体能参考值的项目权限与修订保护', async () => {
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const url = `${base}/api/data-management/standards?project=ROWING`;
+  const reference = db.prepare(`SELECT id,revision,value_num AS value FROM radar_reference_values
+    WHERE project='ROWING' AND radar_kind='physical' AND review_status='draft' AND source_type='estimated' LIMIT 1`)
+    .get() as { id: number; revision: number; value: number };
+  const find = async () => {
+    const response = await fetch(url, { headers });
+    expect(response.status).toBe(200);
+    const result = await response.json() as { evaluations: import('../../shared/data-management.ts').EvaluationStandard[] };
+    return result.evaluations.find(item => item.key === `radar-${reference.id}`);
+  };
+  expect(await find()).toMatchObject({
+    type: '体能参考值', status: '仅供参考', review: '未审核草案',
+    editableValue: { id: reference.id, revision: reference.revision, value: reference.value },
+  });
+  const edit = (project: string) => fetch(`${base}/api/physical-champion/model-values`, {
+    method: 'PUT', headers,
+    body: JSON.stringify({ project, values: [{ id: reference.id, expectedRevision: reference.revision, value: reference.value + 1 }] }),
+  });
+  expect((await edit('CANOE_SPRINT')).status).toBe(403);
+  expect((await edit('ROWING')).status).toBe(200);
+  expect((await edit('ROWING')).status).toBe(409);
+  expect(await find()).toMatchObject({
+    status: '仅供参考', review: '未审核草案',
+    editableValue: { revision: reference.revision + 1, value: reference.value + 1 },
+  });
+  db.prepare(`UPDATE radar_reference_values SET review_status='reviewed',
+    source_type='public_reference',source_nature='official_research' WHERE id=?`).run(reference.id);
+  const official = await find();
+  expect(official).toMatchObject({ status: '可正式对标', review: '已审核' });
+  expect(official?.editableValue).toBeUndefined();
+
 });

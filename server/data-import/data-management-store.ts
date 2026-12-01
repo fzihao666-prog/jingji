@@ -10,7 +10,11 @@ import type {
 import { normalizeMetricName } from '../../shared/import-metric-choice.ts';
 import { canConvertMeasurementUnit } from '../../shared/measurement-normalization.ts';
 import { PROJECTS, normalizeProject } from '../../shared/projects.ts';
-import { PHYSICAL_CHAMPION_DIMENSIONS } from '../../shared/physical-champion.ts';
+import {
+  isDisplayPhysicalReference,
+  isUsablePhysicalReference,
+  readPhysicalReferences,
+} from '../analysis/physical-champion-service.ts';
 import {
   readTestMetricDefinitions,
   testTemplateCodes,
@@ -214,8 +218,69 @@ export function metricReferences(
   return result;
 }
 
-export function evaluationStandards(db: DatabaseSync, project: string) {
-  const result: EvaluationStandard[] = [];
+export function evaluationStandards(db: DatabaseSync, project: string, canEditPhysical = false) {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+  const result: EvaluationStandard[] = readPhysicalReferences(db, project).map((ref) => {
+    const displayable = isDisplayPhysicalReference(ref, today);
+    const official = isUsablePhysicalReference(ref, today);
+    const editable =
+      canEditPhysical && ref.reviewStatus !== 'disabled' && ref.sourceType === 'estimated';
+    const review =
+      ref.reviewStatus === 'draft'
+        ? '未审核草案'
+        : ref.reviewStatus === 'reviewed'
+          ? '已审核'
+          : '已停用';
+    return {
+      key: `radar-${ref.id}`,
+      name: ref.label,
+      metrics: ref.measurementCodes,
+      type: '体能参考值',
+      audience: [
+        ref.gender === 'open' ? '不限性别' : ref.gender,
+        ref.ageGroup === 'adult' ? '成人组' : ref.ageGroup === 'open' ? '' : ref.ageGroup,
+        ...[ref.event, ref.weightClass, ref.position, ref.referenceLevel].filter(
+          (value) => value && value !== 'open'
+        ),
+      ].join(' · '),
+      protocol: [
+        ref.protocol,
+        ref.protocolVersion && `版本 ${ref.protocolVersion}`,
+        ref.testContext,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      source: [ref.sourceNote, ref.sourceType === 'estimated' ? '估算' : '']
+        .filter(Boolean)
+        .join(' · '),
+      values: [`参考值 ${ref.value} ${ref.unit}`],
+      status:
+        ref.reviewStatus === 'disabled'
+          ? '停用'
+          : official
+            ? '可正式对标'
+            : displayable
+              ? '仅供参考'
+              : '未生效',
+      purpose: official
+        ? '适用对象、测试协议和单位匹配时，可用于正式体能对标。'
+        : displayable
+          ? '可用于体能模型的参考展示。未审核或估算值均不参与正式评价。'
+          : '仅在参考值生效且适用条件匹配时进入体能模型。',
+      maintenance: editable
+        ? '修改沿用体能冠军模型的保存流程。保存后仍为估算参考，保留现有审核状态。'
+        : '正式参考通过独立的全局参考版本接口维护，本页可查阅。',
+      review,
+      validity: ref.effectiveFrom
+        ? `${ref.effectiveFrom} 至 ${ref.effectiveTo || '长期有效'}`
+        : '未设置生效日期',
+      ...(editable
+        ? {
+            editableValue: { id: ref.id, revision: ref.revision, value: ref.value, unit: ref.unit },
+          }
+        : {}),
+    };
+  });
   const units = new Map(readTestMetricDefinitions(db).map((metric) => [metric.code, metric]));
   for (const row of db
     .prepare(
@@ -227,7 +292,7 @@ export function evaluationStandards(db: DatabaseSync, project: string) {
       key: `champion-${row.id}`,
       name: `${metric?.label ?? row.metric_code} · ${row.model_version}`,
       metrics: [String(row.metric_code)],
-      type: '冠军模型',
+      type: '历史综合基线',
       audience: String(row.gender),
       protocol: metric?.protocol ?? '',
       source: [row.source_note, row.rationale].filter(Boolean).join('；'),
@@ -238,7 +303,9 @@ export function evaluationStandards(db: DatabaseSync, project: string) {
       ].flatMap(([value, label]) =>
         value === null ? [] : [`${label} ${value} ${metric?.unit ?? ''}`.trim()]
       ),
-      status: row.active ? '启用' : '停用',
+      status: row.active ? '未接入计算' : '停用',
+      purpose: '综合冠军对标目前仍待正式配置，这条历史基线不产生综合评分。',
+      maintenance: '系统初始化数据。',
     });
   }
   for (const row of db
@@ -246,11 +313,10 @@ export function evaluationStandards(db: DatabaseSync, project: string) {
       `
     SELECT r.*, s.name AS source_name, s.protocol AS source_protocol, s.active AS source_active
     FROM radar_reference_values r JOIN radar_reference_sources s ON s.id=r.source_id
-    WHERE r.project=? ORDER BY r.radar_kind,r.metric_key,r.gender,r.id
+    WHERE r.project=? AND r.radar_kind='special' ORDER BY r.metric_key,r.gender,r.id
   `
     )
     .all(project)) {
-    const dimension = PHYSICAL_CHAMPION_DIMENSIONS.find((item) => item.key === row.metric_key);
     const specialDimension = ROWING_RADAR_DIMENSIONS.special.find(
       (item) => item.key === row.metric_key
     );
@@ -263,7 +329,6 @@ export function evaluationStandards(db: DatabaseSync, project: string) {
     result.push({
       key: `radar-${row.id}`,
       name:
-        dimension?.label ??
         specialDimension?.label ??
         units.get(String(row.metric_key))?.label ??
         String(row.metric_key),
@@ -272,7 +337,7 @@ export function evaluationStandards(db: DatabaseSync, project: string) {
         : units.has(String(row.metric_key))
           ? [String(row.metric_key)]
           : [],
-      type: row.radar_kind === 'physical' ? '体能雷达参考' : '专项雷达参考',
+      type: '专项雷达参考值',
       audience: [row.gender, row.boat_class, row.applicability].filter(Boolean).join(' · '),
       protocol: String(row.protocol || row.source_protocol || ''),
       source: [row.source_name, row.source_type === 'estimated' ? '估算' : '']
@@ -282,9 +347,20 @@ export function evaluationStandards(db: DatabaseSync, project: string) {
       status:
         !row.active || !row.source_active || row.review_status === 'disabled'
           ? '停用'
-          : row.radar_kind === 'physical' && row.review_status === 'draft'
-            ? '草案'
-            : '启用',
+          : project === 'ROWING' &&
+              row.review_status === 'reviewed' &&
+              row.source_type !== 'estimated' &&
+              row.protocol === ''
+            ? '可正式对标'
+            : '未生效',
+      review:
+        row.review_status === 'draft'
+          ? '未审核草案'
+          : row.review_status === 'reviewed'
+            ? '已审核'
+            : '已停用',
+      purpose: '符合档案雷达的项目、指标、性别、单位与小项时，用于专项对标。',
+      maintenance: '来自专项雷达参考配置，当前无网页编辑入口。',
     });
   }
   const scoring = new Map<string, EvaluationStandard>();
@@ -297,16 +373,18 @@ export function evaluationStandards(db: DatabaseSync, project: string) {
     .all(project)) {
     const metric = units.get(String(row.metric_code));
     const key = JSON.stringify([row.rule_version, row.gender, row.metric_code, row.active]);
-    const standard = scoring.get(key) ?? {
+    const standard: EvaluationStandard = scoring.get(key) ?? {
       key: `score-${row.id}`,
       name: `${metric?.label ?? row.metric_code} · ${row.rule_version}`,
       metrics: [String(row.metric_code)],
-      type: '测试评分',
+      type: '测试评分阈值',
       audience: String(row.gender),
       protocol: metric?.protocol ?? '',
-      source: '系统评分规则',
+      source: 'Excel 评分规则导入',
       values: [],
-      status: row.active ? '启用' : '停用',
+      status: row.active ? '未接入计算' : '停用',
+      purpose: '记录测试成绩对应的分数阈值，当前未接入自动打分。',
+      maintenance: '通过现有 Excel 评分规则导入保存版本。',
     };
     standard.values.push(
       `${row.score} 分 · ${row.comparison === 'gte' ? '≥' : '≤'} ${row.threshold_value} ${metric?.unit ?? ''}`.trim()
@@ -324,14 +402,16 @@ export function evaluationStandards(db: DatabaseSync, project: string) {
       key: `special-${row.id}`,
       name: String(row.event_name),
       metrics: [],
-      type: '专项冠军参考',
+      type: '专项最好成绩',
       audience: String(row.event_name),
       protocol: '',
       source: [row.competition, row.country, row.location].filter(Boolean).join(' · '),
       values: [row.best_performance, row.pace]
         .filter((value) => value != null && value !== '')
         .map(String),
-      status: row.active ? '启用' : '停用',
+      status: row.active ? '展示用' : '停用',
+      purpose: '在专项训练的冠军模型中展示最好成绩和比赛来源。',
+      maintenance: '系统内置资料，当前无网页编辑入口。',
     });
   }
   const ergometerTypes = {
@@ -352,7 +432,7 @@ export function evaluationStandards(db: DatabaseSync, project: string) {
     .all(project)) {
     const test = ergometerTypes[String(row.test_type) as keyof typeof ergometerTypes];
     const key = JSON.stringify([row.gender, row.test_type, row.body_weight_kg, row.active]);
-    const standard = ergometer.get(key) ?? {
+    const standard: EvaluationStandard = ergometer.get(key) ?? {
       key: `ergometer-${row.id}`,
       name: test?.label ?? String(row.test_type),
       metrics: (test?.codes ?? []).filter((code) => units.has(code)),
@@ -361,7 +441,9 @@ export function evaluationStandards(db: DatabaseSync, project: string) {
       protocol: test?.label ?? '',
       source: '专项冠军模型 · 测功仪等级表',
       values: [],
-      status: row.active ? '启用' : '停用',
+      status: row.active ? '展示用' : '停用',
+      purpose: '在专项冠军模型中按性别、体重和测试项目查阅各等级参考。',
+      maintenance: '系统内置等级表，当前无网页编辑入口。',
     };
     const level = ERGOMETER_LEVELS.find((item) => item.code === row.level_code);
     standard.values.push(`${level?.label ?? row.level_code} · ${row.standard_value}`);

@@ -273,9 +273,9 @@ export function ManagementDetails({
 
 export function ManagementStatus({ value }: { value: string | boolean }) {
   const label = typeof value === 'boolean' ? (value ? '启用' : '停用') : value;
-  const tone = ['启用', '已匹配'].includes(label)
+  const tone = ['启用', '已匹配', '可正式对标'].includes(label)
     ? 'positive'
-    : ['待处理', '草案', '冲突'].includes(label)
+    : ['待处理', '草案', '冲突', '仅供参考'].includes(label)
       ? 'caution'
       : 'neutral';
   return (

@@ -22,7 +22,12 @@ export type EvaluationStandard = {
   protocol: string;
   source: string;
   values: string[];
-  status: string;
+  status: '可正式对标' | '仅供参考' | '未生效' | '展示用' | '未接入计算' | '停用';
+  purpose: string;
+  maintenance: string;
+  review?: string;
+  validity?: string;
+  editableValue?: { id: number; revision: number; value: number; unit: string };
 };
 
 export type ImportMappingIssue = {

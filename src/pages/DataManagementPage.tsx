@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BookOpen, Dumbbell, GitMerge, Plus, RefreshCw, Ruler, Target } from 'lucide-react';
 import { api } from '../api';
 import { PageContainer, PageHeader } from '../components/PageLayout';
+import { EvaluationStandardEditor } from '../components/EvaluationStandardEditor';
 import { ProjectCatalogEditor } from '../components/ProjectCatalogEditor';
 import { ProjectNameCatalogPanel } from '../components/ProjectNameCatalogPanel';
 import { TestTemplatePanel } from '../components/TestTemplatePanel';
@@ -56,7 +57,7 @@ type Overlay =
   | { kind: 'metric'; item?: MetricDefinition; edit?: boolean }
   | { kind: 'exercise'; item?: ExerciseDefinition; edit?: boolean }
   | { kind: 'alias'; item?: Alias; metricCode?: string; field?: string; edit?: boolean }
-  | { kind: 'standard'; item: EvaluationStandard }
+  | { kind: 'standard'; item: EvaluationStandard; edit?: boolean }
   | {
       kind: 'project-field';
       name: string;
@@ -351,10 +352,10 @@ export function DataManagementPage({
       open: () => setOverlay({ kind: 'exercise', item }),
     }));
   } else if (module === 'standards') {
-    columns = ['标准名称', '关联指标', '适用对象', '标准类型', '状态'];
+    columns = ['标准名称', '标准类型', '适用对象', '参考值或规则', '使用状态'];
     filters = [
       { label: '标准类型', options: options((standards ?? []).map((item) => item.type)) },
-      { label: '状态', options: options((standards ?? []).map((item) => item.status)) },
+      { label: '使用状态', options: options((standards ?? []).map((item) => item.status)) },
     ];
     rows = (standards ?? []).map((item) => {
       const names = metricNames(item.metrics);
@@ -362,12 +363,15 @@ export function DataManagementPage({
         key: item.key,
         cells: [
           item.name,
-          names.join('、') || '—',
-          item.audience || '—',
           item.type,
-          <ManagementStatus value={item.status} />,
+          item.audience || '—',
+          item.values.length > 1 ? `${item.values.length} 项` : item.values[0] || '—',
+          <>
+            <ManagementStatus value={item.status} />
+            {item.review === '未审核草案' && <small>{item.review}</small>}
+          </>,
         ],
-        searchable: [item.name, ...names, item.audience, item.type],
+        searchable: [item.name, ...names, item.audience, item.type, item.source, item.review ?? ''],
         filters: [[item.type], [item.status]],
         open: () => setOverlay({ kind: 'standard', item }),
       };
@@ -729,42 +733,78 @@ export function DataManagementPage({
         ),
     };
   } else if (overlay?.kind === 'standard') {
-    const { item } = overlay;
+    const { item, edit } = overlay;
     drawer = {
-      title: item.name,
-      content: (
-        <>
-          <ManagementDetails
-            title="适用条件"
-            fields={[
-              ['标准类型', item.type],
-              ['运动项目', projectLabel(project)],
-              ['适用对象', item.audience || '—'],
-              ['关联指标', metricNames(item.metrics).join('、') || '—'],
-              ['测试协议', item.protocol || '—'],
-              ['来源', item.source || '—'],
-              ['状态', <ManagementStatus value={item.status} />],
-            ]}
+      title: edit ? `修改参考值 · ${item.name}` : item.name,
+      content:
+        edit && item.editableValue ? (
+          <EvaluationStandardEditor
+            reference={item.editableValue}
+            project={project}
+            close={() => setOverlay({ ...overlay, edit: false })}
+            onSaved={saved}
           />
-          <ManagementDetails
-            title="评价规则"
-            fields={[
-              [
-                item.type === '测试评分' ? '评分阈值' : '参考成绩',
-                item.values.length ? (
-                  <ul>
-                    {item.values.map((value, index) => (
-                      <li key={index}>{value}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  '暂无'
-                ),
-              ],
-            ]}
-          />
-        </>
-      ),
+        ) : (
+          <>
+            <ManagementDetails
+              title="用途与维护"
+              fields={[
+                ['使用状态', <ManagementStatus value={item.status} />],
+                ['实际用途', item.purpose],
+                ['数据来源', item.source || '—'],
+                ...(item.review ? [['审核状态', item.review] as [string, string]] : []),
+                ...(item.review === '未审核草案'
+                  ? [
+                      [
+                        '草案说明',
+                        '草案主要是系统初始化的估算基线，也可能是旧版保留的未审核记录。满足适用条件时可作参考展示，正式对标需要可靠来源和已生效的正式版本。',
+                      ] as [string, string],
+                    ]
+                  : []),
+                ['维护方式', item.maintenance],
+              ]}
+            />
+            {item.editableValue && (
+              <div className="management-actions">
+                <button
+                  className="primary-button"
+                  type="button"
+                  onClick={() => setOverlay({ ...overlay, edit: true })}
+                >
+                  修改参考值
+                </button>
+              </div>
+            )}
+            <ManagementDetails
+              title="适用条件"
+              fields={[
+                ['标准类型', item.type],
+                ['运动项目', projectLabel(project)],
+                ['适用对象', item.audience || '—'],
+                ['关联指标', metricNames(item.metrics).join('、') || '—'],
+                ['测试协议', item.protocol || '—'],
+                ...(item.validity ? [['有效期', item.validity] as [string, string]] : []),
+              ]}
+            />
+            <ManagementDetails
+              title={item.type === '测试评分阈值' ? '评分阈值' : '参考数值'}
+              fields={[
+                [
+                  item.name,
+                  item.values.length ? (
+                    <ul>
+                      {item.values.map((value, index) => (
+                        <li key={index}>{value}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    '暂无'
+                  ),
+                ],
+              ]}
+            />
+          </>
+        ),
     };
   } else if (overlay?.kind === 'issue') {
     const { item } = overlay;
