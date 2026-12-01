@@ -13,7 +13,7 @@ import { api } from '../api';
 import type { Athlete, InjuryRecord, InjuryStatus, User } from '../types';
 import { formatDate, toIsoDate } from '../utils';
 
-type Props = { athlete: Athlete; user: User; asOfDate?: string };
+type Props = { athlete: Athlete; user: User; asOfDate?: string; onSaved?: () => void };
 
 const statusMeta: Record<InjuryStatus, { label: string; color: string; description: string }> = {
   healthy: { label: '健康', color: '#16978d', description: '当前没有训练限制' },
@@ -44,7 +44,7 @@ const emptyForm = () => ({
   note: '',
 });
 
-export function InjuryRecoveryModule({ athlete, user, asOfDate }: Props) {
+export function InjuryRecoveryModule({ athlete, user, asOfDate, onSaved }: Props) {
   const [records, setRecords] = useState<InjuryRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -100,6 +100,7 @@ export function InjuryRecoveryModule({ athlete, user, asOfDate }: Props) {
       setRecords((currentRecords) => [result.record, ...currentRecords]);
       setDialogOpen(false);
       setMessage(result.message);
+      onSaved?.();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '记录保存失败。');
     } finally {

@@ -1,5 +1,5 @@
 import type { EChartsOption } from 'echarts';
-import { CalendarRange, Save, Search } from 'lucide-react';
+import { CalendarRange, FileText, Save } from 'lucide-react';
 import {
   lazy,
   Suspense,
@@ -12,29 +12,23 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import { formatAthleteNumber, matchesAthleteNumber } from '../../shared/athlete-number';
 import type { ProfilePhysiologyRecord } from '../../shared/profile-physiology';
-import { projectLabel } from '../../shared/projects';
-import { trainingPeriodSummary } from '../../shared/training-period-summary';
 import { api } from '../api';
 import { EnodeTrends } from '../components/EnodeTrends';
 import { AppCard, ContentState, PageContainer, PageHeader } from '../components/PageLayout';
-import ProtectedAthletePhoto from '../components/ProtectedAthletePhoto';
 import { sortTrendRows, TREND_CONNECTS_NULLS } from '../components/trend-connection';
 import type {
   Athlete,
-  AthleteRadarModelsPayload,
-  BodyCompositionRecord,
-  OverviewMeasurement,
-  ProfileTrainingStatusPayload,
   Project,
-  SpecialTestEvent,
   StrengthTest,
   TrainingRecord,
   User,
   WellnessTrend,
 } from '../types';
 import { formatNumber } from '../utils';
+import { AthleteProfileSnapshot } from './AthleteProfileSnapshot';
+import { AthleteSelectorBar } from './AthleteSelectorBar';
+import { previousProfilePeriod, type ProfileResult } from './athlete-profile-snapshot';
 import './ProfilePhysiology.css';
 
 const CustomTestTrendCard = lazy(() =>
@@ -100,22 +94,6 @@ const FmsPersonalChart = lazy(() =>
   }))
 );
 
-function daysBetweenInclusive(from: string, to: string) {
-  const [fy, fm, fd] = from.split('-').map(Number);
-  const [ty, tm, td] = to.split('-').map(Number);
-  const start = Date.UTC(fy, fm - 1, fd);
-  const end = Date.UTC(ty, tm - 1, td);
-  return Math.round((end - start) / 86400000) + 1;
-}
-
-function getLoadPeriodLabel(from: string, to: string) {
-  const days = daysBetweenInclusive(from, to);
-  if (days <= 1) return '日负荷';
-  if (days <= 7) return '周负荷';
-  if (days >= 28 && days <= 31) return '月负荷';
-  return '周期负荷';
-}
-
 type Props = {
   focusImportedTests?: boolean;
   filters?: ReactNode;
@@ -125,30 +103,50 @@ type Props = {
   from: string;
   to: string;
   athleteId: number | null;
-  loading: boolean;
-  onRangeChange: (from: string, to: string) => void;
+  teamId: number | null;
+  refreshKey: number;
   onAthleteChange: (athleteId: number | null) => void;
   project: Project;
-  projects: Project[];
-  onProjectChange: (project: Project) => void;
   onChanged: () => void;
 };
 
-type ProfileDetail = {
-  label: string;
-  value: string | number | null | undefined;
+type PeriodScope = {
+  id: number;
+  from: string;
+  to: string;
+  project: Project;
+  previous: { from: string; to: string };
 };
 
-function profileValue(value: ProfileDetail['value']) {
-  return value === null || value === undefined || String(value).trim() === ''
-    ? '未填写'
-    : String(value);
+function useProfileData<Scope, Data>(
+  scope: Scope | null,
+  load: (scope: Scope) => Promise<Data>
+): ProfileResult<Data> {
+  const [response, setResponse] = useState<{ scope: Scope; result: ProfileResult<Data> }>();
+  useEffect(() => {
+    if (scope === null) return;
+    let active = true;
+    load(scope).then(
+      (data) => { if (active) setResponse({ scope, result: { status: 'ready', data } }); },
+      () => { if (active) setResponse({ scope, result: { status: 'error' } }); }
+    );
+    return () => { active = false; };
+  }, [scope, load]);
+  if (scope === null) return { status: 'idle' };
+  return response && response.scope === scope ? response.result : { status: 'loading' };
 }
 
-function athletePositionValue(value: string | null | undefined) {
-  const seat = value?.trim() || '';
-  return seat;
-}
+const loadOverview = ({ id, from, to, project }: PeriodScope) =>
+  api.personalOverview(id, from, to, project);
+const loadWellness = ({ id, from, to, project }: PeriodScope) =>
+  api.wellnessTrends(id, from, to, project);
+const loadComparison = ({ id, from, to, project }: PeriodScope) =>
+  api.profileComparison(id, from, to, project);
+const emptyStrengthTests: StrengthTest[] = [];
+const loadStrength = ({ id }: { id: number }) => api.strengthTests(id);
+const loadRadar = ({ id, from, to }: PeriodScope) => api.radarModels(id, from, to);
+const loadPreviousTraining = ({ id, project, previous }: PeriodScope) =>
+  api.records(previous.from, previous.to, id, project);
 
 function ageAtDate(birthDate: string | null, date: string) {
   if (!birthDate) return null;
@@ -184,38 +182,23 @@ function trainingExperience(startDate: string, date: string) {
 
 export function PersonalPage(props: Props) {
   const [reportAthleteId, setReportAthleteId] = useState<number | null>(null);
-  const [athleteQuery, setAthleteQuery] = useState('');
   const canSwitchAthlete = props.user.role !== 'ATL';
-  const filteredAthletes = useMemo(() => {
-    const query = athleteQuery.trim().toLocaleLowerCase();
-    return props.athletes
-      .filter(
-        (athlete) =>
-          !query ||
-          matchesAthleteNumber(athlete.id, query) ||
-          athlete.name.toLocaleLowerCase().includes(query)
-      )
-      .sort((left, right) => left.id - right.id);
-  }, [athleteQuery, props.athletes]);
-  const selectedAthlete = useMemo(
-    () =>
-      props.athletes.find(
-        (athlete) => athlete.id === (canSwitchAthlete ? props.athleteId : props.user.athleteId)
-      ) || null,
-    [canSwitchAthlete, props.athletes, props.athleteId, props.user.athleteId]
+  const roster = useMemo(
+    () => [...props.athletes].sort((left, right) => left.id - right.id),
+    [props.athletes]
   );
-
-  useEffect(() => {
-    setAthleteQuery('');
-  }, [props.project]);
-
-  useEffect(() => {
-    if (canSwitchAthlete && !props.athleteId && props.athletes.length)
-      props.onAthleteChange(props.athletes[0].id);
-  }, [canSwitchAthlete, props.athleteId, props.athletes]);
-
-  const importedTestsRef = useRef<HTMLElement>(null);
+  const preferredId = canSwitchAthlete ? props.athleteId : props.user.athleteId;
+  const selectedAthlete = roster.find((athlete) => athlete.id === preferredId) ?? null;
   const selectedId = selectedAthlete?.id;
+  const fallbackId = roster[0]?.id ?? null;
+  const { onAthleteChange } = props;
+  useEffect(() => {
+    if (canSwitchAthlete && !selectedId && preferredId !== fallbackId)
+      onAthleteChange(fallbackId);
+  }, [canSwitchAthlete, selectedId, preferredId, fallbackId, onAthleteChange]);
+
+  const reportRef = useRef<HTMLDetailsElement>(null);
+  const importedTestsRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (props.focusImportedTests && selectedId) {
       importedTestsRef.current?.scrollIntoView({ block: 'start' });
@@ -223,18 +206,6 @@ export function PersonalPage(props: Props) {
     }
   }, [props.focusImportedTests, selectedId]);
 
-  const switchAthlete = (athleteId: number) => {
-    props.onAthleteChange(athleteId);
-  };
-  const submitAthleteSearch = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const query = athleteQuery.trim().toLocaleLowerCase();
-    const athlete =
-      filteredAthletes.find((item) => matchesAthleteNumber(item.id, query)) ||
-      filteredAthletes.find((item) => item.name.toLocaleLowerCase() === query) ||
-      filteredAthletes[0];
-    if (athlete) switchAthlete(athlete.id);
-  };
   const selectedRecords = useMemo(
     () =>
       selectedAthlete
@@ -247,234 +218,48 @@ export function PersonalPage(props: Props) {
   const [positionMessage, setPositionMessage] = useState('');
   const canEditOwnPosition =
     props.user.role === 'ATL' && selectedAthlete?.id === props.user.athleteId;
-  const [profileMeasurements, setProfileMeasurements] = useState<OverviewMeasurement[]>([]);
-  const [physiologyRecords, setPhysiologyRecords] = useState<ProfilePhysiologyRecord[]>([]);
-  const [physiologyError, setPhysiologyError] = useState(false);
-  const [profileAnalysisLoading, setProfileAnalysisLoading] = useState(false);
-  const [recentStrength, setRecentStrength] = useState<{
-    key: string;
-    tests: StrengthTest[];
-    loading: boolean;
-    error: boolean;
-  }>({ key: '', tests: [], loading: false, error: false });
-  const testScope = `${selectedAthlete?.id}:${selectedAthlete?.project}:${props.from}:${props.to}`;
-  const [dossierDataError, setDossierDataError] = useState(false);
-  const [wellnessTrends, setWellnessTrends] = useState<WellnessTrend[]>([]);
-  const [specialTestScope, setSpecialTestScope] = useState('');
-  const [specialTestError, setSpecialTestError] = useState(false);
-  const [specialTests, setSpecialTests] = useState<SpecialTestEvent[]>([]);
-  const [bodyCompositionHistory, setBodyCompositionHistory] = useState<BodyCompositionRecord[]>([]);
-  const [bodyCompositionLoading, setBodyCompositionLoading] = useState(false);
-  const [bodyCompositionError, setBodyCompositionError] = useState(false);
-  const [dossierDataLoading, setDossierDataLoading] = useState(false);
-  const [radarModels, setRadarModels] = useState<AthleteRadarModelsPayload | null>(null);
-  const [radarModelsLoading, setRadarModelsLoading] = useState(false);
-  const [trainingStatus, setTrainingStatus] = useState<ProfileTrainingStatusPayload | null>(null);
-  const [trainingStatusLoading, setTrainingStatusLoading] = useState(false);
+  const [injuryRevision, setInjuryRevision] = useState(0);
+  const [testRevision, setTestRevision] = useState(0);
+  const { from, to, project, refreshKey } = props;
+  const periodScope = useMemo(() => {
+    const previous = previousProfilePeriod(from, to);
+    return selectedId && previous ? { id: selectedId, from, to, project, previous } : null;
+  }, [selectedId, from, to, project]);
+  const radarScope = useMemo(
+    () => periodScope ? { ...periodScope, testRevision } : null,
+    [periodScope, testRevision]
+  );
+  const strengthScope = useMemo(() => selectedId ? { id: selectedId } : null, [selectedId]);
+  const overviewScope = useMemo(
+    () => periodScope ? { ...periodScope, refreshKey, injuryRevision } : null,
+    [periodScope, refreshKey, injuryRevision]
+  );
+  const trainingScope = useMemo(
+    () => periodScope ? { ...periodScope, refreshKey } : null,
+    [periodScope, refreshKey]
+  );
+  const overview = useProfileData(overviewScope, loadOverview);
+  const previousTraining = useProfileData(trainingScope, loadPreviousTraining);
+  const comparison = useProfileData(trainingScope, loadComparison);
+  const wellness = useProfileData(trainingScope, loadWellness);
+  const radar = useProfileData(radarScope, loadRadar);
+  const bodyComposition = useProfileData(selectedId ?? null, api.getBodyCompositionHistory);
+  const strength = useProfileData(strengthScope, loadStrength);
+  const [strengthEdit, setStrengthEdit] = useState<{ scope: { id: number }; tests: StrengthTest[] }>();
+  const recentStrength = strengthEdit && strengthEdit.scope === strengthScope
+    ? strengthEdit.tests
+    : strength.data?.tests;
+  const profileMeasurements = overview.data?.overview.measurements ?? [];
+  const physiologyRecords = overview.data?.overview.physiologyRecords ?? [];
+  const bodyCompositionHistory = bodyComposition.data?.history;
+  const bodyCompositionLoading = bodyComposition.status === 'loading';
+  const bodyCompositionError = bodyComposition.status === 'error';
+  const testScope = `${selectedId}:${project}:${from}:${to}`;
 
   useEffect(() => {
-    let ignored = false;
-    setPhysiologyRecords([]);
-    setPhysiologyError(false);
-    if (!selectedAthlete) {
-      setProfileMeasurements([]);
-      return;
-    }
-    setProfileAnalysisLoading(true);
-    api
-      .personalOverview(
-        selectedAthlete.id,
-        props.from,
-        props.to,
-        selectedAthlete.project as Project
-      )
-      .then((result) => {
-        if (!ignored) {
-          setProfileMeasurements(result.overview.measurements);
-          setPhysiologyRecords(result.overview.physiologyRecords ?? []);
-        }
-      })
-      .catch(() => {
-        if (!ignored) {
-          setProfileMeasurements([]);
-          setPhysiologyError(true);
-        }
-      })
-      .finally(() => {
-        if (!ignored) setProfileAnalysisLoading(false);
-      });
-    return () => {
-      ignored = true;
-    };
-  }, [selectedAthlete?.id, selectedAthlete?.project, props.from, props.to]);
-
-  useEffect(() => {
-    let ignored = false;
-    setRecentStrength({
-      key: testScope,
-      tests: [],
-      loading: Boolean(selectedAthlete),
-      error: false,
-    });
-    if (selectedAthlete)
-      api
-        .strengthTests(selectedAthlete.id)
-        .then((result) => {
-          if (!ignored)
-            setRecentStrength({
-              key: testScope,
-              tests: result.tests,
-              loading: false,
-              error: false,
-            });
-        })
-        .catch(() => {
-          if (!ignored)
-            setRecentStrength({ key: testScope, tests: [], loading: false, error: true });
-        });
-    return () => {
-      ignored = true;
-    };
-  }, [testScope]);
-
-  useEffect(() => {
-    let ignored = false;
-    if (!selectedAthlete) {
-      setTrainingStatus(null);
-      setTrainingStatusLoading(false);
-      return;
-    }
-    setTrainingStatus(null);
-    setTrainingStatusLoading(true);
-    api
-      .profileComparison(
-        selectedAthlete.id,
-        props.from,
-        props.to,
-        selectedAthlete.project as Project
-      )
-      .then((result) => {
-        if (!ignored) setTrainingStatus(result.trainingStatus);
-      })
-      .catch(() => {
-        if (!ignored) setTrainingStatus(null);
-      })
-      .finally(() => {
-        if (!ignored) setTrainingStatusLoading(false);
-      });
-    return () => {
-      ignored = true;
-    };
-  }, [selectedAthlete?.id, selectedAthlete?.project, props.from, props.to]);
-
-  useEffect(() => {
-    let ignored = false;
-    if (!selectedAthlete) {
-      setBodyCompositionHistory([]);
-      setBodyCompositionLoading(false);
-      setBodyCompositionError(false);
-      return;
-    }
-
-    setBodyCompositionHistory([]);
-    setBodyCompositionLoading(true);
-    setBodyCompositionError(false);
-    api
-      .getBodyCompositionHistory(selectedAthlete.id)
-      .then((result) => {
-        if (!ignored) {
-          setBodyCompositionHistory(result.history);
-          setBodyCompositionError(false);
-        }
-      })
-      .catch(() => {
-        if (!ignored) {
-          setBodyCompositionHistory([]);
-          setBodyCompositionError(true);
-        }
-      })
-      .finally(() => {
-        if (!ignored) setBodyCompositionLoading(false);
-      });
-
-    return () => {
-      ignored = true;
-    };
-  }, [selectedAthlete?.id]);
-
-  useEffect(() => {
-    let ignored = false;
-    setRadarModels(null);
-
-    if (!selectedAthlete) {
-      setRadarModelsLoading(false);
-      return;
-    }
-
-    setRadarModelsLoading(true);
-    api
-      .radarModels(selectedAthlete.id, props.from, props.to)
-      .then((result) => {
-        if (!ignored) setRadarModels(result);
-      })
-      .catch(() => {
-        if (!ignored) setRadarModels(null);
-      })
-      .finally(() => {
-        if (!ignored) setRadarModelsLoading(false);
-      });
-
-    return () => {
-      ignored = true;
-    };
-  }, [selectedAthlete?.id, selectedAthlete?.project, props.from, props.to]);
-
-  useEffect(() => {
-    let ignored = false;
-    if (!selectedAthlete) {
-      setWellnessTrends([]);
-      setSpecialTests([]);
-      return;
-    }
-    setSpecialTestScope(testScope);
-    setSpecialTestError(false);
-    setWellnessTrends([]);
-    setSpecialTests([]);
-    setDossierDataLoading(true);
-    setDossierDataError(false);
-    Promise.allSettled([
-      api.wellnessTrends(
-        selectedAthlete.id,
-        props.from,
-        props.to,
-        selectedAthlete.project as Project
-      ),
-      api.specialTests(
-        props.from,
-        props.to,
-        selectedAthlete.project as Project,
-        selectedAthlete.id
-      ),
-    ])
-      .then(([wellness, tests]) => {
-        if (ignored) return;
-        setDossierDataError(wellness.status === 'rejected');
-        setWellnessTrends(wellness.status === 'fulfilled' ? wellness.value.trends : []);
-        setSpecialTestError(tests.status === 'rejected');
-        setSpecialTests(tests.status === 'fulfilled' ? tests.value.events : []);
-      })
-      .finally(() => {
-        if (!ignored) setDossierDataLoading(false);
-      });
-    return () => {
-      ignored = true;
-    };
-  }, [selectedAthlete?.id, selectedAthlete?.project, props.from, props.to]);
-
-  useEffect(() => {
-    setPositionDraft(athletePositionValue(selectedAthlete?.athletePosition));
+    setPositionDraft(selectedAthlete?.athletePosition?.trim() || '');
     setPositionMessage('');
-  }, [selectedAthlete?.id, selectedAthlete?.athletePosition]);
+  }, [selectedId, selectedAthlete?.athletePosition]);
 
   const savePosition = async (event: FormEvent) => {
     event.preventDefault();
@@ -492,85 +277,13 @@ export function PersonalPage(props: Props) {
     }
   };
 
-  const rangeAnalysis = useMemo(() => trainingPeriodSummary(selectedRecords), [selectedRecords]);
-  const athleteLocation = selectedAthlete
-    ? [selectedAthlete.province, selectedAthlete.city, selectedAthlete.county]
-        .filter((value) => value && value !== '未设置')
-        .join('')
-    : '';
-  const dossierGroups = selectedAthlete
-    ? [
-        {
-          title: '个人信息',
-          tone: 'personal',
-          fields: [
-            {
-              label: '运动项目',
-              value: [projectLabel(selectedAthlete.project), selectedAthlete.eventItem?.trim()]
-                .filter(Boolean)
-                .join(' · '),
-            },
-            { label: '所属队伍', value: selectedAthlete.team },
-            { label: '代表单位', value: selectedAthlete.representativeUnit },
-            {
-              label: '负责教练',
-              value: selectedAthlete.coaches || selectedAthlete.headCoaches || '—',
-            },
-            {
-              label: '训练年限',
-              value: trainingExperience(selectedAthlete.startSportDate, props.to),
-            },
-            { label: '技术等级', value: selectedAthlete.technicalLevel },
-            {
-              label: '最佳成绩',
-              value: [selectedAthlete.bestResult, selectedAthlete.bestResultEvent]
-                .map((value) => value?.trim())
-                .filter(Boolean)
-                .join(' · '),
-            },
-            {
-              label: '位置/号位',
-              value: athletePositionValue(selectedAthlete.athletePosition),
-            },
-            { label: '运动员状态', value: selectedAthlete.athleteStatus },
-            ...(props.user.role === 'OBS'
-              ? []
-              : [{ label: '健康状态', value: selectedAthlete.healthStatus }]),
-            {
-              label: '身高 / 体重',
-              value:
-                selectedAthlete.heightCm === null && selectedAthlete.weightKg === null
-                  ? null
-                  : `${selectedAthlete.heightCm ?? '—'} cm / ${selectedAthlete.weightKg ?? '—'} kg`,
-            },
-            {
-              label: '年龄 / 性别',
-              value:
-                ageAtDate(selectedAthlete.birthDate, props.to) === null
-                  ? selectedAthlete.gender
-                  : `${ageAtDate(selectedAthlete.birthDate, props.to)} 岁 / ${selectedAthlete.gender || '未填写'}`,
-            },
-            ...(props.user.role === 'OBS' ? [] : []),
-            { label: '初始训练时间', value: selectedAthlete.trainingStartYear?.toString() },
-            { label: '专项特长', value: selectedAthlete.specialties },
-          ] satisfies ProfileDetail[],
-        },
-      ]
-    : [];
   const fmsMeasurementCount = profileMeasurements.filter(
     (item) => item.domain === 'fms' && item.value !== null
   ).length;
   const bodyCompositionProfiles = useMemo(() => {
-    if (!selectedAthlete || !bodyCompositionHistory.length) return [];
+    if (!selectedAthlete || !bodyCompositionHistory?.length) return [];
 
-    const measurementTimestamp = (measurementDate: string) => {
-      const timestamp = new Date(`${measurementDate}T12:00:00`).getTime();
-      return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY;
-    };
-    const latestRecord = [...bodyCompositionHistory].sort(
-      (left, right) =>
-        measurementTimestamp(right.measurementDate) - measurementTimestamp(left.measurementDate)
-    )[0];
+    const latestRecord = bodyCompositionHistory[0];
 
     return [
       {
@@ -614,54 +327,32 @@ export function PersonalPage(props: Props) {
       ? '正在读取身体成分。'
       : bodyCompositionError
         ? '身体成分读取失败，当前显示空状态。'
-        : bodyCompositionHistory.length
+        : bodyCompositionHistory?.length
           ? '身体成分已更新。'
           : '暂无身体成分记录。';
 
   return (
     <PageContainer className="personal-page">
-      <PageHeader title="运动员档案" filters={props.filters} />
+      <PageHeader
+        title="运动员档案"
+        filters={props.filters}
+        actions={selectedAthlete && (
+          <button type="button" className="secondary-button" onClick={() => {
+            const report = reportRef.current;
+            if (!report) return;
+            setReportAthleteId(selectedAthlete.id);
+            report.open = true;
+            report.scrollIntoView({ block: 'start' });
+            report.querySelector('summary')?.focus({ preventScroll: true });
+          }}>
+            <FileText size={16} aria-hidden="true" />训练报告
+          </button>
+        )}
+      />
 
       {canSwitchAthlete && (
-        <section className="performance-athlete-picker">
-          <div className="performance-picker-copy">
-            <strong>选择运动员</strong>
-            {selectedAthlete && (
-              <small>
-                {projectLabel(selectedAthlete.project)} · {selectedAthlete.team} ·{' '}
-                {selectedAthlete.name}
-              </small>
-            )}
-          </div>
-          <form className="performance-athlete-search" onSubmit={submitAthleteSearch}>
-            <Search size={16} />
-            <input
-              value={athleteQuery}
-              onChange={(event) => setAthleteQuery(event.target.value)}
-              placeholder="搜索姓名或编号，回车查看"
-              aria-label="按姓名或编号搜索运动员"
-            />
-          </form>
-          <select
-            className="performance-athlete-select"
-            value={selectedAthlete?.id || ''}
-            onChange={(event) => {
-              if (event.target.value) switchAthlete(Number(event.target.value));
-            }}
-            aria-label="选择运动员"
-          >
-            <option value="">选择运动员</option>
-            {filteredAthletes.map((athlete) => (
-              <option key={athlete.id} value={athlete.id}>
-                {athlete.name} · {athlete.team} · 编号{' '}
-                {athlete.athleteNumber || formatAthleteNumber(athlete.id)}
-              </option>
-            ))}
-          </select>
-          {!filteredAthletes.length && (
-            <p className="performance-athlete-no-result">没有匹配的运动员</p>
-          )}
-        </section>
+        <AthleteSelectorBar key={`${project}:${props.teamId ?? ''}`}
+          athletes={roster} selected={selectedAthlete} onChange={onAthleteChange} />
       )}
 
       {!selectedAthlete ? (
@@ -678,7 +369,40 @@ export function PersonalPage(props: Props) {
         />
       ) : (
         <>
+          <AthleteProfileSnapshot
+            key={selectedAthlete.id}
+            athlete={selectedAthlete}
+            observer={props.user.role === 'OBS'}
+            from={from}
+            to={to}
+            age={ageAtDate(selectedAthlete.birthDate, to)}
+            experience={trainingExperience(selectedAthlete.startSportDate, to)}
+            body={bodyComposition}
+            overview={overview}
+            previous={previousTraining}
+            wellness={wellness}
+            tests={radar}
+            team={comparison}
+            positionEditor={canEditOwnPosition && (
+              <form className="profile-position-editor" onSubmit={savePosition}>
+                <label>
+                  <span className="visually-hidden">位置 / 号位</span>
+                  <input value={positionDraft} onChange={(event) => setPositionDraft(event.target.value)}
+                    maxLength={40} placeholder="填写位置或号位"
+                    aria-invalid={positionMessage.includes('失败')}
+                    aria-describedby="position-message" />
+                </label>
+                <button type="submit" className="primary-button" disabled={positionSaving ||
+                  positionDraft === (selectedAthlete.athletePosition?.trim() || '')}>
+                  <Save size={16} aria-hidden="true" />{positionSaving ? '保存中' : '保存'}
+                </button>
+                <small id="position-message" role="status">{positionMessage}</small>
+              </form>
+            )}
+          />
+
           <details
+            ref={reportRef}
             key={`report-${selectedAthlete.id}`}
             className="personal-profile-section"
             onToggle={(event) => {
@@ -698,101 +422,6 @@ export function PersonalPage(props: Props) {
               </Suspense>
             )}
           </details>
-          <section className="personal-dossier">
-            <header className="personal-dossier-identity">
-              <div className={`personal-avatar ${selectedAthlete.photoUrl ? 'has-photo' : ''}`}>
-                <ProtectedAthletePhoto
-                  athlete={selectedAthlete}
-                  alt={`${selectedAthlete.name}证件照`}
-                  fallback={selectedAthlete.name.slice(0, 1)}
-                />
-              </div>
-              <div className="personal-identity-copy">
-                <span>
-                  {projectLabel(selectedAthlete.project)} · {selectedAthlete.team}
-                </span>
-                <h2>{selectedAthlete.name}</h2>
-                <p>
-                  运动员编号{' '}
-                  {selectedAthlete.athleteNumber || formatAthleteNumber(selectedAthlete.id)}
-                </p>
-                <p>
-                  {props.user.role !== 'OBS' && <>{athleteLocation || '地区待补充'} · </>}
-                  {selectedAthlete.coaches || '未绑定教练'}
-                </p>
-                {canEditOwnPosition && (
-                  <form className="personal-position-editor" onSubmit={savePosition}>
-                    <label>
-                      <span>位置/号位</span>
-                      <input
-                        value={positionDraft}
-                        onChange={(event) => setPositionDraft(event.target.value)}
-                        maxLength={40}
-                        placeholder="填写本项目的位置、号位或角色"
-                        aria-invalid={positionMessage.includes('失败')}
-                        aria-describedby={positionMessage ? 'position-message' : undefined}
-                      />
-                    </label>
-                    <button
-                      disabled={
-                        positionSaving ||
-                        positionDraft === athletePositionValue(selectedAthlete.athletePosition)
-                      }
-                    >
-                      <Save size={14} />
-                      {positionSaving ? '保存中' : '保存'}
-                    </button>
-                    <small
-                      id="position-message"
-                      aria-live="polite"
-                      role={positionMessage.includes('失败') ? 'alert' : undefined}
-                    >
-                      {positionMessage}
-                    </small>
-                  </form>
-                )}
-              </div>
-              <section className="personal-header-metrics" aria-label="当前周期训练指标">
-                <article>
-                  <span>{getLoadPeriodLabel(props.from, props.to)}</span>
-                  <strong>
-                    {formatNumber(rangeAnalysis.totalSrpe)}
-                    <small>SRPE</small>
-                  </strong>
-                </article>
-                <article>
-                  <span>训练课次</span>
-                  <strong>
-                    {rangeAnalysis.sessions}
-                    <small>课</small>
-                  </strong>
-                </article>
-              </section>
-            </header>
-            <section className="personal-dossier-groups" aria-label="运动员完整档案信息">
-              {dossierGroups.map((group) => (
-                <section
-                  key={group.title}
-                  className={`personal-dossier-group ${group.tone}`}
-                  aria-label={group.title}
-                >
-                  <dl>
-                    {group.fields.map((field) => (
-                      <div key={field.label}>
-                        <dt>{field.label}</dt>
-                        <dd>
-                          {field.label === '位置/号位' && !field.value
-                            ? '—'
-                            : profileValue(field.value)}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </section>
-              ))}
-            </section>
-          </section>
-
           <section className="personal-profile-section personal-test-section" aria-label="测试模块">
             <div className="functional-test-grid">
               <AppCard variant="chart" className="professional-panel body-composition-profile-card">
@@ -834,12 +463,12 @@ export function PersonalPage(props: Props) {
                     </span>
                   </div>
                   <strong>
-                    {profileAnalysisLoading ? '读取中' : `${fmsMeasurementCount} 项有效`}
+                    {overview.status === 'loading' ? '读取中' : `${fmsMeasurementCount} 项有效`}
                   </strong>
                 </header>
-                {profileAnalysisLoading ? (
+                {overview.status === 'loading' ? (
                   <div className="professional-chart-empty">正在读取个人FMS测试…</div>
-                ) : physiologyError ? (
+                ) : overview.status === 'error' ? (
                   <ContentState
                     kind="error"
                     title="FMS测试读取失败"
@@ -889,8 +518,8 @@ export function PersonalPage(props: Props) {
                 <DeferredProfileContent label="专项测试">
                   <AthleteRadarComparison
                     title="专项测试"
-                    model={radarModels?.special ?? null}
-                    loading={radarModelsLoading}
+                    model={radar.data?.special ?? null}
+                    loading={radar.status === 'loading'}
                   />
                 </DeferredProfileContent>
               </AppCard>
@@ -909,8 +538,8 @@ export function PersonalPage(props: Props) {
                 <DeferredProfileContent label="体能测试">
                   <AthleteRadarComparison
                     title="体能测试"
-                    model={radarModels?.physical ?? null}
-                    loading={radarModelsLoading}
+                    model={radar.data?.physical ?? null}
+                    loading={radar.status === 'loading'}
                   />
                 </DeferredProfileContent>
               </AppCard>
@@ -920,8 +549,8 @@ export function PersonalPage(props: Props) {
               subtitle="与同项目、同队且在当前授权范围内的团队平均对照；所有数据跟随页面总周期。"
             >
               <ProfileTrainingStatus
-                trainingStatus={trainingStatus}
-                loading={trainingStatusLoading}
+                trainingStatus={comparison.data?.trainingStatus ?? null}
+                loading={comparison.status === 'loading'}
               />
             </ProfileSection>
           </section>
@@ -934,13 +563,13 @@ export function PersonalPage(props: Props) {
               records={physiologyRecords}
               from={props.from}
               to={props.to}
-              loading={profileAnalysisLoading}
-              error={physiologyError}
+              loading={overview.status === 'loading'}
+              error={overview.status === 'error'}
             />
             <WellnessTrendCards
-              trends={wellnessTrends}
-              loading={dossierDataLoading}
-              error={dossierDataError}
+              trends={wellness.data?.trends ?? []}
+              loading={wellness.status === 'loading'}
+              error={wellness.status === 'error'}
               from={props.from}
               to={props.to}
             />
@@ -954,27 +583,27 @@ export function PersonalPage(props: Props) {
             />
             {props.user.role !== 'OBS' && (
               <InjuryRecoveryModule
+                key={selectedAthlete.id}
                 athlete={selectedAthlete}
                 user={props.user}
                 asOfDate={props.to}
+                onSaved={() => setInjuryRevision((revision) => revision + 1)}
               />
             )}
             <StrengthProfileModule
               key={selectedAthlete.id}
               athlete={selectedAthlete}
               user={props.user}
-              preloaded={
-                recentStrength.key === testScope
-                  ? recentStrength
-                  : { tests: [], loading: true, error: false }
-              }
-              onTestsChanged={(tests) =>
-                setRecentStrength((current) =>
-                  current.key === testScope
-                    ? { key: testScope, tests, loading: false, error: false }
-                    : current
-                )
-              }
+              preloaded={{
+                tests: recentStrength ?? emptyStrengthTests,
+                loading: !recentStrength && strength.status === 'loading',
+                error: !recentStrength && strength.status === 'error',
+              }}
+              onTestsChanged={(tests) => {
+                if (!strengthScope) return;
+                setStrengthEdit({ scope: strengthScope, tests });
+                setTestRevision((revision) => revision + 1);
+              }}
             />
           </ProfileSection>
           <ProfileSection

@@ -49,35 +49,6 @@
 }
 
 @media (width <= 980px) {
-  .performance-athlete-picker {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .performance-picker-copy {
-    grid-column: 1 / -1;
-  }
-
-  .performance-athlete-no-result {
-    grid-column: 1 / -1;
-  }
-
-  .personal-dossier .personal-inline-details {
-    border-top-color: rgb(191 232 225 / 22%);
-  }
-
-  .personal-dossier-identity {
-    min-height: 0;
-  }
-
-  .personal-header-metrics {
-    min-width: 0;
-    width: min(420px, 46%);
-  }
-
-  .personal-dossier-groups {
-    grid-template-columns: 1fr;
-  }
-
   .injury-current-panel {
     grid-template-columns: 180px 1fr;
   }
@@ -93,98 +64,6 @@
 }
 
 @media (width <= 620px) {
-  .performance-athlete-picker {
-    grid-template-columns: 1fr;
-    padding: 14px;
-  }
-
-  .performance-picker-copy,
-  .performance-athlete-no-result {
-    grid-column: 1;
-  }
-
-  .personal-avatar {
-    width: 50px;
-    height: 50px;
-    border-radius: 13px;
-    font-size: 21px;
-  }
-
-  .personal-identity-copy h2 {
-    font-size: 22px;
-  }
-
-  .personal-dossier {
-    padding: 18px 14px;
-  }
-
-  .personal-dossier .personal-avatar {
-    width: 58px;
-    height: 58px;
-  }
-
-  .personal-dossier .personal-detail-identity {
-    min-height: 0;
-  }
-
-  .personal-dossier .personal-inline-details {
-    grid-column: 1 / -1;
-  }
-
-  .personal-profile-details > dl > div.wide {
-    grid-column: span 2;
-  }
-
-  .personal-dossier-identity {
-    align-items: flex-start;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-
-  .personal-header-metrics {
-    width: 100%;
-    min-width: 0;
-    grid-template-columns: 1fr;
-    border-top: 1px solid var(--dossier-divider);
-    border-left: 0;
-  }
-
-  .personal-header-metrics article {
-    padding: 11px 0;
-    border-right: 0;
-    border-bottom: 1px solid var(--dossier-divider);
-  }
-
-  .personal-header-metrics article:last-child {
-    border-bottom: 0;
-  }
-
-  .personal-header-metrics article:first-child {
-    padding-left: 0;
-  }
-
-  .personal-header-metrics strong {
-    font-size: 19px;
-  }
-
-  .personal-dossier-groups {
-    margin-top: 14px;
-    gap: 10px;
-  }
-
-  .personal-dossier-group {
-    padding: 13px;
-  }
-
-  .personal-dossier-group dl {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px 12px;
-  }
-
-  .personal-dossier-group dl > div {
-    padding-left: 7px;
-  }
-
   .period-actions .secondary-button {
     flex: 1;
   }

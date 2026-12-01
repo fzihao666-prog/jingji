@@ -659,7 +659,7 @@ export default function App() {
           />
         )}
         {page === 'personal' && (
-          <PersonalPage filters={trainingFilters} {...shared} user={user}
+          <PersonalPage filters={trainingFilters} {...shared} user={user} refreshKey={refreshKey}
             focusImportedTests={trainingQuery.get('testResults') === '1'} onChanged={() => setRefreshKey((key) => key + 1)} />
         )}
       </>
