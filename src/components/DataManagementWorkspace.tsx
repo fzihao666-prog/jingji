@@ -6,7 +6,7 @@ export type ManagementRow = {
   cells: ReactNode[];
   searchable: string[];
   filters?: string[][];
-  open: () => void;
+  open?: () => void;
 };
 
 export function ManagementTable({
@@ -15,12 +15,16 @@ export function ManagementTable({
   rows,
   filters = [],
   actions,
+  rowActions = true,
+  rowActionLabel = '查看',
 }: {
   title: string;
   columns: string[];
   rows: ManagementRow[];
   filters?: { label: string; options: [string, string][] }[];
   actions?: ReactNode;
+  rowActions?: boolean;
+  rowActionLabel?: string;
 }) {
   const titleId = useId();
   const [search, setSearch] = useState('');
@@ -86,7 +90,7 @@ export function ManagementTable({
                   {column}
                 </th>
               ))}
-              <th scope="col">操作</th>
+              {rowActions && <th scope="col">操作</th>}
             </tr>
           </thead>
           <tbody>
@@ -101,22 +105,26 @@ export function ManagementTable({
                     <td key={columns[index]}>{cell}</td>
                   )
                 )}
-                <td>
-                  <button
-                    className="secondary-button"
-                    type="button"
-                    aria-haspopup="dialog"
-                    aria-label={`查看${row.searchable[0]}`}
-                    onClick={row.open}
-                  >
-                    查看
-                  </button>
-                </td>
+                {rowActions && (
+                  <td>
+                    {row.open && (
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        aria-haspopup="dialog"
+                        aria-label={`${rowActionLabel}${row.searchable[0]}`}
+                        onClick={row.open}
+                      >
+                        {rowActionLabel}
+                      </button>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
             {!results.length && (
               <tr>
-                <td colSpan={columns.length + 1}>
+                <td colSpan={columns.length + Number(rowActions)}>
                   {rows.length ? '没有符合条件的结果。' : '暂无记录。'}
                 </td>
               </tr>
@@ -135,8 +143,10 @@ export function ManagementDrawer({
   title,
   children,
   close,
+  wide = false,
 }: {
   title: string;
+  wide?: boolean;
   children: ReactNode;
   close: () => void;
 }) {
@@ -155,21 +165,24 @@ export function ManagementDrawer({
   useEffect(() => {
     heading.current?.focus();
   }, [title]);
+  const dismiss = () => {
+    if (!ref.current?.querySelector('form[aria-busy="true"]')) close();
+  };
   return (
     <dialog
       ref={ref}
-      className="management-drawer"
+      className={`management-drawer${wide ? ' management-drawer-wide' : ''}`}
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
-        close();
+        dismiss();
       }}
     >
       <header>
         <h2 ref={heading} id={titleId} tabIndex={-1}>
           {title}
         </h2>
-        <button className="secondary-button" type="button" aria-label="关闭详情" onClick={close}>
+        <button className="secondary-button" type="button" aria-label="关闭详情" onClick={dismiss}>
           <X size={16} aria-hidden="true" />
         </button>
       </header>
@@ -184,19 +197,23 @@ export function ManagementForm({
   close,
   onSaved,
   submitLabel = '保存',
+  secondaryAction,
+  canSave = true,
 }: {
   children: ReactNode;
   save: () => Promise<unknown>;
   close: () => void;
   onSaved: () => void;
   submitLabel?: string;
+  secondaryAction?: ReactNode;
+  canSave?: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const ref = useRef<HTMLParagraphElement>(null);
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || !canSave) return;
     setPending(true);
     setError('');
     try {
@@ -209,17 +226,18 @@ export function ManagementForm({
     }
   }
   return (
-    <form className="management-form" onSubmit={submit}>
+    <form className="management-form" aria-busy={pending || undefined} onSubmit={submit}>
       <fieldset disabled={pending}>
         {children}
-        <div className="management-actions">
-          <button className="primary-button" type="submit">
+        <div className="management-actions management-form-actions">
+          <button className="primary-button" type="submit" disabled={!canSave}>
             <Save size={16} aria-hidden="true" />
             {pending ? '保存中…' : submitLabel}
           </button>
           <button className="secondary-button" type="button" onClick={close}>
             取消
           </button>
+          {secondaryAction}
         </div>
       </fieldset>
       {error && (

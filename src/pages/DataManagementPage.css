@@ -351,3 +351,16 @@
     border-block-start: 1px solid var(--line);
   }
 }
+
+.management-drawer-wide {
+  width: min(100%, 920px);
+}
+
+.management-form-actions {
+  position: sticky;
+  z-index: 1;
+  inset-block-end: 0;
+  padding-block: 10px;
+  border-block-start: 1px solid var(--line);
+  background: var(--paper);
+}

@@ -701,13 +701,14 @@ export function DataManagementPage({
     const { field, name, type, edit } = overlay;
     const entry = projectCatalog?.projects.find((item) => item.name === name && item.kind === type);
     drawer = {
-      title: field.source,
+      title: edit ? `编辑项目 · ${name}` : field.source,
       content:
         edit && entry && projectCatalog ? (
           <ProjectCatalogEditor
             project={entry}
             catalog={projectCatalog}
-            onClose={close}
+            focusField={field.source}
+            onClose={() => setOverlay({ ...overlay, edit: false })}
             onSaved={saved}
           />
         ) : (
@@ -892,7 +893,7 @@ export function DataManagementPage({
         />
       )}
       {drawer && (
-        <ManagementDrawer title={drawer.title} close={close}>
+        <ManagementDrawer title={drawer.title} close={close} wide={overlay?.kind === 'projects'}>
           {drawer.content}
         </ManagementDrawer>
       )}

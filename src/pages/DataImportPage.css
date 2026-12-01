@@ -1343,15 +1343,6 @@
 }
 
 
-/* 指标字典按内容分配列宽，不继承导入明细表的宽表限制。 */
-.metric-dictionary-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 12px;
-  margin-block: 12px;
-}
-
 .body-measurement-inputs {
   flex-wrap: wrap;
   min-width: 190px;
