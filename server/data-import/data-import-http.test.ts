@@ -1,3 +1,4 @@
+import { templateHeaderKey } from '../../shared/import-template-fields.ts';
 import ExcelJS from 'exceljs';
 import { formatAthleteNumber, parseAthleteNumber } from '../../shared/athlete-number.ts';
 import { readFileSync } from 'node:fs';
@@ -2186,4 +2187,88 @@ it('动作维护限制角色，停用和更名保留原始编码', async () => {
       .toEqual({exercise_name:'更名动作',active:0});
     expect(db.prepare("SELECT name FROM exercise_name_history WHERE exercise_code='P0_HTTP_TEST'").get()?.name).toBe('接口测试动作');
   } finally { db.exec("UPDATE users SET role='SCC' WHERE id=702"); }
+});
+
+it('指标字典沿用管理权限，支持新增定义并保护已引用的标准单位', async () => {
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const url = `${base}/api/data-management/metrics/spec_fixture_metric`;
+  const body = { create: true, label: '虚构标准测试指标', unit: 'kg', domain: 'fitness',
+    direction: 'higher_better', active: true, projects: ['ROWING'], valueKind: 'number', maximum: 100 };
+  expect((await fetch(url, { method: 'PUT', headers, body: JSON.stringify(body) })).status).toBe(403);
+
+  db.prepare("INSERT INTO users (id,username,password_hash,display_name,role) VALUES (794,'spec-fixture-794','test','虚构管理者','TD')").run();
+  const { jwtSecret } = await import('../core/auth.ts');
+  const adminHeaders = { ...headers, Authorization: `Bearer ${jwt.sign({ id: 794, sessionVersion: 1 }, jwtSecret)}` };
+  const put = (code: string, input: object) => fetch(`${base}/api/data-management/metrics/${code}`, {
+    method: 'PUT', headers: adminHeaders, body: JSON.stringify(input),
+  });
+  expect((await put('spec_fixture_metric', body)).status).toBe(200);
+  expect((await put('spec_fixture_duplicate', body)).status).toBe(409);
+  const dictionary = await (await fetch(`${base}/api/data-management/metrics`, { headers })).json();
+  expect(dictionary).toMatchObject({ metrics: expect.arrayContaining([expect.objectContaining({ code: 'spec_fixture_metric',
+    projects: ['ROWING'], maximum: 100, valueKind: 'number' })]) });
+
+  db.prepare('INSERT INTO test_template_projects(project,codes_json) VALUES (?,?)').run('ATHLETICS', '["spec_fixture_metric"]');
+  try {
+    expect((await put('spec_fixture_metric', { ...body, create: false, unit: 'lb' })).status).toBe(409);
+  } finally {
+    db.prepare("DELETE FROM test_template_projects WHERE project='ATHLETICS'").run();
+  }
+  const saveAlias = await fetch(`${base}/api/data-management/metric-aliases`, {
+    method: 'PUT', headers: adminHeaders, body: JSON.stringify({ alias: '虚构外部读数', metricCode: 'spec_fixture_metric', project: 'ROWING' }),
+  });
+  expect(saveAlias.status).toBe(200);
+  const template = await fetch(`${base}/api/data-import/template?kind=test&project=ROWING&team=HTTP甲队`, { headers });
+  expect(template.status).toBe(200);
+  const file = new ExcelJS.Workbook();
+  await file.xlsx.load(await template.arrayBuffer());
+  const sheet = file.getWorksheet('其他测试')!;
+  // 沿用「其他测试」历史版支持的单位列，模拟外部 Excel 以磅填写。
+  sheet.getRow(3).getCell(sheet.getRow(3).cellCount + 1).value = '单位';
+  const columns = sheet.getRow(3).values as ExcelJS.CellValue[];
+  expect(file.getWorksheet('数据字典')?.getSheetValues().flat().join(' ')).toContain('虚构标准测试指标');
+  const addRow = (index: number, date: string, metric: string, value: number) => {
+    const values: Record<string, ExcelJS.CellValue> = { 系统运动员编号: formatAthleteNumber(701), 姓名: '虚构队员', 测试日期: date, 指标名称: metric, 数值: value, 单位: 'lb' };
+    for (const [column, label] of columns.entries()) if (typeof label === 'string' && templateHeaderKey(label) in values)
+      sheet.getRow(index).getCell(column).value = values[templateHeaderKey(label)];
+  };
+  addRow(4, '2025-02-01', '虚构外部读数', 100);
+  addRow(5, '2025-02-02', '虚构外部读数', 300);
+  addRow(6, '2025-02-03', '无法匹配的虚构外部读数', 30);
+  const form = new FormData();
+  form.set('project', 'ROWING');
+  form.set('team', 'HTTP甲队');
+  form.set('file', new Blob([await file.xlsx.writeBuffer()]), '指标字典定向测试.xlsx');
+  const analyzed = await request('/analyze', 'POST', form);
+  expect(analyzed.status, JSON.stringify(analyzed.body)).toBe(200);
+  const batch = analyzed.body.batch!;
+  const valid = batch.items.find(item => item.eventDate === '2025-02-01');
+  const warning = batch.items.find(item => item.eventDate === '2025-02-02');
+  const unknown = batch.items.find(item => item.eventDate === '2025-02-03')!;
+  expect(valid).toMatchObject({ athleteId: 701, metricCode: 'spec_fixture_metric', metricLabel: '虚构标准测试指标', unit: 'kg', valueNum: 45.359237,
+    payload: { sourceMetricName: '虚构外部读数', sourceMeasurement: { sourceUnit: 'lb', standardUnit: 'kg' } } });
+  expect(warning?.messages.join('')).toContain('超出建议复核范围');
+  expect(unknown.messages.join('')).toContain('未识别测试项目');
+  const scoped = `${base}/api/data-management/metrics?project=`;
+  expect((await fetch(`${scoped}CANOE_SPRINT`, { headers })).status).toBe(403);
+  const scopedResult = await (await fetch(`${scoped}ROWING`, { headers })).json();
+  expect(scopedResult).toMatchObject({ mappingIssues: expect.arrayContaining([expect.objectContaining({ field: '无法匹配的虚构外部读数' })]) });
+  const otherResult = await (await fetch(`${scoped}ROWING`, { headers: { Authorization: `Bearer ${otherToken}` } })).json();
+  expect(otherResult).toMatchObject({ mappingIssues: expect.not.arrayContaining([expect.objectContaining({ field: '无法匹配的虚构外部读数' })]) });
+  expect((await request(`/batches/${batch.id}/commit`, 'POST', {})).status).toBe(400);
+  expect((await request(`/batches/${batch.id}/items`, 'PUT', { corrections: [{ id: unknown.id, resolution: 'skip' }] })).status).toBe(200);
+  const committed = await request(`/batches/${batch.id}/commit`, 'POST', {});
+  expect(committed.status, JSON.stringify(committed.body)).toBe(200);
+  expect(db.prepare(`SELECT value_num AS value, unit FROM test_measurements WHERE metric_code='spec_fixture_metric' ORDER BY value_num LIMIT 1`).get())
+    .toMatchObject({ value: 45.359237, unit: 'kg' });
+  const references = await (await fetch(`${scoped}ROWING`, { headers })).json();
+  expect(references).toMatchObject({ references: { spec_fixture_metric: { measurements: 2 } } });
+  const standards = await fetch(`${base}/api/data-management/standards?project=ROWING`, { headers });
+  expect(standards.status).toBe(200);
+  expect(await standards.json()).toMatchObject({ evaluations: expect.arrayContaining([
+    expect.objectContaining({ type: '测功仪能力等级' }),
+  ]) });
+
+  expect((await put('spec_fixture_metric', { ...body, create: false, direction: 'lower_better' })).status).toBe(409);
+  expect((await put('spec_fixture_metric', { ...body, create: false, active: false })).status).toBe(200);
 });

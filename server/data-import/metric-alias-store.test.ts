@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { it, expect } from 'vitest';
-import { migrateMetricAliases, readMetricAliases, saveMetricAlias } from './metric-alias-store.ts';
+import { conflictingMetricAliasIds, migrateMetricAliases, readMetricAliases, saveMetricAlias } from './metric-alias-store.ts';
 import { resolveMetricAlias } from '../../shared/import-metric-choice.ts';
 
 it('旧表迁移可重复执行，映射冲突回滚，来源规则优先于全局', () => {
@@ -45,6 +45,12 @@ it('旧表迁移可重复执行，映射冲突回滚，来源规则优先于全�
       metric: { code: 'x' },
     });
     expect(resolveMetricAlias(lookup, defs.slice(0, 1), rules)?.error).toContain('停用');
+    expect(conflictingMetricAliasIds(rules, 'ROWING')).toEqual([]);
+    saveMetricAlias(db, { ...input, project: 'ROWING', metricCode: 'x', side: 'left' });
+    const projectRules = readMetricAliases(db);
+    expect(resolveMetricAlias(lookup, defs, projectRules)?.error).toContain('多个定义');
+    expect(conflictingMetricAliasIds(projectRules, 'ROWING')).toHaveLength(2);
+    expect(conflictingMetricAliasIds(projectRules, 'CANOE_SPRINT')).toEqual([]);
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   } finally {
     db.close();

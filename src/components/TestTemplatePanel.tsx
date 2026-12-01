@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Save } from 'lucide-react';
 import { TEST_TEMPLATE_IDENTITY_HEADERS, testTemplateHeaders, testTemplateInputColumns, type TestTemplateMetric, type TestTemplateMetricInput, type TestTemplatePreview } from '../../shared/test-template';
 import { api } from '../api';
@@ -12,10 +12,11 @@ const emptyMetric: TestTemplateMetricInput = {
   label: '', unit: '', protocol: '', valueKind: 'number', direction: 'neutral',
 };
 
-export function TestTemplatePanel({ project, team, onClose }: {
+export function TestTemplatePanel({ project, team, onClose, teamPicker }: {
   project: Project;
   team: string;
   onClose: () => void;
+  teamPicker?: ReactNode;
 }) {
   const [preview, setPreview] = useState<TestTemplatePreview | null>(null);
   const [codes, setCodes] = useState<string[]>([]);
@@ -163,6 +164,7 @@ export function TestTemplatePanel({ project, team, onClose }: {
             {columnsChanged && <button type="button" className="secondary-button" disabled={pending} onClick={() => configure('team')}>重试保存</button>}
           </>}
       </>}>
+      {teamPicker && <fieldset disabled={pending}>{teamPicker}</fieldset>}
       {loaded && !preview && <button type="button" className="secondary-button" onClick={() => {
         setLoaded(false);
         setError('');

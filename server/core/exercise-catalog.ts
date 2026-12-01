@@ -6,7 +6,10 @@ export function exerciseDefinitions(db: DatabaseSync): ExerciseDefinition[] {
   const rows = db
     .prepare(
       `SELECT exercise_code AS code, exercise_name AS name, category, default_unit AS unit,
-    body_position AS bodyPosition,parameters_json AS parameters,active FROM exercise_definitions ORDER BY exercise_name,exercise_code`
+    body_position AS bodyPosition,parameters_json AS parameters,active,
+    (SELECT json_group_array(h.name ORDER BY h.name) FROM exercise_name_history h
+      WHERE h.exercise_code=exercise_definitions.exercise_code AND h.name<>exercise_definitions.exercise_name) AS aliases
+    FROM exercise_definitions ORDER BY exercise_name,exercise_code`
     )
     .all();
   return rows.map(
@@ -14,6 +17,7 @@ export function exerciseDefinitions(db: DatabaseSync): ExerciseDefinition[] {
       ({
         ...row,
         parameters: JSON.parse(String(row.parameters)),
+        aliases: JSON.parse(String(row.aliases)),
         active: Boolean(row.active),
       }) as ExerciseDefinition
   );
@@ -125,7 +129,7 @@ export function backfillExercises(db: DatabaseSync) {
   }
 }
 
-export function saveExercise(db: DatabaseSync, entry: ExerciseDefinition, create: boolean) {
+export function saveExercise(db: DatabaseSync, entry: ExerciseDefinition, create: boolean, aliases?: string[]) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const existing = db
@@ -133,13 +137,13 @@ export function saveExercise(db: DatabaseSync, entry: ExerciseDefinition, create
       .get(entry.code);
     if (create && existing) throw new Error('动作编码已存在');
     if (!create && !existing) throw new Error('动作不存在');
-    const collision = db
-      .prepare(
-        `SELECT exercise_code FROM exercise_definitions WHERE exercise_name=? AND exercise_code<>?
+    const names = new Set([entry.name, ...aliases ?? []]);
+    const findCollision = db.prepare(
+      `SELECT exercise_code FROM exercise_definitions WHERE exercise_name=? AND exercise_code<>?
       UNION ALL SELECT exercise_code FROM exercise_name_history WHERE name=? AND exercise_code<>? LIMIT 1`
-      )
-      .get(entry.name, entry.code, entry.name, entry.code);
-    if (collision) throw new Error('该名称已关联其他动作');
+    );
+    for (const name of names)
+      if (findCollision.get(name, entry.code, name, entry.code)) throw new Error('该名称已关联其他动作');
     if (existing && existing.exercise_name !== entry.name)
       db.prepare('INSERT OR IGNORE INTO exercise_name_history(exercise_code,name) VALUES(?,?)').run(
         entry.code,
@@ -159,6 +163,10 @@ export function saveExercise(db: DatabaseSync, entry: ExerciseDefinition, create
       JSON.stringify(entry.parameters),
       Number(entry.active)
     );
+    if (aliases) {
+      const insert = db.prepare('INSERT OR IGNORE INTO exercise_name_history(exercise_code,name) VALUES(?,?)');
+      for (const name of names) if (name !== entry.name) insert.run(entry.code, name);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');

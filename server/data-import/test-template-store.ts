@@ -118,28 +118,37 @@ const projectDefaults: Record<string, string[]> = {
   WEIGHTLIFTING: ['squat_kg', 'vertical_jump_cm'],
 };
 
-export function testTemplateCatalog(db: DatabaseSync, project: string, metricCode?: string): TestTemplateMetric[] {
+export function readTestMetricDefinitions(db: DatabaseSync, metricCode?: string, activeOnly = false) {
   const rows = db.prepare(`
     SELECT m.code, m.label, m.domain, m.unit, m.direction, m.projects_json AS projectsJson,
+      m.active, m.frequency, m.minimum, m.maximum,
       d.value_kind AS valueKind, d.protocol, d.version
     FROM metric_definitions m LEFT JOIN test_template_metric_details d ON d.metric_code=m.code
-    WHERE m.active=1 ${metricCode === undefined ? '' : 'AND m.code=?'} ORDER BY m.label, m.code
+    WHERE 1=1 ${activeOnly ? 'AND m.active=1' : ''} ${metricCode === undefined ? '' : 'AND m.code=?'}
+    ORDER BY ${activeOnly ? 'm.label, m.code' : 'm.active DESC, m.domain, m.label, m.code'}
   `).all(...(metricCode === undefined ? [] : [metricCode])) as Array<Pick<TestTemplateMetric, 'code' | 'label' | 'unit' | 'direction'> & {
-    domain: string; projectsJson: string; valueKind: TestTemplateMetric['valueKind'] | null; protocol: string | null; version: number | null;
+    domain: string; projectsJson: string; valueKind: TestTemplateMetric['valueKind'] | null; protocol: string | null;
+    version: number | null; active: number; frequency: string; minimum: number | null; maximum: number | null;
   }>;
-  return rows.flatMap(({ code, label, domain, unit, direction, projectsJson, valueKind, protocol, version }) => {
-    const projects = JSON.parse(projectsJson) as string[];
-    if (!metricAppliesToProject({ projects }, project)) return [];
-    const isFms = fmsCodes.has(code);
-    const resolvedProtocol = isFms ? FMS_TEST_PROTOCOL : protocol ?? compactProtocols.get(code) ?? '';
-    return [{
-      code, label, domain, projects, unit, direction, protocol: resolvedProtocol,
-      valueKind: valueKind ?? (unit === 's' ? 'time' : 'number'),
+  return rows.map(({ projectsJson, valueKind, protocol, version, ...metric }) => {
+    const isFms = fmsCodes.has(metric.code);
+    const resolvedProtocol = isFms ? FMS_TEST_PROTOCOL : protocol ?? compactProtocols.get(metric.code) ?? '';
+    return {
+      ...metric, projects: JSON.parse(projectsJson) as string[], protocol: resolvedProtocol,
+      valueKind: valueKind ?? (metric.unit === 's' ? 'time' as const : 'number' as const),
       protocolVersion: version?.toString() ?? '',
-      testType: isFms ? 'FMS测试' : resolvedProtocol === '实测1RM' ? '力量素质测试' : compactProtocols.has(code) ? '体能测试' : '专项测试',
-      editable: projects.length === 1 && normalizeProject(projects[0]) === project,
-    }];
+      testType: isFms ? 'FMS测试' : resolvedProtocol === '实测1RM' ? '力量素质测试' : compactProtocols.has(metric.code) ? '体能测试' : '专项测试',
+    };
   });
+}
+
+export function testTemplateCatalog(db: DatabaseSync, project: string, metricCode?: string): TestTemplateMetric[] {
+  return readTestMetricDefinitions(db, metricCode, true)
+    .filter(metric => metricAppliesToProject(metric, project))
+    .map(({ active: _active, frequency: _frequency, minimum: _minimum, maximum: _maximum, ...metric }) => ({
+      ...metric,
+      editable: metric.projects.length === 1 && normalizeProject(metric.projects[0]) === project,
+    }));
 }
 
 export function testTemplateCodes(db: DatabaseSync, project: string, teamId: number, catalog: TestTemplateMetric[]) {

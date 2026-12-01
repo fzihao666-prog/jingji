@@ -5,9 +5,9 @@ import { api } from '../api';
 import { ProjectCatalogEditor } from './ProjectCatalogEditor';
 
 const views = {
-  mappings: '名称映射',
   trainingProjects: '训练项目',
   testProjects: '测试项目',
+  mappings: '名称映射',
 } as const;
 type View = keyof typeof views;
 type Draft = ProjectNameMapping & { previousSource?: string };
@@ -16,9 +16,11 @@ const kindLabel = { training: '训练项目', test: '测试项目' };
 export function ProjectNameCatalogPanel({
   editable,
   revision,
+  onChanged,
 }: {
   editable: boolean;
   revision: number;
+  onChanged?: () => void;
 }) {
   const title = useId();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -75,6 +77,7 @@ export function ProjectNameCatalogPanel({
       });
       close();
       setMessage('名称映射已保存。');
+      onChanged?.();
       setRetry((count) => count + 1);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : '保存失败，请重试。');
@@ -169,6 +172,7 @@ export function ProjectNameCatalogPanel({
           onSaved={() => {
             close();
             setMessage('项目已保存。');
+            onChanged?.();
             setRetry((count) => count + 1);
           }}
         />

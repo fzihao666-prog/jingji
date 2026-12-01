@@ -154,3 +154,39 @@ export function saveMetricAlias(
     throw error;
   }
 }
+
+/** 检查同等优先级且适用范围重叠的别名。 */
+export function conflictingMetricAliasIds(
+  rules: ReturnType<typeof readMetricAliases>,
+  project: string
+) {
+  const byName = new Map<string, typeof rules>();
+  const conflicts = new Set<number>();
+  for (const rule of rules) {
+    if (rule.project && rule.project !== project) continue;
+    const group = byName.get(rule.normalizedAlias) ?? [];
+    group.push(rule);
+    byName.set(rule.normalizedAlias, group);
+  }
+  for (const group of byName.values()) {
+    for (const [index, rule] of group.entries()) {
+      for (const other of group.slice(index + 1)) {
+        if (rule.metricCode === other.metricCode && rule.side === other.side) continue;
+        if (rule.source && other.source && rule.source !== other.source ||
+          rule.protocol && other.protocol && rule.protocol !== other.protocol) continue;
+        const source = rule.source || other.source;
+        const protocol = rule.protocol || other.protocol;
+        const compatible = group.filter(entry => (!entry.source || entry.source === source) &&
+          (!entry.protocol || entry.protocol === protocol));
+        const priority = (entry: (typeof group)[number]) => Number(Boolean(entry.project)) +
+          Number(Boolean(entry.source)) + Number(Boolean(entry.protocol));
+        const highest = Math.max(...compatible.map(priority));
+        if (priority(rule) === highest && priority(other) === highest) {
+          conflicts.add(rule.id);
+          conflicts.add(other.id);
+        }
+      }
+    }
+  }
+  return [...conflicts];
+}

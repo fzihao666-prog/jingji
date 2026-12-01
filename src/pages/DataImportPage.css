@@ -1352,62 +1352,6 @@
   margin-block: 12px;
 }
 
-.metric-dictionary-aliases {
-  margin-block-start: 16px;
-}
-
-.metric-dictionary-aliases dl {
-  display: grid;
-  gap: 10px;
-}
-
-.metric-dictionary-aliases dt {
-  font-weight: 600;
-}
-
-.metric-dictionary-aliases dd {
-  margin-inline-start: 0;
-  overflow-wrap: anywhere;
-}
-
-.metric-dictionary-table-wrap {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.data-import-table.metric-dictionary-table {
-  min-width: 0;
-  table-layout: auto;
-}
-
-.data-import-table.metric-dictionary-table th,
-.data-import-table.metric-dictionary-table td {
-  width: auto;
-  min-width: 0;
-}
-
-.data-import-table.metric-dictionary-table th {
-  white-space: nowrap;
-}
-
-.data-import-table.metric-dictionary-table td:nth-child(-n + 2) {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.data-import-table.metric-dictionary-table td:nth-child(n + 3) {
-  white-space: nowrap;
-}
-
-.data-import-table.metric-dictionary-table th:first-child {
-  left: auto;
-  z-index: 2;
-}
-
-.data-import-table.metric-dictionary-table td:first-child {
-  position: static;
-}
-
 .body-measurement-inputs {
   flex-wrap: wrap;
   min-width: 190px;
@@ -2074,34 +2018,4 @@
   color: #b33f35;
   background: #ffebe7;
   overflow-wrap: anywhere;
-}
-
-/* 指标与标准：模块化布局补充 */
-.metric-dictionary-edit {
-  margin: 0 22px 14px;
-}
-.metric-dictionary-note {
-  margin: 0;
-  padding: 0 22px 12px;
-  color: #7d9095;
-  font-size: 10px;
-}
-.metric-dictionary-note[role='alert'] {
-  color: #b33f35;
-}
-.metric-alias-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px 14px;
-  align-items: end;
-  margin-block-start: 12px;
-}
-.data-import-review-actions .data-import-template-team {
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-}
-.data-import-review-actions .data-import-template-team select {
-  width: auto;
-  min-width: 130px;
 }

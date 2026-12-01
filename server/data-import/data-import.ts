@@ -972,7 +972,7 @@ function parseTestTemplateSheet(
         payload: {
           athleteCode: person.kind === 'matched' ? String(person.athlete.id) : athleteCode, team, projectCode: snapshot.project, protocol: column.protocol,
           protocolVersion: column.protocolVersion, rawDate: text(date), dateAddress: cellAddress(rowIndex, positions[3]),
-          testTemplateColumn: column,
+          sourceMetricName: column.header, testTemplateColumn: column,
         },
       }));
     });
@@ -985,7 +985,7 @@ function parseTestTemplateSheet(
         rawValue: entries.map(entry => text(entry.raw)).join(' / '),
         payload: { athleteCode: person.kind === 'matched' ? String(person.athlete.id) : athleteCode, team, projectCode: snapshot.project,
           protocol: column.protocol, protocolVersion: column.protocolVersion, rawDate: text(date), dateAddress: cellAddress(rowIndex, positions[3]),
-          testTemplateColumn: column, fmsObservation: observation, fmsErrors: errors },
+          sourceMetricName: column.header, testTemplateColumn: column, fmsObservation: observation, fmsErrors: errors },
       }));
     }
   }
@@ -1228,7 +1228,7 @@ function parseStandardSheet(
       if (value === null) return;
       items.push(itemBase({ ...base, itemType: 'test_measurement', eventDate: rowDate,
         testType: type, metricCode, metricLabel, valueNum: value, unit, side: 'center',
-        payload: { ...base.payload, protocol,
+        payload: { ...base.payload, protocol, sourceMetricName: headerName,
           protocolRequired: rawSheet === '体能测试' && metricCode === 'asymmetry_index_pct',
           note: standardText(row, header.columns, '备注') },
         rawValue: String(value), messages: [], quality: 'valid',
@@ -1722,14 +1722,16 @@ function parseStandardSheet(
         const preferred = resolveImportMetricName(lookupName, providedUnit, sameProtocol);
         return preferred.metric ? preferred : resolveImportMetricName(lookupName, providedUnit, options);
       })();
-      const basicMetric = basicTest ? metricCatalog.find(metric => metric.code === selected?.metric?.code) : undefined;
+      const selectedMetric = metricCatalog.find(metric => metric.code === selected?.metric?.code);
+      const basicMetric = basicTest ? selectedMetric : undefined;
+      const catalogMetric = basicMetric ?? (!explicitTestType && selectedMetric?.protocolVersion ? selectedMetric : undefined);
       const canCreateTest = basicTest && !alias && !rawCode && !selected?.metric && projectName &&
         (grouped.length === 0 || (field && grouped.some(entry => entry.metric.code.startsWith('custom_import_')))) &&
         !options.some(metric => resolveImportMetricName(lookupName, '', [metric]).metric);
       const newTestField: ImportedTestField | undefined = configured
         ? { projectName: grouped[0]?.projectName ?? projectName, field: configured.source, definition: configured }
         : canCreateTest ? { projectName: grouped[0]?.projectName ?? projectName, field: field || '成绩' } : undefined;
-      const configuredProtocol = basicMetric?.protocolVersion || basicMetric?.protocol === '实测1RM' ? basicMetric.protocol : '';
+      const configuredProtocol = catalogMetric?.protocolVersion || catalogMetric?.protocol === '实测1RM' ? catalogMetric.protocol : '';
       const metricCode = rawCode ? (explicitTestType ? rawCode : canonicalImportMetricCode(rawCode))
         : newTestField ? importedTestFieldCode(project, newTestField) : selected?.metric?.code || '';
       const sourceValue = readNumber('数值');
@@ -1781,7 +1783,7 @@ function parseStandardSheet(
           ...base,
           itemType: 'test_measurement',
           eventDate: rowDate,
-          testType: explicitTestType || (metricCode === 'arm_span_cm' && side === 'center' ? '身体测量' : basicTestType),
+          testType: explicitTestType || (metricCode === 'arm_span_cm' && side === 'center' ? '身体测量' : basicTest ? basicTestType : catalogMetric?.testType ?? basicTestType),
           metricCode,
           metricLabel: newTestField ? `${newTestField.projectName}${configured?.name ?? newTestField.field}` : basicMetric?.label || selected?.metric?.label || projectName || metricCode,
           valueNum,
@@ -1791,11 +1793,12 @@ function parseStandardSheet(
             ...base.payload,
             // 保留原称，名称映射可以在导入后继续调整。
             ...(basicTest || resolvedProjectName !== projectName ? { rawTestProjectName: projectName } : {}),
+            sourceMetricName: [projectName, field && field !== projectName ? field : ''].filter(Boolean).join(' · '),
             metricSelectionError: selectionError || '',
             ...(newTestField ? { newTestField, protocolVersion: configured ? configured.version || '1' : protocol ? '' : '1' } : {}),
             protocol: configured?.protocol ?? (protocol || configuredProtocol),
-            ...(!configured && basicTest && basicMetric?.protocolVersion && (!protocol || protocol === basicMetric.protocol)
-              ? { protocolVersion: basicMetric.protocolVersion } : {}),
+            ...(!configured && catalogMetric?.protocolVersion && (!protocol || protocol === catalogMetric.protocol)
+              ? { protocolVersion: catalogMetric.protocolVersion } : {}),
             durationMin,
             targetValue,
             ...aliasSnapshot, sourceMeasurement,
@@ -3722,7 +3725,8 @@ function validateImportItem(
     if (!templateColumn && !pendingTest && item.metricCode && !testTemplateCatalog(db, text(payload.projectCode) || text((db.prepare('SELECT project FROM athletes WHERE id=?').get(item.athleteId || 0) as { project: string } | undefined)?.project), item.metricCode).length) messages.push('错误：测试项目不适用于当前运动项目');
     const attempt = optionalNumber(payload.attemptOrder);
     if (isProvided(payload.attemptOrder) && (attempt === null || !Number.isInteger(attempt) || attempt < 1)) messages.push('错误：试次序号须为正整数');
-    const metricDefinition = db.prepare('SELECT unit, active FROM metric_definitions WHERE code=?').get(item.metricCode) as { unit: string; active: number } | undefined;
+    const metricDefinition = db.prepare('SELECT unit, active, minimum, maximum FROM metric_definitions WHERE code=?')
+      .get(item.metricCode) as { unit: string; active: number; minimum: number | null; maximum: number | null } | undefined;
     if (templateColumn) {
       if (!metricDefinition || item.metricCode !== templateColumn.code || item.unit !== templateColumn.unit
           || text(payload.protocol) !== templateColumn.protocol || text(payload.protocolVersion) !== templateColumn.protocolVersion
@@ -3758,8 +3762,12 @@ function validateImportItem(
     if (durationMin !== null && durationMin <= 0) messages.push('错误：测试时长分钟须大于0');
     if (!['left', 'right', 'bilateral', 'center'].includes(item.side))
       messages.push('错误：测试侧别只能使用center、left、right或bilateral');
-    if (item.valueNum !== null && item.metricCode in METRICS)
-      validateMetric(item.metricCode as MetricCode, item.valueNum, messages);
+    if (item.valueNum !== null && metricDefinition &&
+      ((metricDefinition.minimum !== null && item.valueNum < metricDefinition.minimum) ||
+        (metricDefinition.maximum !== null && item.valueNum > metricDefinition.maximum))) {
+      const range = [metricDefinition.minimum ?? '不限', metricDefinition.maximum ?? '不限'].join('—');
+      messages.push(`警告：${item.metricLabel}${item.valueNum}${item.unit}超出建议复核范围${range}${item.unit}`);
+    }
   } else if (item.itemType === 'body_measurement') {
     if (item.metricCode === 'body_composition') {
       if (!BODY_COMPOSITION_FIELDS.some(([key]) => isProvided(payload[key])))

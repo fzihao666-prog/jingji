@@ -17,6 +17,16 @@ const units = new Map<string, readonly [string, number, number]>([
   ['分钟', ['time', 60, 1]],
 ]);
 
+export function measurementUnitGroups() {
+  const groups = new Map<string, string[]>();
+  for (const [unit, [dimension]] of units) {
+    const group = groups.get(dimension) ?? [];
+    group.push(unit);
+    groups.set(dimension, group);
+  }
+  return groups;
+}
+
 function knownUnit(raw: string) {
   return units.get(raw.trim().normalize('NFKC').toLowerCase());
 }

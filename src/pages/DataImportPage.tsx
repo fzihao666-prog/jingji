@@ -128,7 +128,7 @@ function SourceMeasurement({ value }: { value: unknown }) {
   if (!value || typeof value !== 'object' || !('sourceUnit' in value) || !('standardUnit' in value)
       || !('sourceValue' in value) || typeof value.sourceValue !== 'string'
       || typeof value.sourceUnit !== 'string' || value.sourceUnit === value.standardUnit) return null;
-  return <small>来源值 {value.sourceValue} {value.sourceUnit}</small>;
+  return <small>原值 {value.sourceValue} {value.sourceUnit} → 标准单位 {String(value.standardUnit)}</small>;
 }
 
 export function DataImportPage({ user, project, projects, onProjectChange, athletes, onChanged, onNavigationGuardChange, onViewEnode, onViewTeamTraining }: Props) {
@@ -1433,6 +1433,10 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
                             {metrics.map(metric => <option key={metric.code} value={metric.code}>{metric.label}{metric.unit ? `（${metric.unit}）` : ''}</option>)}
                           </select>
                         </label> : <strong>{item.exerciseName || item.metricLabel || '—'}</strong>}
+                        {typeof item.payload.sourceMetricName === 'string' && item.payload.sourceMetricName && (
+                          <small>Excel 原字段 · {item.payload.sourceMetricName}</small>
+                        )}
+                        {item.itemType === 'test_measurement' && !item.metricCode && <small>待匹配标准指标</small>}
                         {item.standardProjectName && <small>标准项目：{item.standardProjectName}</small>}
                         {item.itemType === 'training_set' && importSessionChoices(item).length > 1 && <label>
                           <span>所属课次</span>

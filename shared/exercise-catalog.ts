@@ -16,4 +16,5 @@ export interface ExerciseDefinition {
   unit: string;
   parameters: ExerciseParameter[];
   active: boolean;
+  aliases?: string[];
 }

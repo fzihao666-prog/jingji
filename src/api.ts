@@ -1,3 +1,4 @@
+import type { EvaluationStandard, ExerciseReferences, ImportMappingIssue, MetricDefinition, MetricReferences } from '../shared/data-management';
 import type { ExerciseDefinition } from '../shared/exercise-catalog';
 import type { TrainingRecordTemplate } from '../shared/training-record-template';
 import type { DailyTrainingData } from '../shared/daily-training';
@@ -1033,17 +1034,13 @@ export const api = {
       method: 'PUT', body: JSON.stringify(rule),
     });
   },
-  async dataManagementMetrics() {
+  async dataManagementMetrics(project?: Project) {
     return request<{
-      metrics: Array<{
-        code: string;
-        label: string;
-        domain: string;
-        unit: string;
-        direction: string;
-        frequency: string;
-        active: number;
-      }>;
+      metrics: MetricDefinition[];
+      references: Record<string, MetricReferences>;
+      exerciseReferences: Record<string, ExerciseReferences>;
+      mappingIssues: ImportMappingIssue[];
+      conflictingAliasIds: number[];
       exercises: ExerciseDefinition[];
       aliases: Array<{
         alias: string;
@@ -1057,7 +1054,7 @@ export const api = {
         unit: string;
         side: string;
       }>;
-    }>('/api/data-management/metrics');
+    }>(`/api/data-management/metrics${project ? `?project=${project}` : ''}`);
   },
   async saveExercise(entry: ExerciseDefinition, create: boolean) {
     return request<{message:string}>(`/api/data-management/exercises/${encodeURIComponent(entry.code)}`, {
@@ -1066,7 +1063,7 @@ export const api = {
   },
   async updateDataManagementMetric(
     code: string,
-    input: { label: string; unit: string; active: boolean }
+    input: Pick<MetricDefinition, 'label' | 'unit'> & Partial<Pick<MetricDefinition, 'domain' | 'projects' | 'direction' | 'valueKind' | 'protocol' | 'minimum' | 'maximum'>> & { active: boolean; create?: boolean }
   ) {
     return request<{ message: string }>(
       `/api/data-management/metrics/${encodeURIComponent(code)}`,
@@ -1079,15 +1076,16 @@ export const api = {
       body: JSON.stringify(input),
     });
   },
-  async dataManagementStandards() {
+  async dataManagementStandards(project?: Project) {
     return request<{
+      evaluations: EvaluationStandard[];
       athlete: string[];
       training: { types: string[]; structures: string[]; zoneSystems: string[] };
       testing: string[];
       sources: string[];
       qualities: string[];
       retiredTables: string[];
-    }>('/api/data-management/standards');
+    }>(`/api/data-management/standards${project ? `?project=${project}` : ''}`);
   },
   async specialTrainingOverview(
     from: string,
