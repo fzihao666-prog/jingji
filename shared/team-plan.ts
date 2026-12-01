@@ -1,4 +1,5 @@
 export interface TeamPlanItem {
+  exerciseCode?: string;
   id: string;
   title: string;
   description: string;

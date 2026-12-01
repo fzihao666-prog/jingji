@@ -1,3 +1,5 @@
+import { ExerciseCatalogPanel } from '../components/ExerciseCatalogPanel';
+import type { ExerciseDefinition } from '../../shared/exercise-catalog';
 import { useEffect, useRef, useState } from 'react';
 import { Database, Plus, RefreshCw, Tags } from 'lucide-react';
 import { api } from '../api';
@@ -18,6 +20,10 @@ type Metric = {
   active: number;
 };
 type Alias = {
+  id: number;
+  source: string;
+  project: string;
+  protocol: string;
   alias: string;
   metricCode: string;
   canonicalLabel: string;
@@ -44,6 +50,7 @@ export function DataManagementPage({ user, project, teamId }: Props) {
     }, () => { if (!cancelled) setTeamError('队伍读取失败，请刷新页面重试。'); });
     return () => { cancelled = true; };
   }, [project, teamId]);
+  const [exercises,setExercises] = useState<ExerciseDefinition[]>([]);
   const [metrics, setMetrics] = useState<Metric[]>([]);
   const [aliases, setAliases] = useState<Alias[]>([]);
   const [standards, setStandards] = useState<Awaited<
@@ -52,6 +59,12 @@ export function DataManagementPage({ user, project, teamId }: Props) {
   const [message, setMessage] = useState('');
   const [editingMetric, setEditingMetric] = useState<Metric | null>(null);
   const [savingMetric, setSavingMetric] = useState(false);
+  const [aliasId, setAliasId] = useState<number>();
+  const [side, setSide] = useState('center');
+  const [source, setSource] = useState('');
+  const [aliasProject, setAliasProject] = useState('');
+  const [protocol, setProtocol] = useState('');
+  const aliasInput = useRef<HTMLInputElement>(null);
   const [alias, setAlias] = useState('');
   const [metricCode, setMetricCode] = useState('');
   const [search, setSearch] = useState('');
@@ -77,6 +90,7 @@ export function DataManagementPage({ user, project, teamId }: Props) {
       api.dataManagementMetrics(),
       api.dataManagementStandards(),
     ]);
+    setExercises(dictionary.exercises);
     setMetrics(dictionary.metrics);
     setAliases(dictionary.aliases);
     setStandards(standard);
@@ -87,10 +101,13 @@ export function DataManagementPage({ user, project, teamId }: Props) {
       .catch((error) => setMessage(error instanceof Error ? error.message : '指标与标准加载失败。'))
       .finally(() => setLoading(false));
   }, []);
+  const clearAlias = () => {
+    setAliasId(undefined); setAlias(''); setSide('center'); setSource(''); setAliasProject(''); setProtocol('');
+  };
   const saveAlias = async () => {
     try {
-      await api.saveMetricAlias({ alias, metricCode });
-      setAlias('');
+      await api.saveMetricAlias({ id: aliasId, alias, metricCode, side, source, project: aliasProject, protocol });
+      clearAlias();
       setMessage('指标别名已保存。');
       await load();
     } catch (error) {
@@ -159,6 +176,7 @@ export function DataManagementPage({ user, project, teamId }: Props) {
           requestAnimationFrame(() => templateButton.current?.focus());
           void load().catch(() => setMessage('指标字典刷新失败，请重试。'));
         }} />}
+      <ExerciseCatalogPanel entries={exercises} editable={editable} reload={load}/>
       <div className="data-import-grid">
         <section className="data-import-upload-card">
           <div className="data-import-card-heading">
@@ -200,6 +218,7 @@ export function DataManagementPage({ user, project, teamId }: Props) {
           <label className="data-import-date">
             <span>别名</span>
             <input
+              ref={aliasInput}
               value={alias}
               onChange={(event) => setAlias(event.target.value)}
               disabled={!editable}
@@ -222,6 +241,19 @@ export function DataManagementPage({ user, project, teamId }: Props) {
                 ))}
             </select>
           </label>
+          <details open={aliasId !== undefined || undefined}>
+            <summary>侧别与适用范围</summary>
+            <label className="data-import-date">侧别<select disabled={!editable} value={side} onChange={event => setSide(event.target.value)}>
+              <option value="center">中央</option><option value="left">左侧</option><option value="right">右侧</option><option value="bilateral">双侧</option>
+            </select></label>
+            <label className="data-import-date">来源<input disabled={!editable} value={source} onChange={event => setSource(event.target.value)} placeholder="所有来源" /></label>
+            <label className="data-import-date">运动项目<select disabled={!editable} value={aliasProject} onChange={event => setAliasProject(event.target.value)}>
+              <option value="">所有项目</option><option value={project}>{project}</option>
+              {aliasProject && aliasProject !== project && <option value={aliasProject}>{aliasProject}</option>}
+            </select></label>
+            <label className="data-import-date">协议<input disabled={!editable} value={protocol} onChange={event => setProtocol(event.target.value)} placeholder="所有协议" /></label>
+          </details>
+          {aliasId !== undefined && <button type="button" className="secondary-button" onClick={clearAlias}>取消编辑</button>}
           <button
             type="button"
             className="primary-button"
@@ -384,9 +416,12 @@ export function DataManagementPage({ user, project, teamId }: Props) {
           {visibleAliases.length ? (
             <dl>
               {visibleAliases.map((item) => (
-                <div key={item.alias}>
-                  <dt>{item.alias}</dt>
-                  <dd>{[item.canonicalLabel, item.metricCode, item.unit, item.side].filter(Boolean).join(' · ')}</dd>
+                <div key={item.id}>
+                  <dt>{item.alias} {editable && <button type="button" className="secondary-button" onClick={() => {
+                    setAliasId(item.id); setAlias(item.alias); setMetricCode(item.metricCode); setSide(item.side);
+                    setSource(item.source); setAliasProject(item.project); setProtocol(item.protocol); aliasInput.current?.focus();
+                  }}>编辑</button>}</dt>
+                  <dd>{[item.canonicalLabel, item.metricCode, item.unit, item.side, item.source, item.project, item.protocol].filter(Boolean).join(' · ')}</dd>
                 </div>
               ))}
             </dl>

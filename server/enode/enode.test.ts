@@ -1,3 +1,4 @@
+import { initializeSystemData } from '../core/db-system-data.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import {
@@ -17,6 +18,7 @@ function fixture() {
   db.exec(
     'PRAGMA foreign_keys=ON; CREATE TABLE athletes(id INTEGER PRIMARY KEY); CREATE TABLE users(id INTEGER PRIMARY KEY); CREATE TABLE audit_logs(user_id INTEGER,action TEXT,entity_type TEXT,detail TEXT); INSERT INTO athletes VALUES(1); INSERT INTO users VALUES(1);'
   );
+  initializeSystemData(db);
   initializeEnodeDatabase(db);
   return db;
 }

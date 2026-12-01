@@ -144,6 +144,7 @@ export type TrainingPlanLine = {
 };
 
 export type TrainingPlanExercise = {
+  exerciseCode?: string;
   id: string;
   name: string;
   maxWeight: number | null;

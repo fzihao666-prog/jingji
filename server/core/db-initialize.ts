@@ -1,4 +1,5 @@
 import { removedAccountUsernamePattern } from './removed-account.ts';
+import { migrateMetricAliases } from '../data-import/metric-alias-store.ts';
 import { initializeTestTemplates } from '../data-import/test-template-store.ts';
 import { initializeAthleteLastTeam, initializeSubmissionProvenance } from '../report/submission-provenance.ts';
 import { initializeTeamTrainingStatistics } from '../team-training/team-training-stats.ts';
@@ -22,6 +23,7 @@ import { PROVINCES } from '../../shared/regions.ts';
 import { PROJECT_META, normalizeProject } from '../../shared/projects.ts';
 import { OVERVIEW_METRICS } from '../../shared/overview-metrics.ts';
 import { preserveLegacySpecialChampionModels } from './db-migrations.ts';
+import { backfillExercises } from './exercise-catalog.ts';
 import { initializeSystemData } from './db-system-data.ts';
 import { initializePhysicalChampionReferences } from './physical-champion-references.ts';
 
@@ -325,6 +327,18 @@ export function initializeDatabase(
   migrateNullableInjuryPainScore(db, databaseExistedBeforeStartup && databasePath !== ':memory:'
     ? join(dirname(databasePath), 'backups', `before-injury-pain-nullable-${randomUUID()}.db`) : undefined);
 
+  // 先取得写锁再检查列与索引，避免两个启动进程同时决定执行同一迁移。
+  function updateSchema(update: (connection: DatabaseSync) => void) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      update(db);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   function hasColumn(table: string, column: string) {
     return (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some(
       (item) => item.name === column
@@ -427,27 +441,7 @@ export function initializeDatabase(
   }
   preserveLegacySpecialChampionModels(db);
 
-  initializeSystemData(db);
-  // strength_result_sets 在后续统一建表块创建；仅对已有数据库执行历史编码回填。
-  if (tableExists('strength_result_sets')) {
-    db.exec(`
-    UPDATE strength_result_sets
-    SET exercise_code = CASE exercise_name
-      WHEN '深蹲' THEN 'SQUAT'
-      WHEN '卧拉' THEN 'BENCH_PULL'
-      WHEN '划船测功仪功能' THEN 'ROWING_ERG_FUNCTION'
-      WHEN '循环力量耐力' THEN 'CIRCUIT_STRENGTH_ENDURANCE'
-      WHEN '拉伸再生组合' THEN 'RECOVERY_MOBILITY'
-      WHEN '水上专项划行' THEN 'WATER_SPECIAL_ROWING'
-      WHEN '综合协调训练' THEN 'COORDINATION_TRAINING'
-      WHEN '跑步间歇' THEN 'RUN_INTERVAL'
-      WHEN '高拉速度力量' THEN 'HIGH_PULL_SPEED'
-      ELSE exercise_code
-    END
-    WHERE NULLIF(trim(exercise_code), '') IS NULL;
-  `);
-  }
-
+  updateSchema(initializeSystemData);
   if (!hasColumn('special_test_events', 'project')) {
     const legacyEvents = db
       .prepare(
@@ -5701,6 +5695,7 @@ export function initializeDatabase(
   initializeTrainingReports(db);
   // 旧初始化和历史种子完成后调整测试唯一键；部署时在开始接受写入前完成迁移。
   initializeTestTemplates(db);
+  updateSchema(migrateMetricAliases);
   migrateMultiSportFacts(db, databaseExistedBeforeStartup && databasePath !== ':memory:'
     ? join(dirname(databasePath), 'backups', `before-multi-sport-${randomUUID()}.db`) : undefined);
   migrateNullableSrpe(db, databaseExistedBeforeStartup && databasePath !== ':memory:' ? join(dirname(databasePath), 'backups', `before-nullable-srpe-${randomUUID()}.db`) : undefined);
@@ -5731,7 +5726,8 @@ export function initializeDatabase(
     }
     db.exec('COMMIT');
   } catch(error) { if(db.isTransaction) db.exec('ROLLBACK'); throw error; }
-  initializeEnodeDatabase(db);
+  updateSchema(initializeEnodeDatabase);
+  runInitializationOnce('link_exercise_codes_v1', () => backfillExercises(db));
   initializeTeamTrainingStatistics(db);
   initializeSubmissionProvenance(db);
   initializeAthleteLastTeam(db);

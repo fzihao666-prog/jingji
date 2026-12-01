@@ -118,22 +118,22 @@ const projectDefaults: Record<string, string[]> = {
   WEIGHTLIFTING: ['squat_kg', 'vertical_jump_cm'],
 };
 
-export function testTemplateCatalog(db: DatabaseSync, project: string): TestTemplateMetric[] {
+export function testTemplateCatalog(db: DatabaseSync, project: string, metricCode?: string): TestTemplateMetric[] {
   const rows = db.prepare(`
-    SELECT m.code, m.label, m.unit, m.direction, m.projects_json AS projectsJson,
+    SELECT m.code, m.label, m.domain, m.unit, m.direction, m.projects_json AS projectsJson,
       d.value_kind AS valueKind, d.protocol, d.version
     FROM metric_definitions m LEFT JOIN test_template_metric_details d ON d.metric_code=m.code
-    WHERE m.active=1 ORDER BY m.label, m.code
-  `).all() as Array<Pick<TestTemplateMetric, 'code' | 'label' | 'unit' | 'direction'> & {
-    projectsJson: string; valueKind: TestTemplateMetric['valueKind'] | null; protocol: string | null; version: number | null;
+    WHERE m.active=1 ${metricCode === undefined ? '' : 'AND m.code=?'} ORDER BY m.label, m.code
+  `).all(...(metricCode === undefined ? [] : [metricCode])) as Array<Pick<TestTemplateMetric, 'code' | 'label' | 'unit' | 'direction'> & {
+    domain: string; projectsJson: string; valueKind: TestTemplateMetric['valueKind'] | null; protocol: string | null; version: number | null;
   }>;
-  return rows.flatMap(({ code, label, unit, direction, projectsJson, valueKind, protocol, version }) => {
+  return rows.flatMap(({ code, label, domain, unit, direction, projectsJson, valueKind, protocol, version }) => {
     const projects = JSON.parse(projectsJson) as string[];
     if (!metricAppliesToProject({ projects }, project)) return [];
     const isFms = fmsCodes.has(code);
     const resolvedProtocol = isFms ? FMS_TEST_PROTOCOL : protocol ?? compactProtocols.get(code) ?? '';
     return [{
-      code, label, unit, direction, protocol: resolvedProtocol,
+      code, label, domain, projects, unit, direction, protocol: resolvedProtocol,
       valueKind: valueKind ?? (unit === 's' ? 'time' : 'number'),
       protocolVersion: version?.toString() ?? '',
       testType: isFms ? 'FMS测试' : resolvedProtocol === '实测1RM' ? '力量素质测试' : compactProtocols.has(code) ? '体能测试' : '专项测试',

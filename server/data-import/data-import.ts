@@ -1,3 +1,7 @@
+import { exerciseResolver, findStrengthSet } from '../core/exercise-catalog.ts';
+import { canConvertMeasurementUnit, convertMeasurementUnit, parseMeasurementNumber } from '../../shared/measurement-normalization.ts';
+import { resolvePerson, activeTeamNameMatches, toSuggestion, type ImportAthlete, type DataImportPersonSuggestion, type PersonResolution } from '../athlete/athlete-identity.ts';
+export type { ImportAthlete } from '../athlete/athlete-identity.ts';
 import { parseAthleteNumber } from '../../shared/athlete-number.ts';
 import { reactivateAthlete } from '../core/athlete-reactivation.ts';
 import { fmsFinalScore, fmsInputFields, type FmsInputKey, type FmsObservation } from '../../shared/fms-import.ts';
@@ -25,8 +29,8 @@ import { normalizeProject } from '../../shared/projects.ts';
 import { importStatistics, type ImportStatistics } from '../../shared/import-statistics.js';
 import { IMPORT_BASE_METRICS as METRICS } from '../../shared/import-base-metrics.ts';
 import { assertImportRevision, advanceImportRevision, importRevision } from './data-import-revision.ts';
-import { resolveImportMetricName } from '../../shared/import-metric-choice.ts';
-import { readImportMetricDefinitions } from './import-metric-catalog.ts';
+import { readMetricAliases } from './metric-alias-store.ts';
+import { resolveMetricAlias, resolveImportMetricName } from '../../shared/import-metric-choice.ts';
 import { IMPORT_TEMPLATE_VERSION, IMPORT_TEMPLATE_VERSION_NAME, templateHeaderKey } from '../../shared/import-template-fields.ts';
 import { TECHNICAL_LEVELS, normalizeTechnicalLevel } from '../../shared/athlete-technical-level.ts';
 import { importRecordPolicy, importReviewValuesEqual, reviewFields, reviewValues, writeReviewValues, databaseReviewRecords, reviewMetricKey, importReviewGroups, reviewTitle, type ReviewValue, importReviewKey, importFieldValues } from '../../shared/import-conflict-review.ts';
@@ -49,17 +53,7 @@ import {
 } from '../../shared/strength-training.ts';
 
 // 解析版本绑定项目规则；旧草稿须重解析，已入库回执仍保留。
-export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v38-daily-training-create-' + SPORT_RULES_VERSION;
-
-export type ImportAthlete = {
-  id: number;
-  name: string;
-  project: string;
-  team: string;
-  gender: string;
-  birthDate?: string;
-  active?: boolean;
-};
+export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v39-data-foundation-' + SPORT_RULES_VERSION;
 
 export type DataImportItemType =
   | 'athlete_profile'
@@ -159,14 +153,6 @@ export type DataImportPreview = {
   };
   athleteCandidates: DataImportAthleteCandidate[];
   items: DataImportItemView[];
-};
-
-export type DataImportPersonSuggestion = {
-  id: number;
-  name: string;
-  team: string;
-  gender: string;
-  birthDate: string;
 };
 
 export type DataImportAthleteCandidateStatus = 'pending' | 'matched' | 'created';
@@ -349,158 +335,19 @@ function cellAddress(row: number, column: number) {
   return XLSX.utils.encode_cell({ r: row, c: column });
 }
 
-/**
- * 别名匹配限定在调用方传入的可访问运动员集合内。
- * 别名表查询只用于发现候选 id，最终结果必须落在 athletes 参数（accessibleAthleteIds 派生）里，
- * 防止通过别名把导入数据自动关联到当前账号权限范围外的运动员。
- */
-function athletesByAlias(
-  normalized: string,
-  project: string,
-  athletes: ImportAthlete[]
-): ImportAthlete[] {
-  const rows = db
-    .prepare(
-      `SELECT aa.athlete_id AS id FROM athlete_aliases aa JOIN athletes a ON a.id = aa.athlete_id
-       WHERE aa.normalized_alias = ? AND aa.project = ? AND a.active = 1`
-    )
-    .all(normalized, project) as Array<{ id: number }>;
-  const ids = new Set(rows.map((row) => row.id));
-  return athletes.filter((athlete) => athlete.project === project && ids.has(athlete.id));
+function importAliasIds(normalized: string, project: string) {
+  const rows = db.prepare(`SELECT aa.athlete_id AS id FROM athlete_aliases aa JOIN athletes a ON a.id=aa.athlete_id
+    WHERE aa.normalized_alias=? AND aa.project=? AND a.active=1`).all(normalized, project);
+  return new Set(rows.map(row => Number(row.id)));
 }
 
 function matchAthlete(name: string, project: string, athletes: ImportAthlete[]) {
-  // 解析期的粗匹配：仅在“项目 + 姓名”唯一时自动关联；
-  // 队伍冲突、同名多人等情况留给人员确认阶段的 resolvePerson 处理。
-  const normalized = normalizedName(name);
-  const direct = athletes.filter(
-    (athlete) => athlete.project === project && normalizedName(athlete.name) === normalized
-  );
-  if (direct.length === 1) return direct[0];
-  const alias = athletesByAlias(normalized, project, athletes);
-  return alias.length === 1 ? alias[0] : null;
-}
-
-export type PersonResolution =
-  | { kind: 'matched'; athlete: ImportAthlete; method: string }
-  | { kind: 'ambiguous'; suggested: DataImportPersonSuggestion[]; message: string }
-  | { kind: 'conflict'; suggested: DataImportPersonSuggestion[]; message: string }
-  | { kind: 'none' };
-
-function toSuggestion(athlete: ImportAthlete & { birthDate?: string }): DataImportPersonSuggestion {
-  return {
-    id: athlete.id,
-    name: athlete.name,
-    team: athlete.team,
-    gender: text(athlete.gender),
-    birthDate: athlete.birthDate || '',
-  };
+  const result = resolvePerson({ name, project }, athletes, importAliasIds);
+  return result.kind === 'matched' ? result.athlete : null;
 }
 
 const autoRestorePersonMessage = '提交导入后将自动启用原档案并保留历史数据。';
 const inactiveImportPersonMessage = '该运动员档案已停用。选择原档案并确认导入后，将恢复档案和历史数据，登录账号状态仍按原设置。';
-
-function activeTeamNameMatches(athletes: ImportAthlete[], project: string, team: string, name: string) {
-  const key = normalizedName(name);
-  return key && team ? athletes.filter(athlete =>
-    athlete.active !== false && athlete.project === project && text(athlete.team) === team && normalizedName(athlete.name) === key
-  ) : [];
-}
-
-// 存在编号时只按编号识别；旧表缺少编号时按原有范围匹配。
-function resolvePerson(
-  hint: {
-    name: string;
-    project: string;
-    team?: string;
-    birthDate?: string;
-    gender?: string;
-    athleteCode?: string;
-  },
-  athletes: ImportAthlete[]
-): PersonResolution {
-  const normalized = normalizedName(hint.name);
-  const pool = athletes.filter(
-    (athlete) =>
-      athlete.project === hint.project && normalizedName(athlete.name) === normalized
-  );
-  const team = text(hint.team);
-  const sameTeam = team ? pool.filter(athlete => text(athlete.team) === team) : [];
-  const code = text(hint.athleteCode);
-  if (code) {
-    const id = parseAthleteNumber(code);
-    const numbered = athletes.filter(athlete => athlete.id === id);
-    if (numbered.length > 1)
-      return { kind: 'conflict', suggested: numbered.map(toSuggestion), message: `系统运动员编号${code}重复，请人工确认` };
-    const [byCode] = numbered;
-    if (byCode && byCode.project === hint.project) {
-      const birthConflict = Boolean(hint.birthDate && byCode.birthDate && hint.birthDate !== byCode.birthDate);
-      const genderConflict = Boolean(hint.gender && byCode.gender && hint.gender !== byCode.gender);
-      if ((!normalized || normalizedName(byCode.name) === normalized) && (!team || byCode.team === team) && !birthConflict && !genderConflict)
-        return { kind: 'matched', athlete: byCode, method: '运动员编号' };
-      return {
-        kind: 'conflict',
-        suggested: [toSuggestion(byCode)],
-        message: `系统运动员编号${code}与本行姓名、队伍、性别或出生日期不一致，请人工确认`,
-      };
-    }
-    if (byCode)
-      return {
-        kind: 'conflict',
-        suggested: [],
-        message: `系统运动员编号${code}属于其他运动项目，请人工确认`,
-      };
-    return {
-      kind: 'conflict',
-      suggested: athletes.filter(athlete => athlete.project === hint.project && normalizedName(athlete.name) === normalized).map(toSuggestion),
-      message: `系统运动员编号${code}不存在或不在当前权限范围内，请人工确认`,
-    };
-  }
-  const withBirth = (list: ImportAthlete[]) =>
-    hint.birthDate && validIsoDate(hint.birthDate)
-      ? list.filter((athlete) => athlete.birthDate && athlete.birthDate === hint.birthDate)
-      : list;
-  if (team) {
-    if (sameTeam.length) {
-      const narrowed = hint.birthDate ? withBirth(sameTeam) : sameTeam;
-      if (sameTeam.length === 1 && (!sameTeam[0].birthDate || narrowed.length === 1))
-        return { kind: 'matched', athlete: sameTeam[0], method: '项目+队伍+姓名' };
-      if (narrowed.length === 1 && hint.birthDate && validIsoDate(hint.birthDate))
-        return { kind: 'matched', athlete: narrowed[0], method: '出生日期消歧' };
-      return {
-        kind: 'ambiguous',
-        suggested: sameTeam.map(toSuggestion),
-        message: `“${hint.name}”（${team}）的已有档案需核对，请选择要关联的人员`,
-      };
-    }
-    if (pool.length)
-      return {
-        kind: 'conflict',
-        suggested: pool.map(toSuggestion),
-        message: `文件中“${hint.name}”填写的所属队伍“${team}”与已有同名运动员不一致，请确认关联人员或新建档案`,
-      };
-    return { kind: 'none' };
-  }
-  if (pool.length === 1 && withBirth(pool).length === 1) return { kind: 'matched', athlete: pool[0], method: '项目+姓名' };
-  if (pool.length > 1) {
-    const narrowed = withBirth(pool);
-    if (narrowed.length === 1) return { kind: 'matched', athlete: narrowed[0], method: '出生日期消歧' };
-    return {
-      kind: 'ambiguous',
-      suggested: pool.map(toSuggestion),
-      message: `“${hint.name}”匹配到多名已有运动员（请结合队伍或出生日期选择）`,
-    };
-  }
-  const alias = athletesByAlias(normalized, hint.project, athletes);
-  if (alias.length === 1) return { kind: 'matched', athlete: alias[0], method: '历史别名' };
-  if (alias.length > 1)
-    return {
-      kind: 'ambiguous',
-      suggested: alias.map(toSuggestion),
-      message: `“${hint.name}”的别名匹配到多名已有运动员，请选择要关联的人员`,
-    };
-  return { kind: 'none' };
-}
 
 function metricFromLabel(value: unknown): MetricCode | null {
   const label = normalizedText(value);
@@ -1032,17 +879,8 @@ function standardText(row: unknown[], columns: Map<string, number>, ...labels: s
 /** 标准模板与校对共用：空白保持缺失，非数字文本不得当作数值。 */
 function templateTimeValue(raw: unknown) {
   const timer = typeof raw === 'string' ? /^(\d+):([0-5]\d(?:\.\d+)?)$/.exec(text(raw)) : null;
-  const value = timer ? 60 * Number(timer[1]) + Number(timer[2]) : standardNumberValue(raw);
+  const value = timer ? 60 * Number(timer[1]) + Number(timer[2]) : parseMeasurementNumber(raw);
   return value !== null && Number.isFinite(value) ? value : null;
-}
-
-function standardNumberValue(value: unknown): number | null {
-  if (text(value) === '') return null;
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value !== 'string' ||
-    !/^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text(value)))
-    return null;
-  return numberValue(value);
 }
 
 function assertUniqueFmsObservations(items: (ParsedImportItem | DataImportItemView)[]) {
@@ -1073,7 +911,7 @@ function readFmsObservation(entries: Array<{ key: FmsInputKey; raw: unknown }>) 
       if (value === '阴性' || value === '阳性') observation[key] = value;
       else errors.push('疼痛排查须填写阴性或阳性');
     } else {
-      const score = standardNumberValue(raw);
+      const score = parseMeasurementNumber(raw);
       if (score === null || !Number.isInteger(score) || score < 0 || score > 3) errors.push('动作评分须填写0、1、2或3分');
       else observation[key] = score;
     }
@@ -1125,7 +963,7 @@ function parseTestTemplateSheet(
         fmsRows.set(column.code, group);
         return;
       }
-      const value = column.valueKind === 'time' ? templateTimeValue(raw) : standardNumberValue(raw);
+      const value = column.valueKind === 'time' ? templateTimeValue(raw) : parseMeasurementNumber(raw);
       items.push(itemBase({
         itemType: 'test_measurement', eventDate, rawAthleteName,
         sourceSheet: TEST_TEMPLATE_SHEET, sourceAddress: cellAddress(rowIndex, columnIndex),
@@ -1245,9 +1083,10 @@ function parseStandardSheet(
     }
   }
   const items: ParsedImportItem[] = [];
-  const basicCatalog = basicTest ? testTemplateCatalog(db, project) : [];
-  const basicProjects = basicTest ? basicTestProjects(db, project, basicCatalog) : [];
-  const metricCatalog = sheet === '测试指标' && !basicTest ? readImportMetricDefinitions(project) : [];
+  const metricCatalog = sheet === '测试指标' ? testTemplateCatalog(db, project) : [];
+  const basicProjects = basicTest ? basicTestProjects(db, project, metricCatalog) : [];
+  const aliasRules = sheet === '测试指标' ? readMetricAliases(db) : [];
+  const resolveExercise = sheet === '力量训练组次' ? exerciseResolver(db) : undefined;
   const resolveTestProject = sheet === '测试指标' ? projectNameResolver(readProjectNameMappings(db)) : undefined;
   const testSettings = basicTest ? projectCatalogSettingsLookup(db) : undefined;
   const year = workbookYear(filename);
@@ -1345,7 +1184,7 @@ function parseStandardSheet(
       const isTrainingYears = label === '数值' &&
         (standardText(row, header.columns, '指标代码') === 'training_years' ||
           /^训练年限(?:[（(]年[）)])?$/.test(standardText(row, header.columns, '指标名称')));
-      const value = isTrainingYears ? parseTrainingYears(raw) : standardNumberValue(raw);
+      const value = isTrainingYears ? parseTrainingYears(raw) : parseMeasurementNumber(raw);
       if (value === null) {
         const address = cellAddress(rowIndex, header.columns.get(normalizedText(label)) ?? 0);
         numericErrors.set(label, {
@@ -1513,7 +1352,7 @@ function parseStandardSheet(
       };
       if (rawStrength && header.columns.has(normalizedText('最大力量项目'))) {
         const metric = findStrengthMetric(strengthProject);
-        const value = standardNumberValue(rawStrength.normalize('NFKC').replace(/\s*(?:kg|公斤|千克)$/i, ''));
+        const value = parseMeasurementNumber(rawStrength.normalize('NFKC').replace(/\s*(?:kg|公斤|千克)$/i, ''));
         const invalidField = metric ? '最大力量' : '最大力量项目';
         const address = cellAddress(rowIndex, header.columns.get(normalizedText(invalidField)) ?? nameColumn);
         if (!metric || value === null || value <= 0) {
@@ -1532,7 +1371,7 @@ function parseStandardSheet(
         for (const entry of entries) {
           const match = /^(\d{4}-\d{2}-\d{2})\s+([^\d]+?)(?:1RM)?\s*[:：]?\s*(\d+(?:\.\d+)?)\s*kg$/i.exec(entry);
           const metric = match && findStrengthMetric(match[2]);
-          const value = match ? standardNumberValue(match[3]) : null;
+          const value = match ? parseMeasurementNumber(match[3]) : null;
           if (!match || !validIsoDate(match[1]) || !metric || value === null || value <= 0) {
             badStrength();
             break;
@@ -1711,6 +1550,8 @@ function parseStandardSheet(
       );
     } else if (sheet === '力量训练组次') {
       const exerciseName = standardText(row, header.columns, '动作');
+      const suppliedCode = standardText(row, header.columns, '动作代码');
+      const exercise = resolveExercise?.(exerciseName, suppliedCode);
       const actualReps = readNumber('实际次数');
       const actualWeightKg = readNumber('实际重量kg');
       if (!exerciseName) messages.push('错误：训练动作不能为空');
@@ -1746,7 +1587,7 @@ function parseStandardSheet(
               ...base.payload,
               sessionOrder: readNumber('课次序号'),
               setIndexProvided: Boolean(text(rawSetIndex) || text(rawSetCount)),
-              exerciseCode: standardText(row, header.columns, '动作代码'),
+              exerciseCode: exercise?.code || suppliedCode,
               plannedWeightKg: readNumber('计划重量kg'),
               completed: ({ '已完成': 1, '未完成': 0, '是': 1, '否': 0 } as Record<string, number>)[standardText(row, header.columns, '完成状态')] ?? readNumber('完成状态'),
               trainingEnvironment: standardText(row, header.columns, '训练环境'),
@@ -1755,7 +1596,7 @@ function parseStandardSheet(
               intensityZone: standardText(row, header.columns, '强度区间'),
               rpe: readNumber('RPE'),
               trainingCategory:
-                standardText(row, header.columns, '类别') || inferStrengthCategory(exerciseName),
+                standardText(row, header.columns, '类别') || exercise?.category || inferStrengthCategory(exerciseName),
               bodyPosition:
                 standardText(row, header.columns, '身体部位') ||
                 inferStrengthBodyPosition(exerciseName),
@@ -1860,10 +1701,17 @@ function parseStandardSheet(
       const grouped = basicProjects.filter(entry => normalizedText(entry.projectName) === normalizedText(projectName));
       const options = grouped.length
         ? grouped.map(({ field, metric }) => ({ ...metric, label: field }))
-        : basicCatalog;
+        : metricCatalog;
       const lookupName = grouped.length ? field || (grouped.length === 1 ? grouped[0].field : '') : projectName;
       const sameProtocol = basicTest && protocol ? options.filter(metric => metric.protocol === protocol) : [];
-      const selected = rawCode ? undefined : (() => {
+      const sideText = standardText(row, header.columns, '侧别');
+      const aliasInput = {
+        name: projectName, unit: providedUnit, project, protocol,
+        source: standardText(row, header.columns, '来源'), side: sideText ? canonicalCode(sideText, TEST_SIDE_CODES, 'center') : '',
+      };
+      const acceptsAlias = !rawCode && !configured && !grouped.length && (!field || normalizedText(field) === normalizedText(projectName));
+      const alias = acceptsAlias ? resolveMetricAlias(aliasInput, metricCatalog, aliasRules) : undefined;
+      const selected = rawCode ? undefined : alias ?? (() => {
         if (basicTest && !grouped.length && field && normalizedText(field) !== normalizedText(projectName))
           return { error: '错误：测试项目与指标未在系统中配对，请在「指标与标准」中新建项目与指标，或核对名称。' };
         if (!basicTest) {
@@ -1874,8 +1722,8 @@ function parseStandardSheet(
         const preferred = resolveImportMetricName(lookupName, providedUnit, sameProtocol);
         return preferred.metric ? preferred : resolveImportMetricName(lookupName, providedUnit, options);
       })();
-      const basicMetric = basicCatalog.find(metric => metric.code === selected?.metric?.code);
-      const canCreateTest = basicTest && !rawCode && !selected?.metric && projectName &&
+      const basicMetric = basicTest ? metricCatalog.find(metric => metric.code === selected?.metric?.code) : undefined;
+      const canCreateTest = basicTest && !alias && !rawCode && !selected?.metric && projectName &&
         (grouped.length === 0 || (field && grouped.some(entry => entry.metric.code.startsWith('custom_import_')))) &&
         !options.some(metric => resolveImportMetricName(lookupName, '', [metric]).metric);
       const newTestField: ImportedTestField | undefined = configured
@@ -1884,13 +1732,26 @@ function parseStandardSheet(
       const configuredProtocol = basicMetric?.protocolVersion || basicMetric?.protocol === '实测1RM' ? basicMetric.protocol : '';
       const metricCode = rawCode ? (explicitTestType ? rawCode : canonicalImportMetricCode(rawCode))
         : newTestField ? importedTestFieldCode(project, newTestField) : selected?.metric?.code || '';
-      const valueNum = readNumber('数值');
+      const sourceValue = readNumber('数值');
       const basicTestType = basicTest
         ? COMMON_FITNESS_TEMPLATE_METRICS.find(([, code]) => code === metricCode)?.[4] ??
           (FITNESS_TEMPLATE_METRICS.some(([, code]) => code === metricCode) ? '体能测试' : '专项测试')
         : '专项测试';
       const metricDefinition = db.prepare('SELECT unit FROM metric_definitions WHERE code = ? AND active = 1').get(metricCode) as { unit: string } | undefined;
-      const metricUnit = providedUnit || configured?.unit || metricDefinition?.unit || '';
+      const bodyField = BODY_TEMPLATE_FIELDS.find(([, , code]) => code === metricCode);
+      const metricUnit = metricDefinition?.unit ?? configured?.unit ?? bodyField?.[4] ?? providedUnit;
+      const sourceUnit = providedUnit || metricUnit;
+      const target = readNumber('目标值');
+      const valueNum = sourceValue === null ? null : convertMeasurementUnit(sourceValue, sourceUnit, metricUnit);
+      const targetValue = target === null ? null : convertMeasurementUnit(target, sourceUnit, metricUnit);
+      const unitAddress = cellAddress(rowIndex, header.columns.get(normalizedText('单位')) ?? nameColumn);
+      const unitConflict = !canConvertMeasurementUnit(sourceUnit, metricUnit)
+        ? `错误：${rawSheet}!${unitAddress} 单位“${sourceUnit}”不能转换为“${metricUnit}”`
+        : (sourceValue !== null && valueNum === null || target !== null && targetValue === null)
+          ? `错误：${rawSheet}!${unitAddress} 单位转换结果超出数值范围` : '';
+      const rawValue = standardText(row, header.columns, '数值');
+      const aliasSnapshot = alias?.metric ? { aliasInput, aliasCode: alias.metric.code, aliasSide: alias.side } : {};
+      const sourceMeasurement = { sourceValue: rawValue, sourceUnit, standardUnit: metricUnit };
       const durationMin = readNumber('测试时长分钟');
       const errorColumn = grouped.length ? '指标' : '指标名称';
       const errorAddress = cellAddress(rowIndex, header.columns.get(normalizedText(errorColumn)) ?? nameColumn);
@@ -1904,18 +1765,15 @@ function parseStandardSheet(
       if (selectionError) messages.push(selectionError);
       if (valueNum === null) messages.push('错误：测试数值不能为空');
       if (durationMin !== null && durationMin <= 0) messages.push('错误：测试时长分钟须大于0');
-      const sideText = standardText(row, header.columns, '侧别');
-      const side = canonicalCode(sideText, TEST_SIDE_CODES, 'center') as ParsedImportItem['side'];
+      const side = alias?.side ?? canonicalCode(sideText, TEST_SIDE_CODES, 'center') as ParsedImportItem['side'];
       if (!['left', 'right', 'bilateral', 'center'].includes(side))
         messages.push('错误：测试侧别只能使用center、left、right或bilateral');
-      const bodyField = BODY_TEMPLATE_FIELDS.find(([, , code]) => code === metricCode);
       if (!explicitTestType && bodyField && bodyField[1] !== 'armSpanCm' && side === 'center') {
         items.push(itemBase({ ...base, itemType: 'body_measurement', eventDate: rowDate,
           metricCode: 'body_composition', metricLabel: '身体测量', valueNum,
           payload: { ...base.payload, [bodyField[1]]: valueNum, note: standardText(row, header.columns, '备注'),
-            unitConflict: standardText(row, header.columns, '单位') && standardText(row, header.columns, '单位') !== bodyField[4]
-              ? `错误：${rawSheet}!${base.sourceAddress} 单位须为${bodyField[4]}，不能自动换算` : '' },
-          rawValue: String(valueNum ?? ''), messages, quality: makeQuality(messages),
+            ...aliasSnapshot, sourceMeasurement, unitConflict },
+          rawValue, messages, quality: makeQuality(messages),
           businessKey: `${rawName}|${rowDate}|body`,
         }));
       } else items.push(
@@ -1939,11 +1797,12 @@ function parseStandardSheet(
             ...(!configured && basicTest && basicMetric?.protocolVersion && (!protocol || protocol === basicMetric.protocol)
               ? { protocolVersion: basicMetric.protocolVersion } : {}),
             durationMin,
-            targetValue: readNumber('目标值'),
-            unitConflict: providedUnit && metricDefinition?.unit && providedUnit !== metricDefinition.unit ? `错误：单位须为${metricDefinition.unit}，不能静默换算` : '',
+            targetValue,
+            ...aliasSnapshot, sourceMeasurement,
+            unitConflict,
             note: standardText(row, header.columns, '备注'),
           },
-          rawValue: String(valueNum ?? ''),
+          rawValue,
           quality: makeQuality(messages),
           messages,
           businessKey: `${athlete?.id || 0}|${rowDate}|${metricCode}|${side}`,
@@ -2292,7 +2151,7 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
     if (!trainingContent) error(3, '请填写训练内容。');
     const readNumber = (column: number, raw: unknown, valid: (value: number) => boolean, hint: string) => {
       if (!text(raw)) return null;
-      const number = standardNumberValue(raw);
+      const number = parseMeasurementNumber(raw);
       if (number === null || !valid(number)) error(column, hint);
       return number;
     };
@@ -2428,7 +2287,7 @@ function parseTrainingRecordSheet(matrix: Matrix, template: TrainingRecordDownlo
         if (detailOrder === undefined) {
           const sequenceName = template.compactIdentity ? (source?.sequence ?? '段序') : '明细序号';
           const sequence = sequenceName ? read(sequenceName) : undefined;
-          const orderValue = text(sequence) ? standardNumberValue(sequence) : 1;
+          const orderValue = text(sequence) ? parseMeasurementNumber(sequence) : 1;
           if (orderValue === null || !Number.isSafeInteger(orderValue) || orderValue < 1)
             fail(`「${sequenceName}」须为正整数。`);
           detailOrder = orderValue!;
@@ -2438,7 +2297,7 @@ function parseTrainingRecordSheet(matrix: Matrix, template: TrainingRecordDownlo
           detailOrders.set(name, detailOrder);
         }
         const numeric = field.kind === 'time' ? templateTimeValue(raw)
-          : field.kind === 'number' ? standardNumberValue(raw) : null;
+          : field.kind === 'number' ? parseMeasurementNumber(raw) : null;
         if (field.kind === 'time' && (numeric === null || numeric < 0))
           fail(`「${field.name}」须填写非负秒数或分:秒（如 6:42.5）。`);
         if (field.kind === 'number' && numeric === null) fail(`「${field.name}」须为数字。`);
@@ -2694,13 +2553,7 @@ function detectItemConflict(item: DataImportItemView): DataImportConflict {
   if (item.itemType === 'training_set') {
     const session = Array.isArray(p.sessionChoices) ? undefined : findImportStrengthSession(item);
     const existing = session
-      ? (db
-          .prepare(
-            'SELECT * FROM strength_result_sets WHERE training_session_id = ? AND exercise_name = ? AND set_index = ?'
-          )
-          .get(session.id, item.exerciseName, item.setIndex) as
-          | Record<string, unknown>
-          | undefined)
+      ? findStrengthSet(db, session.id, item.exerciseName, item.setIndex, text(p.exerciseCode))
       : undefined;
     if (!existing) return empty;
     const fields = databaseConflictFields(item, { ...existing });
@@ -3182,15 +3035,16 @@ export function analyzeDataImport(input: {
       priorIds.set(key, ids);
     }
   }
-  const identitiesByCode = new Map<string, { names: Set<string>; births: Set<string>; genders: Set<string> }>();
+  const identitiesByCode = new Map<string, { names: Set<string>; births: Set<string>; genders: Set<string>; teams: Set<string> }>();
   for (const item of items) {
     const rawCode = text(item.payload.athleteCode);
     const code = String(parseAthleteNumber(rawCode) ?? rawCode);
     if (!code || item.itemType === 'invalid_row' || item.itemType === 'scoring_rule') continue;
-    const identity = identitiesByCode.get(code) ?? { names: new Set<string>(), births: new Set<string>(), genders: new Set<string>() };
+    const identity = identitiesByCode.get(code) ?? { names: new Set<string>(), births: new Set<string>(), genders: new Set<string>(), teams: new Set<string>() };
     const birth = text(item.payload.birthDate);
     const gender = text(item.payload.gender);
     identity.names.add(normalizedName(item.rawAthleteName));
+    if (text(item.payload.team)) identity.teams.add(text(item.payload.team));
     if (birth) identity.births.add(birth);
     if (gender) identity.genders.add(gender);
     identitiesByCode.set(code, identity);
@@ -3201,7 +3055,7 @@ export function analyzeDataImport(input: {
     const priorId = prior?.size === 1 ? [...prior][0] : null;
     const priorAthlete = matchingAthletes.find(athlete => athlete.id === priorId && athlete.project === input.project);
     const identity = identitiesByCode.get(String(parseAthleteNumber(person.athleteCode) ?? person.athleteCode));
-    const duplicateConflict = identity && [identity.names, identity.births, identity.genders].some(values => values.size > 1);
+    const duplicateConflict = identity && [identity.names, identity.births, identity.genders, identity.teams].some(values => values.size > 1);
     const implicitTeam = !person.athleteCode && allowedTeams?.size === 1 ? [...allowedTeams][0] : '';
     const resolution: PersonResolution = duplicateConflict
       ? { kind: 'conflict', suggested: [], message: `系统运动员编号${person.athleteCode}在文件中对应多组身份资料，请人工确认` }
@@ -3218,7 +3072,7 @@ export function analyzeDataImport(input: {
         gender: person.gender,
         athleteCode: person.athleteCode,
       },
-      person.athleteCode ? input.athletes : matchingAthletes
+      person.athleteCode ? input.athletes : matchingAthletes, importAliasIds
     );
     if (resolution.kind === 'matched' && resolution.athlete.active === false) {
       const athlete = resolution.athlete;
@@ -3688,6 +3542,15 @@ function validateImportItem(
     return item.messages.filter((message) => message.startsWith('错误：'));
   }
   const payload = item.payload || {};
+  if (payload.aliasInput && typeof payload.aliasInput === 'object') {
+    const saved = payload.aliasInput as Record<string, unknown>;
+    const project = text(payload.projectCode);
+    const result = resolveMetricAlias({ name: text(saved.name), unit: text(saved.unit), project,
+      source: text(saved.source), protocol: text(saved.protocol), side: text(saved.side) },
+      testTemplateCatalog(db, project, text(payload.aliasCode)), readMetricAliases(db, text(saved.name)));
+    if (!result?.metric || result.metric.code !== payload.aliasCode || result.side !== payload.aliasSide)
+      messages.push(`错误：${item.sourceSheet}!${item.sourceAddress} 指标别名已变更，请重新校对来源行`);
+  }
   if (isProvided(payload.projectStatus) && text(payload.projectStatus) !== 'confirmed') messages.push('错误：该历史事实项目归属待核实，请先核实归属后重新导出，不能直接回导。');
   if (isProvided(payload.factProject) && normalizeProject(payload.factProject) !== importProject(item)) messages.push('错误：事实项目与当前授权项目不匹配，不能通过导入修改归属。');
   if (['training_session', 'training_set'].includes(item.itemType) && item.athleteId) {
@@ -3708,7 +3571,7 @@ function validateImportItem(
     messages.push(item.testType === '竞技评估' ? '错误：人工评分必须填写评估协议' : '错误：不对称指数必须填写测试协议或测试方法');
   if (typeof payload.unitConflict === 'string' && payload.unitConflict) messages.push(payload.unitConflict);
   for (const field of NUMERIC_PAYLOAD_FIELDS[item.itemType] || []) {
-    if (isProvided(payload[field]) && standardNumberValue(payload[field]) === null)
+    if (isProvided(payload[field]) && parseMeasurementNumber(payload[field]) === null)
       messages.push(`错误：${field}“${text(payload[field])}”必须是有效数字`);
   }
   if (item.itemType !== 'scoring_rule') {
@@ -3856,7 +3719,7 @@ function validateImportItem(
     const templateColumn = payload.testTemplateColumn as TestTemplateDownload['columns'][number] | undefined;
     const newTestField = importTemplateSheet(item) === BASIC_TEST_SHEET ? payload.newTestField as ImportedTestField | undefined : undefined;
     const pendingTest = newTestField && item.metricCode === importedTestFieldCode(text(payload.projectCode), newTestField);
-    if (!templateColumn && !pendingTest && item.metricCode && !readImportMetricDefinitions(text(payload.projectCode) || text((db.prepare('SELECT project FROM athletes WHERE id=?').get(item.athleteId || 0) as { project: string } | undefined)?.project)).some(metric => metric.code === item.metricCode)) messages.push('错误：测试项目不适用于当前运动项目');
+    if (!templateColumn && !pendingTest && item.metricCode && !testTemplateCatalog(db, text(payload.projectCode) || text((db.prepare('SELECT project FROM athletes WHERE id=?').get(item.athleteId || 0) as { project: string } | undefined)?.project), item.metricCode).length) messages.push('错误：测试项目不适用于当前运动项目');
     const attempt = optionalNumber(payload.attemptOrder);
     if (isProvided(payload.attemptOrder) && (attempt === null || !Number.isInteger(attempt) || attempt < 1)) messages.push('错误：试次序号须为正整数');
     const metricDefinition = db.prepare('SELECT unit, active FROM metric_definitions WHERE code=?').get(item.metricCode) as { unit: string; active: number } | undefined;
@@ -4056,8 +3919,24 @@ function applyCorrection(
   if ('metricCode' in correction) {
     if (next.itemType !== 'test_measurement') throw new Error('只有测试记录可以重选测试项目');
     const project = (db.prepare('SELECT project FROM data_import_batches WHERE id = ?').get(current.batchId) as { project: string }).project;
-    const metric = readImportMetricDefinitions(project).find(entry => entry.code === correction.metricCode);
+    const metric = testTemplateCatalog(db, project).find(entry => entry.code === correction.metricCode);
     if (!metric) throw new Error('所选测试项目不在当前项目正式字典中');
+    if (next.unit && next.unit !== metric.unit) {
+      if (!canConvertMeasurementUnit(next.unit,metric.unit))
+        throw new Error('所选指标单位与来源不兼容，请修改来源行的指标、单位和数值');
+      for (const key of ['valueNum','targetValue'] as const) {
+        const old = key === 'valueNum' ? next.valueNum : optionalNumber(next.payload.targetValue);
+        if (old === null) continue;
+        const converted = convertMeasurementUnit(old,next.unit,metric.unit);
+        if (converted === null) throw new Error('校对值换算后超出数值范围');
+        if (key === 'valueNum') next.valueNum = converted;
+        else next.payload.targetValue = converted;
+      }
+    }
+    if (next.payload.unitConflict) throw new Error('请先在来源行修正单位，再选择测试指标');
+    delete next.payload.aliasInput;
+    delete next.payload.aliasCode;
+    delete next.payload.aliasSide;
     next.metricCode = metric.code;
     next.metricLabel = metric.label;
     next.unit = metric.unit;
@@ -4416,7 +4295,7 @@ export function updateDataImportItems(input: {
         }
         if (candidate?.confirmed && entry.itemType === 'athlete_profile') entry.payload.gender = candidate.gender;
       }
-      const metricCodes = new Set(readImportMetricDefinitions(batch.project).map(metric => metric.code));
+      const metricCodes = new Set(testTemplateCatalog(db, batch.project).map(metric => metric.code));
       if (parsed.some(entry => entry.itemType === 'test_measurement' && entry.metricCode && !entry.payload.newTestField && !metricCodes.has(entry.metricCode))) throw new Error('源行测试项目不在当前项目正式字典中');
       for (const entry of related) db.prepare('DELETE FROM data_import_items WHERE id = ? AND batch_id = ?').run(entry.id, input.batchId);
       insertItems(input.batchId, parsed);
@@ -4653,11 +4532,7 @@ function upsertTrainingItem(
   let sessionId = existingSession?.id;
   const payload = item.payload;
   const existing = sessionId
-    ? (db
-        .prepare(
-          'SELECT * FROM strength_result_sets WHERE training_session_id = ? AND exercise_name = ? AND set_index = ?'
-        )
-        .get(sessionId, item.exerciseName, item.setIndex) as Record<string, unknown> | undefined)
+    ? findStrengthSet(db, sessionId, item.exerciseName, item.setIndex, text(payload.exerciseCode))
     : undefined;
   const category = text(payload.trainingCategory) || inferStrengthCategory(item.exerciseName);
   const position = text(payload.bodyPosition) || inferStrengthBodyPosition(item.exerciseName);

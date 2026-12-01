@@ -124,6 +124,13 @@ function payloadNumber(payload: Record<string, unknown>, key: string): string {
   return value === null || value === undefined ? '' : String(value);
 }
 
+function SourceMeasurement({ value }: { value: unknown }) {
+  if (!value || typeof value !== 'object' || !('sourceUnit' in value) || !('standardUnit' in value)
+      || !('sourceValue' in value) || typeof value.sourceValue !== 'string'
+      || typeof value.sourceUnit !== 'string' || value.sourceUnit === value.standardUnit) return null;
+  return <small>来源值 {value.sourceValue} {value.sourceUnit}</small>;
+}
+
 export function DataImportPage({ user, project, projects, onProjectChange, athletes, onChanged, onNavigationGuardChange, onViewEnode, onViewTeamTraining }: Props) {
   const positionKey = `jingji:import-review:${user.id}:${project}`;
   const reviewRef = useRef<HTMLElement>(null);
@@ -1568,6 +1575,7 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
                             <span>{item.unit}</span>
                           </div>
                         )}
+                        <SourceMeasurement value={item.payload.sourceMeasurement} />
                       </td>
                       <td>
                         {item.conflict?.exists ? (

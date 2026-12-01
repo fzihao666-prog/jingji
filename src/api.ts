@@ -1,3 +1,4 @@
+import type { ExerciseDefinition } from '../shared/exercise-catalog';
 import type { TrainingRecordTemplate } from '../shared/training-record-template';
 import type { DailyTrainingData } from '../shared/daily-training';
 import type { CustomTestTrend } from '../shared/custom-test-trend';
@@ -1043,8 +1044,13 @@ export const api = {
         frequency: string;
         active: number;
       }>;
+      exercises: ExerciseDefinition[];
       aliases: Array<{
         alias: string;
+        id: number;
+        source: string;
+        project: string;
+        protocol: string;
         normalizedAlias: string;
         metricCode: string;
         canonicalLabel: string;
@@ -1052,6 +1058,11 @@ export const api = {
         side: string;
       }>;
     }>('/api/data-management/metrics');
+  },
+  async saveExercise(entry: ExerciseDefinition, create: boolean) {
+    return request<{message:string}>(`/api/data-management/exercises/${encodeURIComponent(entry.code)}`, {
+      method:'PUT', body:JSON.stringify({...entry,create}),
+    });
   },
   async updateDataManagementMetric(
     code: string,
@@ -1062,7 +1073,7 @@ export const api = {
       { method: 'PUT', body: JSON.stringify(input) }
     );
   },
-  async saveMetricAlias(input: { alias: string; metricCode: string; side?: string }) {
+  async saveMetricAlias(input: { id?: number; alias: string; metricCode: string; side?: string; source?: string; project?: string; protocol?: string }) {
     return request<{ message: string }>('/api/data-management/metric-aliases', {
       method: 'PUT',
       body: JSON.stringify(input),

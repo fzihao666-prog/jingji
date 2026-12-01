@@ -9,6 +9,8 @@ export type TestTemplateMetricInput = {
 
 export type TestTemplateMetric = TestTemplateMetricInput & {
   code: string;
+  domain?: string;
+  projects?: readonly string[];
   protocolVersion: string;
   testType: string;
   editable: boolean;

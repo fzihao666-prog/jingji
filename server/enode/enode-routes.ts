@@ -54,18 +54,18 @@ export function registerEnodeRoutes(app: Express) {
       const files = req.files;
       if (!Array.isArray(files) || !files.length)
         return res.status(400).json({ message: '请选择 enode 导出文件。' });
-      const ids = new Set(accessibleAthleteIds(req.authUser!));
-      const candidates = (
-        db
-          .prepare('SELECT id,name,team FROM athletes WHERE project=? AND active=1')
-          .all(project) as {
-          id: number;
-          name: string;
-          team: string;
-        }[]
-      ).filter((p) => ids.has(p.id));
+      const currentScope = () => {
+        const current = dataImportScope(req.authUser!, project);
+        if (!current.allowed) throw new EnodeDecisionError('当前账号无权向该项目导入。');
+        const ids = new Set(accessibleAthleteIds(req.authUser!));
+        const candidates = (db.prepare(`SELECT a.id,a.name,COALESCE(t.name,a.team,'') AS team FROM athletes a
+          LEFT JOIN project_teams t ON t.id=a.team_id WHERE a.project=? AND a.active=1`).all(project) as
+          Array<{ id: number; name: string; team: string }>).filter(athlete => ids.has(athlete.id));
+        return { candidates, teams: current.allowedTeams };
+      };
+      const { candidates } = currentScope();
       if (req.path === '/api/enode/preview' || req.body?.decisions !== undefined) {
-        const batch = previewEnodePeople(files, candidates, scope.allowedTeams);
+        const batch = previewEnodePeople(project, files, candidates, scope.allowedTeams);
         if (req.path === '/api/enode/preview') return res.json(batch.preview);
         let choices: unknown;
         try {
@@ -82,7 +82,7 @@ export function registerEnodeRoutes(app: Express) {
               choices: validated.data,
               project,
               userId: req.authUser!.id,
-              teams: scope.allowedTeams,
+              currentScope,
               area: { region: '未设置', city: '未设置', county: '未设置' },
             })
           );
@@ -105,6 +105,7 @@ export function registerEnodeRoutes(app: Express) {
               project,
               userId: req.authUser!.id,
               candidates,
+              currentCandidates: () => currentScope().candidates,
               matches,
             })
           );

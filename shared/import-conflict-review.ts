@@ -269,7 +269,7 @@ export function importReviewKey(item: ImportReviewItem) {
   if (item.itemType === 'training_session')
     suffix = String(Math.max(1, Math.round(Number(item.payload.sessionOrder) || 1)));
   if (item.itemType === 'training_set')
-    suffix = JSON.stringify([item.payload.sessionOrder ?? item.sessionLabel, item.exerciseName, item.setIndex]);
+    suffix = JSON.stringify([item.payload.sessionOrder ?? item.sessionLabel, item.payload.exerciseCode || item.exerciseName, item.setIndex]);
   if (item.itemType === 'injury_record') suffix = String(item.payload.injuryName || '');
   if (item.itemType === 'scoring_rule')
     return JSON.stringify([

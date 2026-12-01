@@ -3113,3 +3113,31 @@ it.each(['每日训练', '十一月训练安排'])('每日训练的课次在预�
     WHERE d.template_name='每日训练' ORDER BY s.session_order`).all())
     .toEqual([{ value: 40 }, { value: 15 }]);
 });
+
+it('通用测试按别名匹配侧别并将磅换算为标准公斤，保留来源', () => {
+  db.prepare("INSERT INTO metric_aliases(alias,normalized_alias,metric_code,canonical_label,unit,side) VALUES(?,?,?,?,?,?)")
+    .run('器械读数', '器械读数', 'bench_press_kg', '卧推', 'kg', 'left');
+  const batch = analyze({ 其他测试: [
+    ['姓名', '测试日期', '指标名称', '数值', '单位'],
+    ['张某', '2025-10-10', '器械读数', 100, 'lb'],
+  ] });
+  expect(batch.errorCount).toBe(0);
+  expect(batch.items[0]).toMatchObject({metricCode:'bench_press_kg', side:'left', valueNum:45.359237, unit:'kg',
+    payload:{sourceMeasurement:{sourceValue:'100', sourceUnit:'lb', standardUnit:'kg'}}});
+  commit(batch.id, 'skip');
+  expect(db.prepare("SELECT value_num FROM test_measurements WHERE metric_code=? AND side=?").get('bench_press_kg','left')).toMatchObject({value_num:45.359237});
+});
+
+it('预览后别名侧别被更改，提交回滚且保留原草稿', () => {
+  db.prepare("INSERT INTO metric_aliases(alias,normalized_alias,metric_code,canonical_label,unit,side) VALUES(?,?,?,?,?,?)")
+    .run('侧别读数', '侧别读数', 'bench_press_kg', '卧推', 'kg', 'left');
+  const batch = analyze({ 其他测试: [
+    ['姓名', '测试日期', '指标名称', '数值', '单位'],
+    ['张某', '2025-10-10', '侧别读数', 100, 'lb'],
+  ] });
+  expect(batch.errorCount).toBe(0);
+  db.exec("UPDATE metric_aliases SET side='right' WHERE alias='侧别读数'");
+  expect(() => commit(batch.id,'skip')).toThrow();
+  expect(db.prepare('SELECT status FROM data_import_batches WHERE id=?').get(batch.id)?.status).toBe('reviewing');
+  expect(db.prepare("SELECT id FROM test_measurements WHERE metric_code='bench_press_kg'").get()).toBeUndefined();
+});

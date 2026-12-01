@@ -1,9 +1,12 @@
+import { exerciseDefinitions, saveExercise } from '../core/exercise-catalog.ts';
+import { STRENGTH_BODY_POSITIONS, STRENGTH_TRAINING_CATEGORIES } from '../../shared/strength-training.ts';
 import { formatAthleteNumber } from '../../shared/athlete-number.ts';
 import { registerTestTemplateRoutes } from './test-template-routes.ts';
 import { registerProjectCatalogRoutes } from './project-catalog-routes.ts';
 import { buildBasicProfileWorkbook } from './basic-profile-workbook.ts';
 import { ImportRequestError } from './data-import-revision.ts';
-import { readImportMetricDefinitions } from './import-metric-catalog.ts';
+import { readMetricAliases, saveMetricAlias, MetricAliasError } from './metric-alias-store.ts';
+import { testTemplateCatalog } from './test-template-store.ts';
 import type { ImportMetricDefinition } from '../../shared/import-metric-choice.ts';
 import { buildBasicDataExport, buildUnifiedDataExport } from './data-import-export.ts';
 export { buildUnifiedDataExport, writeUnifiedExportRows } from './data-import-export.ts';
@@ -189,7 +192,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
     if (!project) return res.status(400).json({ message: '请选择有效的运动项目。' });
     if (!dataImportScope(req.authUser!, project).allowed) return res.status(403).json({ message: '当前账号无权查看该项目测试字典。' });
     try {
-      return res.json({ metrics: readImportMetricDefinitions(project).map(({ code, label, unit }) => ({ code, label, unit })) });
+      return res.json({ metrics: testTemplateCatalog(db, project).map(({ code, label, unit }) => ({ code, label, unit })) });
     } catch (error) {
       return res.status(400).json({ message: error instanceof Error ? error.message : '测试字典读取失败。' });
     }
@@ -228,7 +231,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
         const athletes = strengthImportCandidates(req.authUser!)
           .filter((athlete) => athlete.project === project && (!team || athlete.team === team))
           .map((athlete) => ({ id: athlete.id, name: athlete.name, team: athlete.team }));
-        const metrics = kind === 'test' ? readImportMetricDefinitions(project) : undefined;
+        const metrics = kind === 'test' ? testTemplateCatalog(db, project) : undefined;
         const workbook = kind === 'profile'
           ? buildBasicProfileWorkbook(team ? athletes : [])
           : buildPurposeTemplate(kind, project, athletes, metrics);
@@ -619,14 +622,28 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
           `SELECT code, label, domain, unit, direction, frequency, active FROM metric_definitions ORDER BY active DESC, domain, label`
         )
         .all();
-      const aliases = db
-        .prepare(
-          `SELECT alias, normalized_alias AS normalizedAlias, metric_code AS metricCode, canonical_label AS canonicalLabel, unit, side FROM metric_aliases ORDER BY metric_code, alias`
-        )
-        .all();
-      res.json({ metrics, aliases });
+      const aliases = readMetricAliases(db);
+      res.json({ metrics, aliases, exercises: exerciseDefinitions(db) });
     }
   );
+
+  app.put('/api/data-management/exercises/:code', requireAuth, requireRole('TD','DMD'), (req,res) => {
+    const parsed = z.object({
+      code: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,79}$/), name: z.string().trim().min(1).max(80),
+      category: z.enum(STRENGTH_TRAINING_CATEGORIES), bodyPosition: z.enum(STRENGTH_BODY_POSITIONS),
+      unit: z.string().trim().max(24), parameters: z.array(z.enum(['sets','reps','load','durationMin','distanceKm'])).max(5),
+      active: z.boolean(), create: z.boolean(),
+    }).safeParse({...req.body, code:req.params.code});
+    if (!parsed.success) return res.status(400).json({message:'动作字段无效，请核对编码、名称和参数'});
+    try {
+      saveExercise(db,parsed.data,parsed.data.create);
+      res.json({message:'动作已保存'});
+    } catch (error) {
+      if (error instanceof Error && ['动作编码已存在','动作不存在','该名称已关联其他动作'].includes(error.message))
+        return res.status(409).json({message:error.message});
+      throw error;
+    }
+  });
 
   app.put(
     '/api/data-management/metrics/:code',
@@ -663,26 +680,17 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
     requireAuth,
     requireRole('TD', 'DMD'),
     (req, res) => {
-      const alias = cleanString(req.body?.alias);
-      const metricCode = cleanString(req.body?.metricCode);
-      const side = ['left', 'right', 'bilateral', 'center'].includes(cleanString(req.body?.side))
-        ? cleanString(req.body?.side)
-        : 'center';
-      const metric = db
-        .prepare(`SELECT label, unit FROM metric_definitions WHERE code = ? AND active = 1`)
-        .get(metricCode) as { label: string; unit: string } | undefined;
-      if (!alias || alias.length > 80 || !metric)
-        return res.status(400).json({ message: '别名或指标编码无效。' });
-      db.prepare(
-        `INSERT INTO metric_aliases (alias, normalized_alias, metric_code, canonical_label, unit, side) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(alias) DO UPDATE SET normalized_alias = excluded.normalized_alias, metric_code = excluded.metric_code, canonical_label = excluded.canonical_label, unit = excluded.unit, side = excluded.side, updated_at = CURRENT_TIMESTAMP`
-      ).run(
-        alias,
-        alias.normalize('NFKC').replace(/\s+/g, '').toLowerCase(),
-        metricCode,
-        metric.label,
-        metric.unit,
-        side
-      );
+      const body = z.object({
+        id: z.number().int().positive().optional(), alias: z.string(), metricCode: z.string(),
+        side: z.string().default('center'), source: z.string().default(''),
+        project: z.string().default(''), protocol: z.string().default(''),
+      }).safeParse(req.body);
+      if (!body.success) return res.status(400).json({ message: '别名参数无效。' });
+      try { saveMetricAlias(db, body.data); }
+      catch (error) {
+        if (error instanceof MetricAliasError) return res.status(error.status).json({ message: error.message });
+        throw error;
+      }
       res.json({ message: '指标别名已保存。' });
     }
   );

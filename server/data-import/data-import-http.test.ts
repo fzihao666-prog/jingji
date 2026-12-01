@@ -2170,3 +2170,20 @@ it('每日训练项目设置提供强度单位并保留每次导入使用的协�
     db.exec("UPDATE users SET role='SCC' WHERE id=701");
   }
 });
+
+it('动作维护限制角色，停用和更名保留原始编码', async () => {
+  const update = (name: string, create: boolean, auth: string, active = true) => fetch(base+'/api/data-management/exercises/P0_HTTP_TEST',{
+    method:'PUT', headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
+    body:JSON.stringify({name,category:'基础力量',bodyPosition:'上肢',parameters:['sets','reps','load'],unit:'kg',active,create}),
+  });
+  expect((await update('接口测试动作',true,token)).status).toBe(403);
+  db.exec("UPDATE users SET role='DMD' WHERE id=702");
+  try {
+    expect((await update('接口测试动作',true,otherToken)).status).toBe(200);
+    expect((await update('更名动作',true,otherToken)).status).toBe(409);
+    expect((await update('更名动作',false,otherToken,false)).status).toBe(200);
+    expect(db.prepare("SELECT exercise_name,active FROM exercise_definitions WHERE exercise_code='P0_HTTP_TEST'").get())
+      .toEqual({exercise_name:'更名动作',active:0});
+    expect(db.prepare("SELECT name FROM exercise_name_history WHERE exercise_code='P0_HTTP_TEST'").get()?.name).toBe('接口测试动作');
+  } finally { db.exec("UPDATE users SET role='SCC' WHERE id=702"); }
+});
