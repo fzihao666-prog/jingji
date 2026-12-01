@@ -2075,3 +2075,33 @@
   background: #ffebe7;
   overflow-wrap: anywhere;
 }
+
+/* 指标与标准：模块化布局补充 */
+.metric-dictionary-edit {
+  margin: 0 22px 14px;
+}
+.metric-dictionary-note {
+  margin: 0;
+  padding: 0 22px 12px;
+  color: #7d9095;
+  font-size: 10px;
+}
+.metric-dictionary-note[role='alert'] {
+  color: #b33f35;
+}
+.metric-alias-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 14px;
+  align-items: end;
+  margin-block-start: 12px;
+}
+.data-import-review-actions .data-import-template-team {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.data-import-review-actions .data-import-template-team select {
+  width: auto;
+  min-width: 130px;
+}
