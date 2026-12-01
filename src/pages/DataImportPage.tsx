@@ -1014,7 +1014,8 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
           </button>
         </div>
       </section>
-      {testTemplateOpen && selectedTeam && <TestTemplatePanel
+      {selectedTeam && <TestTemplatePanel
+        open={testTemplateOpen}
         key={`${project}:${selectedTeam.id}`} project={project} team={selectedTeam.name}
         onClose={() => {
           setTestTemplateOpen(false);

@@ -1235,9 +1235,10 @@ function ProjectDataManagement({
           {drawer.content}
         </ManagementDrawer>
       )}
-      {overlay?.kind === 'templates' && selectedTeam && (
+      {selectedTeam && (
         <TestTemplatePanel
           key={selectedTeam}
+          open={overlay?.kind === 'templates'}
           project={project}
           team={selectedTeam}
           teamPicker={

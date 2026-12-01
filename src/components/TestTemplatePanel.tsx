@@ -17,7 +17,8 @@ function templateError(cause: unknown, fallback: string) {
 const sameCodes = (left: string[], right: string[]) =>
   left.length === right.length && left.every((code, index) => code === right[index]);
 
-export function TestTemplatePanel({ project, team, onClose, onManageProjects, teamPicker }: {
+export function TestTemplatePanel({ open, project, team, onClose, onManageProjects, teamPicker }: {
+  open: boolean;
   project: Project;
   team: string;
   onClose: () => void;
@@ -45,6 +46,7 @@ export function TestTemplatePanel({ project, team, onClose, onManageProjects, te
   }, [leaveAction]);
 
   useEffect(() => {
+    if (!open || preview) return;
     const controller = new AbortController();
     void api.testTemplatePreview(project, team, controller.signal).then(result => {
       if (controller.signal.aborted) return;
@@ -56,7 +58,7 @@ export function TestTemplatePanel({ project, team, onClose, onManageProjects, te
       if (!controller.signal.aborted) setError(templateError(cause, '模板预览加载失败。'));
     });
     return () => controller.abort();
-  }, [project, retry, team]);
+  }, [open, preview, project, retry, team]);
 
   const catalog = new Map(preview?.catalog.map(metric => [metric.code, metric]));
   const namedTemplates = preview?.namedTemplates ?? [];
@@ -162,12 +164,27 @@ export function TestTemplatePanel({ project, team, onClose, onManageProjects, te
     });
   }
 
+  function resetEditor() {
+    setPreview(null);
+    setCodes([]);
+    setSelection('team');
+    setName('');
+    setStatus('');
+    setError('');
+    setCandidate('');
+  }
+
+  function closePreview() {
+    setLeaveAction(undefined);
+    if (!dirty && !pending) resetEditor();
+    onClose();
+  }
+
+  if (!open) return null;
+
   return (
-    <TemplateWorkspace title="测试成绩模板" team={team} athleteCount={preview?.athleteCount} busy={pending === 'save'}
-      onClose={() => {
-        if (leaveAction) keepEditing();
-        else requestLeave(onClose);
-      }}
+    <TemplateWorkspace title="测试成绩模板" team={team} athleteCount={preview?.athleteCount}
+      busy={false} onClose={closePreview}
       error={error} status={status || (!preview && !error ? '正在加载测试指标…' : '')}
       preview={preview && <TemplatePreviewColumns headers={testTemplateHeaders(selected)}
         fixedColumns={testTemplateIdentityHeaders(selected).length} columnGroups={testTemplateInputColumns(selected).map(column => column.metricIndex)}
@@ -196,13 +213,7 @@ export function TestTemplatePanel({ project, team, onClose, onManageProjects, te
       )}
       {teamPicker && <fieldset disabled={controlsDisabled}>{teamPicker(requestLeave)}</fieldset>}
       {error && <button type="button" className="secondary-button" disabled={controlsDisabled} onClick={() => requestLeave(() => {
-        setPreview(null);
-        setCodes([]);
-        setSelection('team');
-        setName('');
-        setStatus('');
-        setError('');
-        setCandidate('');
+        resetEditor();
         setRetry(value => value + 1);
       })}>重新加载模板</button>}
       {preview && <>
@@ -243,7 +254,10 @@ export function TestTemplatePanel({ project, team, onClose, onManageProjects, te
             }} />
         </div>
         <div className="test-template-actions">
-          {onManageProjects && <button type="button" className="secondary-button" disabled={controlsDisabled} onClick={() => requestLeave(onManageProjects)}>管理测试项目</button>}
+          {onManageProjects && <button type="button" className="secondary-button" disabled={controlsDisabled} onClick={() => requestLeave(() => {
+            resetEditor();
+            onManageProjects();
+          })}>管理测试项目</button>}
           {selection === 'team' && preview.source === 'team' && <button type="button" className="secondary-button" disabled={controlsDisabled}
             onClick={() => requestLeave(() => {
               void run(async () => {
