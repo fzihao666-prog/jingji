@@ -2,8 +2,8 @@ import type { FmsInputKey } from '../../shared/fms-import.ts';
 import type { TrainingRecordTemplate } from '../../shared/training-record-template.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { TestTemplateGroup, TestTemplateGroupInput, TestTemplateMetric, TestTemplateMetricInput, TestMeasurementMode, TestMeasurementSide, TestTrialMode } from '../../shared/test-template.ts';
-import { FMS_TEST_PROTOCOL, FMS_TEMPLATE_METRICS } from '../../shared/data-import-template.ts';
+import type { NamedTestTemplate, TestTemplateGroup, TestTemplateGroupInput, TestTemplateMetric, TestTemplateMetricInput, TestMeasurementMode, TestMeasurementSide, TestTrialMode } from '../../shared/test-template.ts';
+import { BODY_TEMPLATE_FIELDS, FMS_TEST_PROTOCOL, FMS_TEMPLATE_METRICS } from '../../shared/data-import-template.ts';
 import { COMPACT_ATHLETE_COLUMNS } from '../../shared/compact-athlete-template.ts';
 import { normalizeProject } from '../../shared/projects.ts';
 import { metricAppliesToProject } from '../../shared/import-metric-choice.ts';
@@ -45,6 +45,15 @@ export function initializeTestTemplates(db: DatabaseSync) {
       CREATE TABLE IF NOT EXISTS test_template_teams (
         team_id INTEGER PRIMARY KEY REFERENCES project_teams(id) ON DELETE CASCADE,
         codes_json TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS test_template_named (
+        id TEXT PRIMARY KEY,
+        team_id INTEGER NOT NULL REFERENCES project_teams(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        name_key TEXT NOT NULL,
+        codes_json TEXT NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 1,
+        UNIQUE(team_id,name_key)
       );
       CREATE TABLE IF NOT EXISTS test_template_groups (
         project TEXT NOT NULL,
@@ -214,6 +223,13 @@ export function testTemplateCodes(db: DatabaseSync, project: string, teamId: num
   return { projectCodes, codes: teamConfig ? available(JSON.parse(teamConfig.codes)) : projectCodes, source: teamConfig ? 'team' as const : 'project' as const };
 }
 
+export function namedTestTemplates(db: DatabaseSync, teamId: number, id?: string): NamedTestTemplate[] {
+  return db.prepare(`SELECT id,name,codes_json AS codes,revision FROM test_template_named
+    WHERE team_id=? ${id === undefined ? '' : 'AND id=?'} ORDER BY name,id`)
+    .all(teamId, ...(id === undefined ? [] : [id]))
+    .map(row => ({ id: String(row.id), name: String(row.name), codes: JSON.parse(String(row.codes)), revision: Number(row.revision) }));
+}
+
 export function testTemplateGroups(db: DatabaseSync, project: string, catalog: TestTemplateMetric[], teamId?: number): TestTemplateGroup[] {
   const available = new Set(catalog.map(metric => metric.code));
   const stored = db.prepare('SELECT name,codes_json AS codes,team_id AS teamId FROM test_template_groups WHERE project=? AND active=1 AND (team_id IS NULL OR team_id=?) ORDER BY name')
@@ -353,7 +369,9 @@ export function createTestTemplateMetric(db: DatabaseSync, project: string, inpu
   }
 }
 
-export type TestTemplateColumn = Pick<TestTemplateMetric, 'code' | 'label' | 'unit' | 'protocol' | 'protocolVersion' | 'valueKind' | 'testType' | 'trialMode' | 'displayPrecision' | 'testProjectName'> & { header: string; fmsInput?: FmsInputKey; side?: TestMeasurementSide };
+export type TestTemplateBodyField = Exclude<(typeof BODY_TEMPLATE_FIELDS)[number][1], 'armSpanCm'>;
+
+export type TestTemplateColumn = Pick<TestTemplateMetric, 'code' | 'label' | 'unit' | 'protocol' | 'protocolVersion' | 'valueKind' | 'testType' | 'trialMode' | 'displayPrecision' | 'testProjectName'> & { header: string; fmsInput?: FmsInputKey; side?: TestMeasurementSide; bodyField?: TestTemplateBodyField };
 export type TestTemplateDownload = { id: string; project: string; teamId: number; teamName: string; columns: TestTemplateColumn[] };
 
 export function readTestTemplateDownload(db: DatabaseSync, id: string): TestTemplateDownload | undefined {

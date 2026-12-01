@@ -86,7 +86,15 @@ export type TestTemplateGroup = {
   teamScoped?: boolean;
 };
 
+export type NamedTestTemplate = {
+  id: string;
+  name: string;
+  codes: string[];
+  revision: number;
+};
+
 export type TestTemplatePreview = {
+  namedTemplates: NamedTestTemplate[];
   catalog: TestTemplateMetric[];
   groups: TestTemplateGroup[];
   codes: string[];

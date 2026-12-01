@@ -37,6 +37,9 @@ import type {
 import { formatNumber } from '../utils';
 import './ProfilePhysiology.css';
 
+const CustomTestTrendCard = lazy(() =>
+  import('../components/CustomTestTrendCard').then(module => ({ default: module.CustomTestTrendCard }))
+);
 const RecentTestPerformance = lazy(() =>
   import('../components/RecentTestPerformance').then((module) => ({
     default: module.RecentTestPerformance,
@@ -111,6 +114,7 @@ function getLoadPeriodLabel(from: string, to: string) {
 }
 
 type Props = {
+  focusImportedTests?: boolean;
   filters?: ReactNode;
   user: User;
   records: TrainingRecord[];
@@ -206,6 +210,15 @@ export function PersonalPage(props: Props) {
     if (canSwitchAthlete && !props.athleteId && props.athletes.length)
       props.onAthleteChange(props.athletes[0].id);
   }, [canSwitchAthlete, props.athleteId, props.athletes]);
+
+  const importedTestsRef = useRef<HTMLElement>(null);
+  const selectedId = selectedAthlete?.id;
+  useEffect(() => {
+    if (props.focusImportedTests && selectedId) {
+      importedTestsRef.current?.scrollIntoView({ block: 'start' });
+      importedTestsRef.current?.focus({ preventScroll: true });
+    }
+  }, [props.focusImportedTests, selectedId]);
 
   const switchAthlete = (athleteId: number) => {
     props.onAthleteChange(athleteId);
@@ -835,6 +848,15 @@ export function PersonalPage(props: Props) {
                   </DeferredProfileContent>
                 )}
               </AppCard>
+              {selectedAthlete.teamId && props.user.role !== 'OBS' && props.user.role !== 'ATL' && (
+                <section className="personal-imported-test-results" ref={importedTestsRef} tabIndex={-1} aria-label="导入测试成绩">
+                  <DeferredProfileContent label="导入测试成绩">
+                    <CustomTestTrendCard key={testScope} athleteId={selectedAthlete.id}
+                      athleteName={selectedAthlete.name} project={props.project}
+                      teamId={selectedAthlete.teamId} from={props.from} to={props.to} />
+                  </DeferredProfileContent>
+                </section>
+              )}
               <DeferredProfileContent label="近期测试表现">
                 <RecentTestPerformance
                   key={testScope}

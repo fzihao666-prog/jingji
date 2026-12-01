@@ -21,6 +21,7 @@ import {
   readTestMetricDefinitions,
   nextTestMetricVersion,
   testTemplateCodes,
+  namedTestTemplates,
   testTemplateGroups,
   testTemplateCatalog,
 } from './test-template-store.ts';
@@ -33,6 +34,7 @@ const metricReferencesSql = `
   UNION SELECT json_extract(c.value,'$.code') FROM test_template_downloads d, json_each(d.columns_json) c
   UNION SELECT c.value FROM test_template_projects p, json_each(p.codes_json) c
   UNION SELECT c.value FROM test_template_teams t, json_each(t.codes_json) c
+  UNION SELECT c.value FROM test_template_named t, json_each(t.codes_json) c
   UNION SELECT c.value FROM test_template_groups g, json_each(g.codes_json) c
   UNION SELECT c.value FROM test_collection_expectations e, json_each(e.metric_codes_json) c
 `;
@@ -267,6 +269,8 @@ export function metricReferences(
     const template = testTemplateCodes(db, project, teamId, teamCatalog);
     for (const code of template.projectCodes) add(code, '项目默认测试模板');
     if (template.source === 'team') for (const code of template.codes) add(code, `${name}测试模板`);
+    for (const named of namedTestTemplates(db, teamId))
+      for (const code of named.codes) add(code, `${name} · ${named.name}`);
   }
   for (const row of db
     .prepare(

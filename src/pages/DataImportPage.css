@@ -19,7 +19,7 @@
   font-size: 12px;
 }
 
-.data-import-template-team select {
+.data-import-template-team :is(select, input) {
   width: 100%;
   min-width: 0;
   min-height: 40px;

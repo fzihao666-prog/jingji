@@ -1,4 +1,5 @@
 import { formatAthleteNumber } from '../../shared/athlete-number';
+import { TestTemplatePanel } from '../components/TestTemplatePanel';
 import { CollectionProgress } from '../components/CollectionProgress';
 import { TeamTrainingImport } from '../components/TeamTrainingImport';
 import { TeamPlanImport } from '../components/TeamPlanImport';
@@ -63,6 +64,7 @@ type Props = {
   onChanged: () => void;
   onViewEnode: () => void;
   onViewTeamTraining: (teamId: number, date: string | null) => void;
+  onViewTestResults: (athleteId: number, teamId: number, date: string) => void;
   onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
 };
 
@@ -131,7 +133,12 @@ function SourceMeasurement({ value }: { value: unknown }) {
   return <small>原值 {value.sourceValue} {value.sourceUnit} → 标准单位 {String(value.standardUnit)}</small>;
 }
 
-export function DataImportPage({ user, project, projects, onProjectChange, athletes, onChanged, onNavigationGuardChange, onViewEnode, onViewTeamTraining }: Props) {
+function templateBodyField(item: DataImportItem) {
+  const column = item.payload.testTemplateColumn;
+  return column && typeof column === 'object' && 'bodyField' in column ? column.bodyField : undefined;
+}
+
+export function DataImportPage({ user, project, projects, onProjectChange, athletes, onChanged, onNavigationGuardChange, onViewEnode, onViewTeamTraining, onViewTestResults }: Props) {
   const positionKey = `jingji:import-review:${user.id}:${project}`;
   const reviewRef = useRef<HTMLElement>(null);
   const reviewScrollRef = useRef<HTMLDivElement>(null);
@@ -147,6 +154,8 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [templateTeam, setTemplateTeam] = useState('');
+  const [testTemplateOpen, setTestTemplateOpen] = useState(false);
+  const testTemplateOpener = useRef<HTMLButtonElement>(null);
   const historyScopeRef = useRef({ project, team: templateTeam });
   historyScopeRef.current = { project, team: templateTeam };
   const [templateTeamsProject, setTemplateTeamsProject] = useState<Project | null>(null);
@@ -924,6 +933,11 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
     ? teams.find(team => team.name === templateTeam)
     : undefined;
 
+  const committedTeamId = batch?.summary.teamId;
+  const committedTest = batch?.status === 'committed' && batch.summary.testTemplateId
+    ? batch.items.find(item => item.athleteId && item.committedEntityType === 'test_measurement')
+    : undefined;
+
   return (
     <PageContainer className="data-import-page">
       <PageHeader
@@ -954,6 +968,14 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
       <section className="data-import-template-panel" aria-labelledby="data-import-template-title">
         <h2 id="data-import-template-title">模板下载</h2>
         <div className="data-import-hero-actions">
+          <button ref={testTemplateOpener} type="button" className="data-import-template" aria-haspopup="dialog"
+            disabled={Boolean(busy) || !selectedTeam} onClick={() => setTestTemplateOpen(true)}>
+            <FileSpreadsheet size={19} aria-hidden />
+            <div>
+              <strong>测试成绩模板</strong>
+              <span>选择测试项目，保存并下载 Excel</span>
+            </div>
+          </button>
           <button
             type="button"
             className="data-import-template"
@@ -992,6 +1014,13 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
           </button>
         </div>
       </section>
+      {testTemplateOpen && selectedTeam && <TestTemplatePanel
+        key={`${project}:${selectedTeam.id}`} project={project} team={selectedTeam.name}
+        onClose={() => {
+          setTestTemplateOpen(false);
+          requestAnimationFrame(() => testTemplateOpener.current?.focus());
+        }}
+      />}
       {selectedTeam && <CollectionProgress key={`${project}:${selectedTeam.id}`} project={project} team={selectedTeam.name} lastCommit={batch?.status === 'committed' ? batch.id : undefined} />}
       <div className="data-import-grid">
         <div className="data-import-sources">
@@ -1252,8 +1281,15 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
                 if (batch.status === 'reviewing' && unconfirmedPersons.length) setPersonDialogOpen(true);
               }}>
               <FileCheck2 size={16} aria-hidden="true" />
-              {batch.status === 'reviewing' ? '继续校对' : '查看记录'}
+              {batch.status === 'reviewing' ? '继续校对' : batch.summary.testTemplateId ? '查看导入成绩' : '查看记录'}
             </button>
+            {committedTest && committedTeamId && <button type="button" className="secondary-button"
+              onClick={() => {
+                if (committedTest.athleteId)
+                  onViewTestResults(committedTest.athleteId, committedTeamId, committedTest.eventDate);
+              }}>
+              查看{committedTest.athleteName || committedTest.rawAthleteName}的档案
+            </button>}
           </div>
 
           {showReview && (
@@ -1438,6 +1474,9 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
                         )}
                         {item.itemType === 'test_measurement' && !item.metricCode && <small>待匹配标准指标</small>}
                         {item.standardProjectName && <small>标准项目：{item.standardProjectName}</small>}
+                        {!item.standardProjectName && typeof item.payload.rawTestProjectName === 'string' && (
+                          <small>{item.payload.rawTestProjectName}</small>
+                        )}
                         {item.itemType === 'training_set' && importSessionChoices(item).length > 1 && <label>
                           <span>所属课次</span>
                           <select aria-label={`${item.exerciseName}所属课次`} disabled={Boolean(busy) || batch.status !== 'reviewing'}
@@ -1491,7 +1530,7 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
                         ) : item.itemType === 'body_measurement' &&
                           item.metricCode === 'body_composition' ? (
                           <div className="training-value-inputs body-measurement-inputs">
-                            {BODY_TEMPLATE_FIELDS.filter(([, field]) => field !== 'armSpanCm' && (item.payload[field] != null || ['heightCm', 'weightKg', 'bodyFatPct', 'skeletalMuscleKg'].includes(field))).map(([header, field]) => (
+                            {BODY_TEMPLATE_FIELDS.filter(([, field]) => templateBodyField(item) ? field === templateBodyField(item) : field !== 'armSpanCm' && (item.payload[field] != null || ['heightCm', 'weightKg', 'bodyFatPct', 'skeletalMuscleKg'].includes(field))).map(([header, field]) => (
                               <label key={field}>
                                 <span>{header}</span>
                                 <input

@@ -1,6 +1,8 @@
 import { testTemplateIdentityHeaders } from '../../shared/test-template.ts';
 import { basicTestInTeam } from './basic-test-scope.ts';
 import { formatAthleteNumber } from '../../shared/athlete-number.ts';
+import { BODY_TEMPLATE_FIELDS } from '../../shared/data-import-template.ts';
+import { canConvertMeasurementUnit } from '../../shared/measurement-normalization.ts';
 import { testTemplateHeaders, testTemplateInputColumns } from '../../shared/test-template.ts';
 import {
   combineTrainingProjects, commonTrainingProjects, TRAINING_RECORD_OPTIONS, TRAINING_RECORD_SHEET, TRAINING_RECORD_FORMAT, TRAINING_SET_COLUMNS, trainingDetailHeader, trainingRecordHeaders,
@@ -20,13 +22,21 @@ import { ImportRequestError } from './data-import-revision.ts';
 import { MetricDefinitionError } from './data-management-store.ts';
 import { saveTestProject, setTestProjectActive, testProjectDirectory, testProjectSchema } from './test-project-store.ts';
 import {
-  createTestTemplateGroup, createTestTemplateMetric, testTemplateCatalog, testTemplateCodes, testTemplateGroups, testTemplateTeamId, TestTemplateInputError,
+  createTestTemplateGroup, createTestTemplateMetric, groupNameKey, namedTestTemplates, testTemplateCatalog, testTemplateCodes, testTemplateGroups, testTemplateTeamId, TestTemplateInputError,
   TEST_TEMPLATE_SHEET, TEST_TEMPLATE_META, TEST_TEMPLATE_FORMAT,
   type TestTemplateColumn,
 } from './test-template-store.ts';
 
 const scopeSchema = z.object({ project: z.string(), team: z.string().trim().min(1).max(120) }).strict();
 const codesSchema = z.array(z.string().min(1).max(96)).min(1).max(100);
+const namedTemplateId = z.uuid();
+const namedInput = z.strictObject({ name: z.string().trim().min(1).max(80), codes: codesSchema });
+const revisionSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const namedDownloadQuery = scopeSchema.extend({
+  templateId: namedTemplateId.optional(),
+  revision: z.string().regex(/^[1-9]\d{0,15}$/).transform(Number).pipe(revisionSchema).optional(),
+}).refine(query => query.revision === undefined || query.templateId !== undefined);
+
 const metricSchema = z.object({
   label: z.string().trim().min(1).max(80),
   unit: z.string().trim().max(24),
@@ -244,7 +254,7 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
       const s = scope(req);
       const catalog = testTemplateCatalog(db, s.project, undefined, s.teamId);
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ catalog, groups: testTemplateGroups(db, s.project, catalog, s.teamId), ...testTemplateCodes(db, s.project, s.teamId, catalog), athleteCount: roster(s).length, canManageProject: s.canManageProject });
+      res.json({ catalog, namedTemplates: namedTestTemplates(db, s.teamId), groups: testTemplateGroups(db, s.project, catalog, s.teamId), ...testTemplateCodes(db, s.project, s.teamId, catalog), athleteCount: roster(s).length, canManageProject: s.canManageProject });
     } catch (error) { errorResponse(res, error); }
   });
 
@@ -423,6 +433,46 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
     } catch (error) { errorResponse(res, error); }
   });
 
+  function namedTemplate(teamId: number, id: string, revision?: number) {
+    const [template] = namedTestTemplates(db, teamId, id);
+    if (!template) throw new ImportRequestError('当前队伍没有该测试模板。', 404);
+    if (revision !== undefined && template.revision !== revision)
+      throw new ImportRequestError('模板已更新，请刷新后重试。', 409);
+    return template;
+  }
+
+  app.post(`${path}/named`, ...access, saveNamedTemplate);
+  app.put(`${path}/named/:id`, ...access, saveNamedTemplate);
+  function saveNamedTemplate(req: Request, res: Response) {
+    try {
+      const s = scope(req);
+      const currentId = req.method === 'PUT' ? namedTemplateId.parse(req.params.id) : undefined;
+      const { name, codes, revision } = currentId
+        ? namedInput.extend({ revision: revisionSchema }).parse(req.body)
+        : { ...namedInput.parse(req.body), revision: undefined };
+      const normalized = groupNameKey(name);
+      if (!normalized) throw new ImportRequestError('请填写有效的模板名称。', 400);
+      db.exec('BEGIN IMMEDIATE');
+      const id = currentId ?? randomUUID();
+      try {
+        if (currentId) namedTemplate(s.teamId, currentId, revision);
+        if (db.prepare('SELECT 1 FROM test_template_named WHERE team_id=? AND name_key=? AND id<>?').get(s.teamId, normalized, id))
+          throw new ImportRequestError('本队已有同名模板，请选择已有模板或修改名称。', 409);
+        throwOnInvalidCodes(s.project, codes, s.teamId);
+        if (currentId) {
+          db.prepare(`UPDATE test_template_named SET name=?,name_key=?,codes_json=?,revision=revision+1 WHERE id=? AND team_id=?`)
+            .run(name, normalized, JSON.stringify(codes), id, s.teamId);
+        } else {
+          db.prepare('INSERT INTO test_template_named(id,team_id,name,name_key,codes_json) VALUES(?,?,?,?,?)')
+            .run(id, s.teamId, name, normalized, JSON.stringify(codes));
+        }
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(currentId ? 200 : 201).json({ template: namedTemplate(s.teamId, id) });
+    } catch (error) { errorResponse(res, error); }
+  }
+
   // 预览和下载共用列定义，下载时保存列、侧别与协议快照。
   app.all(`${path}/download`, ...access, (req, res) => {
     if (req.method === 'GET' || req.method === 'POST') return testDownload(req, res);
@@ -430,17 +480,27 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
   });
   async function testDownload(req: Request, res: Response) {
     try {
-      const s = scope(req);
+      const { templateId, revision, ...selection } = namedDownloadQuery.parse(req.query);
+      const s = scope(req, selection);
+      if (templateId && req.method !== 'GET')
+        throw new ImportRequestError('请选择已保存的测试模板下载。', 400);
+      const named = templateId ? namedTemplate(s.teamId, templateId, revision) : undefined;
       const { codes, saveTeam } = req.method === 'GET'
-        ? { codes: testTemplateCodes(db, s.project, s.teamId, testTemplateCatalog(db, s.project, undefined, s.teamId)).codes, saveTeam: false }
+        ? { codes: named?.codes ?? testTemplateCodes(db, s.project, s.teamId, testTemplateCatalog(db, s.project, undefined, s.teamId)).codes, saveTeam: false }
         : z.object({ codes: codesSchema, saveTeam: z.boolean() }).strict().parse(req.body);
       if (!codes.length) throw new ImportRequestError('请先保存本队 Excel 列。', 400);
       const metrics = throwOnInvalidCodes(s.project, codes, s.teamId);
       const identityHeaders = testTemplateIdentityHeaders(metrics);
       const headers = testTemplateHeaders(metrics).slice(identityHeaders.length);
-      const columns: TestTemplateColumn[] = testTemplateInputColumns(metrics).map(({ metric, fmsInput, side }, index) => ({
-        ...metric, fmsInput, side, header: headers[index],
-      }));
+      const columns: TestTemplateColumn[] = testTemplateInputColumns(metrics).map(({ metric, fmsInput, side }, index) => {
+        const body = BODY_TEMPLATE_FIELDS.find(([, field, code]) => field !== 'armSpanCm' && code === metric.code);
+        const bodyField = body?.[1];
+        if (body && (side !== 'center' || metric.trialMode && metric.trialMode !== 'single' ||
+          !canConvertMeasurementUnit(metric.unit, body[4])))
+          throw new ImportRequestError(`「${metric.label}」的单位、侧别或试次与身体测量口径不一致，请选用标准指标。`, 400);
+        return { ...metric, fmsInput, side, header: headers[index],
+          ...(bodyField && bodyField !== 'armSpanCm' ? { bodyField } : {}) };
+      });
       const id = randomUUID();
       const book = new ExcelJS.Workbook();
       const sheet = book.addWorksheet(TEST_TEMPLATE_SHEET, { views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }] });
@@ -475,10 +535,12 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
       meta.getCell('A1').value = TEST_TEMPLATE_FORMAT;
       meta.getCell('A2').value = id;
       const buffer = await book.xlsx.writeBuffer();
-      const current = scope(req);
+      const current = scope(req, selection);
       if (current.teamId !== s.teamId || JSON.stringify(roster(current)) !== JSON.stringify(athletes))
         throw new ImportRequestError('队伍名单已变化，请重新下载。', 409);
-      throwOnInvalidCodes(s.project, codes, s.teamId);
+      if (named) namedTemplate(s.teamId, named.id, named.revision);
+      if (JSON.stringify(throwOnInvalidCodes(s.project, codes, s.teamId)) !== JSON.stringify(metrics))
+        throw new ImportRequestError('指标配置已更新，请刷新后重新下载。', 409);
       db.exec('BEGIN IMMEDIATE');
       try {
         if (saveTeam) saveTeamCodes(s.teamId, codes);
@@ -489,7 +551,8 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
         db.exec('ROLLBACK');
         throw error;
       }
-      const filename = encodeURIComponent(`竞迹${projectLabel(s.project)}${s.team}测试成绩模板.xlsx`);
+      const title = named?.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || '测试成绩模板';
+      const filename = encodeURIComponent(`竞迹${projectLabel(s.project)}${s.team}${title}.xlsx`);
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${filename}`);
       res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(Buffer.from(buffer));

@@ -627,6 +627,13 @@ export default function App() {
             projects={shared.projects}
             onProjectChange={shared.onProjectChange}
             onViewEnode={() => changePage('strength-enode')}
+            onViewTestResults={(id, resultTeamId, date) => {
+              if (!changePage('personal', '?testResults=1')) return;
+              setTeamSelection({ project, id: resultTeamId });
+              setAthleteId(id);
+              if (date < from) setFrom(date);
+              if (date > to) setTo(date);
+            }}
             onViewTeamTraining={(id, date) => {
               const params = new URLSearchParams({ teamTraining: String(id), project });
               if (date) params.set('date', date);
@@ -652,7 +659,8 @@ export default function App() {
           />
         )}
         {page === 'personal' && (
-          <PersonalPage filters={trainingFilters} {...shared} user={user} onChanged={() => setRefreshKey((key) => key + 1)} />
+          <PersonalPage filters={trainingFilters} {...shared} user={user}
+            focusImportedTests={trainingQuery.get('testResults') === '1'} onChanged={() => setRefreshKey((key) => key + 1)} />
         )}
       </>
     );

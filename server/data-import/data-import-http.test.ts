@@ -2566,3 +2566,142 @@ it('教练在本队一次创建单项、左右侧及多指标测试，模板使�
     db.prepare("DELETE FROM user_team_permissions WHERE user_id=701 AND team='HTTP乙队'").run();
   }
 });
+
+it('命名测试模板走通选列、下载、校对、入库和档案查询，并保留旧下载快照', async () => {
+  const project = 'ROWING';
+  const team = '命名模板虚构甲队';
+  const other = '命名模板虚构乙队';
+  for (const name of [team, other]) {
+    db.prepare('INSERT INTO project_teams(project,name) VALUES (?,?)').run(project, name);
+    db.prepare('INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES (701,?,?,701)').run(project, name);
+  }
+  const teamId = (db.prepare('SELECT id FROM project_teams WHERE name=?').get(team) as { id: number }).id;
+  const otherId = (db.prepare('SELECT id FROM project_teams WHERE name=?').get(other) as { id: number }).id;
+  const athlete = Number(db.prepare('INSERT INTO athletes(name,project,team,team_id) VALUES (?,?,?,?)')
+    .run('同名虚构运动员', project, team, teamId).lastInsertRowid);
+  const otherAthlete = Number(db.prepare('INSERT INTO athletes(name,project,team,team_id) VALUES (?,?,?,?)')
+    .run('同名虚构运动员', project, other, otherId).lastInsertRowid);
+  db.prepare('INSERT INTO athletes(name,project,team,team_id) VALUES (?,?,?,?)').run('仅预填的虚构队员', project, team, teamId);
+
+  const path = `${base}/current/api/data-import/test-template`;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const call = (suffix: string, method = 'GET', body?: unknown, scope = team, extra = {}) =>
+    fetch(`${path}${suffix}?${new URLSearchParams({ project, team: scope, ...extra })}`, {
+      method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const field = (label: string, unit: string, measurementMode = 'single') => ({
+    definition: { label, unit, measurementMode, direction: 'higher_better', protocol: '虚构协议', minimum: null, maximum: null },
+  });
+  const createProject = async (name: string, fields: unknown[]) => {
+    const response = await call('/projects', 'POST', { name, category: 'fitness', fields, active: true, aliases: [] });
+    expect(response.status, response.ok ? undefined : await response.clone().text()).toBe(201);
+    return (await response.json() as { project: import('../../shared/test-template.ts').TestProject }).project;
+  };
+  const grip = await createProject('闭环握力测试', [field('闭环握力', 'kg', 'left_right')]);
+  const power = await createProject('闭环无氧功率测试', [field('闭环峰值功率', 'W'), field('闭环平均功率', 'W'), field('闭环疲劳指数', '%')]);
+  const preview = await call('').then(res => res.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
+  expect(preview.groups.map(group => group.name)).toEqual(expect.arrayContaining([grip.name, power.name]));
+  const [peak, mean, fatigue] = power.fields.map(metric => metric.code);
+  const gripCode = grip.fields[0].code;
+  const codes = [gripCode, peak, mean, fatigue, 'weight_kg'];
+  const saved = await call('/named', 'POST', { name: '虚构握力与无氧测评', codes });
+  expect(saved.status, saved.ok ? undefined : await saved.clone().text()).toBe(201);
+  const { template } = await saved.json() as { template: { id: string; name: string; revision: number; codes: string[] } };
+  const alsoSaved = await call('/named', 'POST', { name: '虚构握力复测', codes: [gripCode] });
+  expect(alsoSaved.status).toBe(201);
+  const { template: onlyGrip } = await alsoSaved.json() as { template: typeof template };
+  expect(await call('').then(res => res.json())).toMatchObject({ namedTemplates: expect.arrayContaining([template, onlyGrip]) });
+  const download = (selected = template, scope = team) =>
+    call('/download', 'GET', undefined, scope, { templateId: selected.id, revision: String(selected.revision) });
+  expect((await download(template, other)).status).toBe(404);
+  expect((await call(`/named/${template.id}`, 'PUT', { name: template.name, codes, revision: template.revision }, other)).status).toBe(404);
+  const downloaded = await download();
+  expect(downloaded.status, downloaded.ok ? undefined : await downloaded.clone().text()).toBe(200);
+  expect(decodeURIComponent(downloaded.headers.get('content-disposition') ?? '')).toContain(template.name);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await downloaded.arrayBuffer());
+  const sheet = book.getWorksheet('运动员测试成绩')!;
+  expect(book.worksheets.filter(sheet => sheet.state === 'visible')).toHaveLength(1);
+  expect((sheet.getRow(1).values as unknown[]).slice(1)).toEqual([
+    '运动员编号', '姓名', '所属队伍', '测试日期', '左侧闭环握力（kg）', '右侧闭环握力（kg）',
+    '闭环峰值功率（W）', '闭环平均功率（W）', '闭环疲劳指数（%）', '体重（kg）',
+  ]);
+  expect(sheet.rowCount).toBe(3);
+  const row = sheet.getRows(2, 2)!.find(candidate => candidate.getCell(1).value === formatAthleteNumber(athlete))!;
+  expect(row.getCell(2).text).toBe('同名虚构运动员');
+  expect(row.getCell(3).text).toBe(team);
+
+  const updated = await call(`/named/${template.id}`, 'PUT', {
+    name: template.name, revision: template.revision, codes: [mean, gripCode, 'weight_kg'],
+  });
+  expect(updated.status).toBe(200);
+  expect((await download()).status).toBe(409);
+  const { template: edited } = await updated.json() as { template: typeof template };
+  const revisedBook = new ExcelJS.Workbook();
+  const revised = await download(edited);
+  expect(revised.status).toBe(200);
+  await revisedBook.xlsx.load(await revised.arrayBuffer());
+  expect((revisedBook.getWorksheet('运动员测试成绩')!.getRow(1).values as unknown[]).slice(5)).toEqual([
+    '闭环平均功率（W）', '左侧闭环握力（kg）', '右侧闭环握力（kg）', '体重（kg）',
+  ]);
+
+  const retained = await download(onlyGrip);
+  expect(retained.status).toBe(200);
+  await retained.arrayBuffer();
+
+  const date = '2026-11-29';
+  // 空白指标不会覆盖已有的同日测量。
+  db.prepare(`INSERT INTO athlete_body_measurements (athlete_id,measurement_date,height_cm,source,quality,is_demo)
+    VALUES (?,?,188,'file_import','valid',0)`).run(athlete, date);
+  row.getCell(4).value = date;
+  row.getCell(5).value = 41;
+  row.getCell(6).value = 43;
+  row.getCell(7).value = '待校对';
+  row.getCell(9).value = 0;
+  row.getCell(10).value = 71.5;
+  const form = new FormData();
+  form.set('project', project);
+  form.set('team', team);
+  form.set('file', new Blob([await book.xlsx.writeBuffer()]), '命名模板虚构成绩.xlsx');
+  const currentPath = `${base}/current/api/data-import`;
+  const imported = await fetch(`${currentPath}/analyze`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form });
+  expect(imported.status, imported.ok ? undefined : await imported.clone().text()).toBe(200);
+  const { batch } = await imported.json() as { batch: DataImportPreview };
+  expect(batch.summary.unfilledRows).toBe(1);
+  expect(batch.items).toHaveLength(5);
+  expect(batch.items.every(item => item.athleteId === athlete)).toBe(true);
+  const error = batch.items.find(item => item.metricCode === peak)!;
+  expect(error.messages.join(' ')).toContain(`G${row.number}`);
+  const correction = await fetch(`${currentPath}/batches/${batch.id}/items`, {
+    method: 'PUT', headers, body: JSON.stringify({ expectedRevision: batch.revision, corrections: [{ id: error.id, valueNum: 782 }] }),
+  });
+  expect(correction.status, correction.ok ? undefined : await correction.clone().text()).toBe(200);
+  const { batch: corrected } = await correction.json() as { batch: DataImportPreview };
+  expect(corrected.errorCount).toBe(0);
+  const committed = await fetch(`${currentPath}/batches/${batch.id}/commit`, {
+    method: 'POST', headers, body: JSON.stringify({ expectedRevision: corrected.revision, conflictPolicy: 'update' }),
+  });
+  expect(committed.status, committed.ok ? undefined : await committed.clone().text()).toBe(200);
+  expect(db.prepare('SELECT weight_kg AS weight, height_cm AS height FROM athlete_body_measurements WHERE athlete_id=? AND measurement_date=?').get(athlete, date))
+    .toEqual({ weight: 71.5, height: 188 });
+  expect(db.prepare('SELECT 1 FROM test_sessions WHERE athlete_id=?').get(otherAthlete)).toBeUndefined();
+
+  const query = new URLSearchParams({ project, teamId: String(teamId), from: date, to: date });
+  const trendPath = `${base}/api/athletes/${athlete}/custom-test-trend`;
+  const result = await fetch(`${trendPath}?${query}`, { headers });
+  expect(result.status).toBe(200);
+  const trend = await result.json() as import('../../shared/custom-test-trend.ts').CustomTestTrend;
+  expect(trend.metrics.map(metric => metric.code)).not.toContain(mean);
+  expect(trend.metrics.map(metric => metric.code)).not.toContain('weight_kg');
+  for (const [code, side, value, name, unit] of [
+    [gripCode, 'left', 41, grip.name, 'kg'], [gripCode, 'right', 43, grip.name, 'kg'],
+    [peak, undefined, 782, power.name, 'W'], [fatigue, undefined, 0, power.name, '%'],
+  ] as const) {
+    const metric = trend.metrics.find(metric => metric.code === code && metric.side === side)!;
+    expect(metric).toMatchObject({ projectName: name, unit, protocol: '虚构协议' });
+    query.set('seriesKey', metric.seriesKey!);
+    expect(await fetch(`${trendPath}?${query}`, { headers }).then(response => response.json())).toMatchObject({
+      points: [{ date, value }],
+    });
+  }
+});

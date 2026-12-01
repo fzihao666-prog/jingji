@@ -390,6 +390,8 @@ export type DataImportBatch = {
     receipt?: ImportStatistics;
     duplicateFile?: boolean;
     team?: string;
+    teamId?: number;
+    testTemplateId?: string;
   };
   counts: {
     newCount: number;

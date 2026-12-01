@@ -4,7 +4,7 @@ import type { TrainingRecordTemplate } from '../shared/training-record-template'
 import type { DailyTrainingData } from '../shared/daily-training';
 import type { CustomTestTrend } from '../shared/custom-test-trend';
 import type { ProjectCatalogSettings, ProjectNameCatalog, ProjectNameMapping } from '../shared/project-name-catalog';
-import type { TestProject, TestProjectDirectory, TestProjectInput, TestTemplatePreview } from '../shared/test-template';
+import type { NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestTemplatePreview } from '../shared/test-template';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
 import type { TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod, TeamTrainingBoard } from '../shared/team-training-stats';
 import type { AiManagementData, AiSettings } from '../shared/ai-management';
@@ -995,13 +995,19 @@ export const api = {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   },
-  async downloadTestTemplate(project: Project, team: string) {
-    const blob = await request<Blob>(`/api/data-import/test-template/download?${new URLSearchParams({ project, team })}`,
+  async downloadTestTemplate(project: Project, team: string, template?: NamedTestTemplate) {
+    const query = new URLSearchParams({ project, team });
+    if (template) {
+      query.set('templateId', template.id);
+      query.set('revision', String(template.revision));
+    }
+    const blob = await request<Blob>(`/api/data-import/test-template/download?${query}`,
       { responseType: 'xlsx' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `竞迹${team}测试成绩模板.xlsx`;
+    const name = template?.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || '测试成绩模板';
+    link.download = `竞迹${team}${name}.xlsx`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -1009,6 +1015,12 @@ export const api = {
   },
   testTemplatePreview(project: Project, team: string, signal?: AbortSignal) {
     return request<TestTemplatePreview>(`/api/data-import/test-template?${new URLSearchParams({ project, team })}`, { signal });
+  },
+  saveNamedTestTemplate(project: Project, team: string, name: string, codes: string[], template?: NamedTestTemplate) {
+    const resource = template ? `/${encodeURIComponent(template.id)}` : '';
+    return request<{ template: NamedTestTemplate }>(
+      `/api/data-import/test-template/named${resource}?${new URLSearchParams({ project, team })}`,
+      { method: template ? 'PUT' : 'POST', body: JSON.stringify({ name, codes, ...(template ? { revision: template.revision } : {}) }) });
   },
   testProjects(project: Project, team: string, signal?: AbortSignal) {
     return request<TestProjectDirectory>(`/api/data-import/test-template/projects?${new URLSearchParams({ project, team })}`, { signal });

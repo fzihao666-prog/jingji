@@ -38,8 +38,8 @@ function trendOption(points: CustomTestTrend['points'], from: string, to: string
   };
 }
 
-export function CustomTestTrendCard({ project, teamId, athleteId, from, to }: {
-  project: Project; teamId: number; athleteId: number; from: string; to: string;
+export function CustomTestTrendCard({ project, teamId, athleteId, athleteName, from, to }: {
+  project: Project; teamId: number; athleteId: number; athleteName?: string; from: string; to: string;
 }) {
   const [selected, setSelected] = useState<CustomTestTrend['metrics'][number]>();
   const seriesKey = (metric: CustomTestTrend['metrics'][number]) => metric.seriesKey ?? JSON.stringify([metric.code, metric.protocol, metric.version]);
@@ -74,7 +74,7 @@ export function CustomTestTrendCard({ project, teamId, athleteId, from, to }: {
   const show = (value: number) => `${formatTestNumber(value, metric?.displayPrecision)}${metric?.unit ? ` ${metric.unit}` : ''}`;
 
   return (
-    <ChartCard title="导入测试成绩趋势" actions={catalog.length > 0 && <>
+    <ChartCard title={athleteName ? `${athleteName} · 导入测试成绩` : '导入测试成绩趋势'} actions={catalog.length > 0 && <>
       <label className="custom-test-trend-select">
         <span>测试项目</span>
         <select value={selectedProject} onChange={event => setSelected(catalog.find(entry => projectName(entry) === event.target.value))}>

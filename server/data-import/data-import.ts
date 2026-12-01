@@ -942,7 +942,7 @@ function parseTestTemplateSheet(
     const athlete = athletesById.get(parseAthleteNumber(athleteCode) ?? 0);
     const rawAthleteName = text(name) || athlete?.name || '';
     const person = resolvePerson({ name: rawAthleteName, project: snapshot.project, team, athleteCode }, athletes);
-    const eventDate = typeof date === 'string' ? text(date) : parseDate(date, 0);
+    const eventDate = parseImportFullDate(date) || (typeof date === 'string' ? text(date) : parseDate(date, 0));
     const invalid = !rawAthleteName ? '请填写运动员姓名'
       : text(teamCell) && ![team, snapshot.teamName].includes(text(teamCell)) ? '所属队伍与所选队伍不一致'
       : athleteCode && person.kind !== 'matched'
@@ -967,15 +967,20 @@ function parseTestTemplateSheet(
         return;
       }
       const value = column.valueKind === 'time' ? templateTimeValue(raw) : parseMeasurementNumber(raw);
+      const body = column.bodyField ? BODY_TEMPLATE_FIELDS.find(([, field]) => field === column.bodyField) : undefined;
+      const valueNum = body && value !== null ? convertMeasurementUnit(value, column.unit, body[4]) : value;
+      const sourceAddress = cellAddress(rowIndex, columnIndex);
       items.push(itemBase({
-        itemType: 'test_measurement', eventDate, rawAthleteName,
-        sourceSheet: TEST_TEMPLATE_SHEET, sourceAddress: cellAddress(rowIndex, columnIndex),
-        testType: column.testType, metricCode: column.code, metricLabel: column.label, unit: column.unit, side: column.side ?? 'center',
-        valueNum: value !== null && Number.isFinite(value) ? value : null, rawValue,
+        itemType: body ? 'body_measurement' : 'test_measurement', eventDate, rawAthleteName,
+        sourceSheet: TEST_TEMPLATE_SHEET, sourceAddress,
+        testType: body ? '身体测量' : column.testType, metricCode: body ? 'body_composition' : column.code,
+        metricLabel: column.label, unit: body?.[4] ?? column.unit, side: column.side ?? 'center',
+        valueNum: valueNum !== null && Number.isFinite(valueNum) ? valueNum : null, rawValue,
         payload: {
           athleteCode: person.kind === 'matched' ? String(person.athlete.id) : athleteCode, team, projectCode: snapshot.project, protocol: column.protocol,
           protocolVersion: column.protocolVersion, rawDate: text(date), dateAddress: cellAddress(rowIndex, positions[3]),
           sourceMetricName: column.header, testTemplateColumn: column, attemptOrder,
+          ...(body ? { [body[1]]: valueNum } : {}),
           ...(column.testProjectName ? { rawTestProjectName: column.testProjectName } : {}),
         },
       }));
@@ -3786,9 +3791,13 @@ function validateImportItem(
     }
   } else if (item.itemType === 'body_measurement') {
     if (item.metricCode === 'body_composition') {
-      if (!BODY_COMPOSITION_FIELDS.some(([key]) => isProvided(payload[key])))
+      const column = payload.testTemplateColumn as TestTemplateDownload['columns'][number] | undefined;
+      const bodyField = column?.bodyField;
+      if (bodyField && optionalNumber(payload[bodyField]) === null)
+        messages.push(`错误：${item.sourceSheet}!${item.sourceAddress} “${item.rawValue}”不是有效的${item.metricLabel}数值`);
+      if (!bodyField && !BODY_COMPOSITION_FIELDS.some(([key]) => isProvided(payload[key])))
         messages.push('错误：身体测量至少填写一个数值');
-      if (isProfileSheet(importTemplateSheet(item))) {
+      if (bodyField || isProfileSheet(importTemplateSheet(item))) {
         const height = optionalNumber(payload.heightCm);
         const weight = optionalNumber(payload.weightKg);
         if (height !== null) validateMetric('height_cm', height, messages);
@@ -3982,7 +3991,8 @@ function applyCorrection(
     if (next.payload.trainingRecordTeamId) next.payload.trainingRecordExcluded = next.resolution === 'skip';
     if (next.resolution !== 'skip' && next.quality === 'skipped') next.quality = 'valid';
   }
-  const editable = PAYLOAD_EDITABLE[next.itemType] || new Set<string>();
+  const bodyField = (current.payload.testTemplateColumn as TestTemplateDownload['columns'][number] | undefined)?.bodyField;
+  const editable = bodyField ? new Set<string>([bodyField]) : (PAYLOAD_EDITABLE[next.itemType] || new Set<string>());
   if (correction.payload) {
     for (const [key, value] of Object.entries(correction.payload)) {
       if (!editable.has(key)) continue;
@@ -3996,7 +4006,9 @@ function applyCorrection(
   if ('valueNum' in correction) {
     const value = correction.valueNum ?? null;
     next.valueNum = value;
-    if (next.itemType === 'training_session') {
+    if (bodyField) {
+      next.payload[bodyField] = value;
+    } else if (next.itemType === 'training_session') {
       next.payload = { ...next.payload, durationMin: value, durationReported: value !== null };
     } else if (next.itemType === 'wellness') {
       next.payload = { ...next.payload, sleepHours: value };
@@ -4015,7 +4027,7 @@ function applyCorrection(
     else if (next.itemType === 'competitive_state' && 'overallScore' in correction.payload)
       next.valueNum = optionalNumber(next.payload.overallScore);
     else if (next.itemType === 'body_measurement' && next.metricCode === 'body_composition')
-      next.valueNum = optionalNumber(next.payload.weightKg ?? next.payload.heightCm);
+      next.valueNum = optionalNumber(bodyField ? next.payload[bodyField] : next.payload.weightKg ?? next.payload.heightCm);
   }
   return next;
 }
