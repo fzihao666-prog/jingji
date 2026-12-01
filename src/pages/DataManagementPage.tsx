@@ -132,16 +132,30 @@ const rules = [
   ],
 ] as const;
 
-export function DataManagementPage({
-  user,
-  project,
-  teamId,
-}: {
+type DataManagementPageProps = {
   user: User;
   project: Project;
+  projects: Project[];
   teamId?: number | null;
-}) {
+  onProjectChange: (project: Project) => void;
+};
+
+export function DataManagementPage(props: DataManagementPageProps) {
   const [module, setModule] = useState<Module>('metrics');
+  return (
+    <ProjectDataManagement key={props.project} {...props} module={module} setModule={setModule} />
+  );
+}
+
+function ProjectDataManagement({
+  user,
+  project,
+  projects,
+  teamId,
+  onProjectChange,
+  module,
+  setModule,
+}: DataManagementPageProps & { module: Module; setModule: (module: Module) => void }) {
   const [overlay, setOverlay] = useState<Overlay>();
   const [dictionary, setDictionary] = useState<Dictionary>();
   const [standards, setStandards] = useState<EvaluationStandard[]>();
@@ -1089,19 +1103,44 @@ export function DataManagementPage({
 
   const currentModule = modules.find((item) => item.id === module)!;
   const loadError =
-    catalogError ||
-    (module === 'standards' ? standardsError : module === 'mapping' ? projectCatalogError : '');
-  const waiting = !dictionary || (module === 'standards' && !standards);
+    module === 'standards'
+      ? standardsError
+      : module === 'mapping'
+        ? catalogError || projectCatalogError
+        : catalogError;
+  const waiting = module === 'standards' ? !standards : !dictionary;
   return (
     <PageContainer className="data-management-page">
       <PageHeader
         title="指标与标准"
         supportingContent="维护测试指标、训练动作、评价规则和导入映射。"
         actions={
-          <button className="secondary-button" type="button" onClick={reload}>
-            <RefreshCw size={16} aria-hidden="true" />
-            刷新
-          </button>
+          <div className="management-actions">
+            {projects.length > 1 ? (
+              <label className="management-template-team">
+                运动项目
+                <select
+                  value={project}
+                  onChange={(event) => {
+                    const next = projects.find((item) => item === event.target.value);
+                    if (next && next !== project) onProjectChange(next);
+                  }}
+                >
+                  {projects.map((item) => (
+                    <option key={item} value={item}>
+                      {projectLabel(item)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <span className="management-muted">{projectLabel(project)}</span>
+            )}
+            <button className="secondary-button" type="button" onClick={reload}>
+              <RefreshCw size={16} aria-hidden="true" />
+              刷新
+            </button>
+          </div>
         }
       />
       <nav className="management-nav" aria-label="数据标准模块">
@@ -1146,6 +1185,9 @@ export function DataManagementPage({
           columns={columns}
           rows={rows}
           nameOpens
+          emptyMessage={
+            module === 'standards' ? `${projectLabel(project)}暂无已配置的评价标准。` : undefined
+          }
           rowActions={rows.some((row) => Boolean(row.edit))}
           filters={filters}
           actions={actions}

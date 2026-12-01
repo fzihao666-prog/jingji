@@ -642,7 +642,15 @@ export default function App() {
         {page === 'reports' && user.role !== 'ATL' && (
           <ReportsPage key={`${project}:${teamId ?? ''}`} project={project} teamId={teamId} />
         )}
-        {page === 'data-management' && user.role !== 'ATL' && <DataManagementPage key={project} user={user} project={project} teamId={teamId} />}
+        {page === 'data-management' && user.role !== 'ATL' && (
+          <DataManagementPage
+            user={user}
+            project={project}
+            projects={projects}
+            teamId={teamId}
+            onProjectChange={shared.onProjectChange}
+          />
+        )}
         {page === 'personal' && (
           <PersonalPage filters={trainingFilters} {...shared} user={user} onChanged={() => setRefreshKey((key) => key + 1)} />
         )}

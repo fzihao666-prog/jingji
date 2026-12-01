@@ -2428,3 +2428,27 @@ it('真实队伍模板支持独立左右侧、单侧缺测、原始试次和最�
   });
 
 });
+
+it('评价标准可在有数据的授权项目继续读取，空项目保持空目录', async () => {
+  const headers = { authorization: `Bearer ${token}` };
+  const get = (project: string) => fetch(`${base}/api/data-management/standards?project=${project}`, { headers });
+  const rowing = await get('ROWING');
+  expect(rowing.status).toBe(200);
+  expect(await rowing.json()).toMatchObject({ evaluations: expect.arrayContaining([
+    expect.objectContaining({ type: '体能参考值' }),
+  ]) });
+  expect((await get('ATHLETICS')).status).toBe(403);
+
+  db.exec(`
+    INSERT INTO project_teams(project,name) VALUES ('ATHLETICS','评价标准测试队');
+    INSERT INTO user_project_permissions(user_id,project,granted_by) VALUES (701,'ATHLETICS',701);
+    INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES (701,'ATHLETICS','评价标准测试队',701);
+  `);
+  const empty = await get('ATHLETICS');
+  expect(empty.status).toBe(200);
+  expect(await empty.json()).toMatchObject({ evaluations: [] });
+  const originalProject = await get('ROWING');
+  expect(await originalProject.json()).toMatchObject({ evaluations: expect.arrayContaining([
+    expect.objectContaining({ type: '体能参考值' }),
+  ]) });
+});

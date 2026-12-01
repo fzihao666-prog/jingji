@@ -19,6 +19,7 @@ export function ManagementTable({
   rowActions = true,
   rowActionLabel = '查看',
   nameOpens = false,
+  emptyMessage = '暂无记录。',
 }: {
   title: string;
   columns: string[];
@@ -28,6 +29,7 @@ export function ManagementTable({
   rowActions?: boolean;
   rowActionLabel?: string;
   nameOpens?: boolean;
+  emptyMessage?: string;
 }) {
   const titleId = useId();
   const [search, setSearch] = useState('');
@@ -149,7 +151,7 @@ export function ManagementTable({
             {!results.length && (
               <tr>
                 <td colSpan={columns.length + Number(rowActions)}>
-                  {rows.length ? '没有符合条件的结果。' : '暂无记录。'}
+                  {rows.length ? '没有符合条件的结果。' : emptyMessage}
                 </td>
               </tr>
             )}
