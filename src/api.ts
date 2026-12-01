@@ -1002,7 +1002,7 @@ export const api = {
       query.set('revision', String(template.revision));
     }
     const blob = await request<Blob>(`/api/data-import/test-template/download?${query}`,
-      { responseType: 'xlsx' });
+      { responseType: 'xlsx', timeoutMs: 35_000 });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -1014,13 +1014,13 @@ export const api = {
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   },
   testTemplatePreview(project: Project, team: string, signal?: AbortSignal) {
-    return request<TestTemplatePreview>(`/api/data-import/test-template?${new URLSearchParams({ project, team })}`, { signal });
+    return request<TestTemplatePreview>(`/api/data-import/test-template?${new URLSearchParams({ project, team })}`, { signal, timeoutMs: 15_000 });
   },
   saveNamedTestTemplate(project: Project, team: string, name: string, codes: string[], template?: NamedTestTemplate) {
     const resource = template ? `/${encodeURIComponent(template.id)}` : '';
     return request<{ template: NamedTestTemplate }>(
       `/api/data-import/test-template/named${resource}?${new URLSearchParams({ project, team })}`,
-      { method: template ? 'PUT' : 'POST', body: JSON.stringify({ name, codes, ...(template ? { revision: template.revision } : {}) }) });
+      { method: template ? 'PUT' : 'POST', timeoutMs: 15_000, body: JSON.stringify({ name, codes, ...(template ? { revision: template.revision } : {}) }) });
   },
   testProjects(project: Project, team: string, signal?: AbortSignal) {
     return request<TestProjectDirectory>(`/api/data-import/test-template/projects?${new URLSearchParams({ project, team })}`, { signal });
@@ -1039,7 +1039,7 @@ export const api = {
   saveTestTemplateConfig(project: Project, team: string, input: { action: 'project' | 'team'; codes: string[] } | { action: 'inherit' }) {
     return request<Pick<TestTemplatePreview, 'source' | 'codes' | 'projectCodes'>>(
       `/api/data-import/test-template/config?${new URLSearchParams({ project, team })}`,
-      { method: 'PUT', body: JSON.stringify(input) });
+      { method: 'PUT', timeoutMs: 15_000, body: JSON.stringify(input) });
   },
   async dataImportMetrics(project: Project) {
     return request<{ metrics: Array<{ code: string; label: string; unit: string }> }>(

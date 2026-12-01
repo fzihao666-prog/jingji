@@ -1242,13 +1242,14 @@ function ProjectDataManagement({
           team={selectedTeam}
           teamPicker={
             teams && teams.length > 1
-              ? (canLeave) => (
+              ? (requestLeave) => (
                   <label className="management-template-team">
                     队伍
                     <select
                       value={selectedTeam}
                       onChange={(event) => {
-                        if (canLeave()) setSelectedTeam(event.target.value);
+                        const nextTeam = event.target.value;
+                        requestLeave(() => setSelectedTeam(nextTeam));
                       }}
                     >
                       {teams.map((team) => (

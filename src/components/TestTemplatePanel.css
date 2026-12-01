@@ -14,6 +14,15 @@
   gap: 8px;
 }
 
+.test-template-discard {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--mist);
+}
+
 .template-preview-dialog .test-template-panel :is(input:not([type="checkbox"]), select) {
   padding: 8px 10px;
   min-width: 0;
