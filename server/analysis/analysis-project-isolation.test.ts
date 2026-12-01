@@ -85,6 +85,17 @@ it('专项汇总只评价当前项目已确认事实，其他项目及待核实�
     baseline
   );
 });
+it.each([
+  'from=2026-01-31&to=2026-01-01',
+  'from=2026-01-01&to=2026-01-31&extra=1',
+  'from=2026-01-01&from=2026-01-02&to=2026-01-31',
+])('个人雷达拒绝无法确定查询周期的参数（%s）', async (query) => {
+  const response = await fetch(`${baseUrl}/api/athletes/9001/radar-models?${query}`, {
+    headers: { Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}` },
+  });
+  expect(response.status).toBe(400);
+});
+
 it('旧雷达只读取当前项目已确认测量，转项前测试和待核实记录不覆盖当前值', async () => {
   test('2026-01-01', 'ROWING', 'confirmed', 40);
   const path = `/api/athletes/9001/radar-models?${range}`;

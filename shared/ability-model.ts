@@ -1,10 +1,12 @@
-import type { TestMeasurementSide, TestTemplateMetric } from './test-template.js';
+import type { TestMeasurementSide, TestTemplateField, TestTemplateMetric } from './test-template.js';
 
-export type AbilityMetricInput = {
-  code: string;
+export type AbilityMetricInput = TestTemplateField & {
   side: TestMeasurementSide;
   target: number | null;
 };
+
+export const abilityMetricKey = ({ code, projectId, side }: Omit<AbilityMetricInput, 'target'>) =>
+  JSON.stringify([code, projectId ?? '', side]);
 
 export type AbilityModelInput = {
   name: string;

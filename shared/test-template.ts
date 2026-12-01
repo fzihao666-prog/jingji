@@ -165,7 +165,8 @@ export const TEST_TEMPLATE_IDENTITY_HEADERS = ['运动员编号', '姓名', '所
 export const testWorkbookHeaderKey = (value: unknown) => String(value ?? '').split(/\r?\n/)[0]
   .normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '');
 
-const templateTestContext = (projectId?: string) => projectId ? `test-template-project:${projectId}` : '';
+export const TEST_TEMPLATE_CONTEXT_PREFIX = 'test-template-project:';
+const templateTestContext = (projectId?: string) => projectId ? `${TEST_TEMPLATE_CONTEXT_PREFIX}${projectId}` : '';
 
 export function testTemplateSelectionKey(metrics: readonly TestTemplateMetric[]) {
   return JSON.stringify([

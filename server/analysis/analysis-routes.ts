@@ -96,15 +96,14 @@ const physicalTestCodes = new Set<string>(
 );
 const physicalTestDomains = new Set([
   'strength', 'strength_endurance', 'explosive', 'core', 'flexibility',
-  'endurance', 'anaerobic', 'vo2max', 'asymmetry',
+  'endurance', 'anaerobic', 'vo2max', 'asymmetry', 'fitness', 'foundation',
 ]);
 
 function profileRadarKind(row: ProfileRadarMeasurement) {
   if (/FMS|功能筛查|功能动作|身体测量|身体成分/i.test(row.testType)) return null;
   if (/体能|力量素质/.test(row.testType)) return 'physical';
   if (!/专项/.test(row.testType)) {
-    if (physicalTestCodes.has(row.code) || physicalTestDomains.has(row.domain ?? '') ||
-        row.domain === 'fitness' || row.domain === 'foundation') return 'physical';
+    if (physicalTestCodes.has(row.code) || physicalTestDomains.has(row.domain ?? '')) return 'physical';
     return row.domain === 'project' || row.domain === 'technique' ? 'special' : null;
   }
   // 「其他测试」历史行可能使用默认的专项测试类型，按通用体能指标归类。
@@ -579,18 +578,21 @@ export function registerAnalysisRoutes(app: Express) {
     const athlete = db
       .prepare(
         `
-        SELECT a.project, a.gender, COALESCE(ap.current_event, '') AS currentEvent
+        SELECT a.project, a.gender, COALESCE(ap.current_event, '') AS currentEvent,
+          t.id AS teamId, t.name AS teamName
         FROM athletes a
         LEFT JOIN athlete_profiles ap ON ap.athlete_id = a.id
+        LEFT JOIN project_teams t ON t.id = a.team_id AND t.project = a.project
         WHERE a.id = ? AND a.active = 1
       `
       )
       .get(athleteId) as
-      { project: string; gender: string | null; currentEvent: string } | undefined;
+      { project: string; gender: string | null; currentEvent: string; teamId: number | null; teamName: string | null } | undefined;
     if (!athlete) return res.status(404).json({ message: '运动员不存在。' });
     res.setHeader('Cache-Control', 'no-store');
     const configured = RADAR_DIMENSIONS_BY_PROJECT[athlete.project];
-    const measurementRows = readProfileRadarMeasurements(db, athleteId, athlete.project, from, to);
+    const team = athlete.teamId && athlete.teamName ? { teamId: athlete.teamId, teamName: athlete.teamName } : undefined;
+    const measurementRows = readProfileRadarMeasurements(db, athleteId, athlete.project, from, to, team);
     const series = { special: new Map<string, ProfileRadarSeries>(), physical: new Map<string, ProfileRadarSeries>() };
     for (const row of measurementRows) {
       if (!Number.isFinite(row.value)) continue;
@@ -611,7 +613,9 @@ export function registerAnalysisRoutes(app: Express) {
     const latestMeasurements = new Map<string, RadarMeasurementRow>();
     for (const row of measurementRows) {
       const code = radarMeasurementCodes.find((candidate) => candidate === row.code);
+      // 固定雷达使用默认测试条件，具名项目和侧别成绩仍留在各自的实测序列。
       if (row.sessionQuality === 'valid' && row.measurementQuality === 'valid' &&
+          !row.testContext && row.side === 'center' && row.attempt === 1 &&
           code && row.value > 0 && !latestMeasurements.has(code)) latestMeasurements.set(code, { ...row, code });
     }
 

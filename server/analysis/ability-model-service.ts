@@ -5,7 +5,7 @@ import type {
   AbilityModelInput,
   AbilityResult,
 } from '../../shared/ability-model.ts';
-import { summarizeTestTrials } from '../../shared/test-template.ts';
+import { summarizeTestTrials, testTemplateFieldKey, testTemplateMetricContext } from '../../shared/test-template.ts';
 import { matchingAbilityReference, readPhysicalReferences } from './physical-champion-service.ts';
 import {
   readProfileRadarMeasurements,
@@ -42,7 +42,7 @@ function latestMeasurement(
       row.testType === metric.testType &&
       row.protocol === metric.protocol &&
       (row.protocolVersion ?? '') === metric.protocolVersion &&
-      row.testContext === '' &&
+      row.testContext === testTemplateMetricContext(metric) &&
       (trialMode !== 'single' || row.attempt === 1)
   );
   const latest = matching[0];
@@ -70,6 +70,7 @@ function thresholdScore(rules: Rule[], measurement: ProfileRadarMeasurement) {
     measurement.testType !== '力量素质测试' ||
     measurement.protocol !== '实测1RM' ||
     measurement.protocolVersion ||
+    measurement.testContext ||
     measurement.side !== 'center' ||
     measurement.unit !== 'kg'
   )
@@ -119,7 +120,6 @@ export function evaluateAbilityModel(
   }).filter(
     (row) =>
       Number.isFinite(row.value) &&
-      row.sessionQuality === 'valid' &&
       row.measurementQuality === 'valid'
   );
   const references = readPhysicalReferences(db, athlete.project);
@@ -139,7 +139,7 @@ export function evaluateAbilityModel(
   return {
     dimensions: model.dimensions.map(({ name, metrics }) => {
       const details = metrics.map((input) => {
-        const metric = catalog.get(input.code);
+        const metric = catalog.get(testTemplateFieldKey(input));
         const measurement = metric ? latestMeasurement(rows, input, metric) : null;
         const value = measurement?.value ?? null;
         const weight =
@@ -204,7 +204,9 @@ export function evaluateAbilityModel(
         }
         return {
           ...input,
-          label: metric?.label ?? input.code,
+          label: metric
+            ? [metric.templateProjectName, metric.label].filter(Boolean).join(' · ')
+            : input.code,
           unit: metric?.unit ?? '',
           protocol: metric
             ? [metric.protocol, metric.protocolVersion && `v${metric.protocolVersion}`]

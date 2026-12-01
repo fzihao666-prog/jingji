@@ -1,4 +1,4 @@
-import { testTemplateMetricContext, testTemplateIdentityHeaders } from '../../shared/test-template.ts';
+import { testTemplateMetricContext, testTemplateIdentityHeaders, TEST_TEMPLATE_IDENTITY_HEADERS } from '../../shared/test-template.ts';
 import { exerciseResolver, findStrengthSet } from '../core/exercise-catalog.ts';
 import { canConvertMeasurementUnit, convertMeasurementUnit, parseMeasurementNumber } from '../../shared/measurement-normalization.ts';
 import { resolvePerson, activeTeamNameMatches, toSuggestion, type ImportAthlete, type DataImportPersonSuggestion, type PersonResolution } from '../athlete/athlete-identity.ts';
@@ -44,7 +44,7 @@ import { normalizeImportFilename } from './import-filename.ts';
 import { canReadCommittedImports } from './data-import-access.ts';
 import type { AuthUser } from '../core/shared-server.ts';
 import { DAILY_TRAINING_HEADERS, recognizeImportSheet } from './import-sheet-recognition.ts';
-import { recognizeWorkbookHeaders, workbookHeaderColumns } from './workbook-headers.ts';
+import { recognizeWorkbookHeaders, workbookHeaderColumns, workbookHeaderKey } from './workbook-headers.ts';
 import { validateRegistrationDemographics } from '../../shared/registration-demographics.ts';
 import {
   inferStrengthBodyPosition,
@@ -54,7 +54,7 @@ import {
 } from '../../shared/strength-training.ts';
 
 // 解析版本绑定项目规则；旧草稿须重解析，已入库回执仍保留。
-export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v39-data-foundation-' + SPORT_RULES_VERSION;
+export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v40-data-foundation-' + SPORT_RULES_VERSION;
 
 export type DataImportItemType =
   | 'athlete_profile'
@@ -920,43 +920,84 @@ function readFmsObservation(entries: Array<{ key: FmsInputKey; raw: unknown }>) 
   return { observation, errors };
 }
 
+// 别名只可指向快照已有的一列。共享指标或 FMS 子列有歧义时保留原表头要求。
+function testTemplateColumnMapping(
+  row: Matrix[number], snapshot: TestTemplateDownload, identityHeaders: readonly string[], sheet: string,
+) {
+  const headers = [...identityHeaders, ...snapshot.columns.map(column => column.header)];
+  const knownHeaders = new Set(headers.map(workbookHeaderKey));
+  const protocols = new Set(snapshot.columns.map(column => column.protocol));
+  const units = new Map<number, string>();
+  const mapped = row.map((raw, index) => {
+    const key = workbookHeaderKey(raw);
+    if (!key || knownHeaders.has(key)) return raw;
+    const label = text(raw).normalize('NFKC');
+    const suffix = /^(.*)\(([^()]*)\)$/.exec(label);
+    const unit = suffix?.[2].trim() ?? '';
+    const rules = readMetricAliases(db, suffix?.[1] ?? label);
+    if (!rules.length)
+      throw new Error(`「${sheet}」未知列“${text(raw)}”。请在「数据映射」中配置指标别名，或将新指标加入模板后重新下载。`);
+    const candidates = [...protocols].flatMap(protocol => {
+      const alias = resolveMetricAlias({
+        name: suffix?.[1] ?? label, unit, project: snapshot.project, source: sheet, protocol, side: '',
+      }, snapshot.columns, rules);
+      return alias?.metric ? snapshot.columns.filter(column =>
+        !column.fmsInput && column.code === alias.metric?.code &&
+        (column.side ?? 'center') === alias.side && column.protocol === protocol
+      ) : [];
+    });
+    if (candidates.length !== 1)
+      throw new Error(`「${sheet}」列“${text(raw)}”无法唯一映射到已下载的测试列，请核对别名、单位、侧别和协议，或恢复原表头。`);
+    if (unit) units.set(index, unit);
+    return candidates[0].header;
+  });
+  return {
+    positions: workbookHeaderColumns(mapped, headers, sheet, undefined, TEST_TEMPLATE_IDENTITY_HEADERS.length),
+    units,
+  };
+}
+
 function parseTestTemplateSheet(
   matrix: Matrix,
   snapshot: TestTemplateDownload,
   team: string,
   athletes: ImportAthlete[],
-): ParsedImportItem[] {
+  sheet: string,
+) {
   const identityHeaders = testTemplateIdentityHeaders(snapshot.columns);
-  const headers = [...identityHeaders, ...snapshot.columns.map(column => column.header)];
-  const positions = workbookHeaderColumns(matrix[0] ?? [], headers, TEST_TEMPLATE_SHEET);
+  const { positions, units } = testTemplateColumnMapping(matrix[0] ?? [], snapshot, identityHeaders, sheet);
+  const mappedPositions = new Set(positions);
+  const identityPositions = positions.slice(0, identityHeaders.length);
+  const testPositions = positions.slice(identityHeaders.length);
   const athletesById = new Map(athletes.map(athlete => [athlete.id, athlete]));
   const items: ParsedImportItem[] = [];
+  let unfilledRows = 0;
   for (let rowIndex = 1; rowIndex < matrix.length; rowIndex += 1) {
     const row = matrix[rowIndex] ?? [];
-    if (row.some((value, column) => !positions.includes(column) && text(value)))
-      throw new Error(`测试模板第 ${rowIndex + 1} 行包含未配置的列，请在模板预览中添加指标后下载。`);
-    if (!positions.slice(identityHeaders.length).some(column => text(row[column]))) continue;
-    const [id, name, teamCell, date, attempt] = positions.slice(0, identityHeaders.length).map(column => row[column]);
+    if (row.some((value, column) => !mappedPositions.has(column) && text(value)))
+      throw new Error(`「${sheet}」第 ${rowIndex + 1} 行包含没有表头的列，请补充对应的模板表头。`);
+    const [id, name, teamCell, date, attempt] = identityPositions.map(column => row[column]);
+    if (!testPositions.some(column => text(row[column]))) {
+      if (text(id) || text(name)) unfilledRows += 1;
+      continue;
+    }
     const attemptOrder = text(attempt) ? parseMeasurementNumber(attempt) ?? text(attempt) : 1;
     const athleteCode = text(id);
     const athlete = athletesById.get(parseAthleteNumber(athleteCode) ?? 0);
     const rawAthleteName = text(name) || athlete?.name || '';
-    const person = resolvePerson({ name: rawAthleteName, project: snapshot.project, team, athleteCode }, athletes);
     const eventDate = parseImportFullDate(date) || (typeof date === 'string' ? text(date) : parseDate(date, 0));
     const invalid = !rawAthleteName ? '请填写运动员姓名'
-      : text(teamCell) && ![team, snapshot.teamName].includes(text(teamCell)) ? '所属队伍与所选队伍不一致'
-      : athleteCode && person.kind !== 'matched'
-        ? ('message' in person ? person.message : '无法在所选队伍中识别该编号，请人工确认') : '';
+      : text(teamCell) && ![team, snapshot.teamName].includes(text(teamCell)) ? '所属队伍与所选队伍不一致' : '';
     if (invalid) {
-      const sourceAddress = cellAddress(rowIndex, positions[athleteCode ? 0 : 1]);
-      items.push(itemBase({ itemType: 'invalid_row', rawAthleteName, sourceSheet: TEST_TEMPLATE_SHEET,
+      const sourceAddress = cellAddress(rowIndex, positions[rawAthleteName ? 2 : 1]);
+      items.push(itemBase({ itemType: 'invalid_row', rawAthleteName, sourceSheet: sheet,
         sourceAddress, rawValue: row.map(text).join(' | '), quality: 'error',
-        messages: [`错误：${TEST_TEMPLATE_SHEET}!${sourceAddress} ${invalid}`] }));
+        messages: [`错误：${sheet}!${sourceAddress} ${invalid}`] }));
       continue;
     }
     const fmsRows = new Map<string, { column: TestTemplateDownload['columns'][number]; index: number; entries: Array<{ key: FmsInputKey; raw: unknown }> }>();
     snapshot.columns.forEach((column, index) => {
-      const columnIndex = positions[index + identityHeaders.length];
+      const columnIndex = testPositions[index];
       const raw = row[columnIndex];
       const rawValue = text(raw);
       if (!rawValue) return;
@@ -966,20 +1007,25 @@ function parseTestTemplateSheet(
         fmsRows.set(column.code, group);
         return;
       }
-      const value = column.valueKind === 'time' ? templateTimeValue(raw) : parseMeasurementNumber(raw);
+      const sourceUnit = units.get(columnIndex) ?? column.unit;
+      const value = column.valueKind === 'time' && convertMeasurementUnit(1, sourceUnit, 's') === 1
+        ? templateTimeValue(raw) : parseMeasurementNumber(raw);
       const body = column.bodyField ? BODY_TEMPLATE_FIELDS.find(([, field]) => field === column.bodyField) : undefined;
-      const valueNum = body && value !== null ? convertMeasurementUnit(value, column.unit, body[4]) : value;
+      const unit = body?.[4] ?? column.unit;
+      const valueNum = value === null ? null : convertMeasurementUnit(value, sourceUnit, unit);
       const sourceAddress = cellAddress(rowIndex, columnIndex);
       items.push(itemBase({
         itemType: body ? 'body_measurement' : 'test_measurement', eventDate, rawAthleteName,
-        sourceSheet: TEST_TEMPLATE_SHEET, sourceAddress,
+        sourceSheet: sheet, sourceAddress,
         testType: body ? '身体测量' : column.testType, metricCode: body ? 'body_composition' : column.code,
-        metricLabel: column.label, unit: body?.[4] ?? column.unit, side: column.side ?? 'center',
+        metricLabel: column.label, unit, side: column.side ?? 'center',
         valueNum: valueNum !== null && Number.isFinite(valueNum) ? valueNum : null, rawValue,
         payload: {
-          athleteCode: person.kind === 'matched' ? String(person.athlete.id) : athleteCode, team, projectCode: snapshot.project, protocol: column.protocol,
+          athleteCode, team, projectCode: snapshot.project, protocol: column.protocol,
           protocolVersion: column.protocolVersion, rawDate: text(date), dateAddress: cellAddress(rowIndex, positions[3]),
-          sourceMetricName: column.header, testTemplateColumn: column, attemptOrder,
+          sourceMetricName: text(matrix[0][columnIndex]),
+          sourceMeasurement: { sourceValue: rawValue, sourceUnit, standardUnit: unit },
+          testTemplateColumn: column, attemptOrder,
           ...(body ? { [body[1]]: valueNum } : {}),
           ...((column.templateProjectName || column.testProjectName) ? { rawTestProjectName: column.templateProjectName || column.testProjectName } : {}),
           ...(!body && column.templateProjectId ? { testContext: testTemplateMetricContext(column) } : {}),
@@ -989,11 +1035,11 @@ function parseTestTemplateSheet(
     for (const { column, index, entries } of fmsRows.values()) {
       const { observation, errors } = readFmsObservation(entries);
       items.push(itemBase({
-        itemType: 'test_measurement', eventDate, rawAthleteName, sourceSheet: TEST_TEMPLATE_SHEET,
+        itemType: 'test_measurement', eventDate, rawAthleteName, sourceSheet: sheet,
         sourceAddress: cellAddress(rowIndex, index), testType: column.testType, metricCode: column.code,
         metricLabel: column.label, unit: column.unit, side: 'center', valueNum: fmsFinalScore(column.code, observation),
         rawValue: entries.map(entry => text(entry.raw)).join(' / '),
-        payload: { athleteCode: person.kind === 'matched' ? String(person.athlete.id) : athleteCode, team, projectCode: snapshot.project,
+        payload: { athleteCode, team, projectCode: snapshot.project,
           protocol: column.protocol, protocolVersion: column.protocolVersion, rawDate: text(date), dateAddress: cellAddress(rowIndex, positions[3]),
           sourceMetricName: column.header, testTemplateColumn: column, attemptOrder,
           ...(column.templateProjectName ? { rawTestProjectName: column.templateProjectName } : {}),
@@ -1001,7 +1047,7 @@ function parseTestTemplateSheet(
       }));
     }
   }
-  return items;
+  return { items, unfilledRows };
 }
 
 /** 非空非法日期保留原文供校对；默认日期仅用于真正空白的单元格。 */
@@ -2894,7 +2940,7 @@ export function analyzeDataImport(input: {
     if (hasTemplateMarker && /^[a-f0-9-]{36}$/.test(templateId)) testTemplate = readTestTemplateDownload(db, templateId);
     if (!testTemplate || workbook.SheetNames.length !== 2)
       throw new Error('测试模板识别信息缺失或无效，请重新下载测试成绩模板。');
-    testSheetName = snapshotSheet(TEST_TEMPLATE_SHEET, [...testTemplateIdentityHeaders(testTemplate.columns), ...testTemplate.columns.map(column => column.header)]);
+    testSheetName = workbook.SheetNames.find(name => name !== metaSheetName)!;
     if (testTemplate.project !== input.project || testTemplate.teamId !== testTemplateTeamId(db, input.project, team))
       throw new Error('模板的项目或队伍与当前选择不一致，请切换到模板所属项目和队伍。');
     const roster = new Set((db.prepare('SELECT id FROM athletes WHERE project=? AND team_id=?').all(input.project, testTemplate.teamId) as { id: number }[]).map(athlete => athlete.id));
@@ -2928,9 +2974,9 @@ export function analyzeDataImport(input: {
       note = '同一课次的多行按现有课次规则归并';
     } else if (testTemplate && sheetName === testSheetName) {
       if (!range || range.s.r !== 0 || range.s.c !== 0) throw new Error('测试模板表头须从 A1 开始。');
-      parsed = parseTestTemplateSheet(matrix, testTemplate, team, input.athletes);
-      const filledRows = new Set(parsed.map(item => XLSX.utils.decode_cell(item.sourceAddress).r));
-      unfilledRows += matrix.slice(1).filter((row, index) => (text(row[0]) || text(row[1])) && !filledRows.has(index + 1)).length;
+      const result = parseTestTemplateSheet(matrix, testTemplate, team, input.athletes, sheetName);
+      parsed = result.items;
+      unfilledRows += result.unfilledRows;
       type = '动态测试成绩';
       note = '按下载时保存的列映射识别指标和协议';
     } else if (STANDARD_SHEETS.has(templateSheet)) {

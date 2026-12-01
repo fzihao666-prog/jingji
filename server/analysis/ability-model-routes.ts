@@ -1,12 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
-import type {
-  AbilityMetricOption,
-  AbilityModel,
-  AbilityModelsPayload,
+import {
+  abilityMetricKey,
+  type AbilityMetricOption,
+  type AbilityModel,
+  type AbilityModelsPayload,
 } from '../../shared/ability-model.ts';
-import { testMeasurementSides } from '../../shared/test-template.ts';
+import {
+  resolveTestTemplateField,
+  testMeasurementSides,
+  testTemplateBodyField,
+  testTemplateFieldKey,
+  testTemplateMetricContext,
+} from '../../shared/test-template.ts';
 import { requireAuth, requireRole } from '../core/auth.ts';
 import { isValidIsoDate } from '../core/date-utils.ts';
 import { db } from '../core/db.ts';
@@ -15,7 +22,7 @@ import {
   hasAthleteAccess,
   permissionsAllowProjectTeam,
 } from '../core/permissions.ts';
-import { testTemplateCatalog } from '../data-import/test-template-store.ts';
+import { testTemplateCatalog, testTemplateGroups } from '../data-import/test-template-store.ts';
 import { evaluateAbilityModel, type AbilityAthlete } from './ability-model-service.ts';
 
 const editors = ['SCC', 'REG', 'TD', 'DMD'] as const;
@@ -43,6 +50,7 @@ const modelSchema = z.strictObject({
           .array(
             z.strictObject({
               code: z.string().min(1).max(96),
+              projectId: z.string().trim().min(1).max(110).optional(),
               side: z.enum(['center', 'left', 'right', 'bilateral']),
               target: z.number().positive().nullable(),
             })
@@ -51,7 +59,7 @@ const modelSchema = z.strictObject({
           .max(30)
           .refine(
             (metrics) =>
-              new Set(metrics.map(({ code, side }) => `${code}:${side}`)).size === metrics.length
+              new Set(metrics.map(abilityMetricKey)).size === metrics.length
           ),
       })
     )
@@ -110,18 +118,25 @@ function metricCatalog(athlete: AbilityAthlete) {
       .all()
       .map((row) => String(row.code))
   );
-  return new Map(
-    testTemplateCatalog(db, athlete.project, undefined, athlete.teamId).map((metric) => [
-      metric.code,
-      {
-        ...metric,
-        allowsTarget:
-          metric.direction !== 'neutral' &&
-          metric.testType !== 'FMS测试' &&
-          !negativeMetrics.has(metric.code),
-      } satisfies AbilityMetricOption,
-    ])
-  );
+  const base = testTemplateCatalog(db, athlete.project, undefined, athlete.teamId);
+  const byCode = new Map(base.map(metric => [metric.code, metric]));
+  const groups = testTemplateGroups(db, athlete.project, base, athlete.teamId, true);
+  const byGroup = new Map(groups.flatMap(group => group.id ? [[group.id, group] as const] : []));
+  const contextual = [...byGroup].flatMap(([projectId, group]) => group.codes.flatMap(code => {
+    if (testTemplateBodyField(code)) return [];
+    const metric = resolveTestTemplateField({ code, projectId }, byCode, byGroup);
+    return metric && testTemplateMetricContext(metric) ? [metric] : [];
+  }));
+  return new Map([...base, ...contextual].map(metric => [
+    testTemplateFieldKey({ code: metric.code, projectId: metric.templateProjectId }),
+    {
+      ...metric,
+      allowsTarget:
+        metric.direction !== 'neutral' &&
+        metric.testType !== 'FMS测试' &&
+        !negativeMetrics.has(metric.code),
+    } satisfies AbilityMetricOption,
+  ]));
 }
 
 function teamModels(teamId: number): AbilityModel[] {
@@ -203,7 +218,7 @@ export function registerAbilityModelRoutes(app: Express) {
     if (
       dimensions.some((dimension) =>
         dimension.metrics.some((input) => {
-          const metric = catalog.get(input.code);
+          const metric = catalog.get(testTemplateFieldKey(input));
           return (
             !metric ||
             !testMeasurementSides[metric.measurementMode ?? 'single'].includes(input.side) ||

@@ -1,13 +1,14 @@
 import type { EChartsOption } from 'echarts';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type {
-  AbilityMetricInput,
-  AbilityMetricOption,
-  AbilityModel,
-  AbilityModelInput,
-  AbilityModelsPayload,
-  AbilityResult,
+import {
+  abilityMetricKey,
+  type AbilityMetricInput,
+  type AbilityMetricOption,
+  type AbilityModel,
+  type AbilityModelInput,
+  type AbilityModelsPayload,
+  type AbilityResult,
 } from '../../shared/ability-model';
 import { testMeasurementSideLabels, testMeasurementSides } from '../../shared/test-template';
 import { api } from '../api';
@@ -144,7 +145,7 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
             </summary>
             <ul>
               {dimension.metrics.map((item) => (
-                <li key={`${item.code}:${item.side}`}>
+                <li key={abilityMetricKey(item)}>
                   <strong>{metricLabel(item.label, item.side)}</strong>
                   <span>
                     {metricDetail(item)}
@@ -160,7 +161,6 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
   );
 }
 
-const metricKey = (code: string, side: AbilityMetricInput['side']) => `${code}:${side}`;
 type DraftMetric = { key: number; selection: string; target: string };
 type DraftDimension = { key: number; name: string; metrics: DraftMetric[] };
 const blankMetric = (key: number): DraftMetric => ({ key, selection: '', target: '' });
@@ -189,7 +189,7 @@ function AbilityEditor({
           name: dimension.name,
           metrics: dimension.metrics.map((metric, itemIndex) => ({
             key: itemIndex,
-            selection: metricKey(metric.code, metric.side),
+            selection: abilityMetricKey(metric),
             target: metric.target?.toString() ?? '',
           })),
         }))
@@ -202,7 +202,7 @@ function AbilityEditor({
     testMeasurementSides[metric.measurementMode ?? 'single'].map((side) => ({
       metric,
       side,
-      key: metricKey(metric.code, side),
+      key: abilityMetricKey({ code: metric.code, projectId: metric.templateProjectId, side }),
     }))
   );
   const choices = new Map(options.map((option) => [option.key, option]));
@@ -231,6 +231,10 @@ function AbilityEditor({
     event.preventDefault();
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const saving = submitter instanceof HTMLButtonElement && submitter.value === 'save';
+    if (dimensions.some(dimension => dimension.metrics.some(item => !choices.has(item.selection)))) {
+      setError('请为每行选择可用指标，或移除无需保留的指标。');
+      return;
+    }
     const draft: AbilityModelInput = {
       name: name.trim(),
       dimensions: dimensions.map((dimension) => ({
@@ -241,6 +245,7 @@ function AbilityEditor({
             ? [
                 {
                   code: choice.metric.code,
+                  ...(choice.metric.templateProjectId ? { projectId: choice.metric.templateProjectId } : {}),
                   side: choice.side,
                   target: item.target ? Number(item.target) : null,
                 },
@@ -397,6 +402,7 @@ function AbilityEditor({
                             }
                           >
                             {[
+                              metric.templateProjectName,
                               metricLabel(metric.label, side),
                               metric.unit,
                               metric.protocol,

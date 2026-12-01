@@ -1,4 +1,4 @@
-import { summarizeTestTrials, testMeasurementSideLabels, type TestMeasurementSide, type TestTrialMode } from '../../shared/test-template.ts';
+import { TEST_TEMPLATE_CONTEXT_PREFIX, summarizeTestTrials, testMeasurementSideLabels, type TestMeasurementSide, type TestTrialMode } from '../../shared/test-template.ts';
 import type { Express } from 'express';
 import { z } from 'zod';
 import type { CustomTestTrend } from '../../shared/custom-test-trend.ts';
@@ -53,7 +53,7 @@ const customMeasurements = `
           AND s.context_key=CASE
             WHEN json_extract(c.value,'$.templateProjectId') IS NOT NULL
               AND COALESCE(json_extract(c.value,'$.testProjectName'),'')='' AND s.test_type<>'FMS测试'
-            THEN 'test-template-project:' || json_extract(c.value,'$.templateProjectId') ELSE '' END)
+            THEN '${TEST_TEMPLATE_CONTEXT_PREFIX}' || json_extract(c.value,'$.templateProjectId') ELSE '' END)
     ))
 `;
 
@@ -107,21 +107,30 @@ export function registerCustomTestTrendRoutes(app: Express) {
     const recorded = db.prepare(`
       SELECT definition.code, definition.label, definition.unit, s.protocol, ${version} AS version, s.test_type AS testType,
         m.side, COALESCE(detail.trial_mode,'single') AS trialMode, definition.direction, detail.display_precision AS displayPrecision,
-        ${originalTestProjectSql} AS original, s.context_key AS context
+        ${originalTestProjectSql} AS original, s.context_key AS context, detail.group_key AS owner
       ${customMeasurements}
       GROUP BY definition.code, s.protocol, ${version}, s.test_type, original, context, m.side
       ORDER BY MAX(s.test_date BETWEEN ? AND ?) DESC, definition.label, version DESC, definition.code, s.protocol
-    `).all(...scope, from, to) as Array<Metric & { testType: string; original: string; context: string; side: TestMeasurementSide; trialMode: TestTrialMode; direction: string; displayPrecision: number | null } >;
+    `).all(...scope, from, to) as Array<Metric & { testType: string; original: string; context: string; owner: string | null; side: TestMeasurementSide; trialMode: TestTrialMode; direction: string; displayPrecision: number | null } >;
     const fields = readTestProjectFields(db, [project]);
     const resolve = projectNameResolver(readProjectNameMappings(db));
+    const configuredNames = new Map(db.prepare(`
+      SELECT name_key AS id, name FROM test_template_groups
+      WHERE project=? AND (team_id IS NULL OR team_id=?)
+    `).all(project, teamId).map(row => [String(row.id), String(row.name)]));
     const groups = new Map<string, { metric: Metric; codes: Set<string>; sources: Set<string>; testType: string; direction: string; side: TestMeasurementSide }>();
-    for (const { testType, original, context, direction, side, trialMode, displayPrecision, ...row } of recorded) {
+    for (const { testType, original, context, owner, direction, side, trialMode, displayPrecision, ...row } of recorded) {
       const source = JSON.stringify([row.code, original, context]);
-      const projectFields = (context || testType === 'FMS测试') && original ? [{ projectName: original, field: row.label }] : fields(project, row.code, row.label, original);
+      const contextPrefix = `${TEST_TEMPLATE_CONTEXT_PREFIX}stored:`;
+      const configuredId = context.startsWith(contextPrefix) ? context.slice(contextPrefix.length) : '';
+      const configuredName = configuredId ? configuredNames.get(configuredId) : undefined;
+      const projectFields = (configuredName || ((context || testType === 'FMS测试') && original))
+        ? [{ projectName: configuredName || original, field: row.label }]
+        : fields(project, row.code, row.label, original);
       for (const field of projectFields) {
         const projectName = resolve('test', field.projectName);
-        const seriesParts = [projectName, field.field, row.unit, row.protocol, row.version, testType];
-        if (context) seriesParts.push(context);
+        const identity = context || owner ? [row.code, context] : [projectName, field.field];
+        const seriesParts = [...identity, row.unit, row.protocol, row.version, testType];
         if (side !== 'center' || trialMode !== 'single') seriesParts.push(side, trialMode);
         const key = JSON.stringify(seriesParts);
         const label = projectName === field.projectName ? row.label : field.field === '成绩' ? projectName : `${projectName} · ${field.field}`;

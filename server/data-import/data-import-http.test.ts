@@ -1170,6 +1170,12 @@ it('动态模板实际回传按下载时的范围、指标单位和协议入库�
   const forCurrentTeam = await readTrend(trendQuery, token);
   expect(forCurrentTeam.status).toBe(200);
   expect(await forCurrentTeam.json()).toMatchObject({ points: [{ date: '2026-11-17', value: 87 }] });
+  const radar = await fetch(`${base}/api/athletes/${lifterId}/radar-models?from=2026-11-17&to=2026-11-20`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(await radar.json()).toMatchObject({ physical: { series: expect.arrayContaining([
+    expect.objectContaining({ label: '实测抓举', protocolVersion: '1', points: [{ date: '2026-11-17', value: 87 }] }),
+  ]) } });
   db.prepare(`UPDATE test_template_downloads SET team_id=? WHERE id=(
     SELECT json_extract(summary_json,'$.testTemplateId') FROM data_import_batches WHERE id=?
   )`).run(teamId, zero.body.batch!.id);
@@ -2716,17 +2722,38 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
     const right = sheet.getRow(index).getCell(18);
     [left.value, right.value] = [right.value, left.value];
   }
-  const form = new FormData();
-  form.set('project', project);
-  form.set('team', team);
-  form.set('file', new Blob([await book.xlsx.writeBuffer()]), '命名模板虚构成绩.xlsx');
+  // 删去整个未测列，保留其余列的快照映射。
+  sheet.spliceColumns(9, 1);
   const currentPath = `${base}/current/api/data-import`;
-  const imported = await fetch(`${currentPath}/analyze`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form });
+  const uploadTemplate = async () => {
+    const form = new FormData();
+    form.set('project', project);
+    form.set('team', team);
+    form.set('file', new Blob([await book.xlsx.writeBuffer()]), '命名模板虚构成绩.xlsx');
+    return { form, response: await fetch(`${currentPath}/analyze`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form,
+    }) };
+  };
+  sheet.getCell('F1').value = '左手握力别名（lb）';
+  const unknown = (await uploadTemplate()).response;
+  expect(unknown.status).toBe(400);
+  expect(await unknown.json()).toMatchObject({ message: expect.stringContaining('左手握力别名') });
+  const { saveMetricAlias } = await import('./metric-alias-store.ts');
+  saveMetricAlias(db, { alias: '左手握力别名', metricCode: gripCode, side: 'left', project, source: '运动员测试成绩', protocol: '虚构协议' });
+  sheet.getCell('F1').value = '左手握力别名（s）';
+  expect((await uploadTemplate()).response.status).toBe(400);
+  sheet.getCell('F1').value = '左手握力别名（lb）';
+  row.getCell(6).value = 100;
+  const { form, response: imported } = await uploadTemplate();
   expect(imported.status, imported.ok ? undefined : await imported.clone().text()).toBe(200);
   const { batch } = await imported.json() as { batch: DataImportPreview };
   expect(batch.summary.unfilledRows).toBe(1);
   expect(batch.items).toHaveLength(12);
   expect(batch.items.every(item => item.athleteId === athlete)).toBe(true);
+  expect(batch.items.find(item => item.metricCode === gripCode && item.side === 'left')).toMatchObject({
+    valueNum: 45.359237,
+    payload: { sourceMeasurement: { sourceValue: '100', sourceUnit: 'lb', standardUnit: 'kg' } },
+  });
   const error = batch.items.find(item => item.metricCode === peak)!;
   expect(error.messages.join(' ')).toContain(`H${row.number}`);
   const correction = await fetch(`${currentPath}/batches/${batch.id}/items`, {
@@ -2751,7 +2778,7 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
   expect(trend.metrics.map(metric => metric.code)).not.toContain(mean);
   expect(trend.metrics.map(metric => metric.code)).not.toContain('weight_kg');
   for (const [code, side, value, name, unit] of [
-    [gripCode, 'left', 41, grip.name, 'kg'], [gripCode, 'right', 43, grip.name, 'kg'],
+    [gripCode, 'left', 45.359237, grip.name, 'kg'], [gripCode, 'right', 43, grip.name, 'kg'],
     [peak, undefined, 782, power.name, 'W'], [fatigue, undefined, 0, power.name, '%'],
     [spaced.fields[0].code, 'left', 39, spaced.name, 'kg'],
     [time, undefined, 78.5, combined.name, 's'], [bilateral, 'bilateral', 82, combined.name, 'kg'],
@@ -2772,12 +2799,113 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
   expect(db.prepare(`SELECT count(DISTINCT s.context_key) AS count FROM test_sessions s
     JOIN test_measurements m ON m.test_session_id=s.id WHERE s.athlete_id=? AND m.metric_code='squat_kg'`).get(athlete))
     .toEqual({ count: 2 });
+  const radarPath = `${base}/api/athletes/${athlete}`;
+  const radarQuery = new URLSearchParams({ from: date, to: date, teamId: String(teamId) });
+  const profileRadar = await fetch(`${radarPath}/radar-models?from=${date}&to=${date}`, { headers });
+  expect(await profileRadar.json()).toMatchObject({ physical: {
+    series: expect.arrayContaining([
+      expect.objectContaining({ label: '闭环峰值功率', points: [{ date, value: 782 }] }),
+    ]),
+    dimensions: expect.arrayContaining([
+      expect.objectContaining({ key: 'relative_squat', currentValue: null }),
+    ]),
+  } });
+
+  const abilityPath = `${radarPath}/ability-models?${radarQuery}`;
+  const optionResponse = await fetch(abilityPath, { headers });
+  const options = (await optionResponse.json() as import('../../shared/ability-model.ts').AbilityModelsPayload).catalog;
+  expect(options).toEqual(expect.arrayContaining([
+    expect.objectContaining({ code: 'squat_kg', templateProjectId: projectId(strengthA.name) }),
+    expect.objectContaining({ code: 'squat_kg', templateProjectId: projectId(strengthB.name) }),
+    expect.objectContaining({ code: gripCode }),
+  ]));
+  const ability: import('../../shared/ability-model.ts').AbilityModelInput & { teamId: number } = {
+    teamId, name: '虚构能力模型', dimensions: [
+      { name: '力量', metrics: [{ code: 'squat_kg', projectId: projectId(strengthA.name), side: 'center', target: 200 }] },
+      { name: '握力', metrics: [{ code: gripCode, side: 'left', target: 50 }, { code: gripCode, side: 'right', target: 50 }] },
+      { name: '疲劳指数', metrics: [{ code: fatigue, side: 'center', target: 10 }] },
+    ],
+  };
+  const savedModel = await fetch(abilityPath, { method: 'PUT', headers, body: JSON.stringify(ability) });
+  expect(savedModel.status, savedModel.ok ? undefined : await savedModel.clone().text()).toBe(200);
+  const model = await savedModel.json() as import('../../shared/ability-model.ts').AbilityModel;
+  expect(await fetch(abilityPath, { headers }).then(res => res.json())).toMatchObject({
+    models: [model],
+    result: { dimensions: [
+      { score: 50, metrics: [{ value: 100 }] },
+      { score: 88.4, metrics: [{ value: 45.359237 }, { value: 43 }] },
+      { score: 0, metrics: [{ value: 0 }] },
+    ] },
+  });
+  ability.dimensions[0].metrics[0].projectId = projectId(strengthB.name);
+  ability.dimensions.push({ name: '缺测', metrics: [{ code: mean, side: 'center', target: 100 }] });
+  const editedModel = await fetch(abilityPath, { method: 'PUT', headers, body: JSON.stringify({
+    ...ability, id: model.id, revision: model.revision,
+  }) });
+  expect(editedModel.status).toBe(200);
+  expect(await fetch(abilityPath, { headers }).then(res => res.json())).toMatchObject({
+    result: { dimensions: expect.arrayContaining([
+      expect.objectContaining({ name: '力量', score: 52.5, metrics: [expect.objectContaining({ value: 105 })] }),
+      expect.objectContaining({ name: '缺测', score: null, metrics: [expect.objectContaining({ value: null })] }),
+    ]) },
+  });
+  const deniedModel = await fetch(abilityPath, { headers: { authorization: `Bearer ${otherToken}` } });
+  expect(deniedModel.status).toBe(403);
+
+  const renamed = await call(`/projects/${strengthA.id}`, 'PUT', {
+    name: '闭环力量早测改名', category: 'fitness', fields: [{ code: 'squat_kg' }], active: true, aliases: [],
+  });
+  expect(renamed.status).toBe(200);
+  const originalSeries = trend.metrics.find(metric => metric.projectName === strengthA.name)!;
+  query.set('seriesKey', originalSeries.seriesKey!);
+  expect(await fetch(`${trendPath}?${query}`, { headers }).then(res => res.json())).toMatchObject({
+    metrics: expect.arrayContaining([expect.objectContaining({ seriesKey: originalSeries.seriesKey, projectName: '闭环力量早测改名' })]),
+    points: [{ date, value: 100 }],
+  });
+
   const repeated = await fetch(`${currentPath}/analyze`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form });
   expect(repeated.status).toBe(200);
   const { batch: retryBatch } = await repeated.json() as { batch: DataImportPreview };
   expect(retryBatch).toMatchObject({ status: 'reviewing', errorCount: 1 });
   expect(retryBatch.id).not.toBe(batch.id);
+  const retryPeak = retryBatch.items.find(item => item.metricCode === peak)!;
+  const retryRight = retryBatch.items.find(item => item.metricCode === gripCode && item.side === 'right')!;
+  const retryCorrected = await fetch(`${currentPath}/batches/${retryBatch.id}/items`, {
+    method: 'PUT', headers, body: JSON.stringify({
+      expectedRevision: retryBatch.revision,
+      corrections: [{ id: retryPeak.id, valueNum: 999, resolution: 'skip' }, { id: retryRight.id, valueNum: 43 }],
+    }),
+  });
+  expect(retryCorrected.status).toBe(200);
+  const { batch: retryDraft } = await retryCorrected.json() as { batch: DataImportPreview };
+  const retryCommit = await fetch(`${currentPath}/batches/${retryBatch.id}/commit`, {
+    method: 'POST', headers, body: JSON.stringify({ expectedRevision: retryDraft.revision, conflictPolicy: 'update' }),
+  });
+  expect(retryCommit.status, retryCommit.ok ? undefined : await retryCommit.clone().text()).toBe(200);
+  expect(await retryCommit.json()).toMatchObject({ receipt: { newCount: 0, updateCount: 0, excludedCount: 1 } });
+  expect(db.prepare(`SELECT m.value_num AS value FROM test_measurements m
+    JOIN test_sessions s ON s.id=m.test_session_id WHERE s.athlete_id=? AND m.metric_code=?`).all(athlete, peak))
+    .toEqual([{ value: 782 }]);
   expect(db.prepare(`SELECT count(DISTINCT s.context_key) AS count FROM test_sessions s
     JOIN test_measurements m ON m.test_session_id=s.id WHERE s.athlete_id=? AND m.metric_code='squat_kg'`).get(athlete))
     .toEqual({ count: 2 });
+
+  row.getCell(1).value = formatAthleteNumber(otherAthlete);
+  const badIdentity = (await uploadTemplate()).response;
+  expect(badIdentity.status).toBe(200);
+  const { batch: identityDraft } = await badIdentity.json() as { batch: DataImportPreview };
+  const unresolved = identityDraft.athleteCandidates.find(person => person.status === 'pending')!;
+  expect(unresolved).toMatchObject({ matchedAthleteId: null, messages: [expect.stringContaining('系统运动员编号')] });
+  const correctIdentity = (matchedAthleteId: number) => fetch(`${currentPath}/batches/${identityDraft.id}/athletes`, {
+    method: 'PUT', headers, body: JSON.stringify({
+      expectedRevision: identityDraft.revision,
+      corrections: [{ id: unresolved.id, matchedAthleteId, confirmed: true }],
+    }),
+  });
+  expect((await correctIdentity(otherAthlete)).status).toBe(400);
+  const localIdentity = await correctIdentity(athlete);
+  expect(localIdentity.status).toBe(200);
+  expect(await localIdentity.json()).toMatchObject({ batch: { athleteCandidates: expect.arrayContaining([
+    expect.objectContaining({ id: unresolved.id, matchedAthleteId: athlete, confirmed: true }),
+  ]) } });
 });
