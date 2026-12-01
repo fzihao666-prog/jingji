@@ -5,9 +5,9 @@ import { api } from '../api';
 import { ProjectCatalogEditor } from './ProjectCatalogEditor';
 
 const views = {
+  mappings: '名称映射',
   trainingProjects: '训练项目',
   testProjects: '测试项目',
-  mappings: '名称映射',
 } as const;
 type View = keyof typeof views;
 type Draft = ProjectNameMapping & { previousSource?: string };
@@ -23,7 +23,7 @@ export function ProjectNameCatalogPanel({
   const title = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const targetRef = useRef<HTMLInputElement>(null);
-  const [view, setView] = useState<View>('trainingProjects');
+  const [view, setView] = useState<View>('mappings');
   const [search, setSearch] = useState('');
   const [retry, setRetry] = useState(0);
   const [catalog, setCatalog] = useState<ProjectNameCatalog>();
@@ -116,8 +116,8 @@ export function ProjectNameCatalogPanel({
     <section className="data-import-review" aria-labelledby={title}>
       <div className="data-import-review-head">
         <div>
-          <h2 id={title}>训练与测试项目及指标</h2>
-          <p>在项目内维护名称、指标、单位、协议与版本。名称映射可随时编辑。</p>
+          <h2 id={title}>项目名称映射</h2>
+          <p>统一不同来源的项目名称；项目改名统一历史显示，字段口径用于导入填报。</p>
         </div>
         {editable && showingMappings && (
           <button
