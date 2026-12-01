@@ -25,8 +25,10 @@ beforeEach(async () => {
     INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES(9001,'*','*',9001);
     INSERT INTO athletes(id,name,project,gender,birth_date) VALUES(9001,'合成转项运动员','ROWING','男','2000-01-01');`);
   const { registerAnalysisRoutes } = await import('./analysis-routes.ts');
+  const { registerSpecialTrainingRoutes } = await import('../special/special-training-routes.ts');
   const app = express();
   registerAnalysisRoutes(app);
+  registerSpecialTrainingRoutes(app);
   server = await new Promise<Server>((resolve) => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
   });
@@ -381,4 +383,25 @@ it('自定义测试名称按指标领域归类，身体与FMS仍由各自模块�
     physical: { series: [expect.objectContaining({ label: '自定义跳跃', points: [{ date: '2026-01-02', value: 50 }] })] },
     special: { series: [expect.objectContaining({ label: '自定义专项', points: [{ date: '2026-01-02', value: 60 }] })] },
   });
+});
+
+it('训练队伍筛选保留授权的空队伍，跨项目及未授权队伍仍被拒绝', async () => {
+  db.exec(`
+    INSERT INTO project_teams(id,project,name) VALUES
+      (9901,'ROWING','授权空队'),(9902,'ROWING','其他队'),(9903,'CANOE_SPRINT','同名队');
+    UPDATE user_team_permissions SET project='ROWING',team='授权空队' WHERE user_id=9001;
+  `);
+  expect(await read('/api/overview/teams?project=ROWING')).toEqual({
+    teams: [{ id: 9901, project: 'ROWING', name: '授权空队', athleteCount: 0 }],
+  });
+  expect(await read(`/api/records?project=ROWING&teamId=9901&${range}`)).toEqual({ records: [] });
+  expect(await read(`/api/overview?project=ROWING&teamId=9901&${range}`)).toHaveProperty('overview');
+  await read(`/api/physical-champion?project=ROWING&teamId=9901&${range}`);
+  await read(`/api/special-training/overview?project=ROWING&teamId=9901&${range}`);
+  expect(await read(`/api/special-tests?project=ROWING&teamId=9901&${range}`)).toEqual({ events: [] });
+  const headers = { Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}` };
+  for (const teamId of [9902, 9903]) {
+    const response = await fetch(`${baseUrl}/api/overview?project=ROWING&teamId=${teamId}&${range}`, { headers });
+    expect(response.status).toBe(403);
+  }
 });

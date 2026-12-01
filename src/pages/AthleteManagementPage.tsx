@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ROLE_META } from '../../shared/access';
-import { PROJECTS, projectLabel } from '../../shared/projects';
+import { projectLabel } from '../../shared/projects';
 import { PROVINCES, PROVINCE_CITIES } from '../../shared/regions';
 import { api } from '../api';
 import { pageRange } from '../utils/pagination';
@@ -275,8 +275,8 @@ export function AthleteManagementPage({
   }, [initialAthletes]);
 
   const projects = useMemo(
-    () => [...new Set([...PROJECTS, ...athletes.map((athlete) => athlete.project)])],
-    [athletes]
+    () => [...new Set(teams.map((team) => team.project))],
+    [teams]
   );
   const visibleTeams = useMemo(
     () => teams.filter((team) => !projectFilter || team.project === projectFilter),
@@ -320,7 +320,7 @@ export function AthleteManagementPage({
       athletes.filter((athlete) => {
         const query = search.trim().toLocaleLowerCase();
         if (projectFilter && athlete.project !== projectFilter) return false;
-        if (teamFilter && athlete.team !== teamFilter) return false;
+        if (teamFilter && String(athlete.teamId) !== teamFilter) return false;
         if (healthFilter === '__risk' && athlete.healthStatus === '健康') return false;
         if (healthFilter && healthFilter !== '__risk' && athlete.healthStatus !== healthFilter)
           return false;
@@ -729,7 +729,7 @@ export function AthleteManagementPage({
         >
           <option value="">全部队伍</option>
           {visibleTeams.map((team) => (
-            <option key={team.id}>{team.name}</option>
+            <option key={team.id} value={team.id}>{team.name}</option>
           ))}
         </select>
         <select

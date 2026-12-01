@@ -102,10 +102,11 @@ Page({
     return this.run('读取项目和队伍', async () => {
       const [scope, { teams }] = await Promise.all([api.currentProject(), importer.teams()]);
       if (this._closed) return;
-      const projects = projectOptions(scope.projects);
+      const teamProjects = new Set(teams.map((team) => team.project));
+      const projects = projectOptions(scope.projects.filter((project) => teamProjects.has(project)));
       const current = getApp().globalData.currentProject;
       const project = scope.projects.includes(current) ? current : scope.project;
-      if (!projects.length) throw new Error('当前账号没有可导入的项目。');
+      if (!projects.length) throw new Error('当前账号暂无可导入数据的队伍。');
       this._teams = teams;
       this.setData({ projects });
       this.setProject(Math.max(0, projects.findIndex(({ code }) => code === project)));

@@ -48,7 +48,7 @@
   background: #fff;
   box-shadow: 0 12px 30px rgb(9 48 60 / 5.5%);
   display: grid;
-  grid-template-columns: minmax(160px, 0.65fr) repeat(3, minmax(170px, 1fr));
+  grid-template-columns: minmax(160px, 0.65fr) repeat(2, minmax(170px, 1fr));
   align-items: center;
   gap: 11px;
 }

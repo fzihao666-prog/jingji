@@ -7,7 +7,7 @@ import { registerPhysicalChampionRoutes } from './physical-champion-routes.ts';
 import { z } from 'zod';
 import type { Express } from 'express';
 import { db } from '../core/db.ts';
-import { accessibleAthleteIds, hasAthleteAccess, selectableProjects } from '../core/permissions.ts';
+import { accessibleAthleteIds, accessibleTeams, hasAthleteAccess, selectableProjects, teamsWithAthleteCounts } from '../core/permissions.ts';
 import {
   cleanString,
   formatServerNumber,
@@ -163,22 +163,7 @@ export function registerAnalysisRoutes(app: Express) {
     const user = req.authUser!;
     const project = cleanString(req.query.project);
     if (!isProject(project)) return res.status(400).json({ message: '请选择有效项目。' });
-    const ids = accessibleAthleteIds(user);
-    if (!ids.length) return res.json({ teams: [] });
-    const placeholders = ids.map(() => '?').join(',');
-    const teams = db
-      .prepare(
-        `
-      SELECT pt.id, pt.project, pt.name, COUNT(a.id) AS athleteCount
-      FROM project_teams pt
-      JOIN athletes a ON a.team_id = pt.id AND a.active = 1
-      WHERE pt.active = 1 AND pt.project = ? AND a.id IN (${placeholders})
-      GROUP BY pt.id, pt.project, pt.name
-      ORDER BY pt.name
-    `
-      )
-      .all(project, ...ids);
-    res.json({ teams });
+    res.json({ teams: teamsWithAthleteCounts(user, project) });
   });
 
   app.get('/api/overview', requireAuth, (req, res) => {
@@ -222,27 +207,13 @@ export function registerAnalysisRoutes(app: Express) {
       ).map((row) => row.id);
     }
     if (requestedTeamId) {
-      if (!ids.length)
-        return res.status(403).json({ message: '无权查看该队伍或该队伍当前没有可访问运动员。' });
-      const selectedTeam = db
-        .prepare(
-          `
-        SELECT pt.id FROM project_teams pt
-        JOIN athletes a ON a.team_id = pt.id AND a.active = 1
-        WHERE pt.id = ? AND pt.project = ? AND pt.active = 1 AND a.id IN (${ids.map(() => '?').join(',')})
-        LIMIT 1
-      `
-        )
-        .get(requestedTeamId, project, ...ids) as { id: number } | undefined;
-      if (!selectedTeam)
-        return res.status(403).json({ message: '无权查看该队伍或该队伍当前没有可访问运动员。' });
-      ids = (
-        db
-          .prepare(
-            `SELECT id FROM athletes WHERE id IN (${ids.map(() => '?').join(',')}) AND team_id = ?`
-          )
-          .all(...ids, requestedTeamId) as Array<{ id: number }>
-      ).map((row) => row.id);
+      if (!accessibleTeams(user, project).some((team) => team.id === requestedTeamId))
+        return res.status(403).json({ message: '无权查看该队伍。' });
+      if (ids.length) {
+        ids = (db.prepare(
+          `SELECT id FROM athletes WHERE id IN (${ids.map(() => '?').join(',')}) AND team_id = ?`
+        ).all(...ids, requestedTeamId) as Array<{ id: number }>).map((row) => row.id);
+      }
     }
     if (user.role === 'ATL') {
       if (!user.athleteId)
@@ -295,9 +266,8 @@ export function registerAnalysisRoutes(app: Express) {
       ids = [requestedId];
     }
     if (teamId) {
-      const team = db
-        .prepare('SELECT id FROM project_teams WHERE id = ? AND project = ? AND active = 1')
-        .get(teamId, project);
+      if (!accessibleTeams(user, project).some((team) => team.id === teamId))
+        return res.status(403).json({ message: '无权查看该队伍。' });
       const members = ids.length
         ? (db
             .prepare(
@@ -305,8 +275,8 @@ export function registerAnalysisRoutes(app: Express) {
             )
             .all(...ids, teamId) as Array<{ id: number }>)
         : [];
-      if (!team || !members.length)
-        return res.status(403).json({ message: '无权查看该队伍或该队伍当前没有可访问运动员。' });
+      if (requestedId && !members.length)
+        return res.status(403).json({ message: '所选运动员不属于当前队伍。' });
       ids = members.map((row) => row.id);
     }
     if (!ids.length) return res.json({ records: [] });

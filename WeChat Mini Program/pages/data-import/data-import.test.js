@@ -141,6 +141,10 @@ it('Enode 统一预览两份文件，同名明确选择、新人同批建档', a
 
 it('切换导入类型时保留各自的校对草稿和结果，处理期间不能切换', async () => {
   const { page, importer, wx } = setup();
+  importer.teams.mockResolvedValue({ teams: [
+    { id: 1, project: 'ROWING', name: '测试队伍' },
+    { id: 2, project: 'CYCLING_ROAD', name: '自行车队' }
+  ] });
   await page.onLoad();
   wx.chooseMessageFile.mockImplementation(({ success }) => success({ tempFiles: [file] }));
   importer.excel.mockResolvedValue({ batch });
@@ -165,4 +169,10 @@ it('切换导入类型时保留各自的校对草稿和结果，处理期间不�
   expect(page.data.receipts.team).toContain('新增 2 项');
   page.onProjectChange(event({}, '1'));
   expect(page.data.receipts).toEqual({ excel: '', team: '', enode: '' });
+});
+
+it('导入项目只列出有授权队伍的项目', async () => {
+  const { page } = setup();
+  await page.onLoad();
+  expect(page.data.projects.map(({ code }) => code)).toEqual(['ROWING']);
 });

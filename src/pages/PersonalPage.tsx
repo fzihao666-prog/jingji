@@ -177,26 +177,11 @@ function trainingExperience(startDate: string, date: string) {
 
 export function PersonalPage(props: Props) {
   const [reportAthleteId, setReportAthleteId] = useState<number | null>(null);
-  const [selectedTeam, setSelectedTeam] = useState<string | null>(null);
   const [athleteQuery, setAthleteQuery] = useState('');
   const canSwitchAthlete = props.user.role !== 'ATL';
-  const teams = useMemo(
-    () =>
-      [...new Set(props.athletes.map((athlete) => athlete.team).filter(Boolean))].sort(
-        (left, right) => left.localeCompare(right, 'zh-CN')
-      ),
-    [props.athletes]
-  );
-  const visibleAthletes = useMemo(
-    () =>
-      selectedTeam
-        ? props.athletes.filter((athlete) => athlete.team === selectedTeam)
-        : props.athletes,
-    [props.athletes, selectedTeam]
-  );
   const filteredAthletes = useMemo(() => {
     const query = athleteQuery.trim().toLocaleLowerCase();
-    return visibleAthletes
+    return props.athletes
       .filter(
         (athlete) =>
           !query ||
@@ -204,7 +189,7 @@ export function PersonalPage(props: Props) {
           athlete.name.toLocaleLowerCase().includes(query)
       )
       .sort((left, right) => left.id - right.id);
-  }, [athleteQuery, visibleAthletes]);
+  }, [athleteQuery, props.athletes]);
   const selectedAthlete = useMemo(
     () =>
       props.athletes.find(
@@ -214,7 +199,6 @@ export function PersonalPage(props: Props) {
   );
 
   useEffect(() => {
-    setSelectedTeam(null);
     setAthleteQuery('');
   }, [props.project]);
 
@@ -642,19 +626,6 @@ export function PersonalPage(props: Props) {
               aria-label="按姓名或编号搜索运动员"
             />
           </form>
-          <select
-            className="performance-athlete-select"
-            value={selectedTeam || ''}
-            onChange={(event) => setSelectedTeam(event.target.value || null)}
-            aria-label="筛选队伍"
-          >
-            <option value="">全部队伍</option>
-            {teams.map((team) => (
-              <option key={team} value={team}>
-                {team}
-              </option>
-            ))}
-          </select>
           <select
             className="performance-athlete-select"
             value={selectedAthlete?.id || ''}
