@@ -33,10 +33,12 @@ export function EChart({
   option,
   label,
   isPlaceholder = false,
+  onChartClick,
 }: {
   option: EChartsOption;
   label: string;
   isPlaceholder?: boolean;
+  onChartClick?: (event: unknown) => void;
 }) {
   const element = useRef<HTMLDivElement>(null);
   const chart = useRef<EChartsType | null>(null);
@@ -44,6 +46,8 @@ export function EChart({
     ? emptyChartOption(connectTrendLines(option))
     : connectTrendLines(option);
   const currentOption = useRef(displayOption);
+  const clickHandler = useRef(onChartClick);
+  clickHandler.current = onChartClick;
   currentOption.current = displayOption;
   useEffect(() => {
     const container = element.current;
@@ -61,6 +65,7 @@ export function EChart({
           valueAxis: { splitLine: { lineStyle: { color: token('--line') } } },
           legend: { textStyle: { color: token('--muted') } },
         });
+        if (clickHandler.current) chart.current.on('click', event => clickHandler.current?.(event));
         chart.current.setOption(currentOption.current);
       } else chart.current.resize();
     };

@@ -1,3 +1,4 @@
+import { profileRadarFrame } from './profile-radar-frame';
 import type { EChartsOption } from 'echarts';
 import { useState, type ReactNode } from 'react';
 import type { AthleteRadarDimension, AthleteRadarModel, AthleteTestSeries } from '../types';
@@ -103,40 +104,7 @@ function radarOption(title: string, dimensions: AthleteRadarDimension[], gridOnl
       },
     },
 
-    radar: {
-      center: ['50%', '54%'],
-      radius: '52%',
-      splitNumber: 4,
-
-      indicator: dimensions.map((dimension) => ({
-        name: dimension.label,
-        max: 120,
-      })),
-
-      axisName: {
-        color: '#365660',
-        fontSize: 11,
-        lineHeight: 16,
-      },
-
-      axisLine: {
-        lineStyle: {
-          color: '#c8d9dc',
-        },
-      },
-
-      splitLine: {
-        lineStyle: {
-          color: '#c8d9dc',
-        },
-      },
-
-      splitArea: {
-        areaStyle: {
-          color: ['#f8fbfb', '#eef6f5'],
-        },
-      },
-    },
+    radar: profileRadarFrame(dimensions.map(dimension => dimension.label), 120),
 
     series: gridOnly ? [] : [
       {

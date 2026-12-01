@@ -35,6 +35,8 @@ const metricReferencesSql = `
   UNION SELECT c.value FROM test_template_projects p, json_each(p.codes_json) c
   UNION SELECT c.value FROM test_template_teams t, json_each(t.codes_json) c
   UNION SELECT c.value FROM test_template_named t, json_each(t.codes_json) c
+  UNION SELECT json_extract(m.value,'$.code')
+    FROM athlete_ability_models a, json_each(a.dimensions_json) d, json_each(d.value,'$.metrics') m
   UNION SELECT c.value FROM test_template_groups g, json_each(g.codes_json) c
   UNION SELECT c.value FROM test_collection_expectations e, json_each(e.metric_codes_json) c
 `;
@@ -519,8 +521,8 @@ export function evaluationStandards(
       protocol: metric?.protocol ?? '',
       source: 'Excel 评分规则导入',
       values: [],
-      status: row.active ? '未接入计算' : '停用',
-      purpose: '记录测试成绩对应的分数阈值，当前未接入自动打分。',
+      status: row.active ? '可正式对标' : '停用',
+      purpose: '按项目、性别和指标匹配无具名版本的实测 1RM 单项公斤成绩。同一指标存在多个启用版本时暂停套用。',
       maintenance: '通过现有 Excel 评分规则导入保存版本。',
     };
     standard.values.push(

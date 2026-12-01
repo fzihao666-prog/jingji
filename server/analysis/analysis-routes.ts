@@ -1,3 +1,5 @@
+import { registerAbilityModelRoutes } from './ability-model-routes.ts';
+import { readProfileRadarMeasurements, type ProfileRadarMeasurement } from './profile-radar-measurements.ts';
 import { radarMeasurementCodes, radarMetricAliases } from '../../shared/athlete-radar-model.ts';
 import { buildPhysicalChampion } from './physical-champion-service.ts';
 import { PHYSICAL_CHAMPION_DIMENSIONS } from '../../shared/physical-champion.ts';
@@ -84,12 +86,7 @@ const RADAR_DIMENSIONS_BY_PROJECT: Partial<
   Record<string, Record<'special' | 'physical', readonly RadarDimensionDefinition[]>>
 > = { ROWING: ROWING_RADAR_DIMENSIONS };
 
-type ProfileRadarMeasurement = {
-  code: string; value: number; testDate: string; testType: string; label: string; unit: string;
-  protocol: string; protocolVersion: string; testContext: string; side: string; domain: string | null;
-  sessionQuality: string; measurementQuality: string;
-};
-type ProfileRadarSeries = Omit<ProfileRadarMeasurement, 'code' | 'value' | 'testDate' | 'domain' | 'sessionQuality' | 'measurementQuality'> & {
+type ProfileRadarSeries = Omit<ProfileRadarMeasurement, 'code' | 'value' | 'testDate' | 'domain' | 'sessionQuality' | 'measurementQuality' | 'attempt' | 'sessionId'> & {
   key: string;
   points: Array<{ date: string; value: number }>;
 };
@@ -158,6 +155,7 @@ export function firstRadarMeasurement(
 export function registerAnalysisRoutes(app: Express) {
   registerPhysicalChampionRoutes(app);
   registerCustomTestTrendRoutes(app);
+  registerAbilityModelRoutes(app);
   registerDailyTrainingRoutes(app);
   app.get('/api/overview/teams', requireAuth, (req, res) => {
     const user = req.authUser!;
@@ -592,31 +590,7 @@ export function registerAnalysisRoutes(app: Express) {
     if (!athlete) return res.status(404).json({ message: '运动员不存在。' });
     res.setHeader('Cache-Control', 'no-store');
     const configured = RADAR_DIMENSIONS_BY_PROJECT[athlete.project];
-    const measurementRows = db
-      .prepare(
-        `
-        SELECT tm.metric_code AS code, tm.value_num AS value, ts.test_date AS testDate,
-          ts.test_type AS testType, ts.protocol, ts.protocol_version AS protocolVersion,
-          ts.context_key AS testContext, tm.side, tm.unit, md.domain,
-          ts.quality AS sessionQuality, tm.quality AS measurementQuality,
-          COALESCE(md.label, tm.metric_code) AS label
-        FROM test_sessions ts
-        JOIN test_measurements tm ON tm.test_session_id = ts.id
-        LEFT JOIN metric_definitions md ON md.code = tm.metric_code
-        WHERE ts.athlete_id = ? AND ts.test_date BETWEEN ? AND ?
-          AND ts.project_code = ? AND ts.project_status = 'confirmed'
-          AND ts.quality IN ('valid', 'partial') AND tm.quality IN ('valid', 'partial')
-          AND ts.is_demo = 0 AND tm.is_demo = 0
-          AND trim(ts.source) <> '' AND trim(tm.source) <> ''
-          AND lower(ts.source) NOT LIKE '%demo%' AND lower(tm.source) NOT LIKE '%demo%'
-          AND lower(ts.source) NOT LIKE '%seed%' AND lower(tm.source) NOT LIKE '%seed%'
-          AND lower(ts.source) NOT LIKE '%estimated%' AND lower(tm.source) NOT LIKE '%estimated%'
-          AND lower(ts.source) NOT LIKE '%synthetic%' AND lower(ts.source) NOT LIKE '%simulation%'
-          AND lower(tm.source) NOT LIKE '%synthetic%' AND lower(tm.source) NOT LIKE '%simulation%'
-        ORDER BY ts.test_date DESC, ts.id DESC, tm.id DESC
-      `
-      )
-      .all(athleteId, from, to, athlete.project) as ProfileRadarMeasurement[];
+    const measurementRows = readProfileRadarMeasurements(db, athleteId, athlete.project, from, to);
     const series = { special: new Map<string, ProfileRadarSeries>(), physical: new Map<string, ProfileRadarSeries>() };
     for (const row of measurementRows) {
       if (!Number.isFinite(row.value)) continue;

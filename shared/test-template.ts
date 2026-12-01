@@ -139,3 +139,13 @@ export function testTemplateHeaders(metrics: readonly TestTemplateMetric[]) {
   });
   return [...identityHeaders, ...columns];
 }
+
+export function summarizeTestTrials(
+  values: number[],
+  mode: 'best' | 'average',
+  direction: string,
+): number {
+  if (mode === 'average') return values.reduce((sum, value) => sum + value / values.length, 0);
+  return values.reduce((best, value) => direction === 'lower_better'
+    ? Math.min(best, value) : Math.max(best, value));
+}

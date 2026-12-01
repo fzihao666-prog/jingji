@@ -1,0 +1,84 @@
+.personal-ability-slot {
+  display: grid;
+  grid-column: 2;
+  min-width: 0;
+}
+
+.functional-test-grid .personal-ability-card {
+  padding: 0;
+}
+
+.personal-ability-card .personal-analysis-card-heading {
+  flex-wrap: wrap;
+  padding-block: 16px;
+}
+
+.ability-radar-body {
+  padding: 12px 20px 18px;
+}
+
+.ability-model-name {
+  margin: 0 0 8px;
+}
+
+.ability-radar-result .app-echart {
+  --chart-height: 290px;
+}
+
+.ability-radar-details {
+  padding-block: 4px;
+}
+
+.ability-radar-details details {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.ability-radar-details summary {
+  cursor: pointer;
+}
+
+.ability-radar-details ul {
+  margin: 6px 0 0;
+  padding-inline-start: 22px;
+}
+
+.ability-radar-details li span {
+  display: block;
+}
+
+.ability-model-editor,
+.ability-model-editor .ability-model-fields {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.ability-model-editor .ability-model-fields {
+  width: 100%;
+}
+
+.ability-model-editor > fieldset.ability-model-fields {
+  border: 0;
+  padding: 0;
+}
+
+.ability-model-editor label,
+.ability-model-select {
+  display: grid;
+  gap: 4px;
+}
+
+.ability-model-editor .test-template-actions {
+  max-width: 100%;
+}
+
+.ability-model-editor .ability-radar-result {
+  width: 100%;
+}
+
+@container (width <= 760px) {
+  .personal-ability-slot {
+    grid-column: 1 / -1;
+  }
+}

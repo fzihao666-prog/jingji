@@ -91,6 +91,9 @@ const StrengthProfileModule = lazy(() =>
     default: module.StrengthProfileModule,
   }))
 );
+const AthleteAbilityCard = lazy(() =>
+  import('../components/AthleteAbilityCard').then(module => ({ default: module.AthleteAbilityCard }))
+);
 const FmsPersonalChart = lazy(() =>
   import('../components/TrainingAnalysisCharts').then((module) => ({
     default: module.FmsPersonalChart,
@@ -848,6 +851,10 @@ export function PersonalPage(props: Props) {
                   </DeferredProfileContent>
                 )}
               </AppCard>
+              <DeferredProfileContent label="自定义能力雷达" className="personal-ability-slot">
+                <AthleteAbilityCard athleteId={selectedAthlete.id} teamId={selectedAthlete.teamId ?? null}
+                  from={props.from} to={props.to} />
+              </DeferredProfileContent>
               {selectedAthlete.teamId && props.user.role !== 'OBS' && props.user.role !== 'ATL' && (
                 <section className="personal-imported-test-results" ref={importedTestsRef} tabIndex={-1} aria-label="导入测试成绩">
                   <DeferredProfileContent label="导入测试成绩">
@@ -1019,7 +1026,7 @@ export function PersonalPage(props: Props) {
 }
 
 /** 保留分区标题与占位，滚动接近时再加载图表；键盘和读屏用户也可主动展开。 */
-function DeferredProfileContent({ children, label }: { children: ReactNode; label: string }) {
+function DeferredProfileContent({ children, label, className }: { children: ReactNode; label: string; className?: string }) {
   const container = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const restoreFocus = useRef(false);
@@ -1056,7 +1063,7 @@ function DeferredProfileContent({ children, label }: { children: ReactNode; labe
     </div>
   );
   return (
-    <div ref={container} tabIndex={-1} role="group" aria-label={label}>
+    <div ref={container} className={className} tabIndex={-1} role="group" aria-label={label}>
       {visible ? (
         <Suspense fallback={loading}>{children}</Suspense>
       ) : (

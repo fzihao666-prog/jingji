@@ -1,3 +1,4 @@
+import type { AbilityModel, AbilityModelInput, AbilityModelsPayload, AbilityResult } from '../shared/ability-model';
 import type { EvaluationStandard, ExerciseReferences, ImportMappingIssue, MetricDefinition, MetricReferences } from '../shared/data-management';
 import type { ExerciseDefinition } from '../shared/exercise-catalog';
 import type { TrainingRecordTemplate } from '../shared/training-record-template';
@@ -939,6 +940,22 @@ export const api = {
     }>(`/api/data-import/batches/${encodeURIComponent(id)}/commit`, {
       method: 'POST',
       body: JSON.stringify({ conflictPolicy, expectedRevision }),
+    });
+  },
+  abilityModels(athleteId: number, teamId: number | null, from: string, to: string, modelId?: string, signal?: AbortSignal) {
+    const params = new URLSearchParams({ from, to });
+    if (teamId !== null) params.set('teamId', String(teamId));
+    if (modelId) params.set('modelId', modelId);
+    return request<AbilityModelsPayload>(`/api/athletes/${athleteId}/ability-models?${params}`, { signal });
+  },
+  previewAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelInput) {
+    return request<AbilityResult>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
+      method: 'POST', body: JSON.stringify({ ...draft, teamId }),
+    });
+  },
+  saveAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelInput | AbilityModel) {
+    return request<AbilityModel>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
+      method: 'PUT', body: JSON.stringify({ ...draft, teamId }),
     });
   },
   customTestTrend(athleteId: number, query: {

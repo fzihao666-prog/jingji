@@ -1,4 +1,4 @@
-import { testMeasurementSideLabels, type TestMeasurementSide, type TestTrialMode } from '../../shared/test-template.ts';
+import { summarizeTestTrials, testMeasurementSideLabels, type TestMeasurementSide, type TestTrialMode } from '../../shared/test-template.ts';
 import type { Express } from 'express';
 import { z } from 'zod';
 import type { CustomTestTrend } from '../../shared/custom-test-trend.ts';
@@ -155,9 +155,9 @@ export function registerCustomTestTrendRoutes(app: Express) {
         trials.push(value);
         dates.set(date, trials);
       }
-      points = [...dates].map(([date, values]) => ({ date, value: mode === 'average'
-        ? values.reduce((sum, value) => sum + value / values.length, 0)
-        : values.reduce((best, value) => selected?.direction === 'lower_better' ? Math.min(best, value) : Math.max(best, value)) }));
+      points = [...dates].map(([date, values]) => ({
+        date, value: summarizeTestTrials(values, mode, selected?.direction ?? 'neutral'),
+      }));
     }
     res.setHeader('Cache-Control', 'no-store');
     return res.json({ metrics: ordered.map(group => group.metric), metricCode: selected?.metric.code ?? null, points, ...(mode ? { rawPoints: raw } : {}) } satisfies CustomTestTrend);
