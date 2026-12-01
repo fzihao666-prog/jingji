@@ -1,4 +1,4 @@
-import { testTemplateIdentityHeaders } from '../../shared/test-template.ts';
+import { testTemplateMetricContext, testTemplateIdentityHeaders } from '../../shared/test-template.ts';
 import { exerciseResolver, findStrengthSet } from '../core/exercise-catalog.ts';
 import { canConvertMeasurementUnit, convertMeasurementUnit, parseMeasurementNumber } from '../../shared/measurement-normalization.ts';
 import { resolvePerson, activeTeamNameMatches, toSuggestion, type ImportAthlete, type DataImportPersonSuggestion, type PersonResolution } from '../athlete/athlete-identity.ts';
@@ -35,7 +35,7 @@ import { resolveMetricAlias, resolveImportMetricName } from '../../shared/import
 import { IMPORT_TEMPLATE_VERSION, IMPORT_TEMPLATE_VERSION_NAME, templateHeaderKey } from '../../shared/import-template-fields.ts';
 import { TECHNICAL_LEVELS, normalizeTechnicalLevel } from '../../shared/athlete-technical-level.ts';
 import { importRecordPolicy, importReviewValuesEqual, reviewFields, reviewValues, writeReviewValues, databaseReviewRecords, reviewMetricKey, importReviewGroups, reviewTitle, type ReviewValue, importReviewKey, importFieldValues } from '../../shared/import-conflict-review.ts';
-import { BODY_TEMPLATE_FIELDS, FITNESS_TEMPLATE_METRICS, COMMON_FITNESS_TEMPLATE_METRICS, MAX_REPEATED_STRENGTH_SETS, EVALUATION_SCORE_METRICS, FMS_TEST_PROTOCOL, FMS_TEMPLATE_METRICS, IMPORT_SHEET_ALIASES, UNIFIED_IMPORT_HEADERS, canonicalImportMetricCode } from '../../shared/data-import-template.ts';
+import { BODY_TEMPLATE_FIELDS, IMPORT_WORKSHEET_MAX_CELLS, FITNESS_TEMPLATE_METRICS, COMMON_FITNESS_TEMPLATE_METRICS, MAX_REPEATED_STRENGTH_SETS, EVALUATION_SCORE_METRICS, FMS_TEST_PROTOCOL, FMS_TEMPLATE_METRICS, IMPORT_SHEET_ALIASES, UNIFIED_IMPORT_HEADERS, canonicalImportMetricCode } from '../../shared/data-import-template.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import * as XLSX from '@e965/xlsx';
 import { db } from '../core/db.ts';
@@ -981,7 +981,8 @@ function parseTestTemplateSheet(
           protocolVersion: column.protocolVersion, rawDate: text(date), dateAddress: cellAddress(rowIndex, positions[3]),
           sourceMetricName: column.header, testTemplateColumn: column, attemptOrder,
           ...(body ? { [body[1]]: valueNum } : {}),
-          ...(column.testProjectName ? { rawTestProjectName: column.testProjectName } : {}),
+          ...((column.templateProjectName || column.testProjectName) ? { rawTestProjectName: column.templateProjectName || column.testProjectName } : {}),
+          ...(!body && column.templateProjectId ? { testContext: testTemplateMetricContext(column) } : {}),
         },
       }));
     });
@@ -994,7 +995,9 @@ function parseTestTemplateSheet(
         rawValue: entries.map(entry => text(entry.raw)).join(' / '),
         payload: { athleteCode: person.kind === 'matched' ? String(person.athlete.id) : athleteCode, team, projectCode: snapshot.project,
           protocol: column.protocol, protocolVersion: column.protocolVersion, rawDate: text(date), dateAddress: cellAddress(rowIndex, positions[3]),
-          sourceMetricName: column.header, testTemplateColumn: column, attemptOrder, fmsObservation: observation, fmsErrors: errors },
+          sourceMetricName: column.header, testTemplateColumn: column, attemptOrder,
+          ...(column.templateProjectName ? { rawTestProjectName: column.templateProjectName } : {}),
+          fmsObservation: observation, fmsErrors: errors },
       }));
     }
   }
@@ -2842,7 +2845,7 @@ export function analyzeDataImport(input: {
       const columns = e.c - s.c + 1;
       const cells = rows * columns;
       if (s.r < 0 || s.c < 0 || e.r >= 1_048_576 || e.c >= 16_384 ||
-          !Number.isSafeInteger(cells) || rows < 1 || columns < 1 || cells > 400_000)
+          !Number.isSafeInteger(cells) || rows < 1 || columns < 1 || cells > IMPORT_WORKSHEET_MAX_CELLS)
         throw new Error(`工作表“${name}”单元格范围无效或过大，已拒绝解析。`);
       cellCount += cells;
       if (cellCount > 1_000_000) throw new Error('工作簿单元格范围合计超过 100 万，已拒绝解析。');
@@ -3751,7 +3754,7 @@ function validateImportItem(
     if (templateColumn) {
       if (!metricDefinition || item.metricCode !== templateColumn.code || item.unit !== templateColumn.unit
           || text(payload.protocol) !== templateColumn.protocol || text(payload.protocolVersion) !== templateColumn.protocolVersion
-          || text(payload.testContext) || ((!templateColumn.trialMode || templateColumn.trialMode === 'single') && (attempt ?? 1) !== 1) || item.side !== (templateColumn.side ?? 'center'))
+          || text(payload.testContext) !== testTemplateMetricContext(templateColumn) || ((!templateColumn.trialMode || templateColumn.trialMode === 'single') && (attempt ?? 1) !== 1) || item.side !== (templateColumn.side ?? 'center'))
         messages.push('错误：测试指标和协议必须与下载模板一致，包括侧别和试次。');
       if (templateColumn.valueKind === 'time' && item.valueNum !== null && item.valueNum < 0)
         messages.push('错误：计时成绩须填写非负秒数或分:秒。');

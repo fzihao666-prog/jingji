@@ -1015,8 +1015,8 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
         </div>
       </section>
       {selectedTeam && <TestTemplatePanel
-        open={testTemplateOpen}
-        key={`${project}:${selectedTeam.id}`} project={project} team={selectedTeam.name}
+        open={testTemplateOpen} ownerId={user.id} teamId={selectedTeam.id}
+        key={`${user.id}:${project}:${selectedTeam.id}`} project={project} team={selectedTeam.name}
         onClose={() => {
           setTestTemplateOpen(false);
           requestAnimationFrame(() => testTemplateOpener.current?.focus());

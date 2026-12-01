@@ -1,3 +1,5 @@
+import { BODY_TEMPLATE_FIELDS, IMPORT_WORKSHEET_MAX_CELLS } from './data-import-template.js';
+import { canConvertMeasurementUnit } from './measurement-normalization.js';
 import { fmsInputFields, type FmsInputKey } from './fms-import.js';
 export const TEST_MEASUREMENT_MODES = ['single', 'left_right', 'bilateral'] as const;
 export type TestMeasurementMode = (typeof TEST_MEASUREMENT_MODES)[number];
@@ -38,6 +40,8 @@ export type TestTemplateMetric = TestTemplateMetricInput & {
   editable: boolean;
   testProjectName?: string;
   teamScoped?: boolean;
+  templateProjectId?: string;
+  templateProjectName?: string;
 };
 
 export type TestProjectMetricDefinition = Pick<TestTemplateMetricInput,
@@ -80,23 +84,75 @@ export type TestTemplateGroupInput = {
 };
 
 export type TestTemplateGroup = {
+  id?: string;
   name: string;
   codes: string[];
   common?: boolean;
   teamScoped?: boolean;
 };
 
+export const TEST_TEMPLATE_MAX_FIELDS = 100;
+export type TestTemplateField = { code: string; projectId?: string };
+
+export const testTemplateFieldKey = ({ code, projectId }: TestTemplateField) =>
+  JSON.stringify([code, projectId ?? '']);
+
+export function resolveTestTemplateField(
+  field: TestTemplateField, catalog: ReadonlyMap<string, TestTemplateMetric>, groups: ReadonlyMap<string, TestTemplateGroup>,
+) {
+  const metric = catalog.get(field.code);
+  if (!metric || !field.projectId) return metric;
+  const group = groups.get(field.projectId);
+  if (!group || (!group.codes.includes(field.code) && metric.testProjectName !== group.name)) return;
+  return { ...metric, templateProjectId: field.projectId, templateProjectName: group.name };
+}
+
+export function testTemplateBodyField(code: string) {
+  const definition = BODY_TEMPLATE_FIELDS.find(([, , metricCode]) => metricCode === code);
+  if (!definition || definition[1] === 'armSpanCm') return;
+  return { field: definition[1], unit: definition[4] };
+}
+
+export function testTemplateMetricContext(metric: Pick<TestTemplateMetric, 'testProjectName' | 'templateProjectId' | 'testType'>) {
+  return templateTestContext(metric.testProjectName || metric.testType === 'FMS测试' ? undefined : metric.templateProjectId);
+}
+
+export function testTemplateCombinationIssue(metrics: readonly TestTemplateMetric[], athleteCount = 0) {
+  if (metrics.length > TEST_TEMPLATE_MAX_FIELDS)
+    return `模板最多可选 ${TEST_TEMPLATE_MAX_FIELDS} 个指标，请先移除多余指标。`;
+  if (metrics.length && (athleteCount + 1) *
+    (testTemplateIdentityHeaders(metrics).length + testTemplateInputColumns(metrics).length) > IMPORT_WORKSHEET_MAX_CELLS)
+    return '当前队伍人数和展开后的测试列超出单表导入容量，请减少本模板的指标。';
+  const recorded = new Set<string>();
+  for (const metric of metrics) {
+    const body = testTemplateBodyField(metric.code);
+    const identity = body ? `body:${body.field}` : JSON.stringify([metric.code, testTemplateMetricContext(metric)]);
+    if (recorded.has(identity))
+      return body ? `「${metric.label}」按运动员和日期记录一项身体测量，请仅保留一列。`
+        : `「${metric.label}」已用于同一项测试，请移除重复字段。`;
+    recorded.add(identity);
+    if (!body) continue;
+    if ((metric.measurementMode ?? 'single') !== 'single' || (metric.trialMode ?? 'single') !== 'single' ||
+      !canConvertMeasurementUnit(metric.unit, body.unit))
+      return `「${metric.label}」的单位、侧别或试次与身体测量口径不一致，请选用标准指标。`;
+  }
+}
+
 export type NamedTestTemplate = {
   id: string;
   name: string;
   codes: string[];
   revision: number;
+  fields?: TestTemplateField[];
 };
 
 export type TestTemplatePreview = {
   namedTemplates: NamedTestTemplate[];
   catalog: TestTemplateMetric[];
   groups: TestTemplateGroup[];
+  projectGroups: TestTemplateGroup[];
+  fields: TestTemplateField[];
+  projectFields: TestTemplateField[];
   codes: string[];
   projectCodes: string[];
   source: 'project' | 'team';
@@ -105,6 +161,20 @@ export type TestTemplatePreview = {
 };
 
 export const TEST_TEMPLATE_IDENTITY_HEADERS = ['运动员编号', '姓名', '所属队伍', '测试日期'] as const;
+
+export const testWorkbookHeaderKey = (value: unknown) => String(value ?? '').split(/\r?\n/)[0]
+  .normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '');
+
+const templateTestContext = (projectId?: string) => projectId ? `test-template-project:${projectId}` : '';
+
+export function testTemplateSelectionKey(metrics: readonly TestTemplateMetric[]) {
+  return JSON.stringify([
+    testTemplateHeaders(metrics),
+    metrics.map(metric => [metric.code, metric.label, metric.unit, metric.protocol, metric.protocolVersion,
+      metric.measurementMode ?? 'single', metric.valueKind, metric.trialMode ?? 'single', metric.displayPrecision ?? null,
+      metric.testType, metric.testProjectName ?? '', metric.templateProjectId ?? '', metric.templateProjectName ?? '']),
+  ]);
+}
 
 export function testTemplateInputColumns(metrics: readonly TestTemplateMetric[]) {
 
@@ -115,7 +185,7 @@ export function testTemplateInputColumns(metrics: readonly TestTemplateMetric[])
       }))
       : testMeasurementSides[metric.measurementMode ?? 'single'].map(side => ({
         metric, metricIndex, side,
-        label: `${testMeasurementSideLabels[side]}${metric.label}${metric.unit ? `（${metric.unit}）` : ''}`,
+        label: `${metric.templateProjectName && metric.templateProjectName !== metric.testProjectName ? `${metric.templateProjectName} · ` : ''}${testMeasurementSideLabels[side]}${metric.label}${metric.unit ? `（${metric.unit}）` : ''}`,
       }))
   );
 }
@@ -126,15 +196,19 @@ export function testTemplateIdentityHeaders(metrics: readonly { trialMode?: Test
 }
 
 export function testTemplateHeaders(metrics: readonly TestTemplateMetric[]) {
-  const labels = testTemplateInputColumns(metrics).map(column => column.label);
+  const labels = testTemplateInputColumns(metrics).map(column => column.label.replace(/\s+/g, ' ').trim());
   const identityHeaders = testTemplateIdentityHeaders(metrics);
-  const used = new Set<string>(identityHeaders);
+  const key = testWorkbookHeaderKey;
+  const used = new Set(identityHeaders.map(key));
+  const counts = new Map<string, number>();
+  for (const label of labels) counts.set(key(label), (counts.get(key(label)) ?? 0) + 1);
   const columns = labels.map((label, index) => {
-    let header = label;
-    if (used.has(header) || labels.indexOf(label) !== labels.lastIndexOf(label))
-      header = `${label} [${index + 1}]`;
-    while (used.has(header)) header += '·';
-    used.add(header);
+    const base = label;
+    let header = base;
+    if (used.has(key(base)) || (counts.get(key(base)) ?? 0) > 1)
+      header = `${base} [${index + 1}]`;
+    while (used.has(key(header))) header += '·';
+    used.add(key(header));
     return header;
   });
   return [...identityHeaders, ...columns];

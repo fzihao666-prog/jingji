@@ -1090,6 +1090,7 @@ function ProjectDataManagement({
     };
   }
 
+  const selectedTemplateTeam = teams?.find(team => team.name === selectedTeam);
   const currentModule = modules.find((item) => item.id === module)!;
   const loadError =
     module === 'standards'
@@ -1235,23 +1236,22 @@ function ProjectDataManagement({
           {drawer.content}
         </ManagementDrawer>
       )}
-      {selectedTeam && (
+      {selectedTemplateTeam && (
         <TestTemplatePanel
-          key={selectedTeam}
+          key={`${user.id}:${selectedTemplateTeam.id}`}
+          teamId={selectedTemplateTeam.id}
           open={overlay?.kind === 'templates'}
+          ownerId={user.id}
           project={project}
           team={selectedTeam}
           teamPicker={
             teams && teams.length > 1
-              ? (requestLeave) => (
+              ? (
                   <label className="management-template-team">
                     队伍
                     <select
                       value={selectedTeam}
-                      onChange={(event) => {
-                        const nextTeam = event.target.value;
-                        requestLeave(() => setSelectedTeam(nextTeam));
-                      }}
+                      onChange={(event) => setSelectedTeam(event.target.value)}
                     >
                       {teams.map((team) => (
                         <option key={team.id} value={team.name}>

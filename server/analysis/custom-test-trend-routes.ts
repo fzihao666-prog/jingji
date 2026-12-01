@@ -38,10 +38,10 @@ const customMeasurements = `
     AND s.project_status='confirmed'
     AND s.is_demo=0 AND m.is_demo=0 AND m.source='file_import' AND m.value_num IS NOT NULL
     AND s.quality IN ('valid','partial') AND m.quality IN ('valid','partial')
-    AND s.context_key='' AND (s.attempt_order=1 OR detail.trial_mode<>'single') AND m.unit=definition.unit
+    AND (s.attempt_order=1 OR detail.trial_mode<>'single') AND m.unit=definition.unit
     AND (m.side='center' OR (detail.measurement_mode='left_right' AND m.side IN ('left','right'))
       OR (detail.measurement_mode='bilateral' AND m.side='bilateral'))
-    AND (${basicTestInTeam} OR (
+    AND ((s.context_key='' AND ${basicTestInTeam}) OR (
       template.team_id=team.id AND template.project=s.project_code
       AND EXISTS (SELECT 1 FROM json_each(template.columns_json) c
         WHERE json_extract(c.value,'$.code')=m.metric_code
@@ -49,7 +49,11 @@ const customMeasurements = `
           AND json_extract(c.value,'$.protocol')=s.protocol
           AND json_extract(c.value,'$.protocolVersion')=COALESCE(s.protocol_version,'')
           AND json_extract(c.value,'$.testType')=s.test_type
-          AND COALESCE(json_extract(c.value,'$.side'),'center')=m.side)
+          AND COALESCE(json_extract(c.value,'$.side'),'center')=m.side
+          AND s.context_key=CASE
+            WHEN json_extract(c.value,'$.templateProjectId') IS NOT NULL
+              AND COALESCE(json_extract(c.value,'$.testProjectName'),'')='' AND s.test_type<>'FMS测试'
+            THEN 'test-template-project:' || json_extract(c.value,'$.templateProjectId') ELSE '' END)
     ))
 `;
 
@@ -103,19 +107,21 @@ export function registerCustomTestTrendRoutes(app: Express) {
     const recorded = db.prepare(`
       SELECT definition.code, definition.label, definition.unit, s.protocol, ${version} AS version, s.test_type AS testType,
         m.side, COALESCE(detail.trial_mode,'single') AS trialMode, definition.direction, detail.display_precision AS displayPrecision,
-        ${originalTestProjectSql} AS original
+        ${originalTestProjectSql} AS original, s.context_key AS context
       ${customMeasurements}
-      GROUP BY definition.code, s.protocol, ${version}, s.test_type, original, m.side
+      GROUP BY definition.code, s.protocol, ${version}, s.test_type, original, context, m.side
       ORDER BY MAX(s.test_date BETWEEN ? AND ?) DESC, definition.label, version DESC, definition.code, s.protocol
-    `).all(...scope, from, to) as Array<Metric & { testType: string; original: string; side: TestMeasurementSide; trialMode: TestTrialMode; direction: string; displayPrecision: number | null } >;
+    `).all(...scope, from, to) as Array<Metric & { testType: string; original: string; context: string; side: TestMeasurementSide; trialMode: TestTrialMode; direction: string; displayPrecision: number | null } >;
     const fields = readTestProjectFields(db, [project]);
     const resolve = projectNameResolver(readProjectNameMappings(db));
     const groups = new Map<string, { metric: Metric; codes: Set<string>; sources: Set<string>; testType: string; direction: string; side: TestMeasurementSide }>();
-    for (const { testType, original, direction, side, trialMode, displayPrecision, ...row } of recorded) {
-      const source = JSON.stringify([row.code, original]);
-      for (const field of fields(project, row.code, row.label, original)) {
+    for (const { testType, original, context, direction, side, trialMode, displayPrecision, ...row } of recorded) {
+      const source = JSON.stringify([row.code, original, context]);
+      const projectFields = (context || testType === 'FMS测试') && original ? [{ projectName: original, field: row.label }] : fields(project, row.code, row.label, original);
+      for (const field of projectFields) {
         const projectName = resolve('test', field.projectName);
         const seriesParts = [projectName, field.field, row.unit, row.protocol, row.version, testType];
+        if (context) seriesParts.push(context);
         if (side !== 'center' || trialMode !== 'single') seriesParts.push(side, trialMode);
         const key = JSON.stringify(seriesParts);
         const label = projectName === field.projectName ? row.label : field.field === '成绩' ? projectName : `${projectName} · ${field.field}`;
@@ -138,13 +144,13 @@ export function registerCustomTestTrendRoutes(app: Express) {
       (protocol === undefined || metric.protocol === protocol) &&
       (requestedVersion === undefined || metric.version === requestedVersion)) : ordered[0];
     const raw = selected ? db.prepare(`
-      SELECT s.test_date AS date, m.value_num AS value, s.attempt_order AS attempt, m.metric_code AS code, ${originalTestProjectSql} AS original
+      SELECT s.test_date AS date, m.value_num AS value, s.attempt_order AS attempt, m.metric_code AS code, ${originalTestProjectSql} AS original, s.context_key AS context
       ${customMeasurements} AND m.metric_code IN (SELECT value FROM json_each(?))
         AND s.protocol=? AND ${version}=? AND s.test_type=? AND m.side=?
         AND COALESCE(detail.trial_mode,'single')=? AND s.test_date BETWEEN ? AND ?
       ORDER BY s.test_date, s.attempt_order, m.id
     `).all(...scope, JSON.stringify([...selected.codes]), selected.metric.protocol, selected.metric.version, selected.testType, selected.side, selected.metric.trialMode ?? 'single', from, to)
-      .filter(row => selected.sources.has(JSON.stringify([row.code, row.original])))
+      .filter(row => selected.sources.has(JSON.stringify([row.code, row.original, row.context])))
       .map(row => ({ date: String(row.date), value: Number(row.value), attempt: Number(row.attempt) })) : [];
     const mode = selected?.metric.trialMode;
     let points = raw.map(({ date, value }) => ({ date, value }));

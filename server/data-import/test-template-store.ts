@@ -2,7 +2,7 @@ import type { FmsInputKey } from '../../shared/fms-import.ts';
 import type { TrainingRecordTemplate } from '../../shared/training-record-template.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { NamedTestTemplate, TestTemplateGroup, TestTemplateGroupInput, TestTemplateMetric, TestTemplateMetricInput, TestMeasurementMode, TestMeasurementSide, TestTrialMode } from '../../shared/test-template.ts';
+import type { TestTemplateField, NamedTestTemplate, TestTemplateGroup, TestTemplateGroupInput, TestTemplateMetric, TestTemplateMetricInput, TestMeasurementMode, TestMeasurementSide, TestTrialMode } from '../../shared/test-template.ts';
 import { BODY_TEMPLATE_FIELDS, FMS_TEST_PROTOCOL, FMS_TEMPLATE_METRICS } from '../../shared/data-import-template.ts';
 import { COMPACT_ATHLETE_COLUMNS } from '../../shared/compact-athlete-template.ts';
 import { normalizeProject } from '../../shared/projects.ts';
@@ -40,11 +40,13 @@ export function initializeTestTemplates(db: DatabaseSync) {
       );
       CREATE TABLE IF NOT EXISTS test_template_projects (
         project TEXT PRIMARY KEY,
-        codes_json TEXT NOT NULL
+        codes_json TEXT NOT NULL,
+        fields_json TEXT
       );
       CREATE TABLE IF NOT EXISTS test_template_teams (
         team_id INTEGER PRIMARY KEY REFERENCES project_teams(id) ON DELETE CASCADE,
-        codes_json TEXT NOT NULL
+        codes_json TEXT NOT NULL,
+        fields_json TEXT
       );
       CREATE TABLE IF NOT EXISTS test_template_named (
         id TEXT PRIMARY KEY,
@@ -52,6 +54,7 @@ export function initializeTestTemplates(db: DatabaseSync) {
         name TEXT NOT NULL,
         name_key TEXT NOT NULL,
         codes_json TEXT NOT NULL,
+        fields_json TEXT,
         revision INTEGER NOT NULL DEFAULT 1,
         UNIQUE(team_id,name_key)
       );
@@ -130,6 +133,10 @@ export function initializeTestTemplates(db: DatabaseSync) {
     ]) {
       if (!groupColumns.some(entry => entry.name === column))
         db.exec(`ALTER TABLE test_template_groups ADD COLUMN ${column} ${definition}`);
+    }
+    for (const table of ['test_template_projects', 'test_template_teams', 'test_template_named']) {
+      if (!db.prepare(`PRAGMA table_info(${table})`).all().some(column => column.name === 'fields_json'))
+        db.exec(`ALTER TABLE ${table} ADD COLUMN fields_json TEXT`);
     }
     const columns = db.prepare('PRAGMA table_info(test_template_downloads)').all();
     // 开发早期的快照已存在时，补列并保留原记录；旧快照的下载时队名没有历史依据。
@@ -212,37 +219,54 @@ export function testTemplateCatalog(db: DatabaseSync, project: string, metricCod
   });
 }
 
+type StoredTemplateSelection = { codes: string; fields: string | null };
+
+function templateFields(row: StoredTemplateSelection | undefined, defaults: string[] = []): TestTemplateField[] {
+  if (row?.fields) return JSON.parse(row.fields);
+  const codes = row ? JSON.parse(row.codes) as string[] : defaults;
+  return codes.map(code => ({ code }));
+}
+
 export function testTemplateCodes(db: DatabaseSync, project: string, teamId: number, catalog: TestTemplateMetric[]) {
-  const projectConfig = db.prepare('SELECT codes_json AS codes FROM test_template_projects WHERE project=?')
-    .get(project) as { codes: string } | undefined;
-  const teamConfig = db.prepare('SELECT codes_json AS codes FROM test_template_teams WHERE team_id=?')
-    .get(teamId) as { codes: string } | undefined;
+  const projectConfig = db.prepare('SELECT codes_json AS codes, fields_json AS fields FROM test_template_projects WHERE project=?')
+    .get(project) as StoredTemplateSelection | undefined;
+  const teamConfig = db.prepare('SELECT codes_json AS codes, fields_json AS fields FROM test_template_teams WHERE team_id=?')
+    .get(teamId) as StoredTemplateSelection | undefined;
+  const projectFields = templateFields(projectConfig, projectDefaults[project] ?? []);
+  const fields = teamConfig ? templateFields(teamConfig) : projectFields;
   const active = new Set(catalog.map(metric => metric.code));
-  const available = (codes: string[]) => codes.filter(code => active.has(code));
-  const projectCodes = available(projectConfig ? JSON.parse(projectConfig.codes) : (projectDefaults[project] ?? []));
-  return { projectCodes, codes: teamConfig ? available(JSON.parse(teamConfig.codes)) : projectCodes, source: teamConfig ? 'team' as const : 'project' as const };
+  const available = (input: TestTemplateField[]) => [...new Set(input.map(field => field.code).filter(code => active.has(code)))];
+  return { projectFields, fields, projectCodes: available(projectFields), codes: available(fields),
+    source: teamConfig ? 'team' as const : 'project' as const };
 }
 
 export function namedTestTemplates(db: DatabaseSync, teamId: number, id?: string): NamedTestTemplate[] {
-  return db.prepare(`SELECT id,name,codes_json AS codes,revision FROM test_template_named
+  return db.prepare(`SELECT id,name,codes_json AS codes,fields_json AS fields,revision FROM test_template_named
     WHERE team_id=? ${id === undefined ? '' : 'AND id=?'} ORDER BY name,id`)
     .all(teamId, ...(id === undefined ? [] : [id]))
-    .map(row => ({ id: String(row.id), name: String(row.name), codes: JSON.parse(String(row.codes)), revision: Number(row.revision) }));
+    .map(row => ({ id: String(row.id), name: String(row.name), codes: JSON.parse(String(row.codes)), revision: Number(row.revision),
+      ...(row.fields ? { fields: JSON.parse(String(row.fields)) } : {}) }));
 }
 
-export function testTemplateGroups(db: DatabaseSync, project: string, catalog: TestTemplateMetric[], teamId?: number): TestTemplateGroup[] {
+export function testTemplateGroups(db: DatabaseSync, project: string, catalog: TestTemplateMetric[], teamId?: number, includeIds = false): TestTemplateGroup[] {
   const available = new Set(catalog.map(metric => metric.code));
-  const stored = db.prepare('SELECT name,codes_json AS codes,team_id AS teamId FROM test_template_groups WHERE project=? AND active=1 AND (team_id IS NULL OR team_id=?) ORDER BY name')
-    .all(project, teamId ?? null) as Array<{ name: string; codes: string; teamId: number | null }>;
+  const stored = db.prepare('SELECT name_key AS id,name,codes_json AS codes,team_id AS teamId FROM test_template_groups WHERE project=? AND active=1 AND (team_id IS NULL OR team_id=?) ORDER BY name')
+    .all(project, teamId ?? null) as Array<{ id: string; name: string; codes: string; teamId: number | null }>;
   const usedNames = new Set(stored.map(row => row.name));
   const common = [
-    { name: '实测最大力量（1RM）', codes: ['squat_kg', 'bench_press_kg', 'bench_pull_kg', 'deadlift_kg', 'clean_kg'] },
-    { name: '跳跃能力', codes: ['vertical_jump_cm', 'cmj_peak_power_w'] },
-    { name: '速度与计时', codes: catalog.filter(metric => metric.valueKind === 'time' && /^(sprint_|run_)/.test(metric.code)).map(metric => metric.code) },
-  ].filter(group => !usedNames.has(group.name)).map(group => ({ ...group, codes: group.codes.filter(code => available.has(code)), common: true }))
+    { ...fmsGroup, id: 'system:fms' },
+    { id: 'system:strength', name: '实测最大力量（1RM）', codes: ['squat_kg', 'bench_press_kg', 'bench_pull_kg', 'deadlift_kg', 'clean_kg'] },
+    { id: 'system:jump', name: '跳跃能力', codes: ['vertical_jump_cm', 'cmj_peak_power_w'] },
+    { id: 'system:speed', name: '速度与计时', codes: catalog.filter(metric => metric.valueKind === 'time' && /^(sprint_|run_)/.test(metric.code)).map(metric => metric.code) },
+  ].filter(group => group.id === 'system:fms' || !usedNames.has(group.name)).map(group => ({
+    ...group, codes: group.id === 'system:fms' ? group.codes : group.codes.filter(code => available.has(code)), common: true,
+  })).filter(group => group.codes.length);
+  const groups = [...common, ...stored.map(row => ({ id: `stored:${row.id}`, name: row.name,
+    codes: JSON.parse(row.codes) as string[], ...(row.teamId === null ? {} : { teamScoped: true }) }))];
+  if (includeIds) return groups.map(group => ({ ...group, codes: group.codes.filter(code => available.has(code)) }))
     .filter(group => group.codes.length);
-  return [{ ...fmsGroup, common: true }, ...common, ...stored.map((row): TestTemplateGroup => ({ name: row.name, codes: JSON.parse(row.codes), ...(row.teamId === null ? {} : { teamScoped: true }) }))]
-    .filter(group => group.codes.every(code => available.has(code)));
+  return groups.filter(group => group.codes.every(code => available.has(code)))
+    .map(({ id: _id, ...legacy }) => legacy);
 }
 
 export function basicTestProjects(db: DatabaseSync, project: string, catalog = testTemplateCatalog(db, project)) {
@@ -371,7 +395,7 @@ export function createTestTemplateMetric(db: DatabaseSync, project: string, inpu
 
 export type TestTemplateBodyField = Exclude<(typeof BODY_TEMPLATE_FIELDS)[number][1], 'armSpanCm'>;
 
-export type TestTemplateColumn = Pick<TestTemplateMetric, 'code' | 'label' | 'unit' | 'protocol' | 'protocolVersion' | 'valueKind' | 'testType' | 'trialMode' | 'displayPrecision' | 'testProjectName'> & { header: string; fmsInput?: FmsInputKey; side?: TestMeasurementSide; bodyField?: TestTemplateBodyField };
+export type TestTemplateColumn = Pick<TestTemplateMetric, 'code' | 'label' | 'unit' | 'protocol' | 'protocolVersion' | 'valueKind' | 'testType' | 'trialMode' | 'displayPrecision' | 'testProjectName' | 'templateProjectId' | 'templateProjectName'> & { header: string; fmsInput?: FmsInputKey; side?: TestMeasurementSide; bodyField?: TestTemplateBodyField };
 export type TestTemplateDownload = { id: string; project: string; teamId: number; teamName: string; columns: TestTemplateColumn[] };
 
 export function readTestTemplateDownload(db: DatabaseSync, id: string): TestTemplateDownload | undefined {

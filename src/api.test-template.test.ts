@@ -18,7 +18,7 @@ it('模板读取和保存等待超时后返回可恢复的请求错误', async (
   const controller = new AbortController();
   const read = expect(api.testTemplatePreview('ROWING', '虚构队伍', controller.signal))
     .rejects.toMatchObject({ timedOut: true });
-  const save = expect(api.saveNamedTestTemplate('ROWING', '虚构队伍', '虚构模板', ['squat_kg']))
+  const save = expect(api.saveNamedTestTemplate('ROWING', '虚构队伍', '虚构模板', [{ code: 'squat_kg' }]))
     .rejects.toMatchObject({ timedOut: true });
   await vi.advanceTimersByTimeAsync(15_000);
   await Promise.all([read, save]);

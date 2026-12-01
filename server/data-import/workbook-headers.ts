@@ -1,7 +1,8 @@
+import { testWorkbookHeaderKey } from '../../shared/test-template.ts';
+
 export type WorkbookHeaderTemplate = { name: string; headers: readonly string[] };
 
-export const workbookHeaderKey = (value: unknown) => String(value ?? '').split(/\r?\n/)[0]
-  .normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '');
+export const workbookHeaderKey = testWorkbookHeaderKey;
 
 /** 返回原始列位置，重排列后仍按原文件坐标校验和报告问题。 */
 export function workbookHeaderColumns(

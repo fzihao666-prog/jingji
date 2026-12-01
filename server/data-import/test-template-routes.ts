@@ -1,9 +1,11 @@
 import { testTemplateIdentityHeaders } from '../../shared/test-template.ts';
 import { basicTestInTeam } from './basic-test-scope.ts';
 import { formatAthleteNumber } from '../../shared/athlete-number.ts';
-import { BODY_TEMPLATE_FIELDS } from '../../shared/data-import-template.ts';
-import { canConvertMeasurementUnit } from '../../shared/measurement-normalization.ts';
-import { testTemplateHeaders, testTemplateInputColumns } from '../../shared/test-template.ts';
+import {
+  resolveTestTemplateField, testTemplateBodyField, testTemplateCombinationIssue, testTemplateFieldKey,
+  testTemplateHeaders, testTemplateInputColumns, testTemplateSelectionKey, TEST_TEMPLATE_MAX_FIELDS,
+  type TestTemplateField,
+} from '../../shared/test-template.ts';
 import {
   combineTrainingProjects, commonTrainingProjects, TRAINING_RECORD_OPTIONS, TRAINING_RECORD_SHEET, TRAINING_RECORD_FORMAT, TRAINING_SET_COLUMNS, trainingDetailHeader, trainingRecordHeaders,
   type TrainingRecordTemplate,
@@ -28,14 +30,28 @@ import {
 } from './test-template-store.ts';
 
 const scopeSchema = z.object({ project: z.string(), team: z.string().trim().min(1).max(120) }).strict();
-const codesSchema = z.array(z.string().min(1).max(96)).min(1).max(100);
+const codeSchema = z.string().min(1).max(96);
+const codesSchema = z.array(codeSchema).min(1).max(TEST_TEMPLATE_MAX_FIELDS);
+const fieldList = z.array(z.strictObject({ code: codeSchema, projectId: z.string().min(1).max(160).optional() }));
+const selectionInput = z.strictObject({ codes: z.array(codeSchema).optional(), fields: fieldList.optional() });
 const namedTemplateId = z.uuid();
-const namedInput = z.strictObject({ name: z.string().trim().min(1).max(80), codes: codesSchema });
+const namedInput = selectionInput.extend({ name: z.string().trim().min(1).max(80) });
 const revisionSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const expectedPreview = z.string().min(1).max(300_000);
 const namedDownloadQuery = scopeSchema.extend({
   templateId: namedTemplateId.optional(),
   revision: z.string().regex(/^[1-9]\d{0,15}$/).transform(Number).pipe(revisionSchema).optional(),
 }).refine(query => query.revision === undefined || query.templateId !== undefined);
+
+function inputFields(input: z.infer<typeof selectionInput>) {
+  if (Boolean(input.fields) === Boolean(input.codes))
+    throw new ImportRequestError('请提交一份有序测试指标配置。', 400);
+  return input.fields ?? input.codes!.map(code => ({ code }));
+}
+
+const metricCodes = (fields: TestTemplateField[]) => [...new Set(fields.map(field => field.code))];
+const sameFields = (left: TestTemplateField[], right: TestTemplateField[]) =>
+  JSON.stringify(left.map(testTemplateFieldKey)) === JSON.stringify(right.map(testTemplateFieldKey));
 
 const metricSchema = z.object({
   label: z.string().trim().min(1).max(80),
@@ -133,16 +149,30 @@ function selectedTrainingProjects(teamId: number, names?: string[]) {
   return selected.map(name => catalog.get(name)!);
 }
 
-function throwOnInvalidCodes(project: string, codes: string[], teamId?: number) {
-  const catalog = new Map(testTemplateCatalog(db, project, undefined, teamId).map(metric => [metric.code, metric]));
-  if (codes.length !== new Set(codes).size || codes.some(code => !catalog.has(code)))
-    throw new ImportRequestError('模板包含重复、停用或不适用于当前项目的指标。', 400);
-  return codes.map(code => catalog.get(code)!);
+function templateMetrics(project: string, fields: TestTemplateField[], teamId?: number, athleteCount?: number) {
+  if (fields.length > TEST_TEMPLATE_MAX_FIELDS)
+    throw new ImportRequestError(`模板最多可选 ${TEST_TEMPLATE_MAX_FIELDS} 个指标，请先移除多余指标。`, 400);
+  const metrics = testTemplateCatalog(db, project, undefined, teamId);
+  const catalog = new Map(metrics.map(metric => [metric.code, metric]));
+  const groups = new Map(testTemplateGroups(db, project, metrics, teamId, true).map(group => [group.id!, group]));
+  const used = new Set<string>();
+  const selected = fields.map(field => {
+    const metric = resolveTestTemplateField(field, catalog, groups);
+    const key = testTemplateFieldKey(field);
+    if (!metric || used.has(key))
+      throw new ImportRequestError(`第 ${used.size + 1} 个字段「${catalog.get(field.code)?.label ?? '原指标'}」重复、已停用或不可用于当前模板，请刷新后核对。`, 400);
+    used.add(key);
+    return metric;
+  });
+  const issue = testTemplateCombinationIssue(selected, athleteCount);
+  if (issue) throw new ImportRequestError(issue, 400);
+  return selected;
 }
 
-function saveTeamCodes(teamId: number, codes: string[]) {
-  db.prepare(`INSERT INTO test_template_teams (team_id,codes_json) VALUES (?,?)
-    ON CONFLICT(team_id) DO UPDATE SET codes_json=excluded.codes_json`).run(teamId, JSON.stringify(codes));
+function saveTeamCodes(teamId: number, fields: TestTemplateField[]) {
+  db.prepare(`INSERT INTO test_template_teams (team_id,codes_json,fields_json) VALUES (?,?,?)
+    ON CONFLICT(team_id) DO UPDATE SET codes_json=excluded.codes_json,fields_json=excluded.fields_json`)
+    .run(teamId, JSON.stringify(metricCodes(fields)), JSON.stringify(fields));
 }
 
 function errorResponse(res: Response, error: unknown) {
@@ -254,7 +284,7 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
       const s = scope(req);
       const catalog = testTemplateCatalog(db, s.project, undefined, s.teamId);
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ catalog, namedTemplates: namedTestTemplates(db, s.teamId), groups: testTemplateGroups(db, s.project, catalog, s.teamId), ...testTemplateCodes(db, s.project, s.teamId, catalog), athleteCount: roster(s).length, canManageProject: s.canManageProject });
+      res.json({ catalog, namedTemplates: namedTestTemplates(db, s.teamId), groups: testTemplateGroups(db, s.project, catalog, s.teamId), projectGroups: testTemplateGroups(db, s.project, catalog, s.teamId, true), ...testTemplateCodes(db, s.project, s.teamId, catalog), athleteCount: roster(s).length, canManageProject: s.canManageProject });
     } catch (error) { errorResponse(res, error); }
   });
 
@@ -414,18 +444,25 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
     try {
       const s = scope(req);
       const input = z.discriminatedUnion('action', [
-        z.object({ action: z.literal('project'), codes: codesSchema }).strict(),
-        z.object({ action: z.literal('inherit') }).strict(),
-        z.object({ action: z.literal('team'), codes: z.array(z.string().min(1).max(96)).max(100) }).strict(),
+        selectionInput.extend({ action: z.literal('project'), expectedFields: fieldList.optional() }),
+        selectionInput.extend({ action: z.literal('team'), expectedFields: fieldList.optional() }),
+        z.strictObject({ action: z.literal('inherit'), expectedFields: fieldList.optional() }),
       ]).parse(req.body);
+      const current = testTemplateCodes(db, s.project, s.teamId, testTemplateCatalog(db, s.project, undefined, s.teamId));
+      if (input.expectedFields && !sameFields(input.expectedFields, input.action === 'project' ? current.projectFields : current.fields))
+        throw new ImportRequestError('默认模板已更新，请重新加载并核对修改。', 409);
       if (input.action === 'project') {
         if (!s.canManageProject) throw new ImportRequestError('当前账号没有维护项目默认组合的权限。', 403);
-        throwOnInvalidCodes(s.project, input.codes);
-        db.prepare(`INSERT INTO test_template_projects (project,codes_json) VALUES (?,?)
-          ON CONFLICT(project) DO UPDATE SET codes_json=excluded.codes_json`).run(s.project, JSON.stringify(input.codes));
+        const fields = inputFields(input);
+        if (!fields.length) throw new ImportRequestError('请至少加入一个测试指标。', 400);
+        templateMetrics(s.project, fields, undefined, roster(s).length);
+        db.prepare(`INSERT INTO test_template_projects (project,codes_json,fields_json) VALUES (?,?,?)
+          ON CONFLICT(project) DO UPDATE SET codes_json=excluded.codes_json,fields_json=excluded.fields_json`)
+          .run(s.project, JSON.stringify(metricCodes(fields)), JSON.stringify(fields));
       } else if (input.action === 'team') {
-        throwOnInvalidCodes(s.project, input.codes, s.teamId);
-        saveTeamCodes(s.teamId, input.codes);
+        const fields = inputFields(input);
+        templateMetrics(s.project, fields, s.teamId, roster(s).length);
+        saveTeamCodes(s.teamId, fields);
       } else {
         db.prepare('DELETE FROM test_template_teams WHERE team_id=?').run(s.teamId);
       }
@@ -447,9 +484,17 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
     try {
       const s = scope(req);
       const currentId = req.method === 'PUT' ? namedTemplateId.parse(req.params.id) : undefined;
-      const { name, codes, revision } = currentId
-        ? namedInput.extend({ revision: revisionSchema }).parse(req.body)
-        : { ...namedInput.parse(req.body), revision: undefined };
+      const parsed = (currentId ? namedInput.extend({ revision: revisionSchema }) : namedInput).safeParse(req.body);
+      if (!parsed.success) {
+        if (parsed.error.issues.some(issue => issue.path[0] === 'name'))
+          throw new ImportRequestError('请填写 1—80 个字符的模板名称。', 400);
+        throw parsed.error;
+      }
+      const { name } = parsed.data;
+      const revision = 'revision' in parsed.data && typeof parsed.data.revision === 'number' ? parsed.data.revision : undefined;
+      const fields = inputFields(parsed.data);
+      const codes = metricCodes(fields);
+      const storedFields = parsed.data.fields ? JSON.stringify(fields) : null;
       const normalized = groupNameKey(name);
       if (!normalized) throw new ImportRequestError('请填写有效的模板名称。', 400);
       db.exec('BEGIN IMMEDIATE');
@@ -458,13 +503,13 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
         if (currentId) namedTemplate(s.teamId, currentId, revision);
         if (db.prepare('SELECT 1 FROM test_template_named WHERE team_id=? AND name_key=? AND id<>?').get(s.teamId, normalized, id))
           throw new ImportRequestError('本队已有同名模板，请选择已有模板或修改名称。', 409);
-        throwOnInvalidCodes(s.project, codes, s.teamId);
+        templateMetrics(s.project, fields, s.teamId, roster(s).length);
         if (currentId) {
-          db.prepare(`UPDATE test_template_named SET name=?,name_key=?,codes_json=?,revision=revision+1 WHERE id=? AND team_id=?`)
-            .run(name, normalized, JSON.stringify(codes), id, s.teamId);
+          db.prepare(`UPDATE test_template_named SET name=?,name_key=?,codes_json=?,fields_json=?,revision=revision+1 WHERE id=? AND team_id=?`)
+            .run(name, normalized, JSON.stringify(codes), storedFields, id, s.teamId);
         } else {
-          db.prepare('INSERT INTO test_template_named(id,team_id,name,name_key,codes_json) VALUES(?,?,?,?,?)')
-            .run(id, s.teamId, name, normalized, JSON.stringify(codes));
+          db.prepare('INSERT INTO test_template_named(id,team_id,name,name_key,codes_json,fields_json) VALUES(?,?,?,?,?,?)')
+            .run(id, s.teamId, name, normalized, JSON.stringify(codes), storedFields);
         }
         db.exec('COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -482,24 +527,32 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
     try {
       const { templateId, revision, ...selection } = namedDownloadQuery.parse(req.query);
       const s = scope(req, selection);
-      if (templateId && req.method !== 'GET')
-        throw new ImportRequestError('请选择已保存的测试模板下载。', 400);
-      const named = templateId ? namedTemplate(s.teamId, templateId, revision) : undefined;
-      const { codes, saveTeam } = req.method === 'GET'
-        ? { codes: named?.codes ?? testTemplateCodes(db, s.project, s.teamId, testTemplateCatalog(db, s.project, undefined, s.teamId)).codes, saveTeam: false }
-        : z.object({ codes: codesSchema, saveTeam: z.boolean() }).strict().parse(req.body);
-      if (!codes.length) throw new ImportRequestError('请先保存本队 Excel 列。', 400);
-      const metrics = throwOnInvalidCodes(s.project, codes, s.teamId);
+      const requested = req.method === 'POST' ? z.union([
+        z.strictObject({ expected: expectedPreview }),
+        z.strictObject({ codes: codesSchema, saveTeam: z.boolean() }),
+      ]).parse(req.body) : undefined;
+      const legacy = requested && 'codes' in requested ? requested : undefined;
+      if (templateId && legacy) throw new ImportRequestError('请选择已保存的测试模板下载。', 400);
+      function currentFields() {
+        if (templateId) {
+          const item = namedTemplate(s.teamId, templateId, revision);
+          return { fields: item.fields ?? item.codes.map(code => ({ code })), named: item };
+        }
+        const catalog = testTemplateCatalog(db, s.project, undefined, s.teamId);
+        return { fields: legacy?.codes.map(code => ({ code })) ?? testTemplateCodes(db, s.project, s.teamId, catalog).fields };
+      }
+      const { fields, named } = currentFields();
+      if (!fields.length) throw new ImportRequestError('请先加入并保存至少一个指标，再下载模板。', 400);
+      const athletes = roster(s);
+      const metrics = templateMetrics(s.project, fields, s.teamId, athletes.length);
+      const previewKey = testTemplateSelectionKey(metrics);
+      if (requested && 'expected' in requested && requested.expected !== previewKey)
+        throw new ImportRequestError('预览内容已更新，请重新加载模板后再下载。', 409);
       const identityHeaders = testTemplateIdentityHeaders(metrics);
       const headers = testTemplateHeaders(metrics).slice(identityHeaders.length);
       const columns: TestTemplateColumn[] = testTemplateInputColumns(metrics).map(({ metric, fmsInput, side }, index) => {
-        const body = BODY_TEMPLATE_FIELDS.find(([, field, code]) => field !== 'armSpanCm' && code === metric.code);
-        const bodyField = body?.[1];
-        if (body && (side !== 'center' || metric.trialMode && metric.trialMode !== 'single' ||
-          !canConvertMeasurementUnit(metric.unit, body[4])))
-          throw new ImportRequestError(`「${metric.label}」的单位、侧别或试次与身体测量口径不一致，请选用标准指标。`, 400);
-        return { ...metric, fmsInput, side, header: headers[index],
-          ...(bodyField && bodyField !== 'armSpanCm' ? { bodyField } : {}) };
+        const body = testTemplateBodyField(metric.code);
+        return { ...metric, fmsInput, side, header: headers[index], ...(body ? { bodyField: body.field } : {}) };
       });
       const id = randomUUID();
       const book = new ExcelJS.Workbook();
@@ -522,7 +575,6 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
         const notes = [column.protocol, instructions];
         heading.getCell(identityHeaders.length + index + 1).note = notes.filter(Boolean).join('\n');
       });
-      const athletes = roster(s);
       for (const athlete of athletes) sheet.addRow([formatAthleteNumber(athlete.id), athlete.name, s.team]);
       columns.forEach((column, index) => {
         if (!column.fmsInput) return;
@@ -539,11 +591,11 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
       if (current.teamId !== s.teamId || JSON.stringify(roster(current)) !== JSON.stringify(athletes))
         throw new ImportRequestError('队伍名单已变化，请重新下载。', 409);
       if (named) namedTemplate(s.teamId, named.id, named.revision);
-      if (JSON.stringify(throwOnInvalidCodes(s.project, codes, s.teamId)) !== JSON.stringify(metrics))
+      if (testTemplateSelectionKey(templateMetrics(s.project, currentFields().fields, s.teamId, athletes.length)) !== previewKey)
         throw new ImportRequestError('指标配置已更新，请刷新后重新下载。', 409);
       db.exec('BEGIN IMMEDIATE');
       try {
-        if (saveTeam) saveTeamCodes(s.teamId, codes);
+        if (legacy?.saveTeam) saveTeamCodes(s.teamId, fields);
         db.prepare('INSERT INTO test_template_downloads (id,project,team_id,team_name,columns_json) VALUES (?,?,?,?,?)')
           .run(id, s.project, s.teamId, s.team, JSON.stringify(columns));
         db.exec('COMMIT');
