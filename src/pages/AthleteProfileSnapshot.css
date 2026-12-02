@@ -324,7 +324,7 @@
 
 .profile-card-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
   overflow: hidden;
   background: var(--dossier-rule);
@@ -343,6 +343,25 @@
   border-radius: 0;
   background: var(--dossier-surface);
   box-shadow: none;
+}
+
+.profile-module-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.profile-module-heading > button {
+  margin-inline-start: auto;
+}
+
+.profile-summary-card .profile-module-heading {
+  margin-block-end: 8px;
+}
+
+.profile-summary-card .profile-module-heading h3 {
+  margin: 0;
 }
 
 .profile-summary-rows {
@@ -368,8 +387,7 @@
   white-space: nowrap;
 }
 
-.profile-position-editor,
-.profile-record-actions {
+.profile-position-editor {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -420,16 +438,13 @@
 }
 
 .profile-card-meta,
-.profile-card-empty,
-.profile-record-actions small,
-.profile-follow-up {
+.profile-card-empty {
   color: var(--dossier-muted);
   font-size: 12px;
 }
 
 .profile-card-meta,
-.profile-card-empty,
-.profile-follow-up {
+.profile-card-empty {
   margin: 8px 0;
 }
 
@@ -480,7 +495,6 @@
 }
 
 @container athlete-dossier (width < 960px) {
-  .profile-card-grid,
   .profile-insights .profile-card-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

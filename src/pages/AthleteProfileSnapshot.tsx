@@ -73,10 +73,17 @@ function signed(value: number, digits = 1) {
   return `${value > 0 ? '+' : ''}${formatNumber(value, digits)}`;
 }
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
+function Card({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <AppCard variant="compact" className="profile-summary-card">
-      <h3>{title}</h3>
+      {action ? (
+        <header className="profile-module-heading">
+          <h3>{title}</h3>
+          {action}
+        </header>
+      ) : (
+        <h3>{title}</h3>
+      )}
       {children}
     </AppCard>
   );
@@ -132,7 +139,7 @@ export function AthleteProfileSnapshot({
   age,
   experience,
   positionEditor,
-  actions,
+  editAction,
   overview,
   previous,
   wellness,
@@ -146,7 +153,7 @@ export function AthleteProfileSnapshot({
   age: number | null;
   experience: string | null;
   positionEditor?: ReactNode;
-  actions: ReactNode;
+  editAction?: ReactNode;
   overview: ProfileResult<{ overview: OverviewPayload }>;
   previous: ProfileResult<{ records: TrainingRecord[] }>;
   wellness: ProfileResult<{ trends: WellnessTrend[] }>;
@@ -330,7 +337,7 @@ export function AthleteProfileSnapshot({
       </section>
 
       <div className="profile-card-grid">
-        <Card title="基础信息">
+        <Card title="基础信息" action={editAction}>
           <Rows
             rows={[
               {
@@ -398,16 +405,6 @@ export function AthleteProfileSnapshot({
               { label: '档案最好成绩', value: best ?? '未记录' },
             ]}
           />
-        </Card>
-        <Card title={observer ? '记录明细' : '记录与维护'}>
-          {injury && injury.status !== 'healthy' && (
-            <p className="profile-follow-up">
-              {[injury.injuryName, injury.reviewDate && `复查 ${injury.reviewDate}`]
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
-          )}
-          {actions}
         </Card>
       </div>
 

@@ -150,12 +150,6 @@ const loadRadar = ({ id, from, to }: PeriodScope) => api.radarModels(id, from, t
 const loadPreviousTraining = ({ id, project, previous }: PeriodScope) =>
   api.records(previous.from, previous.to, id, project);
 
-function focusProfileSection(id: string) {
-  const section = document.getElementById(id);
-  section?.scrollIntoView({ block: 'start' });
-  section?.focus({ preventScroll: true });
-}
-
 function ageAtDate(birthDate: string | null, date: string) {
   if (!birthDate) return null;
   const birth = new Date(`${birthDate}T12:00:00`);
@@ -386,32 +380,16 @@ export function PersonalPage(props: Props) {
             to={to}
             age={ageAtDate(selectedAthlete.birthDate, to)}
             experience={trainingExperience(selectedAthlete.startSportDate, to)}
-            actions={
-              <div className="profile-record-actions">
-                {props.onEditProfile && (
-                  <button type="button" className="secondary-button" onClick={() => props.onEditProfile?.(selectedAthlete)}>
-                    编辑运动员资料
-                  </button>
-                )}
-                {props.onImportRecords && (
-                  <button type="button" className="secondary-button" onClick={() => props.onImportRecords?.(selectedAthlete)}>
-                    导入或修正记录
-                  </button>
-                )}
-                <button type="button" className="secondary-button" onClick={() => focusProfileSection('profile-training-records')}>
-                  {props.user.role === 'OBS' ? '查看训练记录' : '查看或填写训练'}
-                </button>
-                <button type="button" className="secondary-button" onClick={() => focusProfileSection('profile-test-records')}>
-                  查看测试明细
-                </button>
-                {props.user.role !== 'OBS' && (
-                  <button type="button" className="secondary-button" onClick={() => focusProfileSection('profile-injury-records')}>
-                    查看或记录伤病
-                  </button>
-                )}
-                {props.user.role === 'ATL' && <small>恢复日报可在小程序填写或修改。</small>}
-              </div>
-            }
+            editAction={props.onEditProfile && (
+              <button
+                type="button"
+                className="primary-button"
+                aria-label="编辑运动员资料"
+                onClick={() => props.onEditProfile?.(selectedAthlete)}
+              >
+                编辑
+              </button>
+            )}
             overview={overview}
             previous={previousTraining}
             wellness={wellness}
@@ -645,6 +623,15 @@ export function PersonalPage(props: Props) {
           <ProfileSection
             id="profile-training-records"
             title="训练记录"
+            action={props.onImportRecords && (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => props.onImportRecords?.(selectedAthlete)}
+              >
+                导入或修正记录
+              </button>
+            )}
             subtitle={
               props.user.role === 'OBS'
                 ? '训练课次与 RPE 趋势。'
@@ -747,20 +734,23 @@ function ProfileSection({
   id,
   title,
   subtitle,
+  action,
   children,
 }: {
   id?: string;
   title: string;
   subtitle: string;
+  action?: ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <section id={id} tabIndex={id ? -1 : undefined} className="personal-profile-section" aria-label={title}>
-      <header className="personal-profile-section-heading">
+      <header className={`personal-profile-section-heading${action ? ' profile-module-heading' : ''}`}>
         <div>
           <h2>{title}</h2>
           <p>{subtitle}</p>
         </div>
+        {action}
       </header>
       <DeferredProfileContent label={title}>{children}</DeferredProfileContent>
     </section>
