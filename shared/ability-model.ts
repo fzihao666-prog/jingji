@@ -1,3 +1,4 @@
+import type { Project } from './projects.js';
 import type {
   TestMeasurementSide,
   TestTemplateField,
@@ -105,4 +106,23 @@ export type AbilityModelsPayload = {
   canEdit: boolean;
   selectedId: string | null;
   result: AbilityResult | null;
+};
+
+export type AbilityTeamSummary = {
+  id: number;
+  project: Project;
+  name: string;
+  models: Array<Pick<AbilityModel, 'id' | 'name' | 'revision'>>;
+};
+
+export type AbilityTeamEditorData = {
+  models: AbilityModel[];
+  catalog: AbilityMetricOption[];
+};
+
+export type AbilityModelSync = {
+  sourceTeamId: number;
+  sourceId: string;
+  sourceRevision: number;
+  targets: Array<{ teamId: number; id?: string; revision?: number }>;
 };

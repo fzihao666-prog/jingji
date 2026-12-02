@@ -69,8 +69,8 @@ const CoachManagementPage = lazy(() =>
 const TeamsPage = lazy(() =>
   import('./pages/TeamsPage').then((module) => ({ default: module.TeamsPage }))
 );
-const AiManagementPage = lazy(() =>
-  import('./pages/AiManagementPage').then((module) => ({ default: module.AiManagementPage }))
+const ParameterManagementPage = lazy(() =>
+  import('./pages/AiManagementPage').then((module) => ({ default: module.ParameterManagementPage }))
 );
 const AccountsPage = lazy(() =>
   import('./pages/AccountsPage').then((module) => ({ default: module.AccountsPage }))
@@ -733,7 +733,7 @@ export default function App() {
           />
         )}
         {page === 'accounts' && canOpenSystemPages && <AccountsPage />}
-        {page === 'ai-management' && user.role === 'DMD' && <AiManagementPage />}
+        {page === 'ai-management' && user.role === 'DMD' && <ParameterManagementPage />}
       </RouteErrorBoundary>
     </AppShell>
   );

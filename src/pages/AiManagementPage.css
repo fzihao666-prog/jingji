@@ -80,3 +80,16 @@
   background: var(--paper);
   color: var(--ink);
 }
+
+.parameter-ai-module > summary {
+  width: fit-content;
+  font-size: 1.125rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.parameter-ai-content {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}

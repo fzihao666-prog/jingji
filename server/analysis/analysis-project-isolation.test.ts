@@ -720,3 +720,70 @@ it('个人档案的伤病摘要跳过截止日之后的记录和模拟记录', a
     overview: { injuries: [{ injuryName: '已记录伤病', status: 'rehab' }] },
   });
 });
+
+it('参数管理可配置空队伍并原子同步模型，拒绝并发冲突和未授权队伍', async () => {
+  db.exec(`
+    INSERT INTO project_teams(id,project,name) VALUES
+      (9911,'ROWING','同步源队'),(9912,'ROWING','同步目标甲队'),(9913,'ROWING','同步目标乙队'),
+      (9914,'CANOE_SPRINT','其他项目队');
+  `);
+  const path = '/api/admin/ability-models';
+  const headers = {
+    Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}`,
+    'Content-Type': 'application/json',
+  };
+  const put = (url: string, body: unknown) => fetch(baseUrl + url, {
+    method: 'PUT', headers, body: JSON.stringify(body),
+  });
+  expect(await read(path)).toEqual(expect.arrayContaining([
+    { id: 9911, project: 'ROWING', name: '同步源队', models: [] },
+    { id: 9912, project: 'ROWING', name: '同步目标甲队', models: [] },
+  ]));
+  const draft = {
+    name: '阶段模型',
+    dimensions: ['力量', '爆发力', '力量耐力'].map(name => ({
+      name, metrics: [{ code: 'squat_kg', side: 'center', target: 100, basisMode: 'team' }],
+    })),
+  };
+  const created = await put(`${path}/9911`, draft);
+  expect(created.status).toBe(200);
+  const source = await created.json() as AbilityModel;
+  const sync = { sourceTeamId: 9911, sourceId: source.id, sourceRevision: source.revision };
+  const bulk = (targets: unknown[]) => put(`${path}/sync`, { ...sync, targets });
+  expect((await bulk([{ teamId: 9912 }, { teamId: 9914 }])).status).toBe(400);
+  expect(await read(`${path}/9912`)).toMatchObject({ models: [] });
+  expect((await bulk([{ teamId: 9912 }, { teamId: 9913 }])).status).toBe(200);
+  const { models: [target] } = await read(`${path}/9912`) as { models: AbilityModel[] };
+  expect(target).toMatchObject({ name: source.name, dimensions: source.dimensions, revision: 1 });
+
+  expect((await bulk([
+    { teamId: 9912, id: target.id, revision: target.revision },
+    { teamId: 9913, id: target.id, revision: target.revision },
+  ])).status).toBe(409);
+  expect(await read(`${path}/9912`)).toMatchObject({ models: [{ revision: 1 }] });
+  const renamed = await put(`${path}/9912`, { ...draft, id: target.id, revision: 1, name: '目标队名称' });
+  expect(renamed.status).toBe(200);
+  const changed = await put(`${path}/9911`, {
+    ...draft, id: source.id, revision: 1,
+    dimensions: draft.dimensions.map(({ name }) => ({
+      name, metrics: [{ code: 'squat_kg', side: 'center', target: 120, basisMode: 'team' }],
+    })),
+  });
+  expect(changed.status).toBe(200);
+  expect((await bulk([{ teamId: 9912, id: target.id, revision: 2 }])).status).toBe(409);
+  sync.sourceRevision = 2;
+  expect((await bulk([{ teamId: 9912, id: target.id, revision: 2 }])).status).toBe(200);
+  expect(await read(`${path}/9912`)).toMatchObject({
+    models: [{ id: target.id, name: '目标队名称', revision: 3, dimensions: [
+      { metrics: [{ target: 120 }] }, { metrics: [{ target: 120 }] }, { metrics: [{ target: 120 }] },
+    ] }],
+  });
+  expect((await bulk([{ teamId: 9913 }])).status).toBe(409);
+
+  db.exec("UPDATE user_team_permissions SET project='ROWING',team='同步源队' WHERE user_id=9001");
+  expect(await read(path)).toMatchObject([{ id: 9911 }]);
+  expect((await bulk([{ teamId: 9913 }])).status).toBe(403);
+  expect((await put(`${path}/9912`, draft)).status).toBe(403);
+  db.exec("UPDATE users SET role='SCC' WHERE id=9001");
+  expect((await fetch(baseUrl + path, { headers })).status).toBe(403);
+});

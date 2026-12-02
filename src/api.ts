@@ -1,4 +1,4 @@
-import type { AbilityModel, AbilityModelDraft, AbilityModelsPayload, AbilityResult } from '../shared/ability-model';
+import type { AbilityModel, AbilityModelDraft, AbilityModelSync, AbilityModelsPayload, AbilityResult, AbilityTeamEditorData, AbilityTeamSummary } from '../shared/ability-model';
 import type { EvaluationStandard, ExerciseReferences, ImportMappingIssue, MetricDefinition, MetricReferences } from '../shared/data-management';
 import type { ExerciseDefinition } from '../shared/exercise-catalog';
 import type { TrainingRecordTemplate } from '../shared/training-record-template';
@@ -940,6 +940,22 @@ export const api = {
     }>(`/api/data-import/batches/${encodeURIComponent(id)}/commit`, {
       method: 'POST',
       body: JSON.stringify({ conflictPolicy, expectedRevision }),
+    });
+  },
+  abilityManagementTeams(signal?: AbortSignal) {
+    return request<AbilityTeamSummary[]>('/api/admin/ability-models', { signal });
+  },
+  teamAbilityModels(teamId: number, signal?: AbortSignal) {
+    return request<AbilityTeamEditorData>(`/api/admin/ability-models/${teamId}`, { signal });
+  },
+  saveTeamAbilityModel(teamId: number, draft: AbilityModelDraft) {
+    return request<AbilityModel>(`/api/admin/ability-models/${teamId}`, {
+      method: 'PUT', body: JSON.stringify(draft),
+    });
+  },
+  syncTeamAbilityModel(input: AbilityModelSync) {
+    return request<{ count: number }>('/api/admin/ability-models/sync', {
+      method: 'PUT', body: JSON.stringify(input),
     });
   },
   abilityModels(athleteId: number, teamId: number | null, from: string, to: string, modelId?: string, signal?: AbortSignal) {

@@ -205,19 +205,25 @@ function storedDraftMetric(
   };
 }
 
-function AbilityEditor({
-  scope,
+export function AbilityEditor({
+  title = '配置队伍能力模型',
+  saveDraft,
+  previewDraft,
+  loadModel,
   model,
   catalog,
   onClose,
   onCreate,
   onSaved,
 }: {
-  scope: Scope;
+  title?: string;
+  saveDraft: (draft: AbilityModelDraft) => Promise<AbilityModel>;
+  previewDraft?: (draft: AbilityModelDraft) => Promise<AbilityResult>;
+  loadModel: (id: string) => Promise<{ models: AbilityModel[]; catalog: AbilityMetricOption[] }>;
   model: AbilityModel | null;
   catalog: AbilityMetricOption[];
   onClose: () => void;
-  onCreate: () => void;
+  onCreate?: () => void;
   onSaved: (model: AbilityModel) => void;
 }) {
   const nextKey = useRef(30);
@@ -267,15 +273,9 @@ function AbilityEditor({
     setPending(true);
     setError('');
     try {
-      const data = await api.abilityModels(
-        scope.athleteId,
-        scope.teamId,
-        scope.from,
-        scope.to,
-        model.id
-      );
+      const data = await loadModel(model.id);
       const next = data.models.find((item) => item.id === model.id);
-      if (!data.canEdit || !next) throw new Error('当前队伍的模型已不可编辑。');
+      if (!next) throw new Error('当前队伍的模型已不可编辑。');
       setLatest(next);
       setUpdatedCatalog(data.catalog);
     } catch (cause) {
@@ -308,7 +308,7 @@ function AbilityEditor({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
-    const saving = submitter instanceof HTMLButtonElement && submitter.value === 'save';
+    const saving = !previewDraft || (submitter instanceof HTMLButtonElement && submitter.value === 'save');
     if (pending || conflict) return;
     const draft: AbilityModelDraft = {
       name: name.trim(),
@@ -360,14 +360,8 @@ function AbilityEditor({
     setPending(true);
     setError('');
     try {
-      const { athleteId, teamId, from, to } = scope;
-      if (teamId === null) return;
-      if (saving) {
-        const saved = await api.saveAbilityModel(athleteId, teamId, from, to, draft);
-        onSaved(saved);
-      } else {
-        setPreview(await api.previewAbilityModel(athleteId, teamId, from, to, draft));
-      }
+      if (saving) onSaved(await saveDraft(draft));
+      else if (previewDraft) setPreview(await previewDraft(draft));
     } catch (cause) {
       showConflict(cause);
     } finally {
@@ -377,7 +371,7 @@ function AbilityEditor({
 
   return (
     <TemplatePreviewDialog
-      title="配置队伍能力模型"
+      title={title}
       busy={pending}
       onClose={() => discard(onClose)}
       closeLabel="关闭"
@@ -402,7 +396,7 @@ function AbilityEditor({
                 }}
               />
             </label>
-            {model && (
+            {model && onCreate && (
               <button type="button" className="secondary-button" onClick={() => discard(onCreate)}>
                 <Plus size={16} aria-hidden />
                 新建模型
@@ -636,9 +630,11 @@ function AbilityEditor({
               <Plus size={16} aria-hidden />
               添加维度
             </button>
-            <button type="submit" className="secondary-button" value="preview" disabled={conflict}>
-              预览雷达图
-            </button>
+            {previewDraft && (
+              <button type="submit" className="secondary-button" value="preview" disabled={conflict}>
+                预览雷达图
+              </button>
+            )}
             <button type="submit" className="primary-button" value="save" disabled={conflict}>
               保存模型
             </button>
@@ -821,10 +817,16 @@ export function AthleteAbilityCard(scope: Scope) {
           )}
         </div>
       </div>
-      {editing?.key === queryKey && data?.canEdit && (
+      {editing?.key === queryKey && data?.canEdit && teamId !== null && (
         <AbilityEditor
           key={editing.model?.id ?? 'new'}
-          scope={scope}
+          saveDraft={(draft) => api.saveAbilityModel(athleteId, teamId, from, to, draft)}
+          previewDraft={(draft) => api.previewAbilityModel(athleteId, teamId, from, to, draft)}
+          loadModel={async (id) => {
+            const latest = await api.abilityModels(athleteId, teamId, from, to, id);
+            if (!latest.canEdit) throw new Error('当前队伍的模型已不可编辑。');
+            return latest;
+          }}
           model={editing.model}
           catalog={data.catalog}
           onClose={() => setEditing(null)}

@@ -9,6 +9,7 @@ import {
   type AbilityStoredMetric,
   type AbilityMetricOption,
   type AbilityModel,
+  type AbilityModelInput,
   type AbilityModelsPayload,
 } from '../../shared/ability-model.ts';
 import {
@@ -22,6 +23,7 @@ import { requireAuth, requireRole } from '../core/auth.ts';
 import { isValidIsoDate } from '../core/date-utils.ts';
 import { db } from '../core/db.ts';
 import {
+  accessibleTeams,
   accountPermissions,
   hasAthleteAccess,
   permissionsAllowProjectTeam,
@@ -70,15 +72,26 @@ const modelSchema = z.strictObject({
     .min(3)
     .max(20),
 });
-const previewSchema = modelSchema.extend({
-  teamId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-});
-const saveSchema = previewSchema
-  .extend({
-    id: modelId.optional(),
-    revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+const numericId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const revisionSchema = z.strictObject({ id: modelId.optional(), revision: numericId.optional() });
+const pairedRevision = ({ id, revision }: { id?: string; revision?: number }) =>
+  Boolean(id) === Boolean(revision);
+const saveSchema = modelSchema.extend(revisionSchema.shape).refine(pairedRevision);
+const athleteSaveSchema = modelSchema
+  .extend({ ...revisionSchema.shape, teamId: numericId })
+  .refine(pairedRevision);
+const syncSchema = z
+  .strictObject({
+    sourceTeamId: numericId,
+    sourceId: modelId,
+    sourceRevision: numericId,
+    targets: z.array(revisionSchema.extend({ teamId: numericId }).refine(pairedRevision)).min(1),
   })
-  .refine(({ id, revision }) => Boolean(id) === Boolean(revision));
+  .refine(
+    ({ sourceTeamId, targets }) =>
+      targets.every(({ teamId }) => teamId !== sourceTeamId) &&
+      new Set(targets.map(({ teamId }) => teamId)).size === targets.length
+  );
 
 function scope(req: Request, res: Response) {
   const id = idSchema.safeParse(req.params.id);
@@ -115,16 +128,16 @@ function scope(req: Request, res: Response) {
   return { ...query.data, athleteId: id.data, athlete, canEdit };
 }
 
-function metricCatalog(athlete: AbilityAthlete) {
+function metricCatalog({ project, teamId }: Pick<AbilityAthlete, 'project' | 'teamId'>) {
   const negativeMetrics = new Set(
     db
       .prepare('SELECT code FROM metric_definitions WHERE minimum<0')
       .all()
       .map((row) => String(row.code))
   );
-  const base = testTemplateCatalog(db, athlete.project, undefined, athlete.teamId);
+  const base = testTemplateCatalog(db, project, undefined, teamId);
   const byCode = new Map(base.map((metric) => [metric.code, metric]));
-  const groups = testTemplateGroups(db, athlete.project, base, athlete.teamId, true);
+  const groups = testTemplateGroups(db, project, base, teamId, true);
   const byGroup = new Map(
     groups.flatMap((group) => (group.id ? [[group.id, group] as const] : []))
   );
@@ -223,7 +236,202 @@ function resolveDraftMetric(
   return { ...config, ...(measurement && { measurement }) };
 }
 
+function resolveModel(
+  { name, dimensions }: AbilityModelInput<AbilityDraftMetric>,
+  catalog: ReadonlyMap<string, AbilityMetricOption>,
+  current?: AbilityModel
+): AbilityModelInput | null {
+  const previous = current?.dimensions.flatMap((dimension) => dimension.metrics) ?? [];
+  const resolved: AbilityModelInput['dimensions'] = [];
+  for (const dimension of dimensions) {
+    const metrics: AbilityStoredMetric[] = [];
+    for (const input of dimension.metrics) {
+      const metric = resolveDraftMetric(input, catalog, previous);
+      if (!metric) return null;
+      metrics.push(metric);
+    }
+    resolved.push({ name: dimension.name, metrics });
+  }
+  return { name, dimensions: resolved };
+}
+
+function storeModel(
+  teamId: number,
+  draft: AbilityModelInput,
+  current?: AbilityModel
+): AbilityModel | null {
+  const dimensions = JSON.stringify(draft.dimensions);
+  if (current) {
+    const update = db
+      .prepare(
+        `
+      UPDATE athlete_ability_models SET name=?,dimensions_json=?,revision=revision+1
+      WHERE id=? AND team_id=? AND revision=?
+    `
+      )
+      .run(draft.name, dimensions, current.id, teamId, current.revision);
+    return update.changes ? { ...draft, id: current.id, revision: current.revision + 1 } : null;
+  }
+  const id = randomUUID();
+  db.prepare(
+    'INSERT INTO athlete_ability_models (id,team_id,name,dimensions_json) VALUES (?,?,?,?)'
+  ).run(id, teamId, draft.name, dimensions);
+  return { ...draft, id, revision: 1 };
+}
+
+function revisionConflict(res: Response, message = '能力模型已更新，请查看最新版本后重试。') {
+  return res.status(409).json({ code: 'ABILITY_REVISION_CONFLICT', message });
+}
+
+const invalidDraft = '请核对测试指标、侧别、所选版本及评分依据。';
+
+function registerAbilityManagementRoutes(app: Express) {
+  const path = '/api/admin/ability-models';
+  const admin = [requireAuth, requireRole('DMD')];
+  app.get(path, ...admin, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const teams = accessibleTeams(req.authUser!);
+    const summaries = db
+      .prepare(
+        `
+      SELECT team_id AS teamId,id,name,revision FROM athlete_ability_models
+      WHERE team_id IN (SELECT value FROM json_each(?)) ORDER BY name,id
+    `
+      )
+      .all(JSON.stringify(teams.map(({ id }) => id))) as Array<
+      Pick<AbilityModel, 'id' | 'name' | 'revision'> & { teamId: number }
+    >;
+    const byTeam = new Map<number, Array<Pick<AbilityModel, 'id' | 'name' | 'revision'>>>();
+    for (const { teamId, ...model } of summaries) {
+      const models = byTeam.get(teamId) ?? [];
+      models.push(model);
+      byTeam.set(teamId, models);
+    }
+    return res.json(teams.map((team) => ({ ...team, models: byTeam.get(team.id) ?? [] })));
+  });
+
+  app.put(`${path}/sync`, ...admin, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = syncSchema.safeParse(req.body);
+    if (!parsed.success)
+      return res.status(400).json({ message: '请选择有效的来源模型和目标队伍。' });
+    const { sourceTeamId, sourceId, sourceRevision, targets } = parsed.data;
+    const user = req.authUser!;
+    db.exec('BEGIN IMMEDIATE');
+    let committed = false;
+    try {
+      const teams = new Map(accessibleTeams(user).map((team) => [team.id, team]));
+      const sourceTeam = teams.get(sourceTeamId);
+      if (!sourceTeam || targets.some(({ teamId }) => !teams.has(teamId)))
+        return res.status(403).json({ message: '无权管理所选队伍。' });
+      if (targets.some(({ teamId }) => teams.get(teamId)?.project !== sourceTeam.project))
+        return res.status(400).json({ message: '请选择与来源队伍同项目的目标队伍。' });
+      const source = teamModels(sourceTeamId).find(({ id }) => id === sourceId);
+      if (!source || source.revision !== sourceRevision)
+        return revisionConflict(res, '来源模型已变更，请刷新后重新选择。');
+      const sourceCatalog = metricCatalog({ project: sourceTeam.project, teamId: sourceTeamId });
+      const batchDraft: AbilityModelInput<AbilityDraftMetric> = {
+        name: source.name,
+        dimensions: source.dimensions.map(({ name, metrics }) => ({
+          name,
+          metrics: metrics.map(({ measurement, ...input }) => {
+            const resolved =
+              measurement ?? resolveDraftMetric(input, sourceCatalog, [])?.measurement;
+            return {
+              ...input,
+              catalogMeasurementKey: resolved
+                ? abilityMeasurementKey(resolved)
+                : legacyAbilityMeasurementKey,
+            };
+          }),
+        })),
+      };
+      const updates = [];
+      for (const target of targets) {
+        const team = teams.get(target.teamId)!;
+        const models = teamModels(team.id);
+        const current = models.find(({ id }) => id === target.id);
+        if (
+          (target.id && (!current || current.revision !== target.revision)) ||
+          (!target.id && models.some(({ name }) => name === source.name))
+        )
+          return revisionConflict(
+            res,
+            `「${team.name}」的目标模型已变更或已有同名模型，请刷新后重新选择。`
+          );
+        const draft = resolveModel(
+          batchDraft,
+          metricCatalog({ project: team.project, teamId: team.id })
+        );
+        if (!draft)
+          return res
+            .status(400)
+            .json({ message: `「${team.name}」缺少与来源模型匹配的测试指标、侧别或有效版本。` });
+        const saved = storeModel(
+          team.id,
+          current ? { ...draft, name: current.name } : draft,
+          current
+        );
+        if (!saved) return revisionConflict(res);
+        updates.push({ teamId: team.id, modelId: saved.id });
+      }
+      db.prepare('INSERT INTO audit_logs (user_id,action,entity_type,detail) VALUES (?,?,?,?)').run(
+        user.id,
+        'SYNC_ABILITY_MODELS',
+        'athlete_ability_models',
+        JSON.stringify({ sourceId, sourceTeamId, updates })
+      );
+      db.exec('COMMIT');
+      committed = true;
+      return res.json({ count: updates.length });
+    } finally {
+      if (!committed) db.exec('ROLLBACK');
+    }
+  });
+
+  function teamScope(req: Request, res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = idSchema.safeParse(req.params.teamId);
+    if (!id.success) {
+      res.status(400).json({ message: '请选择有效队伍。' });
+      return;
+    }
+    const team = accessibleTeams(req.authUser!).find((item) => item.id === id.data);
+    if (!team) {
+      res.status(403).json({ message: '无权管理所选队伍。' });
+      return;
+    }
+    return { teamId: team.id, project: team.project };
+  }
+
+  app.get(`${path}/:teamId`, ...admin, (req, res) => {
+    const team = teamScope(req, res);
+    if (team)
+      return res.json({
+        models: teamModels(team.teamId),
+        catalog: [...metricCatalog(team).values()],
+      });
+  });
+  app.put(`${path}/:teamId`, ...admin, (req, res) => {
+    const team = teamScope(req, res);
+    if (!team) return;
+    const parsed = saveSchema.safeParse(req.body);
+    if (!parsed.success)
+      return res
+        .status(400)
+        .json({ message: '请填写模型名称，配置至少三个有指标的维度，并核对重复指标和目标值。' });
+    const { id, revision } = parsed.data;
+    const current = id ? teamModels(team.teamId).find((model) => model.id === id) : undefined;
+    if (id && (!current || current.revision !== revision)) return revisionConflict(res);
+    const draft = resolveModel(parsed.data, metricCatalog(team), current);
+    if (!draft) return res.status(400).json({ message: invalidDraft });
+    const saved = storeModel(team.teamId, draft, current);
+    return saved ? res.json(saved) : revisionConflict(res);
+  });
+}
+
 export function registerAbilityModelRoutes(app: Express) {
+  registerAbilityManagementRoutes(app);
   const path = '/api/athletes/:id/ability-models';
   app.get(path, requireAuth, (req, res) => {
     const s = scope(req, res);
@@ -263,69 +471,28 @@ export function registerAbilityModelRoutes(app: Express) {
     if (!s) return;
     if (!s.athlete || !s.canEdit)
       return res.status(403).json({ message: '无权配置该运动员队伍的能力模型。' });
-    const parsed = saveSchema.safeParse(req.body);
+    const parsed = athleteSaveSchema.safeParse(req.body);
     if (!parsed.success) {
       return res
         .status(400)
         .json({ message: '请填写模型名称，配置至少三个有指标的维度，并核对重复指标和目标值。' });
     }
-    const { name, dimensions } = parsed.data;
-    const id =
-      'id' in parsed.data && typeof parsed.data.id === 'string' ? parsed.data.id : undefined;
-    const revision =
-      'revision' in parsed.data && typeof parsed.data.revision === 'number'
-        ? parsed.data.revision
-        : undefined;
+    const { id, revision } = parsed.data;
     const teamId = s.athlete.teamId;
     if (parsed.data.teamId !== teamId)
       return res.status(409).json({ message: '运动员队伍已变更，请刷新档案后重试。' });
     const current = id ? teamModels(teamId).find((model) => model.id === id) : undefined;
     if (id && !current) return res.status(404).json({ message: '当前队伍没有该能力模型。' });
-    if (current && current.revision !== revision)
-      return res.status(409).json({
-        code: 'ABILITY_REVISION_CONFLICT',
-        message: '能力模型已更新，请查看最新版本后重试。',
-      });
-
+    if (current && current.revision !== revision) return revisionConflict(res);
     const catalog = metricCatalog(s.athlete);
-    const previous = current?.dimensions.flatMap((dimension) => dimension.metrics) ?? [];
-    const resolved = dimensions.map(({ name, metrics }) => ({
-      name,
-      metrics: metrics.flatMap((input) => resolveDraftMetric(input, catalog, previous) ?? []),
-    }));
-    if (
-      resolved.some(
-        (dimension, index) => dimension.metrics.length !== dimensions[index].metrics.length
-      )
-    )
-      return res.status(400).json({ message: '请核对测试指标、侧别、所选版本及评分依据。' });
-
-    const draft = { name, dimensions: resolved };
+    const draft = resolveModel(parsed.data, catalog, current);
+    if (!draft) return res.status(400).json({ message: invalidDraft });
     res.setHeader('Cache-Control', 'no-store');
     if (!save)
       return res.json(
         evaluateAbilityModel(db, s.athleteId, s.athlete, s.from, s.to, draft, catalog)
       );
-    if (id && revision !== undefined) {
-      const update = db
-        .prepare(
-          `
-        UPDATE athlete_ability_models SET name=?,dimensions_json=?,revision=revision+1
-        WHERE id=? AND team_id=? AND revision=?
-      `
-        )
-        .run(name, JSON.stringify(resolved), id, teamId, revision);
-      if (!update.changes)
-        return res.status(409).json({
-          code: 'ABILITY_REVISION_CONFLICT',
-          message: '能力模型已更新，请查看最新版本后重试。',
-        });
-      return res.json({ ...draft, id, revision: revision + 1 } satisfies AbilityModel);
-    }
-    const newId = randomUUID();
-    db.prepare(
-      'INSERT INTO athlete_ability_models (id,team_id,name,dimensions_json) VALUES (?,?,?,?)'
-    ).run(newId, teamId, name, JSON.stringify(resolved));
-    return res.json({ ...draft, id: newId, revision: 1 } satisfies AbilityModel);
+    const saved = storeModel(teamId, draft, current);
+    return saved ? res.json(saved) : revisionConflict(res);
   }
 }
