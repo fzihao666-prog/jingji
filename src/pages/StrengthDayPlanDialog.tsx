@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { StrengthPlannedAction, StrengthPlannedSet } from '../../shared/strength-day-plan';
+import { STRENGTH_CONTENT_ANALYSIS_CATEGORIES } from '../../shared/strength-training';
 import { formatNumber } from '../utils';
 
 type DraftSet = Omit<StrengthPlannedSet, 'plannedReps' | 'plannedWeightKg'> & {
@@ -77,8 +78,8 @@ export function StrengthDayPlanDialog({ name, date, actions, onSave, onClose }: 
     }
     setSaving(true);
     try {
-      await onSave(draft.map(({ id, name, sets }) => ({
-        id, name: name.trim(),
+      await onSave(draft.map(({ id, name, category, sets }) => ({
+        id, name: name.trim(), category,
         sets: sets.map((set) => ({ id: set.id, plannedReps: Number(set.plannedReps), plannedWeightKg: Number(set.plannedWeightKg) })),
       })));
       dismiss();
@@ -104,6 +105,15 @@ export function StrengthDayPlanDialog({ name, date, actions, onSave, onClose }: 
             <fieldset key={action.id} disabled={saving}>
               <legend>第 {actionIndex + 1} 个动作</legend>
               <div className="strength-plan-action-heading">
+                <label>训练分类
+                  <select value={action.category ?? ''} onChange={(event) => {
+                    const category = STRENGTH_CONTENT_ANALYSIS_CATEGORIES.find((item) => item === event.target.value);
+                    editAction(action.id, (current) => ({ ...current, category }));
+                  }}>
+                    <option value="">未分类（可选）</option>
+                    {STRENGTH_CONTENT_ANALYSIS_CATEGORIES.map((category) => <option key={category}>{category}</option>)}
+                  </select>
+                </label>
                 <label>动作名称
                   <input type="text" required maxLength={120} value={action.name}
                     onChange={(event) => {
@@ -116,6 +126,7 @@ export function StrengthDayPlanDialog({ name, date, actions, onSave, onClose }: 
                   setDraft((current) => current.filter((item) => item.id !== action.id));
                 }}><Trash2 size={16} aria-hidden="true" />删除动作</button>
               </div>
+              {!action.category && <small className="strength-plan-category-hint">未选择分类时，训练结构将计入「未分类」。</small>}
               {action.sets.map((set, index) => {
                 const plannedLoad = load(set);
                 return (

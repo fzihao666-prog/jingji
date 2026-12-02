@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isProject } from '../../shared/projects.ts';
 import { ATHLETE_TRAINING_STATUSES, type StrengthPersonalAttendance, type StrengthTeamAttendance } from '../../shared/strength-day-status.ts';
 import type { StrengthPlannedAction } from '../../shared/strength-day-plan.ts';
+import { STRENGTH_CONTENT_ANALYSIS_CATEGORIES } from '../../shared/strength-training.ts';
 import { trainingLoadCategory, type TrainingContentSource } from '../../shared/training-content-category.ts';
 import { requireAuth, requireRole } from '../core/auth.ts';
 import { beijingDate } from '../core/coach-daily-todos.ts';
@@ -31,6 +32,7 @@ const plannedSet = z.object({
 const plannedAction = z.object({
   id: z.uuid(),
   name: z.string().trim().min(1).max(120),
+  category: z.enum(STRENGTH_CONTENT_ANALYSIS_CATEGORIES).optional(),
   sets: z.array(plannedSet).min(1),
 }).strict();
 const planUpdate = planScope.extend({

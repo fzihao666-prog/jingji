@@ -1,3 +1,5 @@
+import type { StrengthContentAnalysisCategory } from './strength-training.ts';
+
 export type StrengthPlannedSet = {
   id: string;
   plannedReps: number;
@@ -7,6 +9,7 @@ export type StrengthPlannedSet = {
 export type StrengthPlannedAction = {
   id: string;
   name: string;
+  category?: StrengthContentAnalysisCategory;
   sets: StrengthPlannedSet[];
 };
 

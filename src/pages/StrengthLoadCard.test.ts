@@ -11,7 +11,7 @@ it.each([
 ] as const)('在概览标题旁统一显示统计范围，卡片使用固定标题', (teamId, teamName, athleteId, period, scope) => {
   const html = renderToStaticMarkup(createElement(StrengthPeriodSummary, {
     project: 'ROWING', teamId, teamName, athleteId, athletes: [{ id: 2, name: '测试运动员' }],
-    from: '2026-12-01', to: '2026-12-02', period, revision: 0,
+    from: '2026-12-01', to: '2026-12-02', period, summary: { result: undefined, error: '', retry() {} },
     overview: (attendanceCard, loadCard) => createElement(Fragment, null, attendanceCard, loadCard),
     onSelect() {},
     children: null,

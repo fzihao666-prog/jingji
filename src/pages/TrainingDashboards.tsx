@@ -37,15 +37,13 @@ import type {
 import { formatNumber } from '../utils';
 import { STRENGTH_METRICS, type StrengthMetricKey } from '../../shared/strength-model';
 import '../components/EChart.css';
-import {
-  STRENGTH_CONTENT_ANALYSIS_CATEGORIES,
-  inferStrengthContentAnalysisCategory,
-} from '../../shared/strength-training';
+import { STRENGTH_CONTENT_ANALYSIS_CATEGORIES } from '../../shared/strength-training';
+import type { StrengthPlannedAction } from '../../shared/strength-day-plan';
 import '../pages/SpecialTrainingPage.css';
 import './StrengthOverview.css';
 import { strengthOverviewPeriodLabel, useStrengthOverviewCalendar } from './StrengthOverviewCalendar';
 import { StrengthDayStatusPanel, useStrengthDayStatuses } from './StrengthDayStatusPanel';
-import { StrengthPeriodSummary } from './StrengthPeriodSummary';
+import { StrengthPeriodSummary, useStrengthPeriodSummary } from './StrengthPeriodSummary';
 
 const strengthTooltipStyle = {
   borderRadius: 12, border: '1px solid var(--line)', padding: '12px 16px',
@@ -302,59 +300,49 @@ function MetricTrend({
   );
 }
 
-function TrainingStructure({ sessions }: { sessions: StrengthTrainingSession[] }) {
-  const recordedSets = sessions.flatMap((session) => session.sets.map((set) => ({ session, set })));
-  const items = STRENGTH_CONTENT_ANALYSIS_CATEGORIES.map((name) => ({
+function TrainingStructure({ entries, error }: { entries?: { actions: StrengthPlannedAction[] }[]; error: string }) {
+  if (error) return <p role="alert">训练计划读取失败，暂无法统计训练结构。</p>;
+  if (!entries) return <p role="status">正在读取训练计划…</p>;
+  const counts = new Map<string, number>();
+  for (const { actions } of entries) {
+    for (const action of actions) {
+      const category = action.category ?? '未分类';
+      counts.set(category, (counts.get(category) ?? 0) + action.sets.length);
+    }
+  }
+  const items = [...STRENGTH_CONTENT_ANALYSIS_CATEGORIES, '未分类'].map((name, index) => ({
     name,
-    value: recordedSets.filter(
-      ({ session, set }) =>
-        inferStrengthContentAnalysisCategory({
-          sessionLabel: session.sessionLabel,
-          trainingType: session.trainingType,
-          structureType: session.structureType,
-          exerciseName: set.exerciseName,
-          trainingCategory: set.trainingCategory,
-        }) === name
-    ).length,
+    value: counts.get(name) ?? 0,
+    color: ['#0d9488', '#3b82f6', '#8b5cf6', '#f59e0b', '#ef6b5b', '#22a06b', '#64748b', '#16a3b6', '#475569'][index],
   }));
   const total = items.reduce((sum, item) => sum + item.value, 0);
-  const displayItems = items;
   const displayTotal = total || 1;
   return (
     <div className="physical-structure">
-      {!total && <p className="app-chart-example">暂无数据</p>}
-      <div className="physical-structure-bar">
-        {displayItems
+      {!total && <p className="app-chart-example">当前范围内暂无计划组</p>}
+      <div className="physical-structure-bar" aria-hidden="true">
+        {items
           .filter((item) => item.value)
-          .map((item, index) => (
+          .map((item) => (
             <i
               key={item.name}
               style={{
                 width: `${(item.value / displayTotal) * 100}%`,
-                background: [
-                  '#0d9488',
-                  '#3b82f6',
-                  '#8b5cf6',
-                  '#f59e0b',
-                  '#ef6b5b',
-                  '#22a06b',
-                  '#64748b',
-                  '#16a3b6',
-                ][index],
+                background: item.color,
               }}
-              title={`${item.name}：${item.value} 项`}
+              title={`${item.name}：${formatNumber(item.value, 0)} 组`}
             />
           ))}
       </div>
-      {displayItems
+      {items
         .map((item) => (
           <div key={item.name}>
             <span>{item.name}</span>
-            <b>{total ? `${item.value} 项` : '—'}</b>
+            <b>{total ? `${formatNumber(item.value, 0)} 组` : '—'}</b>
             <strong>{total ? `${formatNumber((item.value / displayTotal) * 100, 1)}%` : '—'}</strong>
           </div>
         ))}
-      <small>{total ? '统计口径：当前筛选范围内已记录的训练项次数。' : '暂无真实训练项，暂不计算占比。'}</small>
+      {Boolean(counts.get('未分类')) && <small>未分类的动作可在对应日期的「编辑计划」中补充训练分类。</small>}
     </div>
   );
 }
@@ -494,6 +482,7 @@ export function StrengthTrainingDashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [factsRevision, setFactsRevision] = useState(0);
+  const periodSummary = useStrengthPeriodSummary({ project, teamId: teamId ?? null, athleteId, from, to, revision: factsRevision });
   const athleteKey = athletes.map((item) => item.id).join(',');
   useEffect(() => {
     let ignored = false;
@@ -597,7 +586,7 @@ export function StrengthTrainingDashboard({
 
         <StrengthPeriodSummary key={`${project}:${teamId}:${athleteId}:${from}:${to}`}
           project={project} teamId={teamId ?? null} teamName={teamName} athleteId={athleteId} athletes={athletes} from={from} to={to}
-          period={period} revision={factsRevision}
+          period={period} summary={periodSummary}
           overview={(attendanceCard, loadCard) => loading ? (
             <ContentState
               kind="loading"
@@ -674,10 +663,10 @@ export function StrengthTrainingDashboard({
             </ChartCard>
             <ChartCard
               title="体能训练结构"
-              description="100% 堆叠比例 · 按当前范围内已记录训练项次数"
+              description="按当前范围内各训练分类的计划组数统计"
               className="dashboard-span-5"
             >
-              <TrainingStructure sessions={analysisSessions} />
+              <TrainingStructure entries={periodSummary.result?.entries} error={periodSummary.error} />
             </ChartCard>
             <ChartCard
               title="体能训练量趋势"

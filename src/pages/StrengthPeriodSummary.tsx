@@ -11,33 +11,43 @@ import { StrengthTeamAttendanceCard } from './StrengthTeamAttendanceCard';
 
 type Summary = Awaited<ReturnType<typeof api.strengthDaySummary>>;
 
-export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, athletes, from, to, period, revision, overview, onSelect, children }: {
+type SummaryScope = {
   project: Project;
   teamId: number | null;
-  teamName?: string;
   athleteId: number | null;
-  athletes: ReadonlyArray<{ id: number; name: string }>;
   from: string;
   to: string;
-  period: StrengthOverviewPeriod;
   revision: number;
-  overview: (attendanceCard: ReactNode, loadCard: ReactNode) => ReactNode;
-  onSelect: (date: string, athleteId?: number) => void;
-  children: ReactNode;
-}) {
-  const [result, setResult] = useState<Summary>();
-  const [error, setError] = useState('');
+};
+
+export function useStrengthPeriodSummary({ project, teamId, athleteId, from, to, revision }: SummaryScope) {
+  const scopeKey = JSON.stringify([project, teamId, athleteId, from, to]);
+  const [response, setResponse] = useState<{ scopeKey: string; result?: Summary; error?: string }>();
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     api.strengthDaySummary(project, from, to, teamId, athleteId, controller.signal)
-      .then((data) => { if (!controller.signal.aborted) { setResult(data); setError(''); } })
+      .then((result) => { if (!controller.signal.aborted) setResponse({ scopeKey, result }); })
       .catch((failure: unknown) => {
-        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : '汇总读取失败。');
+        if (!controller.signal.aborted) setResponse({ scopeKey, error: failure instanceof Error ? failure.message : '汇总读取失败。' });
       });
     return () => controller.abort();
-  }, [project, from, to, teamId, athleteId, revision, retry]);
+  }, [project, from, to, teamId, athleteId, revision, retry, scopeKey]);
 
+  const current = response?.scopeKey === scopeKey ? response : undefined;
+  return { result: current?.result, error: current?.error ?? '', retry: () => setRetry(value => value + 1) };
+}
+
+export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, athletes, from, to, period, summary, overview, onSelect, children }: Omit<SummaryScope, 'revision'> & {
+  teamName?: string;
+  athletes: ReadonlyArray<{ id: number; name: string }>;
+  period: StrengthOverviewPeriod;
+  summary: ReturnType<typeof useStrengthPeriodSummary>;
+  overview: (attendanceCard: ReactNode, loadCard: ReactNode) => ReactNode;
+  onSelect: (date: string, athleteId?: number) => void;
+  children: ReactNode;
+}) {
+  const { result, error, retry } = summary;
   const dates = [];
   for (let day = from; day <= to; day = addDays(day, 1)) dates.push(day);
   const detailIndex = new Map((result?.entries ?? []).map(entry => [`${entry.date}:${entry.athleteId}`, entry]));
@@ -72,7 +82,7 @@ export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, at
       <section className="strength-plan-section" aria-label="训练计划区">
         {children}
         {teamId !== null && (error ? <div role="alert"><p>{error}</p><button type="button" className="secondary-button"
-          onClick={() => setRetry(value => value + 1)}>重试</button></div>
+          onClick={retry}>重试</button></div>
           : !result ? <p role="status">正在读取训练计划…</p>
           : entries.length > 0 && <StrengthDayPlanTable entries={entries} showDate={period !== 'day'}
             team={athleteId === null} athleteIds={athletes.map(athlete => athlete.id)} onSelect={onSelect} />)}
