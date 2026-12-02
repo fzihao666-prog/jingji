@@ -20,8 +20,6 @@ async function importMultipart(fields, files, fileField) {
     utf8(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`)
   );
   const fileParts = files.map((file) => {
-    // 文件名进入 multipart 头，显式替换控制字符以防止换行注入。
-    // eslint-disable-next-line no-control-regex
     const filename = file.name.replace(/["\\/\u0000-\u001f\u007f]/g, '_');
     const encoded = encodeURIComponent(filename).replace(/['()*]/g, (char) =>
       `%${char.charCodeAt(0).toString(16)}`

@@ -1,4 +1,3 @@
-import { api } from '../api';
 import {
   ACTIVITY_LABELS,
   isActivityCode,
@@ -33,14 +32,6 @@ export function TrainingPlanSessionEditor({
   onCancel,
   onDirtyChange,
 }: Props) {
-  const [actionNames, setActionNames] = useState<string[]>([]);
-  useEffect(() => {
-    let current = true;
-    void api.dataManagementMetrics().then(({ exercises }) => {
-      if (current) setActionNames(exercises.filter(row => row.active).map(row => row.name));
-    }).catch(() => { if (current) setActionNames([]); });
-    return () => { current = false; };
-  }, []);
   const [value, setValue] = useState(session);
   const [adjustmentReason, setAdjustmentReason] = useState(reason);
   const [error, setError] = useState('');
@@ -274,13 +265,11 @@ export function TrainingPlanSessionEditor({
         </p>
         <fieldset>
           <legend>训练项目（按执行顺序）</legend>
-          <datalist id={field('items')}>{actionNames.map(name => <option key={name} value={name}/>)}</datalist>
           {(value.items || []).map((item, index) => (
             <div key={item.id}>
               <label htmlFor={`${prefix}-item-title-${index}`}>项目 {index + 1}</label>
               <input
                 id={`${prefix}-item-title-${index}`}
-                list={field('items')}
                 value={item.title}
                 maxLength={200}
                 required
@@ -288,7 +277,7 @@ export function TrainingPlanSessionEditor({
                   setValue({
                     ...value,
                     items: value.items?.map((row, i) =>
-                      i === index ? { ...row, title: event.target.value, exerciseCode: undefined } : row
+                      i === index ? { ...row, title: event.target.value } : row
                     ),
                   })
                 }

@@ -2,7 +2,6 @@ import * as XLSX from '@e965/xlsx';
 import { projectCapability } from '../../shared/projects.ts';
 import { isValidIsoDate } from '../core/date-utils.ts';
 import type { TeamTrainingColumnMapping } from '../../shared/team-training-stats.ts';
-import { assertImportWorkbookSize } from '../data-import/import-workbook-limits.ts';
 
 const sheetNames = ['全队训练负荷', '队伍训练统计'];
 const normalize = (value: unknown) =>
@@ -102,41 +101,17 @@ export function defaultTeamTrainingMapping(
 export function readTeamTrainingWorkbook(buffer: Buffer) {
   let workbook: XLSX.WorkBook;
   try {
-    assertImportWorkbookSize(buffer);
     workbook = XLSX.read(buffer, {
       type: 'buffer',
       cellFormula: true,
+      sheets: sheetNames,
       sheetRows: 10003,
     });
   } catch {
     throw new TeamTrainingInputError('无法读取 Excel 文件，请检查文件格式。');
   }
-  if (workbook.SheetNames.length > 100) throw new TeamTrainingInputError('工作表数量超过100张，已拒绝解析。');
-  const candidates = workbook.SheetNames.filter(name => {
-    const sheet = workbook.Sheets[name];
-    const bounds = XLSX.utils.decode_range(sheet['!fullref'] ?? sheet['!ref'] ?? 'A1');
-    if (bounds.e.c > 127 || bounds.e.r > 10002) {
-      if (sheetNames.includes(name)) throw new TeamTrainingInputError('工作表最多支持一万行数据和128列。');
-      return false;
-    }
-    const headers = Array.from({ length: bounds.e.c + 1 }, (_, c) => {
-      const cell = sheet[XLSX.utils.encode_cell({ r: 0, c })];
-      return cell && !cell.f ? normalize(cell.v) : '';
-    });
-    return headers.includes('日期') && headers.some((title, column) => {
-      if (!title || nonDataHeaders.has(title) || derivedHeaders.has(title) || /^(?:合计|累计|占比|比例|平均)/.test(title)) return false;
-      const inline = /^(.*)\(([^()]+)\)$/.exec(title);
-      const unitCell = sheet[XLSX.utils.encode_cell({ r: 2, c: column })];
-      return waterCategories.has(inline?.[1] ?? title) || landCategories.has(inline?.[1] ?? title) ||
-        title === '比赛/测试' || Boolean(inline && ['min', 'km'].includes(normalizeTeamTrainingUnit(inline[2]))) ||
-        Boolean(unitCell && !unitCell.f && ['min', 'km'].includes(normalizeTeamTrainingUnit(String(unitCell.v ?? ''))));
-    });
-  });
-  const named = candidates.filter(name => sheetNames.includes(name));
-  if (candidates.length > 1 && named.length !== 1)
-    throw new TeamTrainingInputError(`多张工作表符合队伍训练统计表头：${candidates.join('、')}，请使用唯一的“全队训练负荷”或“队伍训练统计”表名区分。`);
-  const sheetName = named[0] ?? candidates[0] ?? sheetNames.find(name => workbook.Sheets[name]);
-  if (!sheetName) throw new TeamTrainingInputError('未识别到队伍训练统计表头，请保留日期和训练项目（含单位）列。');
+  const sheetName = sheetNames.find((name) => workbook.Sheets[name]);
+  if (!sheetName) throw new TeamTrainingInputError('未找到“全队训练负荷”或“队伍训练统计”工作表。');
   const sheet = workbook.Sheets[sheetName];
   const bounds = XLSX.utils.decode_range(sheet['!fullref'] ?? sheet['!ref'] ?? 'A1');
   if (bounds.e.r > 10002 || bounds.e.c > 127)

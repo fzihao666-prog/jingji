@@ -135,7 +135,6 @@ type BodyRow = {
   rightLegLeanKg: number | null;
   note: string;
   source: string;
-  quality: string;
   isDemo: number;
 };
 
@@ -818,8 +817,8 @@ function readOverviewSessions(input: { athleteIds: number[]; from: string; to: s
     .all(...input.athleteIds, input.from, input.to) as SessionRow[];
 }
 
-// 团队与专项概览保留最新记录，个人档案按查看截止日取最新的非模拟记录。
-function readLatestInjuries(athleteIds: number[], asOf?: string) {
+// 每名运动员取最新一条伤病记录（含已归档为健康），训练总览与专项概览共用同一口径。
+function readLatestInjuries(athleteIds: number[]) {
   if (!athleteIds.length) return [];
   const placeholders = athleteIds.map(() => '?').join(',');
   return db
@@ -835,13 +834,12 @@ function readLatestInjuries(athleteIds: number[], asOf?: string) {
       AND ir.id = (
         SELECT latest.id FROM injury_records latest
         WHERE latest.athlete_id = ir.athlete_id
-        ${asOf ? "AND latest.onset_date <= ? AND COALESCE(latest.note, '') NOT LIKE '%模拟数据%'" : ''}
         ORDER BY datetime(latest.created_at) DESC, latest.id DESC LIMIT 1
       )
     ORDER BY ir.pain_score DESC, a.name
   `
     )
-    .all(...athleteIds, ...(asOf ? [asOf] : []));
+    .all(...athleteIds);
 }
 
 export function buildSpecialTrainingPayload(input: {
@@ -1142,7 +1140,7 @@ export function buildOverviewPayload(input: {
       trunk_lean_kg AS trunkLeanKg, left_leg_lean_kg AS leftLegLeanKg,
       right_leg_lean_kg AS rightLegLeanKg,
       note,
-      source, quality, is_demo AS isDemo
+      source, is_demo AS isDemo
     FROM athlete_body_measurements
     WHERE athlete_id IN (${placeholders}) AND measurement_date <= ?
     ORDER BY athlete_id, measurement_date DESC, id DESC
@@ -1172,34 +1170,11 @@ export function buildOverviewPayload(input: {
       (row) => row.weightKg !== null && row.weightKg > 0
     );
     const state = stateHistory[0];
-    const officialMeasurements = input.individual
-      ? bodyHistory.filter(
-          (row) =>
-            !row.isDemo &&
-            (row.quality === 'valid' || row.quality === 'partial') &&
-            row.source.trim() &&
-            !/demo|seed|estimated|synthetic|simulation/i.test(row.source)
-        )
-      : [];
-    const latestMeasured = (key: 'heightCm' | 'weightKg') => {
-      for (const row of officialMeasurements) {
-        const value = row[key];
-        if (value !== null && Number.isFinite(value) && value > 0)
-          return { date: row.measurementDate, value };
-      }
-      return null;
-    };
     return {
       ...profile,
       age: ageAt(profile.birthDate, input.to),
       startSportDate: profile.startSportDate || null,
       bodyMeasurementDate: body?.measurementDate || null,
-      ...(input.individual && {
-        recordedAnthropometrics: {
-          height: latestMeasured('heightCm'),
-          weight: latestMeasured('weightKg'),
-        },
-      }),
       heightMeasurementDate: height?.measurementDate ?? null,
       heightCm: height?.heightCm ?? null,
       weightKg: weight?.weightKg ?? null,
@@ -1227,36 +1202,34 @@ export function buildOverviewPayload(input: {
       leftLegLeanKg: body?.leftLegLeanKg ?? null,
       rightLegLeanKg: body?.rightLegLeanKg ?? null,
       bodyMeasurementNote: body?.note || '',
-      bodyCompositionHistory: (input.individual ? officialMeasurements : bodyHistory)
-        .slice(0, input.individual ? 24 : 8)
-        .map((row) => ({
-          measurementDate: row.measurementDate,
-          heightCm: row.heightCm,
-          weightKg: row.weightKg,
-          bodyFatPct: row.bodyFatPct,
-          skeletalMuscleKg: row.skeletalMuscleKg,
-          muscleMassKg: row.muscleMassKg,
-          upperLimbMuscleKg: row.upperLimbMuscleKg,
-          lowerLimbMuscleKg: row.lowerLimbMuscleKg,
-          trunkMuscleKg: row.trunkMuscleKg,
-          subcutaneousFatMm: row.subcutaneousFatMm,
-          tricepsSkinfoldMm: row.tricepsSkinfoldMm,
-          abdominalSkinfoldMm: row.abdominalSkinfoldMm,
-          thighSkinfoldMm: row.thighSkinfoldMm,
-          calfSkinfoldMm: row.calfSkinfoldMm,
-          visceralFatLevel: row.visceralFatLevel,
-          basalMetabolismKcal: row.basalMetabolismKcal,
-          totalBodyWaterKg: row.totalBodyWaterKg,
-          ecwTbwRatio: row.ecwTbwRatio,
-          phaseAngleDeg: row.phaseAngleDeg,
-          visceralFatAreaCm2: row.visceralFatAreaCm2,
-          leftArmLeanKg: row.leftArmLeanKg,
-          rightArmLeanKg: row.rightArmLeanKg,
-          trunkLeanKg: row.trunkLeanKg,
-          leftLegLeanKg: row.leftLegLeanKg,
-          rightLegLeanKg: row.rightLegLeanKg,
-          note: row.note || '',
-        })),
+      bodyCompositionHistory: bodyHistory.slice(0, 8).map((row) => ({
+        measurementDate: row.measurementDate,
+        heightCm: row.heightCm,
+        weightKg: row.weightKg,
+        bodyFatPct: row.bodyFatPct,
+        skeletalMuscleKg: row.skeletalMuscleKg,
+        muscleMassKg: row.muscleMassKg,
+        upperLimbMuscleKg: row.upperLimbMuscleKg,
+        lowerLimbMuscleKg: row.lowerLimbMuscleKg,
+        trunkMuscleKg: row.trunkMuscleKg,
+        subcutaneousFatMm: row.subcutaneousFatMm,
+        tricepsSkinfoldMm: row.tricepsSkinfoldMm,
+        abdominalSkinfoldMm: row.abdominalSkinfoldMm,
+        thighSkinfoldMm: row.thighSkinfoldMm,
+        calfSkinfoldMm: row.calfSkinfoldMm,
+        visceralFatLevel: row.visceralFatLevel,
+        basalMetabolismKcal: row.basalMetabolismKcal,
+        totalBodyWaterKg: row.totalBodyWaterKg,
+        ecwTbwRatio: row.ecwTbwRatio,
+        phaseAngleDeg: row.phaseAngleDeg,
+        visceralFatAreaCm2: row.visceralFatAreaCm2,
+        leftArmLeanKg: row.leftArmLeanKg,
+        rightArmLeanKg: row.rightArmLeanKg,
+        trunkLeanKg: row.trunkLeanKg,
+        leftLegLeanKg: row.leftLegLeanKg,
+        rightLegLeanKg: row.rightLegLeanKg,
+        note: row.note || '',
+      })),
       competitiveAssessmentDate: state?.assessmentDate || null,
       technicalLevel: profile.technicalLevel || null,
       currentEvent: profile.currentEvent || null,
@@ -1278,7 +1251,7 @@ export function buildOverviewPayload(input: {
     };
   });
 
-  const injuries = readLatestInjuries(input.athleteIds, input.individual ? input.to : undefined);
+  const injuries = readLatestInjuries(input.athleteIds);
 
   const measurementRows = db
     .prepare(

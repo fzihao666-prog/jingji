@@ -2,6 +2,7 @@ import {
   Activity,
   AlertTriangle,
   CalendarClock,
+  HeartPulse,
   LoaderCircle,
   Plus,
   ShieldCheck,
@@ -12,7 +13,7 @@ import { api } from '../api';
 import type { Athlete, InjuryRecord, InjuryStatus, User } from '../types';
 import { formatDate, toIsoDate } from '../utils';
 
-type Props = { athlete: Athlete; user: User; asOfDate?: string; onSaved?: () => void };
+type Props = { athlete: Athlete; user: User; asOfDate?: string };
 
 const statusMeta: Record<InjuryStatus, { label: string; color: string; description: string }> = {
   healthy: { label: '健康', color: '#16978d', description: '当前没有训练限制' },
@@ -43,7 +44,7 @@ const emptyForm = () => ({
   note: '',
 });
 
-export function InjuryRecoveryModule({ athlete, user, asOfDate, onSaved }: Props) {
+export function InjuryRecoveryModule({ athlete, user, asOfDate }: Props) {
   const [records, setRecords] = useState<InjuryRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -52,9 +53,7 @@ export function InjuryRecoveryModule({ athlete, user, asOfDate, onSaved }: Props
   const [message, setMessage] = useState('');
   const [form, setForm] = useState(emptyForm);
   const isAthlete = user.role === 'ATL';
-  const current = records.find(
-    (record) => (!asOfDate || record.onsetDate <= asOfDate) && !record.note.includes('模拟数据')
-  ) ?? null;
+  const current = records.find((record) => !asOfDate || record.onsetDate <= asOfDate) || null;
   const currentMeta = statusMeta[current?.status || 'healthy'];
   const visibleRecords = expanded ? records : records.slice(0, 4);
 
@@ -101,7 +100,6 @@ export function InjuryRecoveryModule({ athlete, user, asOfDate, onSaved }: Props
       setRecords((currentRecords) => [result.record, ...currentRecords]);
       setDialogOpen(false);
       setMessage(result.message);
-      onSaved?.();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '记录保存失败。');
     } finally {
@@ -113,8 +111,14 @@ export function InjuryRecoveryModule({ athlete, user, asOfDate, onSaved }: Props
     <section className="injury-recovery-module">
       <header className="injury-module-heading">
         <div className="injury-title-lockup">
-          <h2>伤病与恢复</h2>
-          <p>训练限制、恢复安排与历史记录</p>
+          <span>
+            <HeartPulse size={20} />
+          </span>
+          <div>
+            <small>INJURY & RECOVERY</small>
+            <h2>伤病与恢复</h2>
+            <p>记录当前状态、训练限制和恢复进程</p>
+          </div>
         </div>
         <button type="button" className="secondary-button" onClick={openDialog}>
           <Plus size={16} />
@@ -261,6 +265,7 @@ export function InjuryRecoveryModule({ athlete, user, asOfDate, onSaved }: Props
           >
             <header>
               <div>
+                <small>{isAthlete ? 'PAIN FEEDBACK' : 'HEALTH RECORD'}</small>
                 <h2 id="injury-dialog-title">
                   {isAthlete ? '提交疼痛反馈' : '新增伤病与恢复记录'}
                 </h2>

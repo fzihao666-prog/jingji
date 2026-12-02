@@ -27,7 +27,7 @@ const observerReads = new Set([
 ]);
 const teamPlanChecksRead = /^\/api\/team-plans\/[1-9]\d*\/checks$/;
 const athleteRead =
-  /^\/api\/athletes\/[1-9]\d*\/(?:overview|training-sessions|body-composition|photo|wellness-trends|aerobic-endurance|profile-comparison|radar-models|ability-models|champion-model|reports(?:\/[a-f0-9-]{36})?)$/;
+  /^\/api\/athletes\/[1-9]\d*\/(?:overview|training-sessions|body-composition|photo|wellness-trends|aerobic-endurance|profile-comparison|radar-models|champion-model|reports(?:\/[a-f0-9-]{36})?)$/;
 
 export function observerRequestAllowed(method: string, path: string) {
   if (method === 'POST' && ['/api/auth/logout', '/api/auth/change-password'].includes(path))

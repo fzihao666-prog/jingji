@@ -19,17 +19,40 @@
   gap: 18px;
 }
 
+.injury-title-lockup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.injury-title-lockup > span {
+  width: 42px;
+  height: 42px;
+  color: #fff;
+  background: linear-gradient(145deg, #0b5360, #16978d);
+  display: grid;
+  place-items: center;
+  box-shadow: 6px 6px 0 #dcefeb;
+}
+
+.injury-title-lockup small {
+  color: #168f88;
+  font:
+    800 8px Bahnschrift,
+    sans-serif;
+  letter-spacing: 0.15em;
+}
+
 .injury-title-lockup h2 {
-  margin: 0;
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 600;
+  margin-top: 2px;
+  color: #0a3442;
+  font-size: 17px;
 }
 
 .injury-title-lockup p {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 13px;
+  margin-top: 2px;
+  color: #72868d;
+  font-size: 9px;
 }
 
 .injury-module-loading {

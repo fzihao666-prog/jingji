@@ -681,10 +681,8 @@
   align-items: stretch;
 }
 
-.body-composition-profile-card,
-.personal-imported-test-results {
+.body-composition-profile-card {
   grid-column: 1 / -1;
-  min-width: 0;
 }
 
 .personal-fms-card {

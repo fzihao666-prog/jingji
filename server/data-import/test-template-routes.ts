@@ -1,11 +1,6 @@
-import { testTemplateIdentityHeaders } from '../../shared/test-template.ts';
 import { basicTestInTeam } from './basic-test-scope.ts';
-import { prefillTemplateAthleteNumber } from './template-athlete-number.ts';
-import {
-  resolveTestTemplateField, testTemplateBodyField, testTemplateCombinationIssue, testTemplateFieldKey,
-  testTemplateHeaders, testTemplateInputColumns, testTemplateSelectionKey, TEST_TEMPLATE_MAX_FIELDS,
-  type TestTemplateField,
-} from '../../shared/test-template.ts';
+import { formatAthleteNumber } from '../../shared/athlete-number.ts';
+import { testTemplateHeaders, testTemplateInputColumns } from '../../shared/test-template.ts';
 import {
   combineTrainingProjects, commonTrainingProjects, TRAINING_RECORD_OPTIONS, TRAINING_RECORD_SHEET, TRAINING_RECORD_FORMAT, TRAINING_SET_COLUMNS, trainingDetailHeader, trainingRecordHeaders,
   type TrainingRecordTemplate,
@@ -21,38 +16,14 @@ import { db } from '../core/db.ts';
 import { accessibleAthleteIds, accountPermissions } from '../core/permissions.ts';
 import { dataImportScope } from './data-import-access.ts';
 import { ImportRequestError } from './data-import-revision.ts';
-import { MetricDefinitionError } from './data-management-store.ts';
-import { saveTestProject, setTestProjectActive, testProjectDirectory, testProjectSchema } from './test-project-store.ts';
 import {
-  createTestTemplateGroup, createTestTemplateMetric, groupNameKey, namedTestTemplates, testTemplateCatalog, testTemplateCodes, testTemplateGroups, testTemplateTeamId, TestTemplateInputError,
-  TEST_TEMPLATE_SHEET, TEST_TEMPLATE_META, TEST_TEMPLATE_FORMAT,
+  createTestTemplateGroup, createTestTemplateMetric, testTemplateCatalog, testTemplateCodes, testTemplateGroups, testTemplateTeamId, TestTemplateInputError,
+  TEST_TEMPLATE_SHEET, TEST_TEMPLATE_META, TEST_TEMPLATE_FORMAT, TEST_TEMPLATE_IDENTITY_HEADERS,
   type TestTemplateColumn,
 } from './test-template-store.ts';
 
 const scopeSchema = z.object({ project: z.string(), team: z.string().trim().min(1).max(120) }).strict();
-const codeSchema = z.string().min(1).max(96);
-const codesSchema = z.array(codeSchema).min(1).max(TEST_TEMPLATE_MAX_FIELDS);
-const fieldList = z.array(z.strictObject({ code: codeSchema, projectId: z.string().min(1).max(160).optional() }));
-const selectionInput = z.strictObject({ codes: z.array(codeSchema).optional(), fields: fieldList.optional() });
-const namedTemplateId = z.uuid();
-const namedInput = selectionInput.extend({ name: z.string().trim().min(1).max(80) });
-const revisionSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
-const expectedPreview = z.string().min(1).max(300_000);
-const namedDownloadQuery = scopeSchema.extend({
-  templateId: namedTemplateId.optional(),
-  revision: z.string().regex(/^[1-9]\d{0,15}$/).transform(Number).pipe(revisionSchema).optional(),
-}).refine(query => query.revision === undefined || query.templateId !== undefined);
-
-function inputFields(input: z.infer<typeof selectionInput>) {
-  if (Boolean(input.fields) === Boolean(input.codes))
-    throw new ImportRequestError('请提交一份有序测试指标配置。', 400);
-  return input.fields ?? input.codes!.map(code => ({ code }));
-}
-
-const metricCodes = (fields: TestTemplateField[]) => [...new Set(fields.map(field => field.code))];
-const sameFields = (left: TestTemplateField[], right: TestTemplateField[]) =>
-  JSON.stringify(left.map(testTemplateFieldKey)) === JSON.stringify(right.map(testTemplateFieldKey));
-
+const codesSchema = z.array(z.string().min(1).max(96)).min(1).max(100);
 const metricSchema = z.object({
   label: z.string().trim().min(1).max(80),
   unit: z.string().trim().max(24),
@@ -149,40 +120,26 @@ function selectedTrainingProjects(teamId: number, names?: string[]) {
   return selected.map(name => catalog.get(name)!);
 }
 
-function templateMetrics(project: string, fields: TestTemplateField[], teamId?: number, athleteCount?: number) {
-  if (fields.length > TEST_TEMPLATE_MAX_FIELDS)
-    throw new ImportRequestError(`模板最多可选 ${TEST_TEMPLATE_MAX_FIELDS} 个指标，请先移除多余指标。`, 400);
-  const metrics = testTemplateCatalog(db, project, undefined, teamId);
-  const catalog = new Map(metrics.map(metric => [metric.code, metric]));
-  const groups = new Map(testTemplateGroups(db, project, metrics, teamId, true).map(group => [group.id!, group]));
-  const used = new Set<string>();
-  const selected = fields.map(field => {
-    const metric = resolveTestTemplateField(field, catalog, groups);
-    const key = testTemplateFieldKey(field);
-    if (!metric || used.has(key))
-      throw new ImportRequestError(`第 ${used.size + 1} 个字段「${catalog.get(field.code)?.label ?? '原指标'}」重复、已停用或不可用于当前模板，请刷新后核对。`, 400);
-    used.add(key);
-    return metric;
-  });
-  const issue = testTemplateCombinationIssue(selected, athleteCount);
-  if (issue) throw new ImportRequestError(issue, 400);
-  return selected;
+function throwOnInvalidCodes(project: string, codes: string[]) {
+  const catalog = new Map(testTemplateCatalog(db, project).map(metric => [metric.code, metric]));
+  if (codes.length !== new Set(codes).size || codes.some(code => !catalog.has(code)))
+    throw new ImportRequestError('模板包含重复、停用或不适用于当前项目的指标。', 400);
+  return codes.map(code => catalog.get(code)!);
 }
 
-function saveTeamCodes(teamId: number, fields: TestTemplateField[]) {
-  db.prepare(`INSERT INTO test_template_teams (team_id,codes_json,fields_json) VALUES (?,?,?)
-    ON CONFLICT(team_id) DO UPDATE SET codes_json=excluded.codes_json,fields_json=excluded.fields_json`)
-    .run(teamId, JSON.stringify(metricCodes(fields)), JSON.stringify(fields));
+function saveTeamCodes(teamId: number, codes: string[]) {
+  db.prepare(`INSERT INTO test_template_teams (team_id,codes_json) VALUES (?,?)
+    ON CONFLICT(team_id) DO UPDATE SET codes_json=excluded.codes_json`).run(teamId, JSON.stringify(codes));
 }
 
 function errorResponse(res: Response, error: unknown) {
   if (error instanceof z.ZodError) return res.status(400).json({ message: error.issues[0]?.message.startsWith('计时') ? error.issues[0].message : '模板或指标字段格式不正确，请核对后重试。' });
-  if (error instanceof ImportRequestError || error instanceof MetricDefinitionError) return res.status(error.status).json({ message: error.message });
+  if (error instanceof ImportRequestError) return res.status(error.status).json({ message: error.message });
   if (error instanceof TestTemplateInputError) return res.status(400).json({ message: error.message });
   return res.status(500).json({ message: '测试模板操作失败，请稍后重试。' });
 }
 
-export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = false) {
+export function registerTestTemplateRoutes(app: Express, legacyTestFixtures: boolean) {
   const access = [requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD')];
   const path = '/api/data-import/test-template';
 
@@ -245,7 +202,6 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
       const book = new ExcelJS.Workbook();
       const sheet = book.addWorksheet(TRAINING_RECORD_SHEET, { views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }] });
       sheet.columns = headers.map(header => ({ header, width: 22, style: { numFmt: '@' } }));
-      sheet.getColumn(1).hidden = true;
       sheet.getRow(1).font = { bold: true };
       sheet.getCell('A1').note = '系统预填，可留空。按所选队伍和姓名自动关联。';
       sheet.getCell('D1').note = '同一运动员同日同课次填同一个名称。整课时长和 RPE 填一次即可。';
@@ -259,8 +215,7 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
             '填写秒数或分:秒（例如 6:42.5），系统按秒保存。';
       });
       const athletes = roster(s);
-      for (const athlete of athletes)
-        prefillTemplateAthleteNumber(sheet.addRow([null, athlete.name]).getCell(1), s.project, athlete);
+      for (const athlete of athletes) sheet.addRow([formatAthleteNumber(athlete.id), athlete.name]);
       const id = randomUUID();
       const meta = book.addWorksheet(TEST_TEMPLATE_META, { state: 'veryHidden' });
       meta.getCell('A1').value = TRAINING_RECORD_FORMAT;
@@ -284,9 +239,9 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
   app.get(path, ...access, (req, res) => {
     try {
       const s = scope(req);
-      const catalog = testTemplateCatalog(db, s.project, undefined, s.teamId);
+      const catalog = testTemplateCatalog(db, s.project);
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ catalog, namedTemplates: namedTestTemplates(db, s.teamId), groups: testTemplateGroups(db, s.project, catalog, s.teamId), projectGroups: testTemplateGroups(db, s.project, catalog, s.teamId, true), ...testTemplateCodes(db, s.project, s.teamId, catalog), athleteCount: roster(s).length, canManageProject: s.canManageProject });
+      res.json({ catalog, groups: testTemplateGroups(db, s.project, catalog), ...testTemplateCodes(db, s.project, s.teamId, catalog), athleteCount: roster(s).length, canManageProject: s.canManageProject });
     } catch (error) { errorResponse(res, error); }
   });
 
@@ -299,7 +254,7 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
       }).strict().refine(input => input.from <= input.to).parse(req.query);
       const s = scope(req, selection);
       const athletes = roster(s);
-      const catalog = testTemplateCatalog(db, s.project, undefined, s.teamId);
+      const catalog = testTemplateCatalog(db, s.project);
       const { codes } = testTemplateCodes(db, s.project, s.teamId, catalog);
       const ids = new Set(athletes.map(athlete => athlete.id));
       if (req.method === 'PUT') {
@@ -376,53 +331,16 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
     } catch (error) { errorResponse(res, error); }
   }
 
-  const projectPath = `${path}/projects`;
-  const projectId = z.string().min(1).max(100);
-  app.get(projectPath, ...access, (req, res) => {
-    try {
-      const s = scope(req);
-      res.setHeader('Cache-Control', 'no-store');
-      res.json(testProjectDirectory(db, s));
-    } catch (error) { errorResponse(res, error); }
-  });
-  app.post(projectPath, ...access, (req, res) => {
-    try {
-      const s = scope(req);
-      res.status(201).json({ project: saveTestProject(db, s, testProjectSchema.parse(req.body)) });
-    } catch (error) { errorResponse(res, error); }
-  });
-  app.put(`${projectPath}/:id`, ...access, (req, res) => {
-    try {
-      const s = scope(req);
-      res.json({ project: saveTestProject(db, s, testProjectSchema.parse(req.body), projectId.parse(req.params.id)) });
-    } catch (error) { errorResponse(res, error); }
-  });
-  app.patch(`${projectPath}/:id`, ...access, (req, res) => {
-    try {
-      const s = scope(req);
-      const { active } = z.strictObject({ active: z.boolean() }).parse(req.body);
-      setTestProjectActive(db, s, projectId.parse(req.params.id), active);
-      res.json({ active });
-    } catch (error) { errorResponse(res, error); }
-  });
-
-  function legacyScope(req: Request) {
-    const s = scope(req);
-    if (!legacyTestFixtures && !s.canManageProject)
-      throw new ImportRequestError('请在测试项目中维护本队配置。', 403);
-    return s;
-  }
-
   app.post(`${path}/groups`, ...access, (req, res) => {
     try {
-      const { project } = legacyScope(req);
+      const { project } = scope(req);
       res.status(201).json(createTestTemplateGroup(db, project, groupSchema.parse(req.body)));
     } catch (error) { errorResponse(res, error); }
   });
 
   app.post(`${path}/metrics`, ...access, (req, res) => {
     try {
-      const { project } = legacyScope(req);
+      const { project } = scope(req);
       const { previousCode, ...metric } = metricSchema.parse(req.body);
       res.status(201).json({ metric: createTestTemplateMetric(db, project, metric, previousCode) });
     } catch (error) { errorResponse(res, error); }
@@ -430,10 +348,10 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
 
   app.put(`${path}/metrics/:code`, ...access, (req, res) => {
     try {
-      const { project } = legacyScope(req);
+      const { project } = scope(req);
       const { label } = z.object({ label: z.string().trim().min(1).max(80) }).strict().parse(req.body);
       const catalog = testTemplateCatalog(db, project);
-      const metric = catalog.find(metric => metric.code === req.params.code && metric.editable && /^custom_[a-f0-9]{32}$/.test(metric.code));
+      const metric = catalog.find(metric => metric.code === req.params.code && metric.editable);
       if (!metric) throw new ImportRequestError('只能修改当前项目专用指标的名称。', 403);
       if (catalog.some(other => other.code !== metric.code && other.label === label && other.unit === metric.unit && other.protocol === metric.protocol))
         throw new ImportRequestError('已有同名、同单位、同协议的指标。', 400);
@@ -446,160 +364,83 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
     try {
       const s = scope(req);
       const input = z.discriminatedUnion('action', [
-        selectionInput.extend({ action: z.literal('project'), expectedFields: fieldList.optional() }),
-        selectionInput.extend({ action: z.literal('team'), expectedFields: fieldList.optional() }),
-        z.strictObject({ action: z.literal('inherit'), expectedFields: fieldList.optional() }),
+        z.object({ action: z.literal('project'), codes: codesSchema }).strict(),
+        z.object({ action: z.literal('inherit') }).strict(),
+        z.object({ action: z.literal('team'), codes: z.array(z.string().min(1).max(96)).max(100) }).strict(),
       ]).parse(req.body);
-      const current = testTemplateCodes(db, s.project, s.teamId, testTemplateCatalog(db, s.project, undefined, s.teamId));
-      if (input.expectedFields && !sameFields(input.expectedFields, input.action === 'project' ? current.projectFields : current.fields))
-        throw new ImportRequestError('默认模板已更新，请重新加载并核对修改。', 409);
       if (input.action === 'project') {
         if (!s.canManageProject) throw new ImportRequestError('当前账号没有维护项目默认组合的权限。', 403);
-        const fields = inputFields(input);
-        if (!fields.length) throw new ImportRequestError('请至少加入一个测试指标。', 400);
-        templateMetrics(s.project, fields, undefined, roster(s).length);
-        db.prepare(`INSERT INTO test_template_projects (project,codes_json,fields_json) VALUES (?,?,?)
-          ON CONFLICT(project) DO UPDATE SET codes_json=excluded.codes_json,fields_json=excluded.fields_json`)
-          .run(s.project, JSON.stringify(metricCodes(fields)), JSON.stringify(fields));
+        throwOnInvalidCodes(s.project, input.codes);
+        db.prepare(`INSERT INTO test_template_projects (project,codes_json) VALUES (?,?)
+          ON CONFLICT(project) DO UPDATE SET codes_json=excluded.codes_json`).run(s.project, JSON.stringify(input.codes));
       } else if (input.action === 'team') {
-        const fields = inputFields(input);
-        templateMetrics(s.project, fields, s.teamId, roster(s).length);
-        saveTeamCodes(s.teamId, fields);
+        throwOnInvalidCodes(s.project, input.codes);
+        saveTeamCodes(s.teamId, input.codes);
       } else {
         db.prepare('DELETE FROM test_template_teams WHERE team_id=?').run(s.teamId);
       }
-      res.json(testTemplateCodes(db, s.project, s.teamId, testTemplateCatalog(db, s.project, undefined, s.teamId)));
+      res.json(testTemplateCodes(db, s.project, s.teamId, testTemplateCatalog(db, s.project)));
     } catch (error) { errorResponse(res, error); }
   });
 
-  function namedTemplate(teamId: number, id: string, revision?: number) {
-    const [template] = namedTestTemplates(db, teamId, id);
-    if (!template) throw new ImportRequestError('当前队伍没有该测试模板。', 404);
-    if (revision !== undefined && template.revision !== revision)
-      throw new ImportRequestError('模板已更新，请刷新后重试。', 409);
-    return template;
-  }
-
-  app.post(`${path}/named`, ...access, saveNamedTemplate);
-  app.put(`${path}/named/:id`, ...access, saveNamedTemplate);
-  function saveNamedTemplate(req: Request, res: Response) {
-    try {
-      const s = scope(req);
-      const currentId = req.method === 'PUT' ? namedTemplateId.parse(req.params.id) : undefined;
-      const parsed = (currentId ? namedInput.extend({ revision: revisionSchema }) : namedInput).safeParse(req.body);
-      if (!parsed.success) {
-        if (parsed.error.issues.some(issue => issue.path[0] === 'name'))
-          throw new ImportRequestError('请填写 1—80 个字符的模板名称。', 400);
-        throw parsed.error;
-      }
-      const { name } = parsed.data;
-      const revision = 'revision' in parsed.data && typeof parsed.data.revision === 'number' ? parsed.data.revision : undefined;
-      const fields = inputFields(parsed.data);
-      const codes = metricCodes(fields);
-      const storedFields = parsed.data.fields ? JSON.stringify(fields) : null;
-      const normalized = groupNameKey(name);
-      if (!normalized) throw new ImportRequestError('请填写有效的模板名称。', 400);
-      db.exec('BEGIN IMMEDIATE');
-      const id = currentId ?? randomUUID();
-      try {
-        if (currentId) namedTemplate(s.teamId, currentId, revision);
-        if (db.prepare('SELECT 1 FROM test_template_named WHERE team_id=? AND name_key=? AND id<>?').get(s.teamId, normalized, id))
-          throw new ImportRequestError('本队已有同名模板，请选择已有模板或修改名称。', 409);
-        templateMetrics(s.project, fields, s.teamId, roster(s).length);
-        if (currentId) {
-          db.prepare(`UPDATE test_template_named SET name=?,name_key=?,codes_json=?,fields_json=?,revision=revision+1 WHERE id=? AND team_id=?`)
-            .run(name, normalized, JSON.stringify(codes), storedFields, id, s.teamId);
-        } else {
-          db.prepare('INSERT INTO test_template_named(id,team_id,name,name_key,codes_json,fields_json) VALUES(?,?,?,?,?,?)')
-            .run(id, s.teamId, name, normalized, JSON.stringify(codes), storedFields);
-        }
-        db.exec('COMMIT');
-      } catch (error) { db.exec('ROLLBACK'); throw error; }
-      res.setHeader('Cache-Control', 'no-store');
-      res.status(currentId ? 200 : 201).json({ template: namedTemplate(s.teamId, id) });
-    } catch (error) { errorResponse(res, error); }
-  }
-
-  // 预览和下载共用列定义，下载时保存列、侧别与协议快照。
+  // 正式运行停发旧模板，兼容测试仍可生成旧版样张来验证回传解析。
   app.all(`${path}/download`, ...access, (req, res) => {
+    if (!legacyTestFixtures) return res.status(410).json({ message: '请使用基础数据模板填写测试成绩。' });
     if (req.method === 'GET' || req.method === 'POST') return testDownload(req, res);
     return res.sendStatus(405);
   });
   async function testDownload(req: Request, res: Response) {
     try {
-      const { templateId, revision, ...selection } = namedDownloadQuery.parse(req.query);
-      const s = scope(req, selection);
-      const requested = req.method === 'POST' ? z.union([
-        z.strictObject({ expected: expectedPreview }),
-        z.strictObject({ codes: codesSchema, saveTeam: z.boolean() }),
-      ]).parse(req.body) : undefined;
-      const legacy = requested && 'codes' in requested ? requested : undefined;
-      if (templateId && legacy) throw new ImportRequestError('请选择已保存的测试模板下载。', 400);
-      function currentFields() {
-        if (templateId) {
-          const item = namedTemplate(s.teamId, templateId, revision);
-          return { fields: item.fields ?? item.codes.map(code => ({ code })), named: item };
-        }
-        const catalog = testTemplateCatalog(db, s.project, undefined, s.teamId);
-        return { fields: legacy?.codes.map(code => ({ code })) ?? testTemplateCodes(db, s.project, s.teamId, catalog).fields };
-      }
-      const { fields, named } = currentFields();
-      if (!fields.length) throw new ImportRequestError('请先加入并保存至少一个指标，再下载模板。', 400);
-      const athletes = roster(s);
-      const metrics = templateMetrics(s.project, fields, s.teamId, athletes.length);
-      const previewKey = testTemplateSelectionKey(metrics);
-      if (requested && 'expected' in requested && requested.expected !== previewKey)
-        throw new ImportRequestError('预览内容已更新，请重新加载模板后再下载。', 409);
-      const identityHeaders = testTemplateIdentityHeaders(metrics);
-      const headers = testTemplateHeaders(metrics).slice(identityHeaders.length);
-      const columns: TestTemplateColumn[] = testTemplateInputColumns(metrics).map(({ metric, fmsInput, side }, index) => {
-        const body = testTemplateBodyField(metric.code);
-        return { ...metric, fmsInput, side, header: headers[index], ...(body ? { bodyField: body.field } : {}) };
-      });
+      const s = scope(req);
+      const { codes, saveTeam } = req.method === 'GET'
+        ? { codes: testTemplateCodes(db, s.project, s.teamId, testTemplateCatalog(db, s.project)).codes, saveTeam: false }
+        : z.object({ codes: codesSchema, saveTeam: z.boolean() }).strict().parse(req.body);
+      if (!codes.length) throw new ImportRequestError('请先保存本队 Excel 列。', 400);
+      const metrics = throwOnInvalidCodes(s.project, codes);
+      const headers = testTemplateHeaders(metrics).slice(TEST_TEMPLATE_IDENTITY_HEADERS.length);
+      const columns: TestTemplateColumn[] = testTemplateInputColumns(metrics).map(({ metric, fmsInput }, index) => ({
+        ...metric, fmsInput, header: headers[index],
+      }));
       const id = randomUUID();
       const book = new ExcelJS.Workbook();
       const sheet = book.addWorksheet(TEST_TEMPLATE_SHEET, { views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }] });
       sheet.columns = [
-        ...identityHeaders.map((header, index) => ({ header, width: 20, style: { numFmt: index === 3 ? 'yyyy-mm-dd' : '@' } })),
-        ...columns.map(column => ({ header: column.header, width: 24, style: { numFmt: column.valueKind === 'time' || column.fmsInput?.startsWith('clearing') ? '@' : column.displayPrecision == null ? '0.###' : column.displayPrecision === 0 ? '0' : `0.${'0'.repeat(column.displayPrecision)}` } })),
+        ...TEST_TEMPLATE_IDENTITY_HEADERS.map((header, index) => ({ header, width: 20, style: { numFmt: index === 3 ? 'yyyy-mm-dd' : '@' } })),
+        ...columns.map(column => ({ header: column.header, width: 24, style: { numFmt: column.valueKind === 'time' || column.fmsInput?.startsWith('clearing') ? '@' : '0.###' } })),
       ];
-      sheet.getColumn(1).hidden = true;
       const heading = sheet.getRow(1);
       heading.height = 34;
       heading.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       heading.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF183655' } };
       heading.alignment = { vertical: 'middle', wrapText: true };
       heading.getCell(1).note = '系统预填，可留空。按所选队伍和姓名自动关联。';
-      if (identityHeaders.includes('试次序号')) heading.getCell(5).note = '首试可留空。多次测试请复制运动员和日期到新行，并填写不同试次序号。';
       columns.forEach((column, index) => {
         const instructions = column.fmsInput?.startsWith('clearing') ? '填写阴性或阳性。阳性时该动作计0分。'
           : column.testType === 'FMS测试' ? '评分填 0、1、2 或 3，未测留空。'
           : column.valueKind === 'time' ? '填写秒数或分:秒（例如 6:42.5）。' : '填写实际成绩，未测留空。';
         const notes = [column.protocol, instructions];
-        heading.getCell(identityHeaders.length + index + 1).note = notes.filter(Boolean).join('\n');
+        heading.getCell(TEST_TEMPLATE_IDENTITY_HEADERS.length + index + 1).note = notes.filter(Boolean).join('\n');
       });
-      for (const athlete of athletes)
-        prefillTemplateAthleteNumber(sheet.addRow([null, athlete.name, s.team]).getCell(1), s.project, athlete);
+      const athletes = roster(s);
+      for (const athlete of athletes) sheet.addRow([formatAthleteNumber(athlete.id), athlete.name, s.team]);
       columns.forEach((column, index) => {
         if (!column.fmsInput) return;
         const choices = column.fmsInput.startsWith('clearing') ? '阴性,阳性' : '0,1,2,3';
         for (let row = 2; row <= Math.max(501, athletes.length + 1); row += 1)
-          sheet.getRow(row).getCell(identityHeaders.length + index + 1).dataValidation =
+          sheet.getRow(row).getCell(TEST_TEMPLATE_IDENTITY_HEADERS.length + index + 1).dataValidation =
             { type: 'list', allowBlank: true, formulae: [`"${choices}"`], showErrorMessage: true };
       });
       const meta = book.addWorksheet(TEST_TEMPLATE_META, { state: 'veryHidden' });
       meta.getCell('A1').value = TEST_TEMPLATE_FORMAT;
       meta.getCell('A2').value = id;
       const buffer = await book.xlsx.writeBuffer();
-      const current = scope(req, selection);
+      const current = scope(req);
       if (current.teamId !== s.teamId || JSON.stringify(roster(current)) !== JSON.stringify(athletes))
         throw new ImportRequestError('队伍名单已变化，请重新下载。', 409);
-      if (named) namedTemplate(s.teamId, named.id, named.revision);
-      if (testTemplateSelectionKey(templateMetrics(s.project, currentFields().fields, s.teamId, athletes.length)) !== previewKey)
-        throw new ImportRequestError('指标配置已更新，请刷新后重新下载。', 409);
+      throwOnInvalidCodes(s.project, codes);
       db.exec('BEGIN IMMEDIATE');
       try {
-        if (legacy?.saveTeam) saveTeamCodes(s.teamId, fields);
+        if (saveTeam) saveTeamCodes(s.teamId, codes);
         db.prepare('INSERT INTO test_template_downloads (id,project,team_id,team_name,columns_json) VALUES (?,?,?,?,?)')
           .run(id, s.project, s.teamId, s.team, JSON.stringify(columns));
         db.exec('COMMIT');
@@ -607,8 +448,7 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
         db.exec('ROLLBACK');
         throw error;
       }
-      const title = named?.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || '测试成绩模板';
-      const filename = encodeURIComponent(`竞迹${projectLabel(s.project)}${s.team}${title}.xlsx`);
+      const filename = encodeURIComponent(`竞迹${projectLabel(s.project)}${s.team}测试成绩模板.xlsx`);
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${filename}`);
       res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(Buffer.from(buffer));

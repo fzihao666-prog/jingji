@@ -1,5 +1,4 @@
 /** 统一模板、分用途模板、导出及解析共用的领域字段定义。 */
-export const IMPORT_WORKSHEET_MAX_CELLS = 400_000;
 export const UNIFIED_IMPORT_HEADERS: Array<[string, string[]]> = [
   [
     '运动员基本资料',

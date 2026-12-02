@@ -1,6 +1,6 @@
 name: CI
 
-# 竞迹持续集成：类型检查、小程序契约、Vitest 回归与前端构建。
+# 竞迹持续集成：类型检查、小程序契约、单元测试、接口冒烟与前端构建。
 # 与部署解耦：部署由 deploy.yml 在本工作流成功后触发。
 on:
   push:
@@ -64,6 +64,9 @@ jobs:
 
       - name: Vitest
         run: npm run test
+
+      - name: 服务端接口冒烟（独立端口 8791 + 临时数据库，不触碰正式数据）
+        run: npm run api-check
 
   build:
     name: 构建产物
