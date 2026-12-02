@@ -784,7 +784,7 @@ export const api = {
     });
   },
   async downloadDataImportTemplate(
-    kind: 'profile' | 'training' | 'test' | 'daily-training',
+    kind: 'profile' | 'training' | 'daily-training',
     project?: string,
     team?: string
   ) {
