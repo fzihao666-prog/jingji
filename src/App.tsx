@@ -564,6 +564,7 @@ export default function App() {
         )}
         {page === 'personal' && (
           <PersonalPage
+            refreshKey={refreshKey}
             filters={trainingFilters}
             {...shared}
             user={user}
