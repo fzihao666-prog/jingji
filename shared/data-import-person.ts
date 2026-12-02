@@ -12,6 +12,8 @@ export function normalizeImportPersonName(value: string): string {
   return value.trim().normalize('NFKC').replaceAll('⾬', '雨').replace(/[\s·•]/g, '');
 }
 
+export const UNMATCHED_IMPORT_PERSON = '未匹配到队员，请在人员名单中关联已有档案、确认新建或排除。';
+
 /** 已排除全部业务行的人员不再要求确认建档。 */
 export function importPersonNeedsConfirmation(
   candidate: { status: string; excluded: boolean; confirmed: boolean; normalizedName: string },

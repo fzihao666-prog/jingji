@@ -66,6 +66,7 @@ describe('独立简化模板往返', () => {
     const workbook = buildStrengthImportWorkbook();
     // 空白模板不带编号列，模拟仍含系统编号的旧文件。
     const sheet = workbook.getWorksheet('训练结果数据')!;
+    expect((sheet.getRow(3).values as unknown[]).some(value => String(value).startsWith('系统运动员编号'))).toBe(false);
     sheet.getRow(3).getCell(sheet.getRow(3).cellCount + 1).value = '系统运动员编号';
     fill(workbook, '训练结果数据', {
       系统运动员编号: 1,

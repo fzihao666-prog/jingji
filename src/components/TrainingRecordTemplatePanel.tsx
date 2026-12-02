@@ -114,8 +114,8 @@ export function TrainingRecordTemplatePanel({ project, team, onClose }: {
   const valid = template.name.trim() && (template.standard.length > 0 || template.fields.length > 0) && template.fields.every(field => field.name.trim());
 
   return <TemplateWorkspace title="训练记录模板预览" team={team} athleteCount={athleteCount} busy={busy} onClose={onClose} error={error} status={status}
-    preview={<TemplatePreviewColumns headers={trainingRecordHeaders(combineTrainingProjects(selected, columns))}
-      fixedColumns={TRAINING_RECORD_IDENTITY.length} busy={busy} onMove={move}
+    preview={<TemplatePreviewColumns headers={trainingRecordHeaders(combineTrainingProjects(selected, columns)).slice(1)}
+      fixedColumns={TRAINING_RECORD_IDENTITY.length - 1} busy={busy} onMove={move}
       onRemove={index => void run(async () => {
         await updateColumns(names, columns.filter((_, position) => position !== index));
         setStatus('Excel 列已移除。');

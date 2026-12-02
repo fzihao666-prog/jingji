@@ -1,6 +1,6 @@
 import { testTemplateIdentityHeaders } from '../../shared/test-template.ts';
 import { basicTestInTeam } from './basic-test-scope.ts';
-import { formatAthleteNumber } from '../../shared/athlete-number.ts';
+import { prefillTemplateAthleteNumber } from './template-athlete-number.ts';
 import {
   resolveTestTemplateField, testTemplateBodyField, testTemplateCombinationIssue, testTemplateFieldKey,
   testTemplateHeaders, testTemplateInputColumns, testTemplateSelectionKey, TEST_TEMPLATE_MAX_FIELDS,
@@ -245,6 +245,7 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
       const book = new ExcelJS.Workbook();
       const sheet = book.addWorksheet(TRAINING_RECORD_SHEET, { views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }] });
       sheet.columns = headers.map(header => ({ header, width: 22, style: { numFmt: '@' } }));
+      sheet.getColumn(1).hidden = true;
       sheet.getRow(1).font = { bold: true };
       sheet.getCell('A1').note = '系统预填，可留空。按所选队伍和姓名自动关联。';
       sheet.getCell('D1').note = '同一运动员同日同课次填同一个名称。整课时长和 RPE 填一次即可。';
@@ -258,7 +259,8 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
             '填写秒数或分:秒（例如 6:42.5），系统按秒保存。';
       });
       const athletes = roster(s);
-      for (const athlete of athletes) sheet.addRow([formatAthleteNumber(athlete.id), athlete.name]);
+      for (const athlete of athletes)
+        prefillTemplateAthleteNumber(sheet.addRow([null, athlete.name]).getCell(1), s.project, athlete);
       const id = randomUUID();
       const meta = book.addWorksheet(TEST_TEMPLATE_META, { state: 'veryHidden' });
       meta.getCell('A1').value = TRAINING_RECORD_FORMAT;
@@ -561,6 +563,7 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
         ...identityHeaders.map((header, index) => ({ header, width: 20, style: { numFmt: index === 3 ? 'yyyy-mm-dd' : '@' } })),
         ...columns.map(column => ({ header: column.header, width: 24, style: { numFmt: column.valueKind === 'time' || column.fmsInput?.startsWith('clearing') ? '@' : column.displayPrecision == null ? '0.###' : column.displayPrecision === 0 ? '0' : `0.${'0'.repeat(column.displayPrecision)}` } })),
       ];
+      sheet.getColumn(1).hidden = true;
       const heading = sheet.getRow(1);
       heading.height = 34;
       heading.font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -575,7 +578,8 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
         const notes = [column.protocol, instructions];
         heading.getCell(identityHeaders.length + index + 1).note = notes.filter(Boolean).join('\n');
       });
-      for (const athlete of athletes) sheet.addRow([formatAthleteNumber(athlete.id), athlete.name, s.team]);
+      for (const athlete of athletes)
+        prefillTemplateAthleteNumber(sheet.addRow([null, athlete.name, s.team]).getCell(1), s.project, athlete);
       columns.forEach((column, index) => {
         if (!column.fmsInput) return;
         const choices = column.fmsInput.startsWith('clearing') ? '阴性,阳性' : '0,1,2,3';

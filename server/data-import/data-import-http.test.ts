@@ -220,6 +220,9 @@ it.each(['REG', 'TD', 'DMD'])('%s 可按队伍查看其他账号已入库批次�
   let outsideTeam: DataImportPreview;
   try {
     outsideTeam = await upload([header, [`隔离合成队员${role}`, '2026-06-03', 182]], '身体测量', 'HTTP乙队');
+    expect((await request(`/batches/${outsideTeam.id}/athletes`, 'PUT', { corrections: [
+      { id: outsideTeam.athleteCandidates[0].id, matchedAthleteId: null, confirmed: true },
+    ] })).status).toBe(200);
     expect((await request(`/batches/${outsideTeam.id}/commit`, 'POST', { conflictPolicy: 'update' })).status).toBe(200);
   } finally { db.prepare("DELETE FROM user_team_permissions WHERE user_id=701 AND team='HTTP乙队'").run(); }
   const filtered = await request(path, 'GET', undefined, manager);
@@ -929,19 +932,23 @@ it('基础档案拒绝项目队伍冲突及没有真实测量日期的身高', a
   expect(db.prepare("SELECT id FROM athletes WHERE name='档案错误队伍'").get()).toBeUndefined();
 });
 
-it('基础档案兼容无编号旧表，未知编号须先人工确认', async () => {
+it('基础档案兼容无编号和未知编号，指向其他运动员的编号仍须确认', async () => {
   const legacy = await upload([profileHeaders, ['', '虚构队员', '', '', '', '旧表档案备注']], profileSheet, 'HTTP甲队');
   expect(legacy.athleteCandidates[0]).toMatchObject({ matchedAthleteId: 701, status: 'matched' });
   expect((await request(`/batches/${legacy.id}/commit`, 'POST', {})).status).toBe(200);
 
-  const batch = await upload([profileHeaders, ['999999', '虚构队员', '', '', '', '编号待核对']], profileSheet, 'HTTP甲队');
+  const unknown = await upload([profileHeaders, ['999999', '虚构队员', '', '', '', '编号回退']], profileSheet, 'HTTP甲队');
+  expect(unknown.athleteCandidates[0]).toMatchObject({ matchedAthleteId: 701, status: 'matched' });
+  const other = db.prepare("INSERT INTO athletes(name,project,team,team_id) SELECT '编号冲突合成队员',project,name,id FROM project_teams WHERE project='ROWING' AND name='HTTP甲队'").run();
+  const otherCode = String(other.lastInsertRowid);
+  const batch = await upload([profileHeaders, [otherCode, '虚构队员', '', '', '', '编号待核对']], profileSheet, 'HTTP甲队');
   const person = batch.athleteCandidates[0];
   expect(person).toMatchObject({ status: 'pending', matchedAthleteId: null, confirmed: false });
   const path = `/batches/${batch.id}`;
   const report = await fetch(`${base}/api/data-import${path}/errors`, { headers: { authorization: `Bearer ${token}` } });
   expect(report.status).toBe(200);
   const conflicts = XLSX.read(await report.arrayBuffer()).Sheets['运动员编号待确认'];
-  expect(JSON.stringify(XLSX.utils.sheet_to_json(conflicts, { header: 1 }))).toContain('999999');
+  expect(JSON.stringify(XLSX.utils.sheet_to_json(conflicts, { header: 1 }))).toContain(otherCode);
   expect((await request(`${path}/athletes`, 'PUT', { autoMatch: true })).body.batch?.athleteCandidates[0].confirmed).toBe(false);
   expect((await request(`${path}/commit`, 'POST', {})).status).toBe(400);
   expect((await request(`${path}/athletes`, 'PUT', {
@@ -1605,7 +1612,7 @@ it('提交时自动关联预览后出现的同队唯一同名档案', async () =
   const batch = await upload([
     ['姓名', '日期', '时长分钟'], [name, '2026-11-22', 45],
   ], '训练课次', 'HTTP甲队');
-  expect(batch.athleteCandidates[0]).toMatchObject({ status: 'pending', matchedAthleteId: null, confirmed: true });
+  expect(batch.athleteCandidates[0]).toMatchObject({ status: 'pending', matchedAthleteId: null, confirmed: false });
 
   const athlete = db.prepare(`INSERT INTO athletes (name,project,team,team_id)
     SELECT ?,project,name,id FROM project_teams WHERE project='ROWING' AND name='HTTP甲队'`).run(name);
@@ -2362,6 +2369,7 @@ it('真实队伍模板支持独立左右侧、单侧缺测、原始试次和最�
   const book = new ExcelJS.Workbook();
   await book.xlsx.load(await downloaded.arrayBuffer());
   const sheet = book.getWorksheet('运动员测试成绩')!;
+  expect(sheet.getColumn(1).hidden).toBe(true);
   expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(['试次序号', '左侧虚构左右握力（kg）', '右侧虚构左右握力（kg）']));
   const first = sheet.getRows(2, sheet.rowCount - 1)!.find(row => row.getCell(1).value === formatAthleteNumber(701))!;
   first.getCell(4).value = '2026-08-15';
@@ -2719,6 +2727,7 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
   row.getCell(17).value = 100;
   row.getCell(18).value = 105;
   sheet.getRow(4).values = [formatAthleteNumber(athlete), '同名虚构运动员', team, date, 2];
+  sheet.getRow(4).getCell(1).note = row.getCell(1).note;
   sheet.getRow(4).getCell(13).value = '1:18.5';
   // 移动完整的两列，导入依然按快照而非旧列位置匹配。
   for (let index = 1; index <= 4; index++) {

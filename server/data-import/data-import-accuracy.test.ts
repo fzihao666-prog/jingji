@@ -56,7 +56,12 @@ const athletes: ImportAthlete[] = [
   { id: 3, name: '钱某', project: PROJECT, team: 'A队', gender: '男', birthDate: '' },
 ];
 
-it('每日训练未匹配姓名直接在确认导入时自动建档，同一新队员多行只创建一次', () => {
+function confirmNewPeople(batch: ReturnType<typeof analyze>) {
+  return updateDataImportAthleteCandidates({ batchId: batch.id, userId: USER_ID, athletes, allowedTeams: new Set(['A队']),
+    corrections: batch.athleteCandidates.map(({ id }) => ({ id, matchedAthleteId: null, confirmed: true })) });
+}
+
+it('每日训练未匹配姓名须明确确认新建，同一新队员多行只确认和创建一次', () => {
   const buffer = workbookBuffer({ 周五力量训练: [
     ['姓名', '录入检查', '训练日期', '训练内容', '强度（数值）', '强度单位', '次数', '组数', '时长（分钟）', 'PRE'],
     [], [], ['新队员甲', '', '2025-11-25', '深蹲', 40, 'kg', 8, 3, 12, 0],
@@ -68,9 +73,11 @@ it('每日训练未匹配姓名直接在确认导入时自动建档，同一新�
   expect(batch.items.map(item => item.itemType)).toEqual(['training_session', 'training_session', 'training_session']);
   expect(batch.items.map(item => item.payload.sessionOrder)).toEqual([1, 2, 1]);
   expect(batch.athleteCandidates.map(person => ({ name: person.name, confirmed: person.confirmed, team: person.team })))
-    .toEqual([{ name: '新队员乙', confirmed: true, team: 'A队' }, { name: '新队员甲', confirmed: true, team: 'A队' }]);
+    .toEqual([{ name: '新队员乙', confirmed: false, team: 'A队' }, { name: '新队员甲', confirmed: false, team: 'A队' }]);
   expect(db.prepare("SELECT COUNT(*) AS n FROM athletes WHERE name LIKE '新队员%'").get()).toEqual({ n: 0 });
   expect(() => commit(batch.id, 'skip', new Set(['B队']))).toThrow(/权限范围/);
+  expect(() => commit(batch.id, 'skip')).toThrow(/确认/);
+  confirmNewPeople(batch);
   const result = commit(batch.id, 'skip');
   expect(result).toMatchObject({ createdAthletes: 2, createdRecords: 3 });
   expect(db.prepare("SELECT name,project,team,gender,birth_date,profile_status FROM athletes WHERE name LIKE '新队员%' ORDER BY name").all()).toEqual([
@@ -81,13 +88,14 @@ it('每日训练未匹配姓名直接在确认导入时自动建档，同一新�
   expect(analyze({}, { buffer, team: 'A队' }).id).toBe(batch.id);
 });
 
-it('每日训练本队没有同名者时自动建档，不关联或移动其他队同名档案', () => {
+it('每日训练本队确认新建，不关联或移动其他队同名档案', () => {
   const batch = analyze({ 每日训练: [
     ['姓名', '录入检查', '训练日期', '训练内容', '强度（数值）', '强度单位', '次数', '组数', '时长（分钟）', 'PRE'],
     [], [], ['赵某', '', '2025-11-25', '深蹲', 40, 'kg'],
   ] }, { team: 'A队' });
   expect(batch.errorCount).toBe(0);
-  expect(batch.athleteCandidates[0]).toMatchObject({ confirmed: true, matchedAthleteId: null, team: 'A队' });
+  expect(batch.athleteCandidates[0]).toMatchObject({ confirmed: false, matchedAthleteId: null, team: 'A队' });
+  confirmNewPeople(batch);
   expect(commit(batch.id, 'skip').createdAthletes).toBe(1);
   expect(db.prepare("SELECT team FROM athletes WHERE name='赵某' ORDER BY id").all()).toEqual([{ team: 'B队' }, { team: 'A队' }]);
   expect(db.prepare('SELECT athlete_id FROM training_sessions').get()!.athlete_id).not.toBe(2);
@@ -105,11 +113,49 @@ it('每日训练同队多人同名时仍要求关联确认，不重复自动建�
   expect(db.prepare("SELECT COUNT(*) AS n FROM athletes WHERE name='张某'").get()).toEqual({ n: 2 });
 });
 
-it('每日训练自动建档和训练写入失败时一并回滚', () => {
+it('按所选队伍回退无效编号，同时保留指向他人的编号冲突', () => {
+  const batch = analyze({ 体能测试: [
+    ['运动员编号', '姓名', '测试日期', 'VO2Max'],
+    ['随手填', '张某', '2025-09-01', 50],
+    [999999, '张某', '2025-09-02', 51],
+    [3, '张某', '2025-09-03', 52],
+  ] }, { team: 'A队' });
+  expect(batch.items.map(item => item.athleteId)).toEqual([1, 1, null]);
+  expect(batch.athleteCandidates.find(person => !person.confirmed)?.messages.join('')).toContain('系统运动员编号');
+});
+
+it('队内同名时旧表手填的有效编号仍须在预览确认', () => {
+  const batch = analyze({ 体能测试: [
+    ['运动员编号', '姓名', '测试日期', 'VO2Max'], [1, '张某', '2025-09-01', 50],
+  ] }, { team: 'A队', athletes: [...athletes, { ...athletes[0], id: 101 }] });
+  expect(batch.athleteCandidates[0]).toMatchObject({ confirmed: false, matchedAthleteId: null });
+  expect(batch.athleteCandidates[0].suggested.map(person => person.id)).toEqual([1, 101]);
+});
+
+it('Excel 中预填的隐藏编号可区分同名，改成另一名同名队员的编号仍须确认', async () => {
+  const { default: ExcelJS } = await import('exceljs');
+  const { prefillTemplateAthleteNumber } = await import('./template-athlete-number.ts');
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('体能测试');
+  sheet.addRow(['姓名', '测试日期', 'VO2Max', '运动员编号']);
+  sheet.getColumn(4).hidden = true;
+  sheet.addRow(['张某', '2025-09-01', 50]);
+  prefillTemplateAthleteNumber(sheet.getCell('D2'), PROJECT, athletes[0]);
+  const roster = [...athletes, { ...athletes[0], id: 101 }];
+  const upload = async () => analyze({}, { team: 'A队', athletes: roster, buffer: Buffer.from(await workbook.xlsx.writeBuffer()) });
+  expect((await upload()).items[0].athleteId).toBe(1);
+  sheet.getCell('D2').value = 'ATL00101';
+  const changed = await upload();
+  expect(changed.items[0].athleteId).toBeNull();
+  expect(changed.athleteCandidates[0]).toMatchObject({ confirmed: false });
+});
+
+it('每日训练确认建档后训练写入失败时一并回滚', () => {
   const batch = analyze({ 每日训练: [
     ['姓名', '录入检查', '训练日期', '训练内容', '强度（数值）', '强度单位', '次数', '组数', '时长（分钟）', 'PRE'],
     [], [], ['回滚合成队员', '', '2025-11-25', '深蹲', 40, 'kg'],
   ] }, { team: 'A队' });
+  confirmNewPeople(batch);
   db.exec("CREATE TEMP TRIGGER synthetic_daily_create_failure BEFORE INSERT ON training_sessions BEGIN SELECT RAISE(ABORT,'合成训练写入失败'); END;");
   try { expect(() => commit(batch.id, 'skip')).toThrow(/合成训练写入失败/); }
   finally { db.exec('DROP TRIGGER synthetic_daily_create_failure'); }
@@ -252,6 +298,26 @@ it.each(['十一月训练', '运动员测试成绩'])('动态训练表改名重�
   ] }), team: 'A队' });
   expect(invalid.items[0].sourceAddress).toBe('B2');
   expect(invalid.items[0].messages.join('；')).toContain(`${sheetName}!B2`);
+});
+
+it('可配置训练的姓名误写进入人员确认，关联后避开其他课次并保留同名课次规则', () => {
+  const id = '12345678-1234-1234-1234-123456789003';
+  const teamId = Number(db.prepare("SELECT id FROM project_teams WHERE name='A队'").get()!.id);
+  db.prepare('INSERT INTO training_record_downloads(id,project,team_id,config_json) VALUES(?,?,?,?)')
+    .run(id, PROJECT, teamId, JSON.stringify({ name: '整课训练', compactIdentity: true, standard: ['时长分钟', 'RPE'], fields: [] }));
+  const buffer = workbookBuffer({ 训练表: [
+    ['运动员编号', '姓名', '日期', '课次', '时长分钟', 'RPE'],
+    ['', '张某', '2025-11-25', '已登记课', 60, 7],
+    ['', '姓名错字', '2025-11-25', '补录课', 30, 5],
+  ], 保留的标记: [['jingji:training-record:v1'], [id]] });
+  const batch = analyze({}, { buffer, team: 'A队' });
+  const person = batch.athleteCandidates.find(candidate => candidate.name === '姓名错字')!;
+  expect(person).toMatchObject({ confirmed: false, matchedAthleteId: null });
+  expect(() => commit(batch.id, 'skip')).toThrow(/确认/);
+  const updated = updateDataImportAthleteCandidates({ batchId: batch.id, userId: USER_ID, athletes, allowedTeams: new Set(['A队']),
+    corrections: [{ id: person.id, matchedAthleteId: 1, confirmed: true }] });
+  expect(updated.items.map(item => [item.athleteId, item.payload.sessionOrder])).toEqual([[1, 1], [1, 2]]);
+  expect(commit(batch.id, 'skip').createdRecords).toBe(2);
 });
 
 it('基础模板改名后仍创建新指标、保留选填疼痛筛查得分和档案范围校验', async () => {

@@ -2,7 +2,7 @@ import { canEditPhysicalChampionValues, canManageGlobalPhysicalReferences } from
 import { evaluationStandards, exerciseReferences, metricInputSchema, metricReferences, MetricDefinitionError, protectedMetricCodes, saveMetricDefinition } from './data-management-store.ts';
 import { exerciseDefinitions, saveExercise } from '../core/exercise-catalog.ts';
 import { STRENGTH_BODY_POSITIONS, STRENGTH_TRAINING_CATEGORIES } from '../../shared/strength-training.ts';
-import { formatAthleteNumber } from '../../shared/athlete-number.ts';
+import { prefillTemplateAthleteNumber } from './template-athlete-number.ts';
 import { registerTestTemplateRoutes } from './test-template-routes.ts';
 import { registerProjectCatalogRoutes } from './project-catalog-routes.ts';
 import { buildBasicProfileWorkbook } from './basic-profile-workbook.ts';
@@ -118,14 +118,17 @@ export function buildPurposeTemplate(
   for (const sheetName of sheetNames) {
     const sheet = workbook.getWorksheet(sheetName)!;
     const headers = (sheet.getRow(3).values as ExcelJS.CellValue[]).slice(1).map(value => templateHeaderKey(String(value)));
+    const numberColumn = headers.indexOf('系统运动员编号') + 1;
+    if (numberColumn) sheet.getColumn(numberColumn).hidden = true;
     athletes.forEach((athlete, index) => {
-      sheet.getRow(index + 4).values = headers.map(label => {
-        if (label === '系统运动员编号') return formatAthleteNumber(athlete.id);
+      const row = sheet.getRow(index + 4);
+      row.values = headers.map(label => {
         if (label === '姓名') return athlete.name;
         if (label === '所属队伍') return athlete.team;
         if (label === '运动项目') return project;
         return null;
       });
+      if (numberColumn) prefillTemplateAthleteNumber(row.getCell(numberColumn), project, athlete);
     });
   }
   return workbook;

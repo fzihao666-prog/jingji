@@ -210,8 +210,8 @@ export function TestTemplatePanel({ open, project, team, teamId, ownerId, onClos
     <TemplateWorkspace title="测试成绩模板" team={team} athleteCount={preview?.athleteCount}
       busy={false} onClose={() => { setLoaded(false); onClose(); }}
       error={error} status={status || (!loaded && !error ? '正在加载测试指标…' : '')}
-      preview={preview && <TemplatePreviewColumns headers={testTemplateHeaders(selected)}
-        fixedColumns={testTemplateIdentityHeaders(selected).length} columnGroups={testTemplateInputColumns(selected).map(column => column.metricIndex)}
+      preview={preview && <TemplatePreviewColumns headers={testTemplateHeaders(selected).slice(1)}
+        fixedColumns={testTemplateIdentityHeaders(selected).length - 1} columnGroups={testTemplateInputColumns(selected).map(column => column.metricIndex)}
         busy={disabled} onMove={move}
         onRemove={index => edit(name, fields.filter((_, position) => position !== visible[index].index))} />}
       actions={preview && <>

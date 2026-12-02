@@ -1,4 +1,3 @@
-import { formatAthleteNumber } from '../../shared/athlete-number';
 import { TestTemplatePanel } from '../components/TestTemplatePanel';
 import { CollectionProgress } from '../components/CollectionProgress';
 import { TeamTrainingImport } from '../components/TeamTrainingImport';
@@ -29,7 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { dataImportPersonKey, importPersonNeedsConfirmation, normalizeImportPersonName } from '../../shared/data-import-person';
+import { dataImportPersonKey, importPersonNeedsConfirmation, normalizeImportPersonName, UNMATCHED_IMPORT_PERSON } from '../../shared/data-import-person';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
 import type {
@@ -502,7 +501,7 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
 
   const needsIdentityChoice = (candidate: DataImportAthleteCandidate) =>
     teamSuggestions(candidate).length > 1 ||
-    candidate.messages.some(message => message.includes('系统运动员编号') || message.includes('档案已停用'));
+    candidate.messages.some(message => message === UNMATCHED_IMPORT_PERSON || message.includes('系统运动员编号') || message.includes('档案已停用'));
 
   const personBadge = (candidate: DataImportAthleteCandidate) => {
     if (candidate.excluded) return '已排除';
@@ -1879,12 +1878,15 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
                   <tbody>
                     {batch.athleteCandidates.map(candidate => {
                       const pending = batch.status === 'reviewing' && candidate.status === 'pending' &&
-                        !candidate.excluded;
+                        (!candidate.excluded || athleteCorrections.has(candidate.id));
                       const draft = athleteCorrections.get(candidate.id);
                       const chooseTeam = !batch.summary.team && pending && (!candidate.team || draft?.team !== undefined);
                       const chooseAthlete = pending && candidate.team && needsIdentityChoice(candidate) &&
                         (!candidate.matchedAthleteId || draft?.matchedAthleteId !== undefined);
-                      const suggestions = chooseAthlete ? teamSuggestions(candidate) : [];
+                      const unmatched = candidate.messages.includes(UNMATCHED_IMPORT_PERSON);
+                      const suggestions = !chooseAthlete ? [] : unmatched
+                        ? athletes.filter(athlete => athlete.project === candidate.project && athlete.team === candidate.team)
+                        : teamSuggestions(candidate);
                       const badge = personBadge(candidate);
                       return (
                         <tr key={candidate.id}>
@@ -1901,17 +1903,22 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
                             {chooseAthlete && (
                               <div className="data-import-person-exception">
                                 <p className="data-import-person-hint">{candidate.messages[0] || '请确认对应的运动员档案。'}</p>
-                                <select aria-label={`${candidate.name}对应档案`} disabled={Boolean(busy)} value={candidate.matchedAthleteId ?? (candidate.confirmed ? 'new' : '')}
-                                  onChange={event => patchAthleteCandidate(candidate.id, {
-                                    matchedAthleteId: event.target.value === 'new' ? null : Number(event.target.value),
-                                    confirmed: true,
-                                  })}>
+                                <select aria-label={`${candidate.name}对应档案`} disabled={Boolean(busy)} value={candidate.excluded ? 'exclude' : candidate.matchedAthleteId ?? (candidate.confirmed ? 'new' : '')}
+                                  onChange={event => {
+                                    const value = event.target.value;
+                                    patchAthleteCandidate(candidate.id, {
+                                      matchedAthleteId: value === 'new' || value === 'exclude' ? null : Number(value),
+                                      excluded: value === 'exclude',
+                                      confirmed: value !== 'exclude',
+                                    });
+                                  }}>
                                   <option value="" disabled>选择对应档案</option>
-                                  {candidate.messages.some(message => message.includes('系统运动员编号')) && (
+                                  {(unmatched || candidate.messages.some(message => message.includes('系统运动员编号'))) && (
                                     <option value="new">新建运动员档案</option>
                                   )}
+                                  <option value="exclude">排除此人记录</option>
                                   {(suggestions.length ? suggestions : candidate.suggested).map(entry => (
-                                    <option key={entry.id} value={entry.id}>{entry.name} · {entry.team || '未分队'} · 编号 {formatAthleteNumber(entry.id)}</option>
+                                    <option key={entry.id} value={entry.id}>{[entry.name, entry.team, entry.gender, entry.birthDate].filter(Boolean).join(' · ')}</option>
                                   ))}
                                 </select>
                               </div>

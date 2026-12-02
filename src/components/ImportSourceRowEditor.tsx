@@ -60,7 +60,8 @@ export function ImportSourceRowEditor({
   }));
   const unlocatedReasons = errors.filter(message => !message.startsWith(`错误：${item.sourceSheet}!`))
     .map(message => message.slice('错误：'.length));
-  const problemColumns = row.columns.filter(([header, index]) => {
+  const editableColumns = row.columns.filter(([header]) => !['系统运动员编号', '运动员编号', '编号'].includes(templateHeaderKey(header)));
+  const problemColumns = editableColumns.filter(([header, index]) => {
     let letters = '';
     for (let column = index + 1; column > 0; column = Math.floor((column - 1) / 26)) {
       letters = String.fromCharCode(65 + (column - 1) % 26) + letters;
@@ -71,7 +72,7 @@ export function ImportSourceRowEditor({
       (RECORD_DATE_HEADERS.has(key) && reason.startsWith('缺少有效') && reason.includes('日期'))
     );
   });
-  const visibleColumns = showAll ? row.columns : problemColumns;
+  const visibleColumns = showAll ? editableColumns : problemColumns;
   return (
     <div className="import-source-editor">
       {visibleColumns.length > 0 && (

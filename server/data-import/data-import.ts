@@ -4,6 +4,7 @@ import { canConvertMeasurementUnit, convertMeasurementUnit, parseMeasurementNumb
 import { resolvePerson, activeTeamNameMatches, toSuggestion, type ImportAthlete, type DataImportPersonSuggestion, type PersonResolution } from '../athlete/athlete-identity.ts';
 export type { ImportAthlete } from '../athlete/athlete-identity.ts';
 import { parseAthleteNumber } from '../../shared/athlete-number.ts';
+import { hasTemplateAthleteNumber } from './template-athlete-number.ts';
 import { reactivateAthlete } from '../core/athlete-reactivation.ts';
 import { fmsFinalScore, fmsInputFields, type FmsInputKey, type FmsObservation } from '../../shared/fms-import.ts';
 import {
@@ -40,7 +41,7 @@ import { BODY_TEMPLATE_FIELDS, IMPORT_WORKSHEET_MAX_CELLS, FITNESS_TEMPLATE_METR
 import { createHash, randomUUID } from 'node:crypto';
 import * as XLSX from '@e965/xlsx';
 import { db } from '../core/db.ts';
-import { dataImportPersonKey, normalizeImportPersonName } from '../../shared/data-import-person.ts';
+import { dataImportPersonKey, normalizeImportPersonName, UNMATCHED_IMPORT_PERSON } from '../../shared/data-import-person.ts';
 import { normalizeImportFilename } from './import-filename.ts';
 import { canReadCommittedImports } from './data-import-access.ts';
 import type { AuthUser } from '../core/shared-server.ts';
@@ -55,7 +56,7 @@ import {
 } from '../../shared/strength-training.ts';
 
 // 解析版本绑定项目规则；旧草稿须重解析，已入库回执仍保留。
-export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v40-data-foundation-' + SPORT_RULES_VERSION;
+export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v41-data-foundation-' + SPORT_RULES_VERSION;
 
 export type DataImportItemType =
   | 'athlete_profile'
@@ -2124,9 +2125,80 @@ function validateTemplateOrders(items: Array<ParsedImportItem | DataImportItemVi
   }
 }
 
+function reassignRosterSessionOrders(items: Array<ParsedImportItem | DataImportItemView>) {
+  const active = items.filter(item => item.resolution !== 'skip' && item.quality !== 'skipped');
+  const sessions = active.filter(item => item.itemType === 'training_session');
+  const dayKey = (item: ParsedImportItem | DataImportItemView) => JSON.stringify([item.athleteId, item.eventDate]);
+  const groups = new Map<string, typeof sessions>();
+  for (const item of sessions) {
+    if (!item.athleteId) continue;
+    const key = dayKey(item);
+    const group = groups.get(key) ?? [];
+    group.push(item);
+    groups.set(key, group);
+  }
+  const changes = new Map<string, number>();
+  const sourceKey = (item: ParsedImportItem | DataImportItemView) => JSON.stringify([item.sourceSheet, XLSX.utils.decode_cell(item.sourceAddress).r]);
+  for (const group of groups.values()) {
+    const moved = group.filter(item => Object.hasOwn(item.payload, 'trainingRecordIdentity') && item.payload.trainingRecordIdentity !== item.athleteId);
+    if (!moved.length) continue;
+    const movedItems = new Set(moved);
+    const { athleteId, eventDate } = group[0];
+    const stored = db.prepare(`SELECT s.session_order AS sessionOrder, s.content, s.start_time AS startTime,
+      s.project_code AS project, scope.team_id AS teamId FROM training_sessions s
+      LEFT JOIN training_record_session_scope scope ON scope.session_id=s.id
+      WHERE s.athlete_id=? AND s.session_date=?`).all(athleteId, eventDate);
+    const unchanged = group.filter(item => !movedItems.has(item));
+    let highest = Math.max(0, ...stored.map(row => Number(row.sessionOrder)), ...unchanged.map(item => Number(item.payload.sessionOrder) || 0));
+    const assigned = new Map<string, number>();
+    for (const item of moved) {
+      const payload = item.payload;
+      const daily = importTemplateSheet(item) === DAILY_TRAINING_SHEET;
+      delete payload.rosterSessionError;
+      const key = JSON.stringify([payload.trainingRecordTeamId, item.sessionLabel]);
+      const matches = daily ? [] : stored.filter(row => row.teamId === payload.trainingRecordTeamId &&
+        row.project === payload.projectCode && row.content === item.sessionLabel);
+      if (matches.length > 1) payload.rosterSessionError = '已有多个同名课次，请核对课次名称。';
+      if (matches[0]?.startTime && payload.startTime && matches[0].startTime !== payload.startTime)
+        payload.rosterSessionError = '同一课次填写了不同开始时间，请核对课次名称。';
+      const sameImport = daily ? undefined : unchanged.find(other => other.sessionLabel === item.sessionLabel &&
+        other.payload.trainingRecordTeamId === payload.trainingRecordTeamId);
+      const order = (daily ? undefined : assigned.get(key)) ??
+        optionalNumber(sameImport?.payload.sessionOrder ?? matches[0]?.sessionOrder) ?? ++highest;
+      if (!daily) assigned.set(key, order);
+      payload.sessionOrder = order;
+      payload.trainingRecordIdentity = item.athleteId;
+      changes.set(sourceKey(item), order);
+    }
+  }
+  for (const item of active) {
+    if (item.itemType !== 'training_set' || !Object.hasOwn(item.payload, 'trainingRecordIdentity')) continue;
+    const order = changes.get(sourceKey(item));
+    if (order !== undefined) item.payload.sessionOrder = order;
+  }
+  const starts = new Map<string, string>();
+  const details = new Set<string>();
+  for (const session of sessions) {
+    const payload = session.payload;
+    delete payload.rosterSessionDuplicate;
+    if (!payload.trainingRecordTeamId || importTemplateSheet(session) === DAILY_TRAINING_SHEET) continue;
+    const key = JSON.stringify([session.athleteId ?? dataImportPersonKey(session), session.eventDate, payload.sessionOrder]);
+    const start = text(payload.startTime);
+    if (start && starts.has(key) && starts.get(key) !== start)
+      payload.rosterSessionDuplicate = '同一课次填写了不同开始时间，请核对课次名称。';
+    if (start) starts.set(key, start);
+    for (const detail of (payload.trainingRecordRowDetails as TrainingRecordDetail[] | undefined) ?? []) {
+      const detailKey = JSON.stringify([key, detail.template ?? payload.trainingRecordName, detail.order, detail.field, detail.unit]);
+      if (details.has(detailKey)) payload.rosterSessionDuplicate = '同一课次有重复训练明细，请核对序号或排除重复记录。';
+      details.add(detailKey);
+    }
+  }
+}
+
 /** 相同及互补事实自动合并；不同值继续使用统一字段审查。 */
 function refreshImportConflicts(items: Array<ParsedImportItem | DataImportItemView>) {
   for (const item of items) normalizeImportEnums(item);
+  reassignRosterSessionOrders(items);
   assignImportSessionOrders(items);
   validateTemplateOrders(items);
   resolveImportStrengthSessions(items);
@@ -2279,6 +2351,7 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
         rpe, srpe: durationMin === null || rpe === null ? null : durationMin * rpe,
         srpeCalculated: true,
         trainingRecordTeamId: teamId, trainingRecordName: DAILY_TRAINING_SHEET,
+        trainingRecordIdentity: athleteId,
         trainingRecordRowDetails: details, trainingRecordHasDetails: details.length > 0,
         ...(trainingProjectFields.length ? { trainingProjectFields } : {}),
       },
@@ -2287,7 +2360,8 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
   return items;
 }
 
-function parseTrainingRecordSheet(matrix: Matrix, template: TrainingRecordDownload, filename: string, athletes: ImportAthlete[], team: string) {
+function parseTrainingRecordSheet(matrix: Matrix, template: TrainingRecordDownload, filename: string, athletes: ImportAthlete[], team: string,
+  knownNumber: (code: string) => string, verifiedNumber: (row: number, code: string, name: string) => boolean) {
   const headers = trainingRecordHeaders(template);
   const positions = workbookHeaderColumns(matrix[0] ?? [], headers, TRAINING_RECORD_SHEET);
   const sessionHeaders = ['运动员编号','姓名','日期','课次序号','训练内容','开始时间','训练类型','时长分钟','距离千米','RPE'];
@@ -2300,6 +2374,12 @@ function parseTrainingRecordSheet(matrix: Matrix, template: TrainingRecordDownlo
   const detailsPerRow = new Map<number, TrainingRecordDetail[]>();
   const starts = new Map<string, string>();
   const usedDetails = new Set<string>();
+  const athleteIds = new Map<number, number | null>();
+  const nameCounts = new Map<string, number>();
+  for (const athlete of athletes) {
+    const name = normalizedName(athlete.name);
+    nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  }
 
   for (let index = 1; index < matrix.length; index++) {
     const row = matrix[index] ?? [];
@@ -2307,21 +2387,26 @@ function parseTrainingRecordSheet(matrix: Matrix, template: TrainingRecordDownlo
       throw new Error(`训练记录第 ${index + 1} 行包含模板外的列。`);
     if (!positions.slice(2).some(column => text(row[column]))) continue;
     const read = (header: string) => row[positions[headers.indexOf(header)]];
-    const person = resolvePerson({ name: text(read('姓名')), project: template.project, team, athleteCode: text(read('运动员编号')) }, athletes);
-    const athlete = person.kind === 'matched' ? person.athlete : undefined;
+    const code = knownNumber(text(read('运动员编号')));
+    const rawName = text(read('姓名'));
+    const person = resolvePerson({ name: rawName, project: template.project, team, athleteCode: code }, athletes);
+    const athlete = person.kind === 'matched' && (!code || verifiedNumber(index, code, rawName) ||
+      nameCounts.get(normalizedName(person.athlete.name)) === 1) ? person.athlete : undefined;
+    const athleteName = rawName || athlete?.name || '';
     const rawDate = read('日期');
     const date = typeof rawDate === 'string' ? text(rawDate) : parseDate(rawDate, 0);
     const name = text(read('课次'));
     const fail = (message: string): never => { throw new Error(`训练记录第 ${index + 1} 行：${message}`); };
-    if (!athlete) fail('message' in person ? person.message : '无法在所选队伍中唯一匹配该姓名，请核对队员名单。');
+    if (!athleteName) fail('请填写运动员姓名。');
     if (!validIsoDate(date) || !name || name.length > 120) fail('请填写有效的日期和课次名称。');
-    const dayKey = JSON.stringify([athlete!.id, date]);
+    athleteIds.set(index, athlete?.id ?? null);
+    const dayKey = JSON.stringify([athlete?.id ?? [code, normalizedName(athleteName)], date]);
     let orders = dayOrders.get(dayKey);
     if (!orders) {
-      const rows = db.prepare(`SELECT s.content,s.session_order AS sessionOrder,s.start_time AS startTime FROM training_sessions s
+      const rows = athlete ? db.prepare(`SELECT s.content,s.session_order AS sessionOrder,s.start_time AS startTime FROM training_sessions s
         JOIN training_record_session_scope scope ON scope.session_id=s.id
         WHERE s.athlete_id=? AND s.session_date=? AND s.project_code=? AND s.project_status='confirmed' AND scope.team_id=?
-        ORDER BY s.session_order`).all(athlete!.id, date, template.project, template.teamId) as Array<{ content: string; sessionOrder: number; startTime: string | null }>;
+        ORDER BY s.session_order`).all(athlete.id, date, template.project, template.teamId) as Array<{ content: string; sessionOrder: number; startTime: string | null }> : [];
       orders = new Map();
       for (const stored of rows) {
         orders.set(stored.content, orders.has(stored.content) ? 0 : stored.sessionOrder);
@@ -2332,9 +2417,9 @@ function parseTrainingRecordSheet(matrix: Matrix, template: TrainingRecordDownlo
     let order = orders.get(name);
     if (order === 0) fail('已有多个同名课次，请使用唯一的课次名称或在旧模板中填写课次序号。');
     if (order === undefined) {
-      const storedMax = db.prepare('SELECT MAX(session_order) AS highest FROM training_sessions WHERE athlete_id=? AND session_date=?')
-        .get(athlete!.id, date) as { highest: number | null };
-      order = Math.max(storedMax.highest ?? 0, ...orders.values(), 0) + 1;
+      const storedMax = athlete && db.prepare('SELECT MAX(session_order) AS highest FROM training_sessions WHERE athlete_id=? AND session_date=?')
+        .get(athlete.id, date);
+      order = Math.max(Number(storedMax?.highest ?? 0), ...orders.values(), 0) + 1;
       orders.set(name, order);
     }
     const groupKey = JSON.stringify([dayKey, name]);
@@ -2342,7 +2427,7 @@ function parseTrainingRecordSheet(matrix: Matrix, template: TrainingRecordDownlo
     if (start && starts.has(groupKey) && start !== starts.get(groupKey))
       fail('同一课次填写了不同开始时间，请核对课次名称。');
     if (start) starts.set(groupKey, start);
-    const common = [String(athlete!.id), athlete!.name, date, order, name];
+    const common = [code, athleteName, date, order, name];
     sessions[index] = [...common, start, ...sessionHeaders.slice(6).map(read)];
     if (TRAINING_SET_COLUMNS.some(column => text(read(column)))) {
       if (!text(read('组序')) && !text(read('明细序号'))) fail('填写力量组次时须提供组序或明细序号。');
@@ -2399,6 +2484,7 @@ function parseTrainingRecordSheet(matrix: Matrix, template: TrainingRecordDownlo
     item.sourceSheet = TRAINING_RECORD_SHEET;
     if (item.payload.dateAddress) item.payload.dateAddress = cellAddress(row, positions[2]);
     delete item.payload.sourceRow;
+    item.payload.trainingRecordIdentity = athleteIds.get(row) ?? null;
     if (item.itemType === 'training_session') {
       item.payload.trainingRecordRowDetails = detailsPerRow.get(row) ?? [];
       item.payload.trainingRecordHasDetails = groupsWithDetails.has(groupPerRow.get(row) ?? '');
@@ -2753,6 +2839,9 @@ type PersonRecord = {
   team: string;
   birthDate: string;
   athleteCode: string;
+  verifiedNumber: boolean;
+  hasProfile: boolean;
+  hasTrainingOrTest: boolean;
   region: string;
   city: string;
   county: string;
@@ -2774,8 +2863,9 @@ function collectPersons(items: ParsedImportItem[]): Map<string, PersonRecord> {
     const team = text(payload.team);
     const nameOnly = [ATHLETE_PROFILE_SHEET, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET].includes(importTemplateSheet(item));
     const birth = nameOnly ? '' : text(payload.birthDate);
+    const verifiedNumber = payload.verifiedNumber === true;
     const key = code
-      ? JSON.stringify(['code', String(parseAthleteNumber(code) ?? code), name])
+      ? JSON.stringify([verifiedNumber ? 'roster' : 'code', String(parseAthleteNumber(code) ?? code), name])
       : team || birth
         ? JSON.stringify(['person', name, team, birth])
         : name;
@@ -2794,6 +2884,9 @@ function collectPersons(items: ParsedImportItem[]): Map<string, PersonRecord> {
       team: '',
       birthDate: '',
       athleteCode: '',
+      verifiedNumber,
+      hasProfile: false,
+      hasTrainingOrTest: false,
       region: '',
       city: '',
       county: '',
@@ -2802,7 +2895,12 @@ function collectPersons(items: ParsedImportItem[]): Map<string, PersonRecord> {
       messages: [],
       matched: false,
     };
-    if (isProfileSheet(importTemplateSheet(item))) person.sourceSheet = item.sourceSheet;
+    if (item.itemType === 'athlete_profile') {
+      person.sourceSheet = item.sourceSheet;
+      person.hasProfile = true;
+    }
+    if (['training_session', 'training_set', 'wellness', 'test_measurement', 'body_measurement'].includes(item.itemType))
+      person.hasTrainingOrTest = true;
     person.gender = person.gender || text(payload.gender) || genderFromSheet;
     person.team = person.team || text(payload.team);
     person.birthDate = person.birthDate || text(payload.birthDate);
@@ -2826,6 +2924,8 @@ function collectPersons(items: ParsedImportItem[]): Map<string, PersonRecord> {
     if (bare.gender && target.gender && bare.gender !== target.gender) continue;
     for (const field of ['gender', 'region', 'city', 'county'] as const)
       target[field] = target[field] || bare[field];
+    target.hasProfile ||= bare.hasProfile;
+    target.hasTrainingOrTest ||= bare.hasTrainingOrTest;
     for (const item of items) {
       if (item.itemType === 'scoring_rule' || item.itemType === 'invalid_row') continue;
       if (dataImportPersonKey(item) === bare.key)
@@ -2954,6 +3054,21 @@ export function analyzeDataImport(input: {
     input.athletes = input.athletes.filter(athlete => roster.has(athlete.id)).map(athlete => ({ ...athlete, team }));
   }
   const items: ParsedImportItem[] = [];
+  const suppliedIds = new Set(input.athletes.map(athlete => athlete.id));
+  const numberExists = db.prepare('SELECT 1 FROM athletes WHERE id=?');
+  const checkedNumbers = new Map<number, boolean>();
+  const knownNumber = (code: string) => {
+    if (!team || !code) return code;
+    const id = parseAthleteNumber(code);
+    if (!id) return '';
+    if (suppliedIds.has(id)) return code;
+    let exists = checkedNumbers.get(id);
+    if (exists === undefined) {
+      exists = Boolean(numberExists.get(id));
+      checkedNumbers.set(id, exists);
+    }
+    return exists ? code : '';
+  };
   const recognizedSheets: Array<{ name: string; type: string; items: number; note: string }> = [];
   const ignoredSheets: Array<{ name: string; reason: string }> = [];
   let unfilledRows = 0;
@@ -2965,6 +3080,12 @@ export function analyzeDataImport(input: {
     const templateSheet = trainingTemplate && sheetName === trainingSheetName ? TRAINING_RECORD_SHEET
       : testTemplate && sheetName === testSheetName ? TEST_TEMPLATE_SHEET : sheetTypes.get(sheetName)!;
     const matrix = templateSheet === sheetName ? matrices.get(sheetName)! : matrixForSheet(workbook, sheetName, range, templateSheet);
+    const header = STANDARD_SHEETS.has(templateSheet) ? standardHeader(matrix, false, templateSheet) : undefined;
+    const numberColumn = ['系统运动员编号', '运动员编号', '编号']
+      .map(label => header?.columns.get(label) ?? matrix[0]?.findIndex(value => normalizedText(value) === label) ?? -1)
+      .find(index => index >= 0);
+    const verifiedNumber = (row: number, code: string, name: string) => numberColumn !== undefined &&
+      hasTemplateAthleteNumber(workbook.Sheets[sheetName], cellAddress(row + (range?.s.r ?? 0), numberColumn + (range?.s.c ?? 0)), input.project, code, name);
     const firstRows = matrix.slice(0, 6).flat().map(text).join('|');
     let parsed: ParsedImportItem[] = [];
     let type = '';
@@ -2976,7 +3097,7 @@ export function analyzeDataImport(input: {
       note = '第 4 行起按姓名匹配所选队伍，一行记录一项训练';
     } else if (trainingTemplate && sheetName === trainingSheetName) {
       if (!range || range.s.r !== 0 || range.s.c !== 0) throw new Error('训练记录模板表头须从 A1 开始。');
-      parsed = parseTrainingRecordSheet(matrix, trainingTemplate, input.filename, input.athletes, team);
+      parsed = parseTrainingRecordSheet(matrix, trainingTemplate, input.filename, input.athletes, team, knownNumber, verifiedNumber);
       type = '可配置训练记录';
       note = '同一课次的多行按现有课次规则归并';
     } else if (testTemplate && sheetName === testSheetName) {
@@ -3068,6 +3189,12 @@ export function analyzeDataImport(input: {
     }
     if (parsed.length) {
       for (const item of parsed) {
+        const code = text(item.payload.athleteCode);
+        if (code) {
+          const row = XLSX.utils.decode_cell(item.sourceAddress).r;
+          item.payload.athleteCode = knownNumber(code);
+          if (verifiedNumber(row, code, item.rawAthleteName)) item.payload.verifiedNumber = true;
+        }
         item.payload.templateSheet = templateSheet;
         item.sourceSheet = sheetName;
         item.messages = item.messages.map(message => message.replaceAll(`${templateSheet}!`, `${sheetName}!`));
@@ -3122,6 +3249,13 @@ export function analyzeDataImport(input: {
     identitiesByCode.set(code, identity);
   }
   const allowedTeams = input.allowedTeams;
+  const nameMatches = new Map<string, ImportAthlete[]>();
+  if (team) for (const athlete of matchingAthletes) {
+    const name = normalizedName(athlete.name);
+    const matches = nameMatches.get(name) ?? [];
+    matches.push(athlete);
+    nameMatches.set(name, matches);
+  }
   for (const person of persons.values()) {
     const prior = priorIds.get(person.key);
     const priorId = prior?.size === 1 ? [...prior][0] : null;
@@ -3129,7 +3263,7 @@ export function analyzeDataImport(input: {
     const identity = identitiesByCode.get(String(parseAthleteNumber(person.athleteCode) ?? person.athleteCode));
     const duplicateConflict = identity && [identity.names, identity.births, identity.genders, identity.teams].some(values => values.size > 1);
     const implicitTeam = !person.athleteCode && allowedTeams?.size === 1 ? [...allowedTeams][0] : '';
-    const resolution: PersonResolution = duplicateConflict
+    let resolution: PersonResolution = duplicateConflict
       ? { kind: 'conflict', suggested: [], message: `系统运动员编号${person.athleteCode}在文件中对应多组身份资料，请人工确认` }
       : priorAthlete && !person.athleteCode
       ? { kind: 'matched', athlete: priorAthlete, method: '同文件已提交关联' }
@@ -3146,6 +3280,10 @@ export function analyzeDataImport(input: {
       },
       person.athleteCode ? input.athletes : matchingAthletes, importAliasIds
     );
+    const sameName = nameMatches.get(normalizedName(person.name)) ?? [];
+    if (person.athleteCode && !person.verifiedNumber && resolution.kind === 'matched' && sameName.length > 1) {
+      resolution = { kind: 'ambiguous', suggested: sameName.map(toSuggestion), message: '同队存在多名同名运动员，请在人员名单中选择具体档案。' };
+    }
     if (resolution.kind === 'matched' && resolution.athlete.active === false) {
       const athlete = resolution.athlete;
       // 维持待处理状态，以便提交事务执行恢复和审计。
@@ -3166,10 +3304,13 @@ export function analyzeDataImport(input: {
       person.team = resolution.athlete.team;
       person.gender = person.gender || text(resolution.athlete.gender);
     } else if (resolution.kind === 'ambiguous' || resolution.kind === 'conflict') {
-      person.suggested = resolution.suggested.filter(athlete => !team || athlete.team === team);
+      const suggestions = resolution.kind === 'conflict' ? [...sameName.map(toSuggestion), ...resolution.suggested] : resolution.suggested;
+      person.suggested = [...new Map(suggestions.filter(athlete => !team || athlete.team === team).map(athlete => [athlete.id, athlete])).values()];
       person.messages.push(resolution.message);
     } else {
-      person.messages.push('待建档：仅需姓名与所属队伍即可最小建档，其他资料可稍后在运动员档案中补充');
+      person.messages.push(team && person.hasTrainingOrTest && !person.hasProfile
+        ? UNMATCHED_IMPORT_PERSON
+        : '待建档：仅需姓名与所属队伍即可最小建档，其他资料可稍后在运动员档案中补充');
     }
     // 队伍自动带入：文件队伍合法时采纳；仅有一个可管理队伍时默认选择；冲突时提示人工确认。
     const teamOutOfScope = !person.matched && Boolean(person.team) && allowedTeams && !allowedTeams.has(person.team);
@@ -3184,7 +3325,8 @@ export function analyzeDataImport(input: {
     }
     if (!person.matched && !person.team)
       person.messages.push('请在名单中选择所属队伍');
-    person.readyToCreate = resolution.kind === 'none' && priorId === null && person.name.length <= 40 && Boolean(allowedTeams?.has(person.team));
+    person.readyToCreate = resolution.kind === 'none' && priorId === null && person.name.length <= 40 &&
+      Boolean(allowedTeams?.has(person.team)) && (!team || person.hasProfile || !person.hasTrainingOrTest);
   }
   const personOf = (item: ParsedImportItem) => {
     if (item.itemType === 'scoring_rule' || item.itemType === 'invalid_row') return null;
@@ -3734,6 +3876,9 @@ function validateImportItem(
     }
   } else if (item.itemType === 'training_session') {
     const dailyTraining = importTemplateSheet(item) === DAILY_TRAINING_SHEET;
+    for (const issue of [payload.rosterSessionError, payload.rosterSessionDuplicate]) {
+      if (text(issue)) messages.push(`错误：${text(issue)}`);
+    }
     if (dailyTraining) {
       const project = text(payload.projectCode);
       if (!text(payload.content)) messages.push('错误：请填写训练内容。');
@@ -4318,6 +4463,8 @@ export function updateDataImportItems(input: {
       if (related.some(entry => input.corrections.some(correction => correction.id === entry.id && correction.sourceCells === undefined))) throw new Error('同源行不能同时修改源单元格和派生记录');
       const values = [...source.values];
       for (const [label, value] of Object.entries(cells)) {
+        if (batch.summary.team && ['系统运动员编号', '运动员编号', '编号'].includes(normalizedText(label)))
+          throw new Error('请在人员名单中处理运动员关联。');
         const column = source.columns.find(([name]) => name === normalizedText(label))?.[1];
         if (column === undefined || (value !== null && typeof value !== 'string' && typeof value !== 'number') || (typeof value === 'number' && !Number.isFinite(value)) || (typeof value === 'string' && value.length > 10000)) throw new Error('源行修复包含无效字段或数值');
         values[column] = value ?? '';
@@ -4375,6 +4522,14 @@ export function updateDataImportItems(input: {
           (!batch.summary.team || athlete.team === batch.summary.team)
         )) entry.athleteId = candidate.matchedAthleteId;
         else if (entry.itemType !== 'invalid_row') {
+          const code = text(entry.payload.athleteCode);
+          const id = parseAthleteNumber(code);
+          if (batch.summary.team && code && (!id || (!input.athletes.some(athlete => athlete.id === id) &&
+            !db.prepare('SELECT 1 FROM athletes WHERE id=?').get(id)))) entry.payload.athleteCode = '';
+          if (batch.summary.team && entry.payload.athleteCode && input.athletes.filter(athlete =>
+            athlete.project === batch.project && athlete.team === batch.summary.team &&
+            normalizedName(athlete.name) === normalizedName(entry.rawAthleteName)).length > 1)
+            throw new Error('同队存在多名同名运动员，请在人员名单中选择具体档案。');
           const person = resolvePerson({
             name: entry.rawAthleteName,
             project: batch.project,
@@ -4519,7 +4674,8 @@ export function updateDataImportAthleteCandidates(input: {
           : current.matchedAthleteId;
       const messages: string[] = [];
       const numberMessages = current.messages.filter(message => message.includes('系统运动员编号'));
-      if (!excluded && !matchedAthleteId && numberMessages.length && confirmed &&
+      const requireChoice = numberMessages.length || current.messages.includes(UNMATCHED_IMPORT_PERSON);
+      if (!excluded && !matchedAthleteId && requireChoice && confirmed &&
           (!('matchedAthleteId' in correction) || correction.matchedAthleteId !== null))
         throw new Error(`${current.name}：请明确选择对应档案或新建运动员。`);
       if (!excluded && !matchedAthleteId && team && !numberMessages.length) {
@@ -4537,7 +4693,7 @@ export function updateDataImportAthleteCandidates(input: {
         if (matchedAthleteId) {
           // 关联已有运动员必须真实存在、在当前权限范围内且项目一致；不允许仅凭参数越权关联。
           const target = input.athletes.find((athlete) => athlete.id === matchedAthleteId);
-          if (!target || target.project !== current.project) {
+          if (!target || target.project !== current.project || (batch.summary.team && target.team !== batch.summary.team)) {
             matchedAthleteId = null;
             messages.push('所选已有运动员不存在或不在当前权限范围内');
           }
@@ -5902,6 +6058,9 @@ export function commitDataImport(input: {
       throw new Error('数据或指标配置已变化，请重新校验后提交。');
     assertUniqueFmsObservations(importable.filter(item => !resolution.excludedKeys.has(dataImportPersonKey(item))));
     refreshImportConflicts(importable.filter(item => !resolution.excludedKeys.has(dataImportPersonKey(item))));
+    if (importable.some(item => !resolution.excludedKeys.has(dataImportPersonKey(item)) &&
+      (item.payload.rosterSessionError || item.payload.rosterSessionDuplicate)))
+      throw new Error('人员关联后训练课次有冲突，请保存校对并重新审查后提交。');
     if (importable.some(item => !resolution.excludedKeys.has(dataImportPersonKey(item)) && (item.payload.missingSessionOrder || item.payload.valueReviewPending || Array.isArray(item.payload.valueImportConflicts))))
       throw new Error('人员关联后出现重复业务数据，请保存校对并重新审查后提交');
     const savedConflicts = new Map((db.prepare('SELECT id, conflict_json AS conflictJson FROM data_import_items WHERE batch_id = ?')
