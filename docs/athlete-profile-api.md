@@ -9,7 +9,7 @@
 - `athleteId` 和运动员路径参数 `:id` 使用数值主键。页面显示的 `athleteNumber` 用于展示与搜索。
 - `project` 使用项目字典代码，例如 `ROWING`、`CANOE_SPRINT`、`CANOE_SLALOM`、`VOLLEYBALL`。档案分析优先使用选中运动员对象的 `project`。日期用 `YYYY-MM-DD`，范围含首尾。训练报告有独立周期选择。
 - `null` 表示缺失或不可比较，`[]` 表示列表无记录，`0` 可以是实测值。课次的时长和距离还需分别检查 `durationReported` 和 `distanceReported`。
-- 普通业务错误通常为 `{ "message": "…" }`，部分响应额外有 `code`。`401 SESSION_EXPIRED` 进入重新登录流程，`403` 表示账号或数据范围不允许，`400` 表示输入校验失败，`404` 见具体接口。遇到 `409` 先按业务重读状态。遇到 `429` 稍后重试。新增课次、伤病和保存报告时避免盲目重发。
+- 普通业务错误通常为 `{ "message": "…" }`，部分响应额外有 `code`。`401 SESSION_EXPIRED` 进入重新登录流程，`403` 表示账号或数据范围不允许，`400` 表示输入校验失败，`404` 见具体接口。遇到 `409` 先按业务重读状态。遇到 `429` 稍后重试。提交伤病反馈和保存报告时避免盲目重发。
 - `ATL` 是运动员，`SCC`、`REG`、`TD`、`DMD` 是本文涉及的业务角色，访问仍受账号授权范围限制。`OBS` 只能读取允许的接口和授权队伍的数据。响应可能剔除联系方式、出生地、备注、伤病、来源文件等字段，历史报告的点评返回空数组。前端应允许这些字段缺席。
 
 ## 2. 页面加载和接口索引
@@ -37,8 +37,6 @@
 | 伤病列表 | `GET /api/athletes/:id/injuries` | 无 | `{records}` |
 | 新增伤病或疼痛反馈 | `POST /api/athletes/:id/injuries` | 见第 6 节 | `201 {message,record}` |
 | 训练记录 | `GET /api/records` | `project,from,to`，可选 `athleteId,teamId` | `{records}` |
-| 运动员本人填报 | `POST /api/me/training-sessions` | 课次 JSON，可选 `Idempotency-Key` | `201 {session}` |
-| 教练代填 | `POST /api/athletes/:id/training-sessions` | 同一课次 JSON | `201 {session}` |
 | 报告列表 | `GET /api/athletes/:id/reports` | 无 | 历史报告数组 |
 | 报告预览 | `GET /api/athletes/:id/reports/preview` | `from,to,kind` | `{data,fingerprint}` |
 | 生成 AI 点评 | `POST /api/athletes/:id/reports/commentary` | `{range,fingerprint,consent:true}` | `{highlights,concerns,suggestions}` |
@@ -128,38 +126,6 @@
 
 常用字段有 `id,athleteId,athleteName,project,projectCode,projectStatus,activityCode,trainingCategory,intensitySystem,team,date,trainingType,structureType,intensityZone,content,durationMin,distanceKm,durationReported,distanceReported,rpe,srpe,smvl,morningPulse,weightKg,sleepHours,fatigueIndex,status,averageHeartRate,maxHeartRate,averagePowerW,strokeRateSpm,cadenceRpm,trainingBreakdown,updatedAt,updatedBy`。其余地域和展示字段见 [TrainingRecord 类型](../src/types.ts)。`project` 是档案当前项目，`projectCode` 是课次项目，历史课次的项目归属可能仍待核实。
 
-### 新增课次
-
-`ATL` 使用 `POST /api/me/training-sessions` 提交本人课次。业务角色使用 `POST /api/athletes/:id/training-sessions` 为授权运动员代填。两条路径共用严格 JSON 校验。
-
-| 字段 | 格式 |
-|---|---|
-| `date`、`startTime` | 必填。合法日期，时刻为 24 小时 `HH:mm` 或空字符串 |
-| `trainingType`、`content` | 必填。训练类型为 `专项训练`、`体能训练` 或 `恢复训练`，内容 1–500 字符 |
-| `duration`、`distance` | 分钟、公里。时长 `>0` 且最多 1440，距离 0–500。至少满足该项目和活动的训练量要求 |
-| `rpe` | 可空，0–10 |
-| `averageHeartRate`、`maxHeartRate` | 可空，0–250 bpm，同时填写时平均值不超过最大值 |
-| `averagePowerW`、`strokeRateSpm`、`cadenceRpm` | 可空，上限分别为 3000 W、100 spm、300 rpm，项目规则另有适用性检查 |
-| `intensityZone`、`intensitySystem`、`activityCode`、`rulesVersion` | 可选，长度上限依次为 20、40、40、60。按项目规则提交 |
-| `teamPlanId`、`planSessionId` | 计划关联场景可选，分别是正整数和 1–100 字符。档案独立填报不传 |
-
-数值字段支持数字、数字字符串、`null` 或空字符串。示例：
-
-```json
-{
-  "date": "2026-11-06",
-  "startTime": "09:00",
-  "trainingType": "体能训练",
-  "content": "一般体能训练",
-  "duration": 45,
-  "rpe": 4
-}
-```
-
-- 成功 `201 {session}`。至少以 `session.id` 识别新增课次，教练代填返回的课次含 `editable: true`。页面保存成功后刷新数据。
-- 本人填报可带 `Idempotency-Key`，16–128 字符，仅字母、数字、下划线、连字符。同一提交重试复用原键，键复用但内容变更返回 `409`。教练代填无此请求头语义。
-- `409 CLIENT_RULES_OUTDATED` 时刷新项目规则再提交。当前 Web 表单从共享代码读取规则，独立前端可用 `GET /api/projects/rules?project=…` 读取 `{rules,modules}`。字段适用性见 [项目规则](../shared/sport-rules.ts) 和 [课次校验](../server/athlete/training-session-service.ts)。
-
 ## 8. 个人训练报告
 
 基础路径 `/api/athletes/:id/reports`。请求授权绑定运动员和该运动员当前项目。报告 ID 使用保存接口返回的 UUID。周期用 `{from,to,kind}`，其中 `kind` 为 `week|month|custom`。自选周期最多 90 天，周报必须周一至周日，月报必须完整自然月。
@@ -194,7 +160,6 @@
 | 有真实零值与缺失值 | `0` 正常显示，`null` 留空；课次时长和距离尊重上报标记 |
 | 有权限账号访问未授权运动员 | 代表性个人接口返回 `403`，页面不残留上次成功数据 |
 | 外部阅览 | 验证脱敏字段缺席时档案仍能渲染，伤病入口和报告写入动作不出现 |
-| 运动员自评或教练代填 | 成功新增后刷新课次列表；运动员自评重试使用原提交键 |
 | 训练报告预览后数据变化 | 服务端返回 `409`，重新预览后才允许继续 |
 | 证件照未上传 | 列表 `photoUrl` 为空，页面显示占位；直接请求照片可返回 `404` |
 

@@ -249,22 +249,6 @@ export const api = {
     Object.entries(query).forEach(([key, value]) => { if (value !== undefined) params.set(key, String(value)); });
     return request<EnodeData>(`/api/enode/data?${params}`);
   },
-  submitTrainingSession: (
-    mode: 'self' | 'coach',
-    athleteId: number,
-    data: Record<string, string | number>,
-    key?: string
-  ) =>
-    request<{ session: { id: number } }>(
-      mode === 'self'
-        ? '/api/me/training-sessions'
-        : `/api/athletes/${encodeURIComponent(athleteId)}/training-sessions`,
-      {
-        method: 'POST',
-        body: JSON.stringify(data),
-        headers: mode === 'self' && key ? { 'Idempotency-Key': key } : undefined,
-      }
-    ),
   projectRules: (project: string) =>
     request<{ rules: SportRules; modules: typeof SPORT_MODULES }>(
       `/api/projects/rules?${new URLSearchParams({ project })}`

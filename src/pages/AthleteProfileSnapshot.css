@@ -338,17 +338,6 @@
   box-shadow: none;
 }
 
-.profile-module-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.profile-module-heading > button {
-  margin-inline-start: auto;
-}
-
 .profile-summary-rows {
   margin: 0;
 }

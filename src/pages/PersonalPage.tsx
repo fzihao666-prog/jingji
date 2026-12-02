@@ -32,11 +32,6 @@ import './ProfilePhysiology.css';
 const CustomTestTrendCard = lazy(() =>
   import('../components/CustomTestTrendCard').then(module => ({ default: module.CustomTestTrendCard }))
 );
-const TrainingSessionEntry = lazy(() =>
-  import('../components/TrainingSessionEntry').then((module) => ({
-    default: module.TrainingSessionEntry,
-  }))
-);
 const BodyCompositionModelOverview = lazy(() =>
   import('../components/AthleteProfileCharts').then((module) => ({
     default: module.BodyCompositionModelOverview,
@@ -86,7 +81,6 @@ type Props = {
   project: Project;
   onChanged: () => void;
   onEditProfile?: (athlete: Athlete) => void;
-  onImportRecords?: (athlete: Athlete) => void;
 };
 
 type PeriodScope = {
@@ -190,7 +184,6 @@ export function PersonalPage(props: Props) {
   const canEditOwnPosition =
     props.user.role === 'ATL' && selectedAthlete?.id === props.user.athleteId;
   const [injuryRevision, setInjuryRevision] = useState(0);
-  const canEnterTraining = ['ATL', 'SCC', 'REG', 'TD', 'DMD'].includes(props.user.role);
   const { from, to, project, refreshKey } = props;
   const periodScope = useMemo(() => {
     const previous = previousProfilePeriod(from, to);
@@ -517,31 +510,6 @@ export function PersonalPage(props: Props) {
               }}
             />
           </ProfileSection>
-          {(canEnterTraining || props.onImportRecords) && (
-            <ProfileSection
-              id="profile-training-records"
-              title="训练记录"
-              action={props.onImportRecords && (
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => props.onImportRecords?.(selectedAthlete)}
-                >
-                  导入或修正记录
-                </button>
-              )}
-            >
-              {canEnterTraining && (
-                <TrainingSessionEntry
-                  key={`${selectedAthlete.id}:${selectedAthlete.project}`}
-                  athleteId={selectedAthlete.id}
-                  project={selectedAthlete.project}
-                  mode={props.user.role === 'ATL' ? 'self' : 'coach'}
-                  onSaved={props.onChanged}
-                />
-              )}
-            </ProfileSection>
-          )}
         </>
       )}
     </PageContainer>
@@ -601,28 +569,23 @@ function DeferredProfileContent({ children, label, className }: { children: Reac
 }
 
 function ProfileSection({
-  id,
   title,
   subtitle,
-  action,
   children,
 }: {
-  id?: string;
   title: string;
-  subtitle?: string;
-  action?: ReactNode;
+  subtitle: string;
   children: React.ReactNode;
 }) {
   return (
-    <section id={id} tabIndex={id ? -1 : undefined} className="personal-profile-section" aria-label={title}>
-      <header className={`personal-profile-section-heading${action ? ' profile-module-heading' : ''}`}>
+    <section className="personal-profile-section" aria-label={title}>
+      <header className="personal-profile-section-heading">
         <div>
           <h2>{title}</h2>
-          {subtitle && <p>{subtitle}</p>}
+          <p>{subtitle}</p>
         </div>
-        {action}
       </header>
-      {children && <DeferredProfileContent label={title}>{children}</DeferredProfileContent>}
+      <DeferredProfileContent label={title}>{children}</DeferredProfileContent>
     </section>
   );
 }

@@ -656,9 +656,6 @@ export default function App() {
             onEditProfile={user.role === 'ATL' || user.role === 'OBS' ? undefined : (athlete) => {
               changePage('athletes', `?editAthleteId=${athlete.id}`);
             }}
-            onImportRecords={user.role === 'ATL' || user.role === 'OBS' ? undefined : (athlete) => {
-              changePage('data-import', athlete.teamId ? `?teamId=${athlete.teamId}` : undefined);
-            }}
           />
         )}
       </>
