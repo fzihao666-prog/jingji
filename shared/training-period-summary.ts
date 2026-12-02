@@ -2,11 +2,8 @@ type PeriodRecord = {
   id: number;
   durationMin: number;
   durationReported?: boolean;
-  distanceKm: number;
-  distanceReported?: boolean;
   srpe: number | null;
   rpe: number | null;
-  status: string;
 };
 
 /** 公共档案只汇总已填报事实，不选择任何项目的专业评价模型。 */
