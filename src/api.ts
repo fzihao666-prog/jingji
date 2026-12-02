@@ -36,7 +36,6 @@ import type {
   AccessPayload,
   AreaPermission,
   Athlete,
-  AthleteRadarModelsPayload,
   AuditLog,
   BodyCompositionRecord,
   AerobicEndurancePayload,
@@ -237,22 +236,6 @@ export const api = {
     Object.entries(query).forEach(([key, value]) => { if (value !== undefined) params.set(key, String(value)); });
     return request<EnodeData>(`/api/enode/data?${params}`);
   },
-  submitTrainingSession: (
-    mode: 'self' | 'coach',
-    athleteId: number,
-    data: Record<string, string | number>,
-    key?: string
-  ) =>
-    request<{ session: { id: number } }>(
-      mode === 'self'
-        ? '/api/me/training-sessions'
-        : `/api/athletes/${encodeURIComponent(athleteId)}/training-sessions`,
-      {
-        method: 'POST',
-        body: JSON.stringify(data),
-        headers: mode === 'self' && key ? { 'Idempotency-Key': key } : undefined,
-      }
-    ),
   projectRules: (project: string) =>
     request<{ rules: SportRules; modules: typeof SPORT_MODULES }>(
       `/api/projects/rules?${new URLSearchParams({ project })}`
@@ -532,10 +515,6 @@ export const api = {
   async championBenchmark(id: number) {
     return request<{ benchmark: ChampionBenchmarkPayload }>(`/api/athletes/${id}/champion-model`);
   },
-  async radarModels(id: number, from: string, to: string) {
-    const params = new URLSearchParams({ from, to });
-    return request<AthleteRadarModelsPayload>(`/api/athletes/${id}/radar-models?${params}`);
-  },
   async specialChampionModels(project: Project) {
     const params = new URLSearchParams({ project });
     return request<SpecialChampionModelPayload>(`/api/special-champion-models?${params}`);
@@ -627,18 +606,6 @@ export const api = {
       standard: { version: string; decision: string; missingDataRule: string };
       analysis: RowingPeriodAnalysis;
     }>(`/api/analysis/summary?${params}`);
-  },
-  pendingProjectFacts(athleteId: number) {
-    return request<{
-      training: { id: number; date: string; content: string }[];
-      tests: { id: number; date: string; content: string }[];
-    }>(`/api/athletes/${athleteId}/pending-project-facts`);
-  },
-  verifyFactProject(kind: 'training-sessions' | 'test-sessions', id: number, project: Project) {
-    return request<{ message: string }>(`/api/${kind}/${id}/verify-project`, {
-      method: 'POST',
-      body: JSON.stringify({ project }),
-    });
   },
   async strengthDashboardData(athleteIds: number[], from: string, to: string) {
     if (!athleteIds.length) return { sessions: [], tests: [] };

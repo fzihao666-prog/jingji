@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, getToken, setToken } from './api';
-import { pageFromLocation } from './page-routing';
-import { trainingRecordScope } from './training-record-scope';
+import { needsTrainingRecords } from './training-record-scope';
+import { finishPageLoadRecovery, recoverPageLoad } from './page-load-recovery';
 import {
   AppShell,
   type PageKey,
@@ -255,22 +255,10 @@ export default function App() {
     return () => controller.abort();
   }, [user, refreshKey]);
 
-  const recordScope = trainingRecordScope(
-    page,
-    user?.role === 'ATL' ? (user.athleteId ?? null) : athleteId
-  );
-  const recordsRequired = recordScope !== undefined;
-  const recordsAthleteId = recordScope?.athleteId ?? null;
+  const recordsRequired = needsTrainingRecords(page);
 
   useEffect(() => {
     if (!user || !athletesReady || !project) return;
-    const selected = recordsAthleteId
-      ? athletes.find((athlete) => athlete.id === recordsAthleteId)
-      : null;
-    if (selected && selected.project !== project) {
-      setAthleteId(user.role === 'ATL' ? user.athleteId : null);
-      return;
-    }
     if (!recordsRequired) {
       setRecords([]);
       setLoading(false);
@@ -282,7 +270,7 @@ export default function App() {
     setLoading(true);
     setGlobalError('');
     api
-      .records(from, to, recordsAthleteId, project, teamId ?? undefined, controller.signal)
+      .records(from, to, null, project, teamId ?? undefined, controller.signal)
       .then(({ records: nextRecords }) => { if (active) setRecords(nextRecords); })
       .catch((error) =>
         active && setGlobalError(error instanceof Error ? error.message : '训练数据加载失败。')
@@ -295,10 +283,8 @@ export default function App() {
   }, [
     user,
     athletesReady,
-    athletes,
     from,
     to,
-    recordsAthleteId,
     project,
     teamId,
     recordsRequired,
@@ -547,7 +533,54 @@ export default function App() {
         {page === 'reports' && user.role !== 'ATL' && (
           <ReportsPage key={`${project}:${teamId ?? ''}`} project={project} teamId={teamId} />
         )}
-        {page === 'data-management' && user.role !== 'ATL' && <DataManagementPage key={project} user={user} project={project} teamId={teamId} />}
+        {page === 'data-management' && user.role !== 'ATL' && (
+          <DataManagementPage
+            user={user}
+            project={project}
+            projects={projects}
+            teamId={teamId}
+            onProjectChange={shared.onProjectChange}
+          />
+        )}
+        {page === 'personal' && (
+          <PersonalPage
+            filters={trainingFilters}
+            {...shared}
+            user={user}
+            refreshKey={refreshKey}
+            focusImportedTests={trainingQuery.get('testResults') === '1'}
+            onChanged={() => setRefreshKey((key) => key + 1)}
+            onEditProfile={user.role === 'ATL' || user.role === 'OBS' ? undefined : (athlete) => {
+              changePage('athletes', `?editAthleteId=${athlete.id}`);
+            }}
+          />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <AppShell
+      user={user}
+      page={page}
+      onPageChange={changePage}
+      onLogout={logout}
+      onProfileNameChange={renameOwnProfile}
+    >
+      {globalError && <div className="global-error">{globalError}</div>}
+      {(projectError || (needsRoster && rosterError)) && (
+        <div className="global-error" role="alert">
+          {projectError || rosterError}{' '}
+          <button type="button" className="secondary-button" onClick={() => setRefreshKey((key) => key + 1)}>
+            重试
+          </button>
+        </div>
+      )}
+      <RouteErrorBoundary page={page}>
+        {needsProject && (project
+          ? renderProjectPages(project, user)
+          : <ContentState kind="empty" title={user.role === 'ATL' ? '当前账号暂无可访问项目' : '当前账号暂无可访问队伍'} />)}
+        {page === 'bluetooth' && <BluetoothConnectPage user={user} />}
         {page === 'athletes' && user.role !== 'ATL' && (
           <AthleteManagementPage
             user={user}

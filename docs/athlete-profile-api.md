@@ -9,7 +9,7 @@
 - `athleteId` 和运动员路径参数 `:id` 使用数值主键。页面显示的 `athleteNumber` 用于展示与搜索。
 - `project` 使用项目字典代码，例如 `ROWING`、`CANOE_SPRINT`、`CANOE_SLALOM`、`VOLLEYBALL`。档案分析优先使用选中运动员对象的 `project`。日期用 `YYYY-MM-DD`，范围含首尾。训练报告有独立周期选择。
 - `null` 表示缺失或不可比较，`[]` 表示列表无记录，`0` 可以是实测值。课次的时长和距离还需分别检查 `durationReported` 和 `distanceReported`。
-- 普通业务错误通常为 `{ "message": "…" }`，部分响应额外有 `code`。`401 SESSION_EXPIRED` 进入重新登录流程，`403` 表示账号或数据范围不允许，`400` 表示输入校验失败，`404` 见具体接口。遇到 `409` 先按业务重读状态。遇到 `429` 稍后重试。新增课次、伤病和保存报告时避免盲目重发。
+- 普通业务错误通常为 `{ "message": "…" }`，部分响应额外有 `code`。`401 SESSION_EXPIRED` 进入重新登录流程，`403` 表示账号或数据范围不允许，`400` 表示输入校验失败，`404` 见具体接口。遇到 `409` 先按业务重读状态。遇到 `429` 稍后重试。提交伤病反馈和保存报告时避免盲目重发。
 - `ATL` 是运动员，`SCC`、`REG`、`TD`、`DMD` 是本文涉及的业务角色，访问仍受账号授权范围限制。`OBS` 只能读取允许的接口和授权队伍的数据。响应可能剔除联系方式、出生地、备注、伤病、来源文件等字段，历史报告的点评返回空数组。前端应允许这些字段缺席。
 
 ## 2. 页面加载和接口索引
@@ -32,19 +32,11 @@
 | 功能筛查、生理生化 | `GET /api/athletes/:id/overview` | `from,to,project` | `{overview}` |
 | 训练情况 | `GET /api/athletes/:id/profile-comparison` | `from,to,project` | `{comparison,trainingStatus}` |
 | 恢复趋势 | `GET /api/athletes/:id/wellness-trends` | `from,to,project` | `{trends}` |
-| 专项和体能雷达 | `GET /api/athletes/:id/radar-models` | 仅 `from,to` | `{special,physical}` |
-| 近期专项测试 | `GET /api/special-tests` | `project,from,to,athleteId`，可选 `teamId` | `{events}` |
 | 体能测试档案 | `GET /api/strength-tests` | 页面传 `athleteId` | `{tests}` |
 | 保存体能测试 | `POST /api/strength-tests` | 见第 5 节 | `{message,id}` |
-| Enode 趋势 | `GET /api/enode/data` | 见第 5 节 | 趋势、筛选项及分页数据 |
 | 伤病列表 | `GET /api/athletes/:id/injuries` | 无 | `{records}` |
 | 新增伤病或疼痛反馈 | `POST /api/athletes/:id/injuries` | 见第 6 节 | `201 {message,record}` |
 | 训练记录 | `GET /api/records` | `project,from,to`，可选 `athleteId,teamId` | `{records}` |
-| 运动员本人填报 | `POST /api/me/training-sessions` | 课次 JSON，可选 `Idempotency-Key` | `201 {session}` |
-| 教练代填 | `POST /api/athletes/:id/training-sessions` | 同一课次 JSON | `201 {session}` |
-| 待核实项目归属 | `GET /api/athletes/:id/pending-project-facts` | 无 | `{training,tests}` |
-| 确认课次项目 | `POST /api/training-sessions/:id/verify-project` | 课次 ID，JSON `{project}` | `{message}` |
-| 确认测试项目 | `POST /api/test-sessions/:id/verify-project` | 测试课次 ID，JSON `{project}` | `{message}` |
 | 报告列表 | `GET /api/athletes/:id/reports` | 无 | 历史报告数组 |
 | 报告预览 | `GET /api/athletes/:id/reports/preview` | `from,to,kind` | `{data,fingerprint}` |
 | 生成 AI 点评 | `POST /api/athletes/:id/reports/commentary` | `{range,fingerprint,consent:true}` | `{highlights,concerns,suggestions}` |
@@ -99,50 +91,15 @@
 - `comparison.scope` 和 `trainingStatus.scope` 是 `{athleteId,teamId,project,from,to,athleteCount}`，`teamId` 可空。同队比较以当前授权下同项目同队数据为范围。
 - `comparison` 另有 `teamSessionCount` 和 `items[]`。比较项含 `key,label,unit,personalValue,teamMean,difference,teamSampleCount,dateLabel,unavailableReason`。除标识、名称、单位外，比较值或说明可为 `null`。
 - 档案训练情况主要读取 `trainingStatus.cards[]`，卡片有 `kind:'physical'|'special'`、`title`、`metrics[]`、`trend`。指标项含 `key,label,unit,personalValue,teamMean,difference,differencePercent,teamSampleCount`。指标键为 `duration`、`load`、`sessionCount`、`distance`、`intensity`。趋势为 `{label,unit,points:[{date,personalValue,teamMean,teamSampleCount}]}`。
-- `wellness-trends` 的 `trends[]` 含 `key,label,unit,points`。键为 `rpe`、`sleepHours`、`morningPulse`、`weightKg`、`fatigue`。点为 `{date,personalValue,teamMean,teamSampleCount,hasPersonalValue}`。个人值、团队均值及团队样本数可空。非法日期或项目返回 `400`，范围未授权返回 `403`。
+- `wellness-trends` 的 `trends[]` 含 `key,label,unit,points`。键为 `rpe`、`sleepHours`、`morningPulse`、`weightKg`、`fatigue`，网页档案展示 `rpe`、`sleepHours`、`weightKg`。点为 `{date,personalValue,teamMean,teamSampleCount,hasPersonalValue}`。个人值、团队均值及团队样本数可空。非法日期或项目返回 `400`，范围未授权返回 `403`。
 
-## 5. 雷达、专项测试、体能测试与 Enode
-
-### 专项和体能雷达
-
-严格接受 `from,to` 两个参数，均为合法日期且 `from <= to`。附加 `project`、重复日期参数或非法日期返回 `400`。项目由后端从运动员档案确定。超范围返回 `403`，运动员不可用时可能返回 `404`。
-
-`special` 与 `physical` 都返回 `kind,dimensions,series`：
-
-- `dimensions[]` 每项有 `key,label,unit,direction,currentValue,referenceValue,achievedPercent,signedDifference,status`，部分正式参考维度额外返回 `referenceId`。四项测量或比较数值可为 `null`。`status` 为 `ready`、`measurement_pending` 或 `reference_pending`。
-- `series[]` 每项有 `key,label,unit,testType,protocol,protocolVersion,testContext,side,points`，其中 `points[] = {date,value}`。雷达无可比维度时，实测趋势仍可能有数据。非赛艇在正式参考匹配时也可返回体能维度，页面按数组和状态展示，无需依赖 `unavailableReason`。
-
-空响应示例：
-
-```json
-{
-  "special": { "kind": "special", "dimensions": [], "series": [] },
-  "physical": { "kind": "physical", "dimensions": [], "series": [] }
-}
-```
-
-### 专项测试事件
-
-`GET /api/special-tests` 返回包含目标运动员的成绩，过滤掉无匹配成绩的事件。日期省略时服务端使用宽范围默认值，档案页总是显式传周期。账号无权查看运动员或队伍时返回 `403`，运动员与项目不匹配返回 `400`。
-
-- 事件字段为 `id,project,testDate,distanceM,boatClass,genderGroup,session,windConditions,location,note,results`，还可有 `dataSource,dataQuality`。
-- 成绩字段为 `id,rank,crewName,memberAthleteIds,memberNames,previousBestMs,attemptsMs,averageMs,bestMs,deltaPreviousMs,gapLeaderMs`。时间字段单位是毫秒，`previousBestMs` 和 `deltaPreviousMs` 可空。团队成绩的人员数组可包含多个成员。
-
-### 体能测试档案
+## 5. 力量档案
 
 `GET /api/strength-tests?athleteId=123` 返回该运动员的力量素质测试课次，按测试日期、ID 降序。当前档案请求不附带日期窗口。接口也支持成对的 `from,to`，以及用逗号分隔的 `athleteIds`。参数无效返回 `400`，请求范围中存在未授权运动员返回 `403`。
 
 列表项为 `{id,athleteId,testDate,metrics,targets,notes,updatedAt,updatedBy,protocol,protocolVersion,contextKey,attemptOrder}`。`metrics`、`targets` 是按指标键组织的稀疏数值对象，缺项不补零，键、单位和上下界见 [力量测试指标字典](../shared/strength-model.ts)。
 
 `POST /api/strength-tests` 仅允许有对应运动员权限的 `SCC/REG/TD/DMD`。请求包含 `athleteId,testDate,metrics,targets,notes`，至少提交一项实测。备注最多 500 字符，可选 `protocol`（500 字符）、`protocolVersion`（100 字符）、`contextKey`（500 字符）、`attemptOrder`（整数 1–10000）。未提供协议时使用备注作为协议。同运动员、日期、协议、协议版本、条件和试次的同类测试会更新此次提交的指标。保存成功重新读取测试列表。模块中的体能测试 PDF 由浏览器生成。
-
-### Enode
-
-请求示例 `GET /api/enode/data?athleteId=123&project=ROWING&kind=wellness&from=2026-11-01&to=2026-11-07&metric=wellnessScore&page=1`。
-
-- 必传 `athleteId,project,kind,from,to,metric`。`page` 默认 1，可选 `exercise`、`side`。日期、指标类型或项目无效返回 `400`，无权访问该运动员在该项目的数据返回 `403`。
-- 档案页用 `wellness` 和 `sessionRpe`。前者可选 `wellnessScore,stress,mood,sleep,soreness,fatigue`，后者可选 `sessionRpe,trainingLoad,durationMin,sessionCount,volume`。服务端还接受 `measurement`，键和单位见 [Enode 指标字典](../shared/enode.ts)。
-- 返回 `selectedExercise,selectedSide,exercises:[{name,count,latest}],sides:string[],daily:[{date,mean,min,max,count}],points:[{date,value}],pointCount,records,total,page,pageSize`。明细一页 50 条，趋势点最多 1000 条，`pointCount` 是抽样前点数。明细为 `{id,recordedAt,exercise,side,values,sourceRow,filename,context}`，来源字段可能因阅览权限而省略。
 
 ## 6. 伤病与恢复
 
@@ -161,49 +118,13 @@
 
 运动员只可提交本人反馈，服务端固定 `recordType=feedback`、`status=observation`，清空限制和康复计划字段。业务账号在授权范围内提交正式记录。输入不合法返回 `400`，越权返回 `403`。成功 `201`，可用返回的 `record` 更新列表。
 
-## 7. 训练课次与项目归属
+## 7. 训练课次
 
 ### 训练记录读取
 
-`GET /api/records` 是页面训练记录和项目专项展示的共享数据来源。传 `project,from,to`，按需传 `athleteId,teamId`。查询未授权运动员或队伍返回 `403`，项目与明确指定的运动员不符或队伍参数无效返回 `400`。结果为 `{records: TrainingRecord[]}`，按日期、课次顺序、姓名排序，无分页。服务端过滤演示、模拟和部分无效质量记录。
+`GET /api/records` 用于档案首屏读取上一等长周期的训练课次。传 `project,from,to`，按需传 `athleteId,teamId`。查询未授权运动员或队伍返回 `403`，项目与明确指定的运动员不符或队伍参数无效返回 `400`。结果为 `{records: TrainingRecord[]}`，按日期、课次顺序、姓名排序，无分页。服务端过滤演示、模拟和部分无效质量记录。
 
 常用字段有 `id,athleteId,athleteName,project,projectCode,projectStatus,activityCode,trainingCategory,intensitySystem,team,date,trainingType,structureType,intensityZone,content,durationMin,distanceKm,durationReported,distanceReported,rpe,srpe,smvl,morningPulse,weightKg,sleepHours,fatigueIndex,status,averageHeartRate,maxHeartRate,averagePowerW,strokeRateSpm,cadenceRpm,trainingBreakdown,updatedAt,updatedBy`。其余地域和展示字段见 [TrainingRecord 类型](../src/types.ts)。`project` 是档案当前项目，`projectCode` 是课次项目，历史课次的项目归属可能仍待核实。
-
-### 新增课次
-
-`ATL` 使用 `POST /api/me/training-sessions` 提交本人课次。业务角色使用 `POST /api/athletes/:id/training-sessions` 为授权运动员代填。两条路径共用严格 JSON 校验。
-
-| 字段 | 格式 |
-|---|---|
-| `date`、`startTime` | 必填。合法日期，时刻为 24 小时 `HH:mm` 或空字符串 |
-| `trainingType`、`content` | 必填。训练类型为 `专项训练`、`体能训练` 或 `恢复训练`，内容 1–500 字符 |
-| `duration`、`distance` | 分钟、公里。时长 `>0` 且最多 1440，距离 0–500。至少满足该项目和活动的训练量要求 |
-| `rpe` | 可空，0–10 |
-| `averageHeartRate`、`maxHeartRate` | 可空，0–250 bpm，同时填写时平均值不超过最大值 |
-| `averagePowerW`、`strokeRateSpm`、`cadenceRpm` | 可空，上限分别为 3000 W、100 spm、300 rpm，项目规则另有适用性检查 |
-| `intensityZone`、`intensitySystem`、`activityCode`、`rulesVersion` | 可选，长度上限依次为 20、40、40、60。按项目规则提交 |
-| `teamPlanId`、`planSessionId` | 计划关联场景可选，分别是正整数和 1–100 字符。档案独立填报不传 |
-
-数值字段支持数字、数字字符串、`null` 或空字符串。示例：
-
-```json
-{
-  "date": "2026-11-06",
-  "startTime": "09:00",
-  "trainingType": "体能训练",
-  "content": "一般体能训练",
-  "duration": 45,
-  "rpe": 4
-}
-```
-
-- 成功 `201 {session}`。至少以 `session.id` 识别新增课次，教练代填返回的课次含 `editable: true`。页面保存成功后刷新数据。
-- 本人填报可带 `Idempotency-Key`，16–128 字符，仅字母、数字、下划线、连字符。同一提交重试复用原键，键复用但内容变更返回 `409`。教练代填无此请求头语义。
-- `409 CLIENT_RULES_OUTDATED` 时刷新项目规则再提交。当前 Web 表单从共享代码读取规则，独立前端可用 `GET /api/projects/rules?project=…` 读取 `{rules,modules}`。字段适用性见 [项目规则](../shared/sport-rules.ts) 和 [课次校验](../server/athlete/training-session-service.ts)。
-
-### 确认历史数据归属
-
-仅 `SCC/REG/TD/DMD`。待核实查询返回 `training` 和 `tests` 两个数组，每项为 `{id,date,content}`。确认入口中的 `:id` 是记录 ID，提交体只有 `project`。目标项目和原记录均需授权。重复确认相同项目返回 `200`，已确认后改为另一个项目或产生测试业务键冲突返回 `409`。成功后刷新待核实列表及受影响的档案统计。
 
 ## 8. 个人训练报告
 
@@ -235,11 +156,10 @@
 | 场景 | 预期 |
 |---|---|
 | 教练查看有权限的运动员 | 基础档案、日期分析与训练记录对应同一运动员；项目切换后各区块没有旧数据串入 |
-| 合法运动员无记录 | 看到相应空态；雷达维度为空时仍可独立展示实测趋势 |
+| 合法运动员无记录 | 各保留模块显示相应空态 |
 | 有真实零值与缺失值 | `0` 正常显示，`null` 留空；课次时长和距离尊重上报标记 |
 | 有权限账号访问未授权运动员 | 代表性个人接口返回 `403`，页面不残留上次成功数据 |
 | 外部阅览 | 验证脱敏字段缺席时档案仍能渲染，伤病入口和报告写入动作不出现 |
-| 运动员自评或教练代填 | 成功新增后刷新课次列表；运动员自评重试使用原提交键 |
 | 训练报告预览后数据变化 | 服务端返回 `409`，重新预览后才允许继续 |
 | 证件照未上传 | 列表 `photoUrl` 为空，页面显示占位；直接请求照片可返回 `404` |
 
