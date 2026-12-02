@@ -1,4 +1,3 @@
-import type { AthleteRadarModelsPayload } from '../types';
 import { addDays } from '../utils';
 
 export type ProfileResult<T> =
@@ -18,44 +17,4 @@ export function profilePeriodChange(
   return comparable && current !== null && previous !== null && previous > 0
     ? ((current - previous) / previous) * 100
     : null;
-}
-
-export function profileTestHighlights(radar: AthleteRadarModelsPayload | undefined) {
-  if (!radar) return [];
-  return [radar.special, radar.physical]
-    .flatMap(({ kind, series }) =>
-      (series ?? []).flatMap((metric) => {
-        const points = metric.points
-          .filter(({ value }) => Number.isFinite(value))
-          .sort((left, right) => right.date.localeCompare(left.date));
-        const latest = points[0];
-        if (!latest) return [];
-        const attemptCount = points.filter((point) => point.date === latest.date).length;
-        const earlier = points.find((point) => point.date < latest.date);
-        const previous =
-          attemptCount === 1 &&
-          metric.protocol.trim() &&
-          metric.protocolVersion?.trim() &&
-          earlier &&
-          points.filter((point) => point.date === earlier.date).length === 1
-            ? earlier
-            : undefined;
-        return [
-          {
-            key: metric.key,
-            label: metric.label,
-            context: metric.testContext,
-            side: metric.side,
-            category: kind === 'special' ? '专项测试' : '体能测试',
-            unit: metric.unit,
-            date: latest.date,
-            value: attemptCount === 1 ? latest.value : null,
-            attemptCount,
-            previousDate: previous?.date ?? null,
-            difference: previous ? latest.value - previous.value : null,
-          },
-        ];
-      })
-    )
-    .sort((left, right) => right.date.localeCompare(left.date));
 }

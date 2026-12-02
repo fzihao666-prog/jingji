@@ -8,7 +8,6 @@ it('实际课次按编号去重，恢复日报缺失不删除课次，实测零�
     durationReported: true,
     srpe: 200,
     rpe: 5,
-    trainingCategory: 'physical',
   };
   const sameSession = { ...first, status: 'missing' };
   expect(
@@ -21,7 +20,6 @@ it('实际课次按编号去重，恢复日报缺失不删除课次，实测零�
         durationReported: true,
         srpe: 0,
         rpe: 0,
-        trainingCategory: 'special',
       },
       { id: 3, durationMin: 90, durationReported: false, srpe: 999, rpe: null },
     ])
@@ -31,7 +29,6 @@ it('实际课次按编号去重，恢复日报缺失不删除课次，实测零�
     totalSrpe: 200,
     durationSampleCount: 2,
     loadSampleCount: 2,
-    durationByCategory: { physical: 40, special: 0, recovery: null, unclassified: null },
   });
 });
 

@@ -1,6 +1,4 @@
-import { trainingLoadCategory, type TrainingContentSource } from './training-content-category.js';
-
-type PeriodRecord = TrainingContentSource & {
+type PeriodRecord = {
   id: number;
   durationMin: number;
   durationReported: boolean;
@@ -11,20 +9,12 @@ type PeriodRecord = TrainingContentSource & {
 /** 课次接口只返回实际训练事实，独立于同日恢复日报的状态。 */
 export function trainingPeriodSummary(records: PeriodRecord[]) {
   const sessions = new Map(records.map((row) => [row.id, row]));
-  const durationByCategory = {
-    special: null,
-    physical: null,
-    recovery: null,
-    unclassified: null,
-  } as Record<'special' | 'physical' | 'recovery' | 'unclassified', number | null>;
   let totalDurationMin = 0;
   let totalSrpe = 0;
   let durationSampleCount = 0;
   let loadSampleCount = 0;
   for (const row of sessions.values()) {
     if (!row.durationReported || !Number.isFinite(row.durationMin) || row.durationMin < 0) continue;
-    const category = trainingLoadCategory(row) ?? 'unclassified';
-    durationByCategory[category] = (durationByCategory[category] ?? 0) + row.durationMin;
     totalDurationMin += row.durationMin;
     durationSampleCount += 1;
     if (
@@ -44,6 +34,5 @@ export function trainingPeriodSummary(records: PeriodRecord[]) {
     totalSrpe: loadSampleCount ? totalSrpe : null,
     durationSampleCount,
     loadSampleCount,
-    durationByCategory,
   };
 }

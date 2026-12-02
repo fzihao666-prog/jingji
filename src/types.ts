@@ -1,7 +1,6 @@
 import type { ImportStatistics } from '../shared/import-statistics';
 import type { ProfilePhysiologyRecord } from '../shared/profile-physiology';
 import type { AreaLevel, Role } from '../shared/access';
-import type { RadarDirection } from '../shared/athlete-radar-model';
 import type { ChampionModelStandardType } from '../shared/champion-model';
 import type { Project } from '../shared/projects';
 import type { StrengthMetricValues } from '../shared/strength-model';
@@ -638,48 +637,6 @@ export type OverviewMeasurement = {
   source: string;
   sampleCount: number;
   isDemo: boolean;
-};
-
-export type AthleteRadarReferenceSource = {
-  name: string;
-  url: string;
-  year: number;
-  protocol: string;
-};
-
-export type AthleteRadarDimension = {
-  key: string;
-  label: string;
-  unit: string;
-  direction: RadarDirection;
-  currentValue: number | null;
-  referenceValue: number | null;
-  achievedPercent: number | null;
-  signedDifference: number | null;
-  status: 'ready' | 'measurement_pending' | 'reference_pending';
-};
-
-export type AthleteTestSeries = {
-  key: string;
-  label: string;
-  unit: string;
-  testType: string;
-  protocol: string;
-  protocolVersion: string | null;
-  testContext: string;
-  side: string;
-  points: Array<{ date: string; value: number }>;
-};
-
-export type AthleteRadarModel = {
-  kind: 'special' | 'physical';
-  dimensions: AthleteRadarDimension[];
-  series?: AthleteTestSeries[];
-};
-
-export type AthleteRadarModelsPayload = {
-  special: AthleteRadarModel;
-  physical: AthleteRadarModel;
 };
 
 export type ChampionBenchmarkRow = {

@@ -14,14 +14,12 @@ import {
 } from 'react';
 import type { ProfilePhysiologyRecord } from '../../shared/profile-physiology';
 import { api } from '../api';
-import { EnodeTrends } from '../components/EnodeTrends';
 import { AppCard, ContentState, PageContainer, PageHeader } from '../components/PageLayout';
 import { sortTrendRows, TREND_CONNECTS_NULLS } from '../components/trend-connection';
 import type {
   Athlete,
   Project,
   StrengthTest,
-  TrainingRecord,
   User,
   WellnessTrend,
 } from '../types';
@@ -34,29 +32,14 @@ import './ProfilePhysiology.css';
 const CustomTestTrendCard = lazy(() =>
   import('../components/CustomTestTrendCard').then(module => ({ default: module.CustomTestTrendCard }))
 );
-const ProjectFactVerification = lazy(() =>
-  import('../components/ProjectFactVerification').then((module) => ({
-    default: module.ProjectFactVerification,
-  }))
-);
 const TrainingSessionEntry = lazy(() =>
   import('../components/TrainingSessionEntry').then((module) => ({
     default: module.TrainingSessionEntry,
   }))
 );
-const ProjectSpecialTraining = lazy(() =>
-  import('../components/ProjectSpecialTraining').then((module) => ({
-    default: module.ProjectSpecialTraining,
-  }))
-);
 const BodyCompositionModelOverview = lazy(() =>
   import('../components/AthleteProfileCharts').then((module) => ({
     default: module.BodyCompositionModelOverview,
-  }))
-);
-const AthleteRadarComparison = lazy(() =>
-  import('../components/AthleteRadarComparison').then((module) => ({
-    default: module.AthleteRadarComparison,
   }))
 );
 const EChart = lazy(() =>
@@ -93,7 +76,6 @@ type Props = {
   focusImportedTests?: boolean;
   filters?: ReactNode;
   user: User;
-  records: TrainingRecord[];
   athletes: Athlete[];
   from: string;
   to: string;
@@ -141,7 +123,6 @@ const loadComparison = ({ id, from, to, project }: PeriodScope) =>
   api.profileComparison(id, from, to, project);
 const emptyStrengthTests: StrengthTest[] = [];
 const loadStrength = ({ id }: { id: number }) => api.strengthTests(id);
-const loadRadar = ({ id, from, to }: PeriodScope) => api.radarModels(id, from, to);
 const loadPreviousTraining = ({ id, project, previous }: PeriodScope) =>
   api.records(previous.from, previous.to, id, project);
 
@@ -203,29 +184,18 @@ export function PersonalPage(props: Props) {
     }
   }, [props.focusImportedTests, selectedId]);
 
-  const selectedRecords = useMemo(
-    () =>
-      selectedAthlete
-        ? props.records.filter((record) => record.athleteId === selectedAthlete.id)
-        : [],
-    [props.records, selectedAthlete]
-  );
   const [positionDraft, setPositionDraft] = useState('');
   const [positionSaving, setPositionSaving] = useState(false);
   const [positionMessage, setPositionMessage] = useState('');
   const canEditOwnPosition =
     props.user.role === 'ATL' && selectedAthlete?.id === props.user.athleteId;
   const [injuryRevision, setInjuryRevision] = useState(0);
-  const [testRevision, setTestRevision] = useState(0);
+  const canEnterTraining = ['ATL', 'SCC', 'REG', 'TD', 'DMD'].includes(props.user.role);
   const { from, to, project, refreshKey } = props;
   const periodScope = useMemo(() => {
     const previous = previousProfilePeriod(from, to);
     return selectedId && previous ? { id: selectedId, from, to, project, previous } : null;
   }, [selectedId, from, to, project]);
-  const radarScope = useMemo(
-    () => periodScope ? { ...periodScope, testRevision } : null,
-    [periodScope, testRevision]
-  );
   const strengthScope = useMemo(() => selectedId ? { id: selectedId } : null, [selectedId]);
   const overviewScope = useMemo(
     () => periodScope ? { ...periodScope, refreshKey, injuryRevision } : null,
@@ -239,7 +209,6 @@ export function PersonalPage(props: Props) {
   const previousTraining = useProfileData(trainingScope, loadPreviousTraining);
   const comparison = useProfileData(trainingScope, loadComparison);
   const wellness = useProfileData(trainingScope, loadWellness);
-  const radar = useProfileData(radarScope, loadRadar);
   const strength = useProfileData(strengthScope, loadStrength);
   const [strengthEdit, setStrengthEdit] = useState<{ scope: { id: number }; tests: StrengthTest[] }>();
   const recentStrength = strengthEdit && strengthEdit.scope === strengthScope
@@ -382,9 +351,6 @@ export function PersonalPage(props: Props) {
             experience={trainingExperience(selectedAthlete.startSportDate, to)}
             overview={overview}
             previous={previousTraining}
-            wellness={wellness}
-            tests={radar}
-            team={comparison}
             positionEditor={canEditOwnPosition && (
               <form className="profile-position-editor" onSubmit={savePosition}>
                 <label>
@@ -495,46 +461,6 @@ export function PersonalPage(props: Props) {
                   </DeferredProfileContent>
                 </section>
               )}
-              <AppCard
-                variant="chart"
-                className="professional-panel analysis-feature-panel athlete-radar-card"
-              >
-                <header className="personal-analysis-card-heading">
-                  <div>
-                    <span>
-                      <h3>专项测试</h3>
-                      <p>当前周期实测成绩与正式参考标准对照</p>
-                    </span>
-                  </div>
-                </header>
-                <DeferredProfileContent label="专项测试">
-                  <AthleteRadarComparison
-                    title="专项测试"
-                    model={radar.data?.special ?? null}
-                    loading={radar.status === 'loading'}
-                  />
-                </DeferredProfileContent>
-              </AppCard>
-              <AppCard
-                variant="chart"
-                className="professional-panel analysis-feature-panel athlete-radar-card"
-              >
-                <header className="personal-analysis-card-heading">
-                  <div>
-                    <span>
-                      <h3>体能测试</h3>
-                      <p>当前周期体能成绩、趋势与正式参考标准对照</p>
-                    </span>
-                  </div>
-                </header>
-                <DeferredProfileContent label="体能测试">
-                  <AthleteRadarComparison
-                    title="体能测试"
-                    model={radar.data?.physical ?? null}
-                    loading={radar.status === 'loading'}
-                  />
-                </DeferredProfileContent>
-              </AppCard>
             </div>
             <ProfileSection
               title="训练情况"
@@ -565,14 +491,6 @@ export function PersonalPage(props: Props) {
               from={props.from}
               to={props.to}
             />
-            <EnodeTrends
-              key={`enode-wellness:${selectedAthlete.id}:${selectedAthlete.project}:${props.from}:${props.to}`}
-              athleteId={selectedAthlete.id}
-              project={selectedAthlete.project}
-              from={props.from}
-              to={props.to}
-              kind="wellness"
-            />
             {props.user.role !== 'OBS' && (
               <div id="profile-injury-records" tabIndex={-1} role="region" aria-label="伤病与恢复">
                 <InjuryRecoveryModule
@@ -596,46 +514,24 @@ export function PersonalPage(props: Props) {
               onTestsChanged={(tests) => {
                 if (!strengthScope) return;
                 setStrengthEdit({ scope: strengthScope, tests });
-                setTestRevision((revision) => revision + 1);
               }}
             />
           </ProfileSection>
-          <ProfileSection
-            id="profile-training-records"
-            title="训练记录"
-            action={props.onImportRecords && (
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => props.onImportRecords?.(selectedAthlete)}
-              >
-                导入或修正记录
-              </button>
-            )}
-            subtitle={
-              props.user.role === 'OBS'
-                ? '训练课次与 RPE 趋势。'
-                : '公共课次填写，按实际活动显示专项字段。'
-            }
-          >
-            <EnodeTrends
-              key={`enode-rpe:${selectedAthlete.id}:${selectedAthlete.project}:${props.from}:${props.to}`}
-              athleteId={selectedAthlete.id}
-              project={selectedAthlete.project}
-              from={props.from}
-              to={props.to}
-              kind="sessionRpe"
-            />
-            {(props.user.role === 'ATL' ||
-              ['SCC', 'REG', 'TD', 'DMD'].includes(props.user.role)) && (
-              <>
-                {props.user.role !== 'ATL' && (
-                  <ProjectFactVerification
-                    athleteId={selectedAthlete.id}
-                    project={selectedAthlete.project}
-                    onChanged={props.onChanged}
-                  />
-                )}
+          {(canEnterTraining || props.onImportRecords) && (
+            <ProfileSection
+              id="profile-training-records"
+              title="训练记录"
+              action={props.onImportRecords && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => props.onImportRecords?.(selectedAthlete)}
+                >
+                  导入或修正记录
+                </button>
+              )}
+            >
+              {canEnterTraining && (
                 <TrainingSessionEntry
                   key={`${selectedAthlete.id}:${selectedAthlete.project}`}
                   athleteId={selectedAthlete.id}
@@ -643,15 +539,9 @@ export function PersonalPage(props: Props) {
                   mode={props.user.role === 'ATL' ? 'self' : 'coach'}
                   onSaved={props.onChanged}
                 />
-              </>
-            )}
-          </ProfileSection>
-          <ProfileSection
-            title="项目专项"
-            subtitle="按当前项目加载专项规则，公共内容沿用统一模块。"
-          >
-            <ProjectSpecialTraining project={selectedAthlete.project} records={selectedRecords} />
-          </ProfileSection>
+              )}
+            </ProfileSection>
+          )}
         </>
       )}
     </PageContainer>
@@ -719,7 +609,7 @@ function ProfileSection({
 }: {
   id?: string;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   action?: ReactNode;
   children: React.ReactNode;
 }) {
@@ -728,11 +618,11 @@ function ProfileSection({
       <header className={`personal-profile-section-heading${action ? ' profile-module-heading' : ''}`}>
         <div>
           <h2>{title}</h2>
-          <p>{subtitle}</p>
+          {subtitle && <p>{subtitle}</p>}
         </div>
         {action}
       </header>
-      <DeferredProfileContent label={title}>{children}</DeferredProfileContent>
+      {children && <DeferredProfileContent label={title}>{children}</DeferredProfileContent>}
     </section>
   );
 }
@@ -750,16 +640,15 @@ function WellnessTrendCards({
   from: string;
   to: string;
 }) {
-  const displayedTrends: WellnessTrend[] = trends.length
-    ? trends
+  const retainedTrends = trends.filter(({ key }) => key !== 'morningPulse' && key !== 'fatigue');
+  const displayedTrends: WellnessTrend[] = retainedTrends.length
+    ? retainedTrends
     : [
         { key: 'rpe', label: 'RPE', unit: '', points: [] },
         { key: 'sleepHours', label: '睡眠时长', unit: 'h', points: [] },
-        { key: 'morningPulse', label: '晨脉', unit: 'bpm', points: [] },
         { key: 'weightKg', label: '体重', unit: 'kg', points: [] },
-        { key: 'fatigue', label: '疲劳', unit: '', points: [] },
       ];
-  const hasData = trends.some((trend) =>
+  const hasData = displayedTrends.some((trend) =>
     trend.points.some((point) => point.personalValue !== null)
   );
   const statusMessage = loading
@@ -886,7 +775,6 @@ function WellnessTrendCards({
 
 function wellnessTrendTitle(trend: WellnessTrend) {
   if (trend.key === 'rpe') return '训练主观强度（RPE）';
-  if (trend.key === 'fatigue') return '恢复日报疲劳程度';
   return trend.label;
 }
 
@@ -943,7 +831,7 @@ function wellnessTrendOption(trend: WellnessTrend, from: string, to: string): EC
       type: 'value',
       name: trend.unit || '分',
       scale: true,
-      ...(trend.key === 'rpe' || trend.key === 'fatigue' ? { min: 0, max: 10 } : {}),
+      ...(trend.key === 'rpe' ? { min: 0, max: 10 } : {}),
       nameTextStyle: { color: '#092b39' },
       axisLabel: { color: '#092b39' },
       splitLine: { lineStyle: { color: '#e0e9e9' } },

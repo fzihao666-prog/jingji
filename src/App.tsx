@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, getToken, setToken } from './api';
-import { trainingRecordScope } from './training-record-scope';
+import { needsTrainingRecords } from './training-record-scope';
 import { finishPageLoadRecovery, recoverPageLoad } from './page-load-recovery';
 import {
   AppShell,
@@ -345,22 +345,10 @@ export default function App() {
     return () => controller.abort();
   }, [user, refreshKey]);
 
-  const recordScope = trainingRecordScope(
-    page,
-    user?.role === 'ATL' ? (user.athleteId ?? null) : athleteId
-  );
-  const recordsRequired = recordScope !== undefined;
-  const recordsAthleteId = recordScope?.athleteId ?? null;
+  const recordsRequired = needsTrainingRecords(page);
 
   useEffect(() => {
     if (!user || !athletesReady || !project) return;
-    const selected = recordsAthleteId
-      ? athletes.find((athlete) => athlete.id === recordsAthleteId)
-      : null;
-    if (selected && selected.project !== project) {
-      setAthleteId(user.role === 'ATL' ? user.athleteId : null);
-      return;
-    }
     if (!recordsRequired) {
       setRecords([]);
       setLoading(false);
@@ -372,7 +360,7 @@ export default function App() {
     setLoading(true);
     setGlobalError('');
     api
-      .records(from, to, recordsAthleteId, project, teamId ?? undefined, controller.signal)
+      .records(from, to, null, project, teamId ?? undefined, controller.signal)
       .then(({ records: nextRecords }) => { if (active) setRecords(nextRecords); })
       .catch((error) =>
         active && setGlobalError(error instanceof Error ? error.message : '训练数据加载失败。')
@@ -385,10 +373,8 @@ export default function App() {
   }, [
     user,
     athletesReady,
-    athletes,
     from,
     to,
-    recordsAthleteId,
     project,
     teamId,
     recordsRequired,

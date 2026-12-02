@@ -5,7 +5,6 @@
   --dossier-surface: var(--paper);
   --dossier-recess: #f1f4f4;
   --dossier-accent: var(--action-fill);
-  --dossier-team: #738387;
 }
 
 .personal-page > .personal-page-heading.app-page-header-with-filters {
@@ -176,14 +175,12 @@
   line-height: 1.2;
 }
 
-.profile-identity-name > span,
-.profile-comparison small {
+.profile-identity-name > span {
   color: var(--dossier-muted);
   font-size: 12px;
 }
 
-.profile-identity-list,
-.profile-comparison {
+.profile-identity-list {
   display: grid;
   gap: 4px;
   margin: 0;
@@ -228,9 +225,7 @@
 }
 
 .profile-current-status dt,
-.profile-summary-rows dt,
-.profile-card-meta,
-.profile-card-empty {
+.profile-summary-rows dt {
   color: var(--dossier-muted);
 }
 
@@ -280,7 +275,7 @@
 
 .profile-key-metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
 }
 
@@ -332,10 +327,6 @@
   background: var(--dossier-rule);
 }
 
-.profile-insights .profile-card-grid {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.95fr) minmax(0, 1.1fr) minmax(0, 1.3fr);
-}
-
 .profile-first-screen .profile-summary-card {
   display: block;
   min-inline-size: 0;
@@ -375,10 +366,6 @@
 .profile-summary-rows dd {
   margin: 0;
   font-weight: 500;
-}
-
-.profile-summary-rows time {
-  white-space: nowrap;
 }
 
 .profile-position-editor {
@@ -423,82 +410,9 @@
   padding: 16px;
 }
 
-.profile-insights > header {
-  margin-block: 4px 12px;
-}
-
-.profile-insights > header h2 {
-  font-size: 20px;
-  font-weight: 600;
-}
-
-.profile-card-meta,
-.profile-card-empty {
-  color: var(--dossier-muted);
-  font-size: 12px;
-}
-
-.profile-card-meta,
-.profile-card-empty {
-  margin: 8px 0;
-}
-
-.profile-comparison {
-  gap: 12px;
-}
-
-.profile-comparison li {
-  display: grid;
-  gap: 4px;
-  padding-block-start: 8px;
-  border-block-start: 1px solid var(--dossier-rule);
-  font-size: 13px;
-}
-
-.profile-comparison :is(strong, b) {
-  font-weight: 600;
-}
-
-.profile-comparison li > div {
-  display: grid;
-  grid-template-columns: 2.3em minmax(16px, 1fr) minmax(80px, auto);
-  align-items: center;
-  gap: 8px;
-}
-
-.profile-comparison b {
-  text-align: end;
-}
-
-.profile-comparison i {
-  block-size: 4px;
-  border-radius: 4px;
-  background: var(--dossier-recess);
-}
-
-.profile-comparison i::before {
-  display: block;
-  inline-size: var(--profile-bar-width);
-  block-size: 100%;
-  border-radius: inherit;
-  background: var(--dossier-accent);
-  content: '';
-}
-
-.profile-comparison li > div:last-child i::before {
-  background: var(--dossier-team);
-}
-
-@container athlete-dossier (width < 960px) {
-  .profile-insights .profile-card-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @container athlete-dossier (width < 640px) {
   .profile-snapshot,
-  .profile-card-grid,
-  .profile-insights .profile-card-grid {
+  .profile-card-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -522,6 +436,10 @@
   .profile-key-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     row-gap: 12px;
+  }
+
+  .profile-key-metric:last-child {
+    grid-column: 1 / -1;
   }
 
   .profile-key-metric:nth-child(odd) {

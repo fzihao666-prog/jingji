@@ -1,26 +1,13 @@
 import { MapPin } from 'lucide-react';
-import { lazy, Suspense, useId, useState, type CSSProperties, type ReactNode } from 'react';
+import { lazy, Suspense, useId, useState, type ReactNode } from 'react';
 import { formatAthleteNumber } from '../../shared/athlete-number';
 import { projectLabel } from '../../shared/projects';
 import { trainingPeriodSummary } from '../../shared/training-period-summary';
-import { AppCard, SectionHeader } from '../components/PageLayout';
+import { AppCard } from '../components/PageLayout';
 import ProtectedAthletePhoto from '../components/ProtectedAthletePhoto';
-import type {
-  Athlete,
-  AthleteRadarModelsPayload,
-  InjuryStatus,
-  OverviewPayload,
-  ProfileComparisonPayload,
-  ProfileTrainingStatusPayload,
-  TrainingRecord,
-  WellnessTrend,
-} from '../types';
+import type { Athlete, InjuryStatus, OverviewPayload, TrainingRecord } from '../types';
 import { formatNumber } from '../utils';
-import {
-  profilePeriodChange,
-  profileTestHighlights,
-  type ProfileResult,
-} from './athlete-profile-snapshot';
+import { profilePeriodChange, type ProfileResult } from './athlete-profile-snapshot';
 import './AthleteProfileSnapshot.css';
 
 const OriginMap = lazy(() =>
@@ -36,24 +23,7 @@ const healthLabels: Record<InjuryStatus, { text: string; tone: string }> = {
   rehab: { text: '康复中', tone: 'attention' },
   suspended: { text: '暂停训练', tone: 'alert' },
 };
-const trainingCategories = [
-  ['special', '专项'],
-  ['physical', '体能'],
-  ['recovery', '恢复'],
-  ['unclassified', '未分类'],
-] as const;
-const sideLabels: Record<string, string> = { left: '左', right: '右', bilateral: '双侧' };
-const wellnessFields = [
-  { key: 'sleepHours', label: '睡眠时长', unit: '小时' },
-  { key: 'morningPulse', label: '晨脉', unit: '次/分' },
-  { key: 'fatigue', label: '疲劳', unit: '分' },
-] as const;
-
-type Row = { key?: string; label: string; value: ReactNode };
-type ProfileComparison = {
-  comparison: ProfileComparisonPayload;
-  trainingStatus: ProfileTrainingStatusPayload;
-};
+type Row = { label: string; value: ReactNode };
 
 function display(value: string | number | null | undefined) {
   return typeof value === 'number' ? String(value) : value?.trim() || '未记录';
@@ -85,8 +55,8 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 function Rows({ rows }: { rows: Row[] }) {
   return (
     <dl className="profile-summary-rows">
-      {rows.map(({ key, label, value }) => (
-        <div key={key ?? label}>
+      {rows.map(({ label, value }) => (
+        <div key={label}>
           <dt>{label}</dt>
           <dd>{value}</dd>
         </div>
@@ -134,9 +104,6 @@ export function AthleteProfileSnapshot({
   positionEditor,
   overview,
   previous,
-  wellness,
-  tests,
-  team,
 }: {
   athlete: Athlete;
   observer: boolean;
@@ -147,9 +114,6 @@ export function AthleteProfileSnapshot({
   positionEditor?: ReactNode;
   overview: ProfileResult<{ overview: OverviewPayload }>;
   previous: ProfileResult<{ records: TrainingRecord[] }>;
-  wellness: ProfileResult<{ trends: WellnessTrend[] }>;
-  tests: ProfileResult<AthleteRadarModelsPayload>;
-  team: ProfileResult<ProfileComparison>;
 }) {
   const [mapOpen, setMapOpen] = useState(false);
   const mapId = useId();
@@ -186,35 +150,6 @@ export function AthleteProfileSnapshot({
     current.durationSampleCount === current.sessions && prior.durationSampleCount === prior.sessions
   );
   const sessionChange = profilePeriodChange(current.sessions, prior.sessions, true);
-  const testMetrics = profileTestHighlights(tests.data);
-  const lastTest = testMetrics[0];
-  const wellnessMetrics = wellnessFields.map((field) => {
-    const points = (
-      wellness.data?.trends.find((trend) => trend.key === field.key)?.points ?? []
-    ).flatMap(({ date, personalValue }) =>
-      personalValue !== null && Number.isFinite(personalValue)
-        ? [{ date, value: personalValue }]
-        : []
-    );
-    const mean = points.length
-      ? points.reduce((sum, { value }) => sum + value, 0) / points.length
-      : null;
-    return { ...field, points, mean };
-  });
-  const teamDuration = team.data?.comparison.items.find((item) => item.key === 'trainingDuration');
-  const teamLoads =
-    team.data?.trainingStatus.cards.flatMap((card) => {
-      const load = card.metrics.find((metric) => metric.key === 'load');
-      return load ? [{ ...load, label: `${card.title}负荷` }] : [];
-    }) ?? [];
-  const comparisons = [teamDuration, ...teamLoads].flatMap((metric) =>
-    metric &&
-    metric.personalValue !== null &&
-    metric.teamMean !== null &&
-    (metric.teamSampleCount ?? 0) >= 2
-      ? [{ ...metric, personalValue: metric.personalValue, teamMean: metric.teamMean }]
-      : []
-  );
   return (
     <div className="profile-first-screen">
       <p className="visually-hidden" role="status">
@@ -318,11 +253,6 @@ export function AthleteProfileSnapshot({
                   : signedPeriod(durationChange, previous.status)
               }
             />
-            <Metric
-              label="最近实测"
-              value={lastTest?.date.slice(5) ?? null}
-              note={lastTest?.category ?? dataMessage(tests.status)}
-            />
           </dl>
         </div>
       </section>
@@ -408,109 +338,6 @@ export function AthleteProfileSnapshot({
           )}
         </div>
       )}
-
-      <section className="profile-insights" aria-label="本周期汇总">
-        <SectionHeader title="本周期汇总" />
-        <div className="profile-card-grid">
-          <Card title="训练摘要">
-            <p className="profile-card-meta">
-              {current.sessions === null
-                ? '实际时长构成'
-                : `时长已填 ${current.durationSampleCount}/${current.sessions} 课次 · 有效负荷 ${current.loadSampleCount}/${current.sessions} 课次`}
-            </p>
-            {current.totalDurationMin === null ? (
-              <p className="profile-card-empty">{dataMessage(overview.status)}</p>
-            ) : (
-              <Rows
-                rows={trainingCategories.flatMap(([key, label]) => {
-                  const value = current.durationByCategory[key];
-                  return value === null ? [] : [{ label, value: quantity(value / 60, '小时') }];
-                })}
-              />
-            )}
-          </Card>
-          <Card title="状态摘要">
-            <p className="profile-card-meta">周期实测日均值</p>
-            <Rows
-              rows={wellnessMetrics.map(({ label, mean, unit, points }) => ({
-                label,
-                value:
-                  mean === null ? (
-                    dataMessage(wellness.status)
-                  ) : (
-                    <>
-                      {quantity(mean, unit)} <small>{points.length} 天实测</small>
-                    </>
-                  ),
-              }))}
-            />
-          </Card>
-          <Card title="测试摘要">
-            {testMetrics.length ? (
-              <Rows
-                rows={testMetrics.slice(0, 3).map((metric) => ({
-                  key: metric.key,
-                  label: [metric.label, metric.context, sideLabels[metric.side]]
-                    .filter(Boolean)
-                    .join(' · '),
-                  value: (
-                    <>
-                      {metric.value === null
-                        ? `${metric.attemptCount} 条实测试次`
-                        : quantity(metric.value, metric.unit, 2)}
-                      <small>
-                        <time dateTime={metric.date}>{metric.date}</time>
-                        {metric.difference !== null && metric.previousDate && (
-                          <>
-                            {' '}
-                            · 较 <time dateTime={metric.previousDate}>
-                              {metric.previousDate}
-                            </time>{' '}
-                            {signed(metric.difference, 2)} {metric.unit}
-                          </>
-                        )}
-                      </small>
-                    </>
-                  ),
-                }))}
-              />
-            ) : (
-              <p className="profile-card-empty">{dataMessage(tests.status)}</p>
-            )}
-          </Card>
-          <Card title="队内对比">
-            {comparisons.length ? (
-              <ul className="profile-comparison">
-                {comparisons.map((metric) => {
-                  const maximum = Math.max(metric.personalValue, metric.teamMean);
-                  const barWidth = (value: number) =>
-                    ({
-                      '--profile-bar-width': `${maximum > 0 ? (value / maximum) * 100 : 0}%`,
-                    }) as CSSProperties;
-                  return (
-                    <li key={metric.label}>
-                      <strong>{metric.label}</strong>
-                      <small>{metric.teamSampleCount} 人参与队均</small>
-                      <div>
-                        <span>个人</span>
-                        <i style={barWidth(metric.personalValue)} aria-hidden="true" />
-                        <b>{quantity(metric.personalValue, metric.unit)}</b>
-                      </div>
-                      <div>
-                        <span>队均</span>
-                        <i style={barWidth(metric.teamMean)} aria-hidden="true" />
-                        <b>{quantity(metric.teamMean, metric.unit)}</b>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="profile-card-empty">{dataMessage(team.status, '暂无可比数据')}</p>
-            )}
-          </Card>
-        </div>
-      </section>
     </div>
   );
 }
