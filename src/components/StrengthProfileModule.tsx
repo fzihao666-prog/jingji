@@ -258,7 +258,13 @@ export function StrengthProfileModule({ athlete, user, preloaded, onTestsChanged
   return (
     <section className="strength-module archive-profile-module">
       <header className="strength-module-heading">
-        <h3 className="strength-module-title">体能测试档案</h3>
+        <div className="strength-module-title">
+          <ClipboardList size={22} />
+          <span>
+            <small>PHYSICAL TESTING</small>
+            <strong>体能测试档案</strong>
+          </span>
+        </div>
         <div className="strength-module-actions">
           {tests.length > 1 && (
             <label className="strength-history-select">
@@ -368,6 +374,7 @@ export function StrengthProfileModule({ athlete, user, preloaded, onTestsChanged
           >
             <header>
               <div>
+                <span>{editorMode === 'new' ? 'NEW FITNESS TEST' : 'EDIT FITNESS TEST'}</span>
                 <h2 id="strength-editor-title">
                   {athlete.name} · {editorMode === 'new' ? '录入新测试' : '编辑本次数据'}
                 </h2>

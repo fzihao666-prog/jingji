@@ -49,7 +49,7 @@ export function protocolMatches(actual: string | null, expected: string) {
 }
 // 空版本与空条件是明确默认上下文，不作为具名版本或条件的通配符。
 function measurementContextMatches(
-  row: Pick<Measurement, 'protocol' | 'protocolVersion' | 'testContext' | 'side'>,
+  row: Measurement,
   ref: Pick<PhysicalReference, 'protocol' | 'protocolVersion' | 'testContext' | 'side'>
 ) {
   return (
@@ -133,7 +133,7 @@ function applies(
     PhysicalReference,
     'gender' | 'ageGroup' | 'event' | 'weightClass' | 'position' | 'referenceLevel'
   >,
-  athlete: Pick<AthleteRow, 'gender' | 'birthDate' | 'event' | 'position' | 'level'>,
+  athlete: AthleteRow,
   date: string
 ) {
   return (
@@ -150,22 +150,6 @@ const priority = (ref: PhysicalReference) =>
   [ref.gender, ref.ageGroup, ref.event, ref.weightClass, ref.position, ref.referenceLevel].filter(
     (value) => value !== 'open'
   ).length;
-export function matchingAbilityReference(
-  references: PhysicalReference[],
-  athlete: Parameters<typeof applies>[1],
-  row: Parameters<typeof measurementContextMatches>[0] & { date: string; code: string; unit: string },
-  hasBodyWeight: boolean,
-) {
-  const compatible = references.filter(ref =>
-    (!ref.weightRelative || hasBodyWeight) && isUsablePhysicalReference(ref, row.date) &&
-    applies(ref, athlete, row.date) && ref.measurementCodes.includes(row.code) &&
-    row.unit === ref.measurementUnit && measurementContextMatches(row, ref)
-  );
-  const rank = Math.max(-1, ...compatible.map(priority));
-  const best = compatible.filter(ref => priority(ref) === rank);
-  return best.length === 1 ? best[0] : null;
-}
-
 export function buildPhysicalChampion(
   db: DatabaseSync,
   scope: { project: string; from: string; to: string; athleteIds: number[]; canEdit: boolean; includeTrend?: boolean; formalOnly?: boolean }

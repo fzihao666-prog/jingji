@@ -1,4 +1,3 @@
-import { enodeIdentityResolver } from './enode-identity.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { normalizeImportPersonName } from '../../shared/data-import-person.ts';
@@ -18,7 +17,6 @@ export class EnodeDecisionError extends Error {}
 
 type Candidate = EnodePreview['people'][number]['candidates'][number];
 export function previewEnodePeople(
-  project: string,
   files: Express.Multer.File[],
   candidates: Candidate[],
   teams: Set<string>
@@ -31,19 +29,24 @@ export function previewEnodePeople(
       return { file, error: '无法识别此文件，请检查 Enode CSV 格式。' };
     }
   });
-  const resolve = enodeIdentityResolver(project, candidates);
+  const candidatesByName = new Map<string, Candidate[]>();
+  for (const candidate of candidates) {
+    const key = normalizeImportPersonName(candidate.name);
+    const list = candidatesByName.get(key) ?? [];
+    list.push(candidate);
+    candidatesByName.set(key, list);
+  }
   for (const { parsed } of parsedFiles) {
     if (!parsed) continue;
     for (const row of parsed.rows) {
       if (row.error) continue;
       const key = normalizeImportPersonName(row.name);
-      let person = people.get(key);
-      if (!person) {
-        const resolution = resolve(row.name);
-        const matches = resolution.kind === 'matched' ? [resolution.athlete]
-          : resolution.kind === 'ambiguous' ? resolution.suggested : [];
-        person = { key, name: row.name, counts: {}, candidates: matches.map(({ id, name, team }) => ({ id, name, team })) };
-      }
+      const person = people.get(key) ?? {
+        key,
+        name: row.name,
+        counts: {},
+        candidates: candidatesByName.get(key) ?? [],
+      };
       person.counts[parsed.kind] = (person.counts[parsed.kind] ?? 0) + 1;
       people.set(key, person);
     }
@@ -63,17 +66,19 @@ export function commitEnodePeople(
     choices: z.infer<typeof enodeDecisions>;
     project: string;
     userId: number;
-    currentScope: () => { candidates: Candidate[]; teams: Set<string> };
+    teams: Set<string>;
     area: { region: string; city: string; county: string };
   }
 ) {
-  const { batch, choices, project, userId, currentScope, area } = input;
+  const { batch, choices, project, userId, teams, area } = input;
   const decisions = new Map<string, number | null>();
   const summary = { linked: 0, created: 0, skipped: 0 };
   db.exec('BEGIN IMMEDIATE');
   try {
-    const { candidates, teams } = currentScope();
-    const resolve = enodeIdentityResolver(project, candidates);
+    const allNames = db.prepare('SELECT name FROM athletes WHERE project=?').all(project);
+    const existingNames = new Set(
+      allNames.map((row) => normalizeImportPersonName(String(row.name)))
+    );
     for (const person of batch.preview.people) {
       const choice = Object.hasOwn(choices, person.key) ? choices[person.key] : undefined;
       if (choice?.action === 'skip') {
@@ -81,14 +86,14 @@ export function commitEnodePeople(
         summary.skipped++;
       } else if (
         choice?.action === 'link' &&
-        person.candidates.some((candidate) => candidate.id === choice.athleteId) &&
-        resolve(person.name, choice.athleteId).kind === 'matched'
+        person.candidates.some((candidate) => candidate.id === choice.athleteId)
       ) {
         decisions.set(person.key, choice.athleteId);
         summary.linked++;
       } else if (
         choice?.action === 'create' &&
-        teams.has(choice.team)
+        teams.has(choice.team) &&
+        !existingNames.has(person.key)
       ) {
         const { name, error } = validatePersonName(person.name);
         if (error) throw new EnodeDecisionError(error);
@@ -96,9 +101,6 @@ export function commitEnodePeople(
           .prepare('SELECT id FROM project_teams WHERE project=? AND name=? AND active=1')
           .get(project, choice.team);
         if (!team) throw new EnodeDecisionError('所选队伍已不可用，请重新选择文件。');
-        const roster = db.prepare('SELECT name FROM athletes WHERE project=? AND team_id=?').all(project, team.id);
-        if (roster.some(athlete => normalizeImportPersonName(String(athlete.name)) === person.key))
-          throw new EnodeDecisionError('该队伍的人员选择已变化，请重新校对。');
         const id = Number(
           db
             .prepare(
@@ -117,6 +119,7 @@ export function commitEnodePeople(
           "INSERT INTO audit_logs(user_id,action,entity_type,entity_id) VALUES(?,'CREATE_ATHLETE_FROM_ENODE','athlete',?)"
         ).run(userId, id);
         decisions.set(person.key, id);
+        existingNames.add(person.key);
         summary.created++;
       } else {
         throw new EnodeDecisionError(

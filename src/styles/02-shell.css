@@ -897,6 +897,20 @@
   font-size: 12px;
 }
 
+
+.personal-avatar.has-photo {
+  padding: 0;
+  overflow: hidden;
+  background: #dce8e9;
+}
+
+.personal-avatar.has-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+
 /* 公共筛选栏：项目、队伍相邻，窄屏自然换行。 */
 .toolbar-team-select {
   display: flex;

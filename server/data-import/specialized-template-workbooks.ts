@@ -6,7 +6,7 @@ export function buildStrengthImportWorkbook() {
   addTemplateSheet(
     workbook,
     '训练结果数据',
-    importTemplateFields('训练结果数据').filter(field => field.key !== '系统运动员编号'),
+    importTemplateFields('训练结果数据'),
     '每位运动员每个动作每组一行；动作、实际次数和实际重量必填，同动作多组需组次，同日多课需训练场次。徒手实际外加重量填0；时长按原记录填写，不在每组重复填整课时长。'
   );
   addTemplateInstructions(workbook, '竞迹｜体能训练结果导入模板');

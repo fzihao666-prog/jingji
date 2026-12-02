@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import type { Express } from 'express';
 import { z } from 'zod';
 import { db } from '../core/db.ts';
-import { accessibleAthleteIds, accessibleTeams, hasAthleteAccess } from '../core/permissions.ts';
+import { accessibleAthleteIds, hasAthleteAccess } from '../core/permissions.ts';
 import {
   cleanString,
   isValidIsoDate,
@@ -367,8 +367,8 @@ export function registerSpecialTrainingRoutes(app: Express) {
           .all(...accessible, project) as Array<{ id: number; teamId: number | null }>)
       : [];
     if (teamId) {
-      if (!accessibleTeams(user, project).some((team) => team.id === teamId))
-        return res.status(403).json({ message: '无权查看该队伍。' });
+      if (!scoped.some((row) => row.teamId === teamId))
+        return res.status(403).json({ message: '无权查看该队伍或该队伍不属于当前项目。' });
       scoped = scoped.filter((row) => row.teamId === teamId);
     }
     if (athleteId !== null && !scoped.some((row) => row.id === athleteId)) {
@@ -424,9 +424,10 @@ export function registerSpecialTrainingRoutes(app: Express) {
       return res.status(400).json({ message: '队伍筛选参数无效。' });
     let teamAthleteIds: Set<number> | null = null;
     if (teamId) {
-      if (!accessibleTeams(user, project).some((team) => team.id === teamId))
-        return res.status(403).json({ message: '无权查看该队伍。' });
       const accessible = accessibleAthleteIds(user);
+      const team = db
+        .prepare('SELECT id FROM project_teams WHERE id = ? AND project = ? AND active = 1')
+        .get(teamId, project);
       const members = accessible.length
         ? (db
             .prepare(
@@ -434,6 +435,8 @@ export function registerSpecialTrainingRoutes(app: Express) {
             )
             .all(...accessible, project, teamId) as Array<{ id: number }>)
         : [];
+      if (!team || !members.length)
+        return res.status(403).json({ message: '无权查看该队伍或该队伍当前没有可访问运动员。' });
       teamAthleteIds = new Set(members.map((row) => row.id));
     }
     const events = readSpecialTestEvents(user, project, from, to);

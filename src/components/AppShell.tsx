@@ -1,7 +1,7 @@
 import { SYSTEM_MANAGEMENT_ROLES } from '../../shared/access';
 import {
   ChartNoAxesCombined,
-  SlidersHorizontal,
+  Bot,
   Dumbbell,
   KeyRound,
   Layers3,
@@ -106,7 +106,7 @@ const systemGroups: Array<{
   icon: typeof ChartNoAxesCombined;
   roles: readonly Role[];
 }> = [
-  { key: 'ai-management', label: '参数管理', icon: SlidersHorizontal, roles: ['DMD'] },
+  { key: 'ai-management', label: 'AI 管理', icon: Bot, roles: ['DMD'] },
   { key: 'regions', label: '账号权限', icon: MapPinned, roles: SYSTEM_MANAGEMENT_ROLES },
   {
     key: 'accounts',

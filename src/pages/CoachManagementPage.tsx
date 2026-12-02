@@ -186,8 +186,14 @@ export function CoachManagementPage({
   );
 
   const projects = useMemo(
-    () => [...new Set(teamDirectory.map((team) => team.project))],
-    [teamDirectory]
+    () =>
+      [
+        ...new Set([
+          ...teamDirectory.map((team) => team.project),
+          ...coachProfiles.flatMap((coach) => coach.projectNames),
+        ]),
+      ].filter(Boolean),
+    [teamDirectory, coachProfiles]
   );
   const filteredCoaches = useMemo(() => {
     const query = searchTerm.trim().toLocaleLowerCase();

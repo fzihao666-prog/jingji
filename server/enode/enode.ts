@@ -1,6 +1,3 @@
-import { exerciseResolver } from '../core/exercise-catalog.ts';
-import { enodeIdentityResolver, type EnodeCandidate } from './enode-identity.ts';
-import { parseMeasurementNumber } from '../../shared/measurement-normalization.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import * as XLSX from '@e965/xlsx';
@@ -35,8 +32,6 @@ export function initializeEnodeDatabase(db: DatabaseSync) {
   );
   CREATE INDEX IF NOT EXISTS idx_enode_scope ON enode_records(athlete_id,project_code,kind,recorded_at);
   CREATE INDEX IF NOT EXISTS idx_enode_exercise ON enode_records(athlete_id,project_code,kind,exercise_name,side,recorded_at);`);
-  if (!db.prepare("SELECT 1 FROM pragma_table_info('enode_records') WHERE name='exercise_code'").get())
-    db.exec("ALTER TABLE enode_records ADD COLUMN exercise_code TEXT NOT NULL DEFAULT ''");
 }
 const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 const metricColumns: Record<EnodeKind, Record<string, EnodeMetric>> = {
@@ -119,8 +114,11 @@ export function parseEnodeFile(buffer: Buffer) {
       error = '动作名称为空或过长。';
     for (const [column, key] of Object.entries(metricColumns[kind])) {
       const value = raw[column];
-      values[key] = parseMeasurementNumber(value);
-      if (value !== '' && values[key] === null)
+      values[key] = value === '' ? null : Number(value);
+      if (
+        value !== '' &&
+        (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(values[key]))
+      )
         error = `${column} 必须为有效数值，未测量请留空。`;
     }
     if (values.sessionRpe != null && (values.sessionRpe < 0 || values.sessionRpe > 10))
@@ -167,8 +165,7 @@ export function importEnodeFile(
     filename: string;
     project: string;
     userId: number;
-    candidates: EnodeCandidate[];
-    currentCandidates?: () => EnodeCandidate[];
+    candidates: { id: number; name: string }[];
     matches?: Record<string, number>;
     decisions?: ReadonlyMap<string, number | null>;
     parsed?: ReturnType<typeof parseEnodeFile>;
@@ -186,31 +183,33 @@ export function importEnodeFile(
     unresolvedNames: [],
   };
   const fileId = randomUUID();
-  const resolveExercise = exerciseResolver(db);
+  const people = new Map<string, number[]>();
+  for (const person of candidates) {
+    const key = normalizeImportPersonName(person.name);
+    people.set(key, [...(people.get(key) || []), person.id]);
+  }
   const occurrences = new Map<string, number>();
   const insert =
-    db.prepare(`INSERT INTO enode_records(athlete_id,project_code,kind,recorded_at,exercise_name,exercise_code,side,values_json,context_json,raw_json,fingerprint,occurrence,file_id,source_row)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(athlete_id,project_code,kind,fingerprint,occurrence) DO NOTHING`);
+    db.prepare(`INSERT INTO enode_records(athlete_id,project_code,kind,recorded_at,exercise_name,side,values_json,context_json,raw_json,fingerprint,occurrence,file_id,source_row)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(athlete_id,project_code,kind,fingerprint,occurrence) DO NOTHING`);
   const ownsTransaction = !db.isTransaction;
   if (ownsTransaction) db.exec('BEGIN IMMEDIATE');
   try {
-    const resolve = enodeIdentityResolver(project, options.currentCandidates?.() ?? candidates);
-    const resolved = new Map<string, number | null>();
     db.prepare(
       'INSERT INTO enode_import_files(id,project_code,filename,file_hash,kind,created_by) VALUES(?,?,?,?,?,?)'
     ).run(fileId, project, filename, hash(buffer), parsed.kind, userId);
     for (const row of parsed.rows) {
       const normalized = normalizeImportPersonName(row.name);
       if (options.decisions?.get(normalized) === null) continue;
-      let athleteId = options.decisions?.get(normalized);
-      if (!options.decisions) {
-        if (!resolved.has(row.name)) {
-          const binding = Object.hasOwn(matches, row.name) ? matches[row.name] : undefined;
-          const result = resolve(row.name, binding);
-          resolved.set(row.name, result.kind === 'matched' ? result.athlete.id : null);
-        }
-        athleteId = resolved.get(row.name);
-      }
+      const ids = people.get(normalized) || [];
+      const mapped = matches[row.name];
+      const athleteId = options.decisions
+        ? options.decisions.get(normalized)
+        : mapped !== undefined
+          ? candidates.find((p) => p.id === mapped)?.id
+          : ids.length === 1
+            ? ids[0]
+            : undefined;
       const fingerprint = hash(
         JSON.stringify([row.recordedAt, row.exercise, row.side, row.values, row.context])
       );
@@ -232,7 +231,6 @@ export function importEnodeFile(
         parsed.kind,
         row.recordedAt,
         row.exercise,
-        resolveExercise(row.exercise)?.code || '',
         row.side,
         JSON.stringify(row.values),
         JSON.stringify(row.context),
@@ -275,16 +273,15 @@ export function readEnodeData(db: DatabaseSync, query: EnodeQuery): EnodeData {
     throw Error('指标与文件类型不匹配。');
   const scope = 'athlete_id=? AND project_code=? AND kind=? AND recorded_at>=? AND recorded_at<?';
   const args = [athleteId, project, kind, `${from}T`, `${to}U`];
-  const standardName = 'COALESCE((SELECT d.exercise_name FROM exercise_definitions d WHERE d.exercise_code=enode_records.exercise_code),enode_records.exercise_name)';
   const exercises = db
     .prepare(
-      `SELECT ${standardName} AS name,COUNT(*) AS count,MAX(recorded_at) AS latest FROM enode_records WHERE ${scope} AND exercise_name<>'' GROUP BY name ORDER BY latest DESC,name`
+      `SELECT exercise_name AS name,COUNT(*) AS count,MAX(recorded_at) AS latest FROM enode_records WHERE ${scope} AND exercise_name<>'' GROUP BY exercise_name ORDER BY latest DESC,exercise_name`
     )
     .all(...args) as EnodeData['exercises'];
   let where = scope;
   const selectedExercise = kind === 'measurement' ? exercise || exercises[0]?.name || '' : '';
   if (selectedExercise) {
-    where += ` AND ${standardName}=?`;
+    where += ' AND exercise_name=?';
     args.push(selectedExercise);
   }
   const sides = (
@@ -317,7 +314,7 @@ export function readEnodeData(db: DatabaseSync, query: EnodeQuery): EnodeData {
   const records = (
     db
       .prepare(
-        `SELECT id,recorded_at AS recordedAt,exercise_name AS exercise,side,values_json AS json,context_json AS contextJson,source_row AS sourceRow,(SELECT f.filename FROM enode_import_files f WHERE f.id=enode_records.file_id) AS filename FROM enode_records WHERE ${where} ORDER BY recorded_at DESC,id DESC LIMIT 50 OFFSET ?`
+        `SELECT r.id,r.recorded_at AS recordedAt,r.exercise_name AS exercise,r.side,r.values_json AS json,r.context_json AS contextJson,r.source_row AS sourceRow,f.filename FROM enode_records r JOIN enode_import_files f ON f.id=r.file_id WHERE ${where.replaceAll(/\b(athlete_id|project_code|kind|recorded_at|exercise_name|side)\b/g, 'r.$1')} ORDER BY r.recorded_at DESC,r.id DESC LIMIT 50 OFFSET ?`
       )
       .all(...args, (page - 1) * 50) as (Omit<EnodeRecord, 'values' | 'context'> & {
       json: string;

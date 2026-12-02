@@ -1,6 +1,6 @@
 import { ArrowDownRight, Layers3, Pencil, Plus, Search, Trash2, UsersRound } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { projectLabel, type Project } from '../../shared/projects';
+import { PROJECTS, projectLabel, type Project } from '../../shared/projects';
 import { api, ApiRequestError } from '../api';
 import type { ProjectTeam } from '../types';
 import { ContentState, PageContainer, PageHeader } from '../components/PageLayout';
@@ -278,14 +278,13 @@ export function TeamsPage({ onChanged }: { onChanged: () => void }) {
 
       {loading ? (
         <ContentState kind="loading" title="正在加载队伍目录…" />
-      ) : !teams.length ? (
-        <ContentState kind="empty" title="暂无可访问队伍" />
       ) : (
         <section className="team-project-grid">
-          {[...new Set(teams.map((team) => team.project))].map((item) => ({
+          {PROJECTS.map((item) => ({
             item,
             projectTeams: teams.filter((team) => team.project === item),
           }))
+            .filter(({ item, projectTeams }) => projectTeams.length || canCreateProjects.includes(item))
             .sort((left, right) => right.projectTeams.length - left.projectTeams.length)
             .map(({ item, projectTeams }) => {
               return (
@@ -302,48 +301,52 @@ export function TeamsPage({ onChanged }: { onChanged: () => void }) {
                     aria-label={`${projectLabel(item)}队伍列表`}
                     tabIndex={0}
                   >
-                    {projectTeams.map((team) => (
-                      <div id={`team-row-${team.id}`} key={team.id} tabIndex={-1}>
-                        <span>
-                          <UsersRound size={15} />
-                          <strong>{team.name}</strong>
-                          <small>
-                            {team.athleteCount > 0
-                              ? `${team.athleteCount}名运动员 · 仍有运动员，不能停用`
-                              : `${team.athleteCount}名运动员`}
-                          </small>
-                        </span>
-                        <div className="team-row-actions">
-                          {team.canRename && (
-                            <button
-                              type="button"
-                              className="icon-button"
-                              title="修改队伍名"
-                              aria-label={`修改${team.name}的名称`}
-                              onClick={() => {
-                                setRenameTarget(team);
-                                setRenameName(team.name);
-                                setRenameError('');
-                                renameDialog.current?.showModal();
-                              }}
-                            >
-                              <Pencil size={16} aria-hidden="true" />
-                            </button>
-                          )}
-                          {team.canDelete && (
-                            <button
-                              className="icon-button"
-                              onClick={() => void remove(team)}
-                              disabled={team.athleteCount > 0}
-                              title={team.athleteCount ? '队伍仍有运动员，不能停用' : '停用队伍'}
-                              aria-label={`停用${team.name}`}
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          )}
+                    {projectTeams.length ? (
+                      projectTeams.map((team) => (
+                        <div id={`team-row-${team.id}`} key={team.id} tabIndex={-1}>
+                          <span>
+                            <UsersRound size={15} />
+                            <strong>{team.name}</strong>
+                            <small>
+                              {team.athleteCount > 0
+                                ? `${team.athleteCount}名运动员 · 仍有运动员，不能停用`
+                                : `${team.athleteCount}名运动员`}
+                            </small>
+                          </span>
+                          <div className="team-row-actions">
+                            {team.canRename && (
+                              <button
+                                type="button"
+                                className="icon-button"
+                                title="修改队伍名"
+                                aria-label={`修改${team.name}的名称`}
+                                onClick={() => {
+                                  setRenameTarget(team);
+                                  setRenameName(team.name);
+                                  setRenameError('');
+                                  renameDialog.current?.showModal();
+                                }}
+                              >
+                                <Pencil size={16} aria-hidden="true" />
+                              </button>
+                            )}
+                            {team.canDelete && (
+                              <button
+                                className="icon-button"
+                                onClick={() => void remove(team)}
+                                disabled={team.athleteCount > 0}
+                                title={team.athleteCount ? '队伍仍有运动员，不能停用' : '停用队伍'}
+                                aria-label={`停用${team.name}`}
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      ))
+                    ) : (
+                      <p>暂无队伍，可在上方添加。</p>
+                    )}
                   </div>
                 </article>
               );

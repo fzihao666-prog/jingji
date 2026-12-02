@@ -5,26 +5,14 @@ import { ImportSourceRowEditor } from './ImportSourceRowEditor';
 
 type EditorItem = ComponentProps<typeof ImportSourceRowEditor>['item'];
 
-function renderEditor(item: EditorItem, metrics: ComponentProps<typeof ImportSourceRowEditor>['metrics'] = []) {
+function renderEditor(item: EditorItem) {
   return renderToStaticMarkup(createElement(ImportSourceRowEditor, {
-    item, disabled: false, metrics, describedBy: 'row-error',
+    item, disabled: false, metrics: [], describedBy: 'row-error',
     onChange: () => {}, onSave: () => {},
   }));
 }
 
 describe('导入校对的在线修改入口', () => {
-  it('改名的基础测试表仍可自由修改新测试项目名称', () => {
-    const html = renderEditor({ itemType: 'invalid_row', sourceSheet: '周五测试',
-      messages: ['错误：周五测试!C4 测试项目无效'],
-      payload: { templateSheet: '体能与专项测试', sourceRow: {
-        columns: [['姓名', 0], ['指标名称', 2]], values: ['合成队员', '', '自定义新项目'],
-      } },
-    }, [{ code: 'squat_kg', label: '深蹲', unit: 'kg' }]);
-    expect(html).toContain('测试项目');
-    expect(html).toContain('<input');
-    expect(html).not.toContain('<select');
-    expect(html).toContain('value="自定义新项目"');
-  });
   it('按 Excel 单元格定位存在错误的字段，保留原值供修改', () => {
     const html = renderEditor({
       itemType: 'body_measurement',

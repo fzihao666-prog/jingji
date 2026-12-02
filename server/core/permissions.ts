@@ -254,48 +254,6 @@ export function accessibleAthleteIds(user: AuthUser): number[] {
     .map((athlete) => athlete.id);
 }
 
-type ActiveTeam = { id: number; project: Project; name: string };
-
-export function accessibleTeams(user: AuthUser, project?: Project): ActiveTeam[] {
-  if (user.role === 'ATL') {
-    return db.prepare(`
-      SELECT pt.id, pt.project, pt.name FROM project_teams pt
-      JOIN athletes a ON a.team_id = pt.id AND a.project = pt.project
-      WHERE a.id = ? AND a.active = 1 AND pt.active = 1 AND (? IS NULL OR pt.project = ?)
-    `).all(user.athleteId, project ?? null, project ?? null) as ActiveTeam[];
-  }
-  const permissions = accountPermissions(user.id);
-  const teams = db.prepare(`
-    SELECT id, project, name FROM project_teams
-    WHERE active = 1 AND (? IS NULL OR project = ?) ORDER BY project, name
-  `).all(project ?? null, project ?? null) as ActiveTeam[];
-  return teams.filter((team) => allowsTeam(permissions, team.project, team.name));
-}
-
-export function teamsWithAthleteCounts(user: AuthUser, project?: Project) {
-  const teams = accessibleTeams(user, project);
-  if (!teams.length) return [];
-  const ids = accessibleAthleteIds(user);
-  const counts = ids.length
-    ? db.prepare(`
-        SELECT a.team_id AS teamId, COUNT(*) AS count FROM athletes a
-        JOIN project_teams pt ON pt.id = a.team_id AND pt.project = a.project
-        WHERE a.active = 1 AND a.id IN (${ids.map(() => '?').join(',')})
-        GROUP BY a.team_id
-      `).all(...ids) as Array<{ teamId: number; count: number }>
-    : [];
-  const countByTeam = new Map(counts.map(({ teamId, count }) => [teamId, count]));
-  return teams.map((team) => ({ ...team, athleteCount: countByTeam.get(team.id) ?? 0 }));
-}
-
-export function teamFilterProjects(user: AuthUser): Project[] {
-  const projects = selectableProjects(user);
-  // 运动员通过项目打开本人档案和填报，即使尚未绑定队伍。
-  if (user.role === 'ATL') return projects;
-  const withTeams = new Set(accessibleTeams(user).map((team) => team.project));
-  return projects.filter((project) => withTeams.has(project));
-}
-
 export function hasAthleteAccess(user: AuthUser, athleteId: number) {
   return accessibleAthleteIds(user).includes(athleteId);
 }

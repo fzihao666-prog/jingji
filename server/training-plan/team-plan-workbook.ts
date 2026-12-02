@@ -2,8 +2,6 @@ import ExcelJS from 'exceljs';
 import * as XLSX from '@e965/xlsx';
 import { isValidIsoDate } from '../core/date-utils.ts';
 import { teamPlanInput } from './team-plan-service.ts';
-import { recognizeWorkbookHeaders, workbookHeaderColumns } from '../data-import/workbook-headers.ts';
-import { assertImportWorkbookSize } from '../data-import/import-workbook-limits.ts';
 
 const columns = ['日期', '星期', '早操', '上午', '下午', '晚上'] as const;
 const text = (value: unknown) =>
@@ -43,17 +41,11 @@ export function readTeamPlanWorkbook(buffer: Buffer) {
     throw new Error('文件不是有效的 .xlsx 工作簿。');
   let book: XLSX.WorkBook;
   try {
-    assertImportWorkbookSize(buffer);
     book = XLSX.read(buffer, { type: 'buffer', sheetRows: 255 });
   } catch {
     throw new Error('无法读取 Excel 文件，请使用队伍训练计划模板。');
   }
-  const names = book.SheetNames.filter(name => {
-    const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[name], { header: 1, raw: true, range: 'A1:F4' });
-    if (recognizeWorkbookHeaders(rows.slice(0, 1), name, [{ name: '队伍训练计划', headers: columns }])) return true;
-    const guide = ['日期', '安排', '类别', '多周'].every((label, index) => text(rows[index]?.[0]) === label);
-    return !guide && !['填写说明', '周计划说明'].includes(name);
-  });
+  const names = book.SheetNames.filter((name) => !['填写说明', '周计划说明'].includes(name));
   if (!names.length || names.length > 12)
     throw new Error('请上传含 1 至 12 张队伍计划表的 Excel。');
   const overview = book.Sheets['周计划说明'];
@@ -68,15 +60,13 @@ export function readTeamPlanWorkbook(buffer: Buffer) {
       raw: true,
       blankrows: true,
     });
-    const positions = workbookHeaderColumns(header ?? [], columns, name);
+    if (columns.some((column, index) => text(header?.[index]) !== column))
+      throw new Error(`「${name}」表头与队伍训练计划模板不一致。`);
     const dates = new Set<string>();
     const sessions = [];
     const dayNotes = [];
-    for (const [index, source] of rows.entries()) {
-      if (!source.some((value) => text(value))) continue;
-      if (source.some((value, column) => !positions.includes(column) && text(value)))
-        throw new Error(`「${name}」第 ${index + 2} 行有模板外的内容。`);
-      const row = positions.map(column => source[column]);
+    for (const [index, row] of rows.entries()) {
+      if (!row.some((value) => text(value))) continue;
       const date = dateText(row[0], book.Workbook?.WBProps?.date1904 === true);
       if (!isValidIsoDate(date) || dates.has(date))
         throw new Error(`「${name}」第 ${index + 2} 行的日期无效或重复。`);

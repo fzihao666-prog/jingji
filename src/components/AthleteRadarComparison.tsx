@@ -1,11 +1,9 @@
-import { profileRadarFrame } from './profile-radar-frame';
 import type { EChartsOption } from 'echarts';
 import { useState, type ReactNode } from 'react';
 import type { AthleteRadarDimension, AthleteRadarModel, AthleteTestSeries } from '../types';
 import { formatNumber } from '../utils';
 import { EChart } from './EChart';
 import { ContentState } from './PageLayout';
-import { sortTrendRows } from './trend-connection';
 
 type Props = {
   model: AthleteRadarModel | null;
@@ -104,7 +102,40 @@ function radarOption(title: string, dimensions: AthleteRadarDimension[], gridOnl
       },
     },
 
-    radar: profileRadarFrame(dimensions.map(dimension => dimension.label), 120),
+    radar: {
+      center: ['50%', '54%'],
+      radius: '52%',
+      splitNumber: 4,
+
+      indicator: dimensions.map((dimension) => ({
+        name: dimension.label,
+        max: 120,
+      })),
+
+      axisName: {
+        color: '#365660',
+        fontSize: 11,
+        lineHeight: 16,
+      },
+
+      axisLine: {
+        lineStyle: {
+          color: '#c8d9dc',
+        },
+      },
+
+      splitLine: {
+        lineStyle: {
+          color: '#c8d9dc',
+        },
+      },
+
+      splitArea: {
+        areaStyle: {
+          color: ['#f8fbfb', '#eef6f5'],
+        },
+      },
+    },
 
     series: gridOnly ? [] : [
       {
@@ -210,7 +241,7 @@ function AthleteTestResults({ series }: { series: AthleteTestSeries[] }) {
     ].filter(Boolean).join(' · ');
   const describe = (metric: AthleteTestSeries) =>
     [metric.label, metric.unit, conditions(metric)].filter(Boolean).join(' · ');
-  const points = selected ? sortTrendRows(selected.points, (point) => point.date) : [];
+  const points = selected ? [...selected.points].reverse() : [];
   return (
     <section className="athlete-test-results" aria-label="当前周期实测成绩">
       <h4>当前周期实测成绩</h4>
@@ -243,7 +274,7 @@ function AthleteTestResults({ series }: { series: AthleteTestSeries[] }) {
                 grid: { left: 12, right: 16, top: 20, bottom: 16, containLabel: true },
                 xAxis: { type: 'category', data: points.map(({ date }) => date) },
                 yAxis: { type: 'value', scale: true, name: selected.unit },
-                series: [{ type: 'line', data: points.map(({ value }) => value), connectNulls: true }],
+                series: [{ type: 'line', data: points.map(({ value }) => value) }],
               }}
             />
           </div>

@@ -1,4 +1,3 @@
-import { exerciseResolver } from '../core/exercise-catalog.ts';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
@@ -290,18 +289,6 @@ export function registerTeamPlanRoutes(app: Express) {
           };
         }),
       };
-      const items = [...data.sessions.flatMap(session => session.items ?? []),
-        ...data.overrides.flatMap(override => override.changes.items ?? [])];
-      if (items.length) {
-        const resolve = exerciseResolver(db);
-        for (const item of items) {
-          const definition = resolve(item.title);
-          if (item.exerciseCode && item.exerciseCode !== definition?.code)
-            throw new Error('400:动作编码与名称不符，请重新选择动作');
-          if (definition?.active) item.exerciseCode = definition.code;
-          else if (item.exerciseCode && !existing) throw new Error('400:该动作已停用');
-        }
-      }
       let savedId = id;
       if (existing)
         db.prepare(

@@ -29,6 +29,13 @@
   margin-top: 24px;
 }
 
+.personal-profile-section-heading span {
+  color: var(--teal, #168a89);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
 .personal-profile-section-heading h2 {
   margin: 4px 0;
   font-size: 24px;

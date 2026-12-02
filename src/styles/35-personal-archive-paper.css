@@ -11,6 +11,11 @@
   background: #fff;
 }
 
+.archive-profile-module .strength-module-title > svg {
+  border-radius: 3px;
+  background: #b60000;
+}
+
 .archive-import-notice {
   margin: 14px 18px 0;
   padding: 10px 13px;
@@ -562,6 +567,50 @@
 }
 
 /* 个人档案：按身份、字段、图形标注与数值明细建立阅读层级。 */
+.personal-page .personal-identity-copy > span,
+.personal-page .personal-identity-copy p {
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.personal-page .personal-dossier-group dl {
+  gap: 18px 24px;
+}
+
+.personal-page .personal-dossier-group dl > div {
+  padding-left: 12px;
+}
+
+.personal-page .personal-dossier-group dt {
+  color: #c7e3df;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.personal-page .personal-dossier-group dd {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+.personal-page .personal-header-metrics span {
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.personal-page .personal-header-metrics strong {
+  font-size: clamp(24px, 2.2vw, 32px);
+  line-height: 1.2;
+}
+
+.personal-page .personal-header-metrics strong small {
+  font-size: 11px;
+}
+
 .personal-page .personal-analysis-card-heading {
   padding: 20px 22px 16px;
   gap: 16px;
@@ -723,12 +772,29 @@
 }
 
 @media (width <= 1100px) {
+  .personal-page .personal-dossier-identity {
+    flex-wrap: wrap;
+  }
+
+  .personal-page .personal-header-metrics {
+    width: 100%;
+    min-width: 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--dossier-divider);
+    border-left: 0;
+  }
+
   .personal-page .athlete-radar-comparison {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (width <= 720px) {
+  .personal-page .personal-dossier-group dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
   .personal-page .personal-analysis-card-heading {
     padding: 16px;
   }

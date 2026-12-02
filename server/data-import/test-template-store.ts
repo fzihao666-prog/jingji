@@ -2,8 +2,8 @@ import type { FmsInputKey } from '../../shared/fms-import.ts';
 import type { TrainingRecordTemplate } from '../../shared/training-record-template.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { TestTemplateField, NamedTestTemplate, TestTemplateGroup, TestTemplateGroupInput, TestTemplateMetric, TestTemplateMetricInput, TestMeasurementMode, TestMeasurementSide, TestTrialMode } from '../../shared/test-template.ts';
-import { BODY_TEMPLATE_FIELDS, FMS_TEST_PROTOCOL, FMS_TEMPLATE_METRICS } from '../../shared/data-import-template.ts';
+import type { TestTemplateGroup, TestTemplateGroupInput, TestTemplateMetric, TestTemplateMetricInput } from '../../shared/test-template.ts';
+import { FMS_TEST_PROTOCOL, FMS_TEMPLATE_METRICS } from '../../shared/data-import-template.ts';
 import { COMPACT_ATHLETE_COLUMNS } from '../../shared/compact-athlete-template.ts';
 import { normalizeProject } from '../../shared/projects.ts';
 import { metricAppliesToProject } from '../../shared/import-metric-choice.ts';
@@ -25,11 +25,7 @@ export function initializeTestTemplates(db: DatabaseSync) {
         value_kind TEXT NOT NULL CHECK(value_kind IN ('number','time')),
         protocol TEXT NOT NULL,
         version INTEGER NOT NULL,
-        measurement_mode TEXT NOT NULL DEFAULT 'single' CHECK(measurement_mode IN ('single','left_right','bilateral')),
-        trial_mode TEXT NOT NULL DEFAULT 'single' CHECK(trial_mode IN ('single','best','average','raw')),
-        display_precision INTEGER CHECK(display_precision BETWEEN 0 AND 8),
-        previous_code TEXT REFERENCES metric_definitions(code),
-        group_key TEXT
+        previous_code TEXT REFERENCES metric_definitions(code)
       );
       CREATE TABLE IF NOT EXISTS fms_import_observations (
         test_session_id INTEGER NOT NULL REFERENCES test_sessions(id) ON DELETE CASCADE,
@@ -40,33 +36,17 @@ export function initializeTestTemplates(db: DatabaseSync) {
       );
       CREATE TABLE IF NOT EXISTS test_template_projects (
         project TEXT PRIMARY KEY,
-        codes_json TEXT NOT NULL,
-        fields_json TEXT
+        codes_json TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS test_template_teams (
         team_id INTEGER PRIMARY KEY REFERENCES project_teams(id) ON DELETE CASCADE,
-        codes_json TEXT NOT NULL,
-        fields_json TEXT
-      );
-      CREATE TABLE IF NOT EXISTS test_template_named (
-        id TEXT PRIMARY KEY,
-        team_id INTEGER NOT NULL REFERENCES project_teams(id) ON DELETE CASCADE,
-        name TEXT NOT NULL,
-        name_key TEXT NOT NULL,
-        codes_json TEXT NOT NULL,
-        fields_json TEXT,
-        revision INTEGER NOT NULL DEFAULT 1,
-        UNIQUE(team_id,name_key)
+        codes_json TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS test_template_groups (
         project TEXT NOT NULL,
         name_key TEXT NOT NULL,
         name TEXT NOT NULL,
         codes_json TEXT NOT NULL,
-        team_id INTEGER REFERENCES project_teams(id),
-        category TEXT NOT NULL DEFAULT '',
-        active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
-        aliases_json TEXT NOT NULL DEFAULT '[]',
         PRIMARY KEY (project, name_key)
       );
       CREATE TABLE IF NOT EXISTS test_collection_expectations (
@@ -115,29 +95,6 @@ export function initializeTestTemplates(db: DatabaseSync) {
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       );
     `);
-    const measurementColumns = db.prepare('PRAGMA table_info(test_template_metric_details)').all();
-    if (!measurementColumns.some(column => column.name === 'measurement_mode'))
-      db.exec("ALTER TABLE test_template_metric_details ADD COLUMN measurement_mode TEXT NOT NULL DEFAULT 'single' CHECK(measurement_mode IN ('single','left_right','bilateral'))");
-    if (!measurementColumns.some(column => column.name === 'trial_mode'))
-      db.exec("ALTER TABLE test_template_metric_details ADD COLUMN trial_mode TEXT NOT NULL DEFAULT 'single' CHECK(trial_mode IN ('single','best','average','raw'))");
-    if (!measurementColumns.some(column => column.name === 'display_precision'))
-      db.exec('ALTER TABLE test_template_metric_details ADD COLUMN display_precision INTEGER CHECK(display_precision BETWEEN 0 AND 8)');
-    if (!measurementColumns.some(column => column.name === 'group_key'))
-      db.exec('ALTER TABLE test_template_metric_details ADD COLUMN group_key TEXT');
-    const groupColumns = db.prepare('PRAGMA table_info(test_template_groups)').all();
-    for (const [column, definition] of [
-      ['team_id', 'INTEGER REFERENCES project_teams(id)'],
-      ['category', "TEXT NOT NULL DEFAULT ''"],
-      ['active', 'INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))'],
-      ['aliases_json', "TEXT NOT NULL DEFAULT '[]'"],
-    ]) {
-      if (!groupColumns.some(entry => entry.name === column))
-        db.exec(`ALTER TABLE test_template_groups ADD COLUMN ${column} ${definition}`);
-    }
-    for (const table of ['test_template_projects', 'test_template_teams', 'test_template_named']) {
-      if (!db.prepare(`PRAGMA table_info(${table})`).all().some(column => column.name === 'fields_json'))
-        db.exec(`ALTER TABLE ${table} ADD COLUMN fields_json TEXT`);
-    }
     const columns = db.prepare('PRAGMA table_info(test_template_downloads)').all();
     // 开发早期的快照已存在时，补列并保留原记录；旧快照的下载时队名没有历史依据。
     if (!columns.some(column => column.name === 'team_name'))
@@ -161,112 +118,54 @@ const projectDefaults: Record<string, string[]> = {
   WEIGHTLIFTING: ['squat_kg', 'vertical_jump_cm'],
 };
 
-export function readTestMetricDefinitions(db: DatabaseSync, metricCode?: string, activeOnly = false) {
+export function testTemplateCatalog(db: DatabaseSync, project: string): TestTemplateMetric[] {
   const rows = db.prepare(`
-    SELECT m.code, m.label, m.domain, m.unit, m.direction, m.projects_json AS projectsJson,
-      m.active, m.frequency, m.minimum, m.maximum,
-      d.value_kind AS valueKind, d.protocol, d.version, d.measurement_mode AS measurementMode, d.trial_mode AS trialMode, d.display_precision AS displayPrecision, d.previous_code AS previousCode, d.group_key AS groupKey
+    SELECT m.code, m.label, m.unit, m.direction, m.projects_json AS projectsJson,
+      d.value_kind AS valueKind, d.protocol, d.version
     FROM metric_definitions m LEFT JOIN test_template_metric_details d ON d.metric_code=m.code
-    WHERE 1=1 ${activeOnly ? 'AND m.active=1' : ''} ${metricCode === undefined ? '' : 'AND m.code=?'}
-    ORDER BY ${activeOnly ? 'm.label, m.code' : 'm.active DESC, m.domain, m.label, m.code'}
-  `).all(...(metricCode === undefined ? [] : [metricCode])) as Array<Pick<TestTemplateMetric, 'code' | 'label' | 'unit' | 'direction'> & {
-    measurementMode: TestMeasurementMode | null; trialMode: TestTrialMode | null; displayPrecision: number | null; previousCode: string | null; groupKey: string | null; domain: string; projectsJson: string; valueKind: TestTemplateMetric['valueKind'] | null; protocol: string | null;
-    version: number | null; active: number; frequency: string; minimum: number | null; maximum: number | null;
+    WHERE m.active=1 ORDER BY m.label, m.code
+  `).all() as Array<Pick<TestTemplateMetric, 'code' | 'label' | 'unit' | 'direction'> & {
+    projectsJson: string; valueKind: TestTemplateMetric['valueKind'] | null; protocol: string | null; version: number | null;
   }>;
-  return rows.map(({ projectsJson, valueKind, protocol, version, measurementMode, trialMode, ...metric }) => {
-    const isFms = fmsCodes.has(metric.code);
-    const resolvedProtocol = isFms ? FMS_TEST_PROTOCOL : protocol ?? compactProtocols.get(metric.code) ?? '';
-    return {
-      ...metric, projects: JSON.parse(projectsJson) as string[], protocol: resolvedProtocol,
-      valueKind: valueKind ?? (metric.unit === 's' ? 'time' as const : 'number' as const),
-      measurementMode: measurementMode ?? 'single',
-      trialMode: trialMode ?? 'single',
-      protocolVersion: version?.toString() ?? '',
-      testType: isFms ? 'FMS测试' : resolvedProtocol === '实测1RM' ? '力量素质测试' : compactProtocols.has(metric.code) ? '体能测试' : '专项测试',
-    };
-  });
-}
-
-export function testTemplateMetricFields(metric: ReturnType<typeof readTestMetricDefinitions>[number]): Omit<TestTemplateMetric, 'editable'> {
-  const { code, label, domain, unit, direction, projects, protocol, protocolVersion, valueKind,
-    measurementMode, trialMode, displayPrecision, testType } = metric;
-  return { code, label, domain, unit, direction, projects, protocol, protocolVersion, valueKind,
-    measurementMode, trialMode, displayPrecision, testType };
-}
-
-export function testTemplateCatalog(db: DatabaseSync, project: string, metricCode?: string, teamId?: number): TestTemplateMetric[] {
-  const owned = new Map(db.prepare(`
-    WITH RECURSIVE configured(groupKey,name,teamId,code) AS (
-      SELECT g.name_key,g.name,g.team_id,c.value
-      FROM test_template_groups g, json_each(g.codes_json) c
-      WHERE g.project=? AND g.active=1 AND (g.team_id IS NULL OR g.team_id=?) AND g.category<>''
-      UNION
-      SELECT c.groupKey,c.name,c.teamId,d.previous_code
-      FROM configured c JOIN test_template_metric_details d ON d.metric_code=c.code AND d.group_key=c.groupKey
-      WHERE d.previous_code IS NOT NULL
-    )
-    SELECT c.code,c.name,c.teamId FROM configured c
-    JOIN test_template_metric_details d ON d.metric_code=c.code AND d.group_key=c.groupKey
-  `).all(project, teamId ?? null).map(row => [String(row.code), row]));
-  return readTestMetricDefinitions(db, metricCode, true).flatMap(metric => {
-    const group = owned.get(metric.code);
-    if (!metricAppliesToProject(metric, project) || (metric.groupKey && !group)) return [];
+  return rows.flatMap(({ code, label, unit, direction, projectsJson, valueKind, protocol, version }) => {
+    const projects = JSON.parse(projectsJson) as string[];
+    if (!metricAppliesToProject({ projects }, project)) return [];
+    const isFms = fmsCodes.has(code);
+    const resolvedProtocol = isFms ? FMS_TEST_PROTOCOL : protocol ?? compactProtocols.get(code) ?? '';
     return [{
-      ...testTemplateMetricFields(metric),
-      ...(group ? { testProjectName: String(group.name), teamScoped: group.teamId !== null } : {}),
-      editable: !group && metric.projects.length === 1 && normalizeProject(metric.projects[0]) === project,
+      code, label, unit, direction, protocol: resolvedProtocol,
+      valueKind: valueKind ?? (unit === 's' ? 'time' : 'number'),
+      protocolVersion: version?.toString() ?? '',
+      testType: isFms ? 'FMS测试' : resolvedProtocol === '实测1RM' ? '力量素质测试' : compactProtocols.has(code) ? '体能测试' : '专项测试',
+      editable: projects.length === 1 && normalizeProject(projects[0]) === project,
     }];
   });
 }
 
-type StoredTemplateSelection = { codes: string; fields: string | null };
-
-function templateFields(row: StoredTemplateSelection | undefined, defaults: string[] = []): TestTemplateField[] {
-  if (row?.fields) return JSON.parse(row.fields);
-  const codes = row ? JSON.parse(row.codes) as string[] : defaults;
-  return codes.map(code => ({ code }));
-}
-
 export function testTemplateCodes(db: DatabaseSync, project: string, teamId: number, catalog: TestTemplateMetric[]) {
-  const projectConfig = db.prepare('SELECT codes_json AS codes, fields_json AS fields FROM test_template_projects WHERE project=?')
-    .get(project) as StoredTemplateSelection | undefined;
-  const teamConfig = db.prepare('SELECT codes_json AS codes, fields_json AS fields FROM test_template_teams WHERE team_id=?')
-    .get(teamId) as StoredTemplateSelection | undefined;
-  const projectFields = templateFields(projectConfig, projectDefaults[project] ?? []);
-  const fields = teamConfig ? templateFields(teamConfig) : projectFields;
+  const projectConfig = db.prepare('SELECT codes_json AS codes FROM test_template_projects WHERE project=?')
+    .get(project) as { codes: string } | undefined;
+  const teamConfig = db.prepare('SELECT codes_json AS codes FROM test_template_teams WHERE team_id=?')
+    .get(teamId) as { codes: string } | undefined;
   const active = new Set(catalog.map(metric => metric.code));
-  const available = (input: TestTemplateField[]) => [...new Set(input.map(field => field.code).filter(code => active.has(code)))];
-  return { projectFields, fields, projectCodes: available(projectFields), codes: available(fields),
-    source: teamConfig ? 'team' as const : 'project' as const };
+  const available = (codes: string[]) => codes.filter(code => active.has(code));
+  const projectCodes = available(projectConfig ? JSON.parse(projectConfig.codes) : (projectDefaults[project] ?? []));
+  return { projectCodes, codes: teamConfig ? available(JSON.parse(teamConfig.codes)) : projectCodes, source: teamConfig ? 'team' as const : 'project' as const };
 }
 
-export function namedTestTemplates(db: DatabaseSync, teamId: number, id?: string): NamedTestTemplate[] {
-  return db.prepare(`SELECT id,name,codes_json AS codes,fields_json AS fields,revision FROM test_template_named
-    WHERE team_id=? ${id === undefined ? '' : 'AND id=?'} ORDER BY name,id`)
-    .all(teamId, ...(id === undefined ? [] : [id]))
-    .map(row => ({ id: String(row.id), name: String(row.name), codes: JSON.parse(String(row.codes)), revision: Number(row.revision),
-      ...(row.fields ? { fields: JSON.parse(String(row.fields)) } : {}) }));
-}
-
-export function testTemplateGroups(db: DatabaseSync, project: string, catalog: TestTemplateMetric[], teamId?: number, includeIds = false): TestTemplateGroup[] {
+export function testTemplateGroups(db: DatabaseSync, project: string, catalog: TestTemplateMetric[]) {
   const available = new Set(catalog.map(metric => metric.code));
-  const stored = db.prepare('SELECT name_key AS id,name,codes_json AS codes,team_id AS teamId FROM test_template_groups WHERE project=? AND active=1 AND (team_id IS NULL OR team_id=?) ORDER BY name')
-    .all(project, teamId ?? null) as Array<{ id: string; name: string; codes: string; teamId: number | null }>;
+  const stored = db.prepare('SELECT name,codes_json AS codes FROM test_template_groups WHERE project=? ORDER BY name')
+    .all(project) as Array<{ name: string; codes: string }>;
   const usedNames = new Set(stored.map(row => row.name));
   const common = [
-    { ...fmsGroup, id: 'system:fms' },
-    { id: 'system:strength', name: '实测最大力量（1RM）', codes: ['squat_kg', 'bench_press_kg', 'bench_pull_kg', 'deadlift_kg', 'clean_kg'] },
-    { id: 'system:jump', name: '跳跃能力', codes: ['vertical_jump_cm', 'cmj_peak_power_w'] },
-    { id: 'system:speed', name: '速度与计时', codes: catalog.filter(metric => metric.valueKind === 'time' && /^(sprint_|run_)/.test(metric.code)).map(metric => metric.code) },
-  ].filter(group => group.id === 'system:fms' || !usedNames.has(group.name)).map(group => ({
-    ...group, codes: group.id === 'system:fms' ? group.codes : group.codes.filter(code => available.has(code)), common: true,
-  })).filter(group => group.codes.length);
-  const groups = [...common, ...stored.map(row => ({ id: `stored:${row.id}`, name: row.name,
-    codes: JSON.parse(row.codes) as string[], ...(row.teamId === null ? {} : { teamScoped: true }) }))];
-  if (includeIds) return groups.map(group => ({ ...group, codes: group.codes.filter(code => available.has(code)) }))
+    { name: '实测最大力量（1RM）', codes: ['squat_kg', 'bench_press_kg', 'bench_pull_kg', 'deadlift_kg', 'clean_kg'] },
+    { name: '跳跃能力', codes: ['vertical_jump_cm', 'cmj_peak_power_w'] },
+    { name: '速度与计时', codes: catalog.filter(metric => metric.valueKind === 'time' && /^(sprint_|run_)/.test(metric.code)).map(metric => metric.code) },
+  ].filter(group => !usedNames.has(group.name)).map(group => ({ ...group, codes: group.codes.filter(code => available.has(code)), common: true }))
     .filter(group => group.codes.length);
-  return groups.filter(group => group.codes.every(code => available.has(code)))
-    .map(({ id: _id, ...legacy }) => legacy);
+  return [{ ...fmsGroup, common: true }, ...common, ...stored.map((row): TestTemplateGroup => ({ name: row.name, codes: JSON.parse(row.codes) }))]
+    .filter(group => group.codes.every(code => available.has(code)));
 }
 
 export function basicTestProjects(db: DatabaseSync, project: string, catalog = testTemplateCatalog(db, project)) {
@@ -279,29 +178,16 @@ export function basicTestProjects(db: DatabaseSync, project: string, catalog = t
     }));
 }
 
-export function groupNameKey(value: string) {
+function groupNameKey(value: string) {
   return value.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
 }
 
-export function nextTestMetricVersion(db: DatabaseSync, code: string) {
-  const row = db.prepare(`
-    WITH RECURSIVE history(code) AS (
-      SELECT ? UNION
-      SELECT m.metric_code FROM test_template_metric_details m JOIN history h ON m.previous_code=h.code UNION
-      SELECT m.previous_code FROM test_template_metric_details m JOIN history h ON m.metric_code=h.code
-        WHERE m.previous_code IS NOT NULL
-    )
-    SELECT MAX(m.version) AS version FROM history h LEFT JOIN test_template_metric_details m ON m.metric_code=h.code
-  `).get(code);
-  return Math.max(1, Number(row?.version ?? 1)) + 1;
-}
-
 function insertTestTemplateMetric(db: DatabaseSync, project: string, input: TestTemplateMetricInput, previous?: TestTemplateMetric,
-  code = `custom_${randomUUID().replaceAll('-', '')}`, version = previous ? nextTestMetricVersion(db, previous.code) : 1) {
+  code = `custom_${randomUUID().replaceAll('-', '')}`, version = previous ? Number(previous.protocolVersion || 1) + 1 : 1) {
   db.prepare(`INSERT INTO metric_definitions (code,label,domain,unit,direction,frequency,projects_json)
     VALUES (?,?,'fitness',?,?,'phase',?)`).run(code, input.label, input.unit, input.direction, JSON.stringify([project]));
-  db.prepare(`INSERT INTO test_template_metric_details (metric_code,value_kind,protocol,version,previous_code,measurement_mode,trial_mode,display_precision)
-    VALUES (?,?,?,?,?,?,?,?)`).run(code, input.valueKind, input.protocol, version, previous?.code ?? null, input.measurementMode ?? previous?.measurementMode ?? 'single', input.trialMode ?? previous?.trialMode ?? 'single', input.displayPrecision ?? previous?.displayPrecision ?? null);
+  db.prepare(`INSERT INTO test_template_metric_details (metric_code,value_kind,protocol,version,previous_code)
+    VALUES (?,?,?,?,?)`).run(code, input.valueKind, input.protocol, version, previous?.code ?? null);
   return code;
 }
 
@@ -318,7 +204,7 @@ export function saveImportedTestField(db: DatabaseSync, project: string, input: 
   const { projectName, field, definition } = input;
   const code = importedTestFieldCode(project, input);
   const key = groupNameKey(projectName);
-  const group = db.prepare('SELECT name,codes_json AS codes,team_id AS teamId FROM test_template_groups WHERE project=? AND name_key=?')
+  const group = db.prepare('SELECT name,codes_json AS codes FROM test_template_groups WHERE project=? AND name_key=?')
     .get(project, key) as { name: string; codes: string } | undefined;
   const codes = group ? JSON.parse(group.codes) as string[] : [];
   const existing = db.prepare('SELECT unit,active FROM metric_definitions WHERE code=?').get(code) as { unit: string; active: number } | undefined;
@@ -393,9 +279,7 @@ export function createTestTemplateMetric(db: DatabaseSync, project: string, inpu
   }
 }
 
-export type TestTemplateBodyField = Exclude<(typeof BODY_TEMPLATE_FIELDS)[number][1], 'armSpanCm'>;
-
-export type TestTemplateColumn = Pick<TestTemplateMetric, 'code' | 'label' | 'unit' | 'protocol' | 'protocolVersion' | 'valueKind' | 'testType' | 'trialMode' | 'displayPrecision' | 'testProjectName' | 'templateProjectId' | 'templateProjectName'> & { header: string; fmsInput?: FmsInputKey; side?: TestMeasurementSide; bodyField?: TestTemplateBodyField };
+export type TestTemplateColumn = Pick<TestTemplateMetric, 'code' | 'label' | 'unit' | 'protocol' | 'protocolVersion' | 'valueKind' | 'testType'> & { header: string; fmsInput?: FmsInputKey };
 export type TestTemplateDownload = { id: string; project: string; teamId: number; teamName: string; columns: TestTemplateColumn[] };
 
 export function readTestTemplateDownload(db: DatabaseSync, id: string): TestTemplateDownload | undefined {

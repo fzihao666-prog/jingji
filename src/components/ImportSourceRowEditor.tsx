@@ -49,8 +49,7 @@ export function ImportSourceRowEditor({
       <p>此行无法在页面上修改。请在 Excel 修正后重新上传，或排除此行。</p>
     ) : null;
 
-  const templateSheet = typeof item.payload.templateSheet === 'string' ? item.payload.templateSheet : item.sourceSheet;
-  const definitions = importTemplateFields(templateSheet);
+  const definitions = importTemplateFields(item.sourceSheet);
   const errors = item.messages.filter(message => message.startsWith('错误：'));
   const locations = new Set(errors.flatMap(message => {
     const prefix = `错误：${item.sourceSheet}!`;
@@ -60,8 +59,7 @@ export function ImportSourceRowEditor({
   }));
   const unlocatedReasons = errors.filter(message => !message.startsWith(`错误：${item.sourceSheet}!`))
     .map(message => message.slice('错误：'.length));
-  const editableColumns = row.columns.filter(([header]) => !['系统运动员编号', '运动员编号', '编号'].includes(templateHeaderKey(header)));
-  const problemColumns = editableColumns.filter(([header, index]) => {
+  const problemColumns = row.columns.filter(([header, index]) => {
     let letters = '';
     for (let column = index + 1; column > 0; column = Math.floor((column - 1) / 26)) {
       letters = String.fromCharCode(65 + (column - 1) % 26) + letters;
@@ -72,7 +70,7 @@ export function ImportSourceRowEditor({
       (RECORD_DATE_HEADERS.has(key) && reason.startsWith('缺少有效') && reason.includes('日期'))
     );
   });
-  const visibleColumns = showAll ? editableColumns : problemColumns;
+  const visibleColumns = showAll ? row.columns : problemColumns;
   return (
     <div className="import-source-editor">
       {visibleColumns.length > 0 && (
@@ -84,7 +82,7 @@ export function ImportSourceRowEditor({
               pending && Object.hasOwn(pending, header)
                 ? (pending[header] ?? '')
                 : (row.values[index] ?? '');
-            const metricNames = templateSheet !== '体能与专项测试' && ['指标名称', '测试项目'].includes(key)
+            const metricNames = item.sourceSheet !== '体能与专项测试' && ['指标名称', '测试项目'].includes(key)
               ? metrics.map((metric) => `${metric.label}${metric.unit ? `（${metric.unit}）` : ''}`)
               : null;
             const choices = metricNames?.length ? metricNames : field?.choices;
@@ -92,7 +90,7 @@ export function ImportSourceRowEditor({
             return (
               <label key={`${header}-${index}`}>
                 <span>
-                  {templateSheet === '体能与专项测试' && key === '指标名称' ? '测试项目' : field?.displayName || key}
+                  {item.sourceSheet === '体能与专项测试' && key === '指标名称' ? '测试项目' : field?.displayName || key}
                   {field?.unit ? `（${field.unit}）` : ''}
                 </span>
                 {choices?.length ? (

@@ -28,7 +28,6 @@ export function ReportsPage({ project, teamId }: Props) {
   const state = useRef({ version: 0 }).current;
   const running = useRef(false);
   const range = date ? reportPeriod('week', date) : null;
-  const selectedTeamIsEmpty = teams.find((team) => String(team.id) === selectedTeam)?.athleteCount === 0;
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -64,7 +63,7 @@ export function ReportsPage({ project, teamId }: Props) {
     setMessage('');
   }
   async function generate() {
-    if (running.current || selectedTeamIsEmpty) return;
+    if (running.current) return;
     if (!selectedTeam || !range) {
       setError('请选择队伍和有效周次。');
       errorRef.current?.focus();
@@ -133,7 +132,7 @@ export function ReportsPage({ project, teamId }: Props) {
                 <option value="">{loading ? '正在加载…' : '请选择队伍'}</option>
                 {teams.map((t) => (
                   <option value={t.id} key={t.id}>
-                    {t.name}{t.athleteCount === 0 ? '（暂无队员）' : ''}
+                    {t.name}
                   </option>
                 ))}
               </select>
@@ -199,7 +198,7 @@ export function ReportsPage({ project, teamId }: Props) {
             <button
               className="primary-button"
               type="submit"
-              disabled={busy || loading || !teams.length || selectedTeamIsEmpty}
+              disabled={busy || loading || !teams.length}
             >
               <Sparkles size={16} aria-hidden="true" />
               {busy ? '正在处理…' : '生成并下载 Word'}
