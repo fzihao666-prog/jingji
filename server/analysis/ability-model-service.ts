@@ -2,10 +2,16 @@ import type { DatabaseSync } from 'node:sqlite';
 import type {
   AbilityMetricInput,
   AbilityMetricOption,
+  AbilityMeasurement,
+  AbilityMetricStatus,
   AbilityModelInput,
   AbilityResult,
 } from '../../shared/ability-model.ts';
-import { summarizeTestTrials, testTemplateFieldKey, testTemplateMetricContext } from '../../shared/test-template.ts';
+import {
+  summarizeTestTrials,
+  testMeasurementSides,
+  testTemplateFieldKey,
+} from '../../shared/test-template.ts';
 import { matchingAbilityReference, readPhysicalReferences } from './physical-champion-service.ts';
 import {
   readProfileRadarMeasurements,
@@ -31,7 +37,7 @@ type Rule = {
 function latestMeasurement(
   rows: ProfileRadarMeasurement[],
   input: AbilityMetricInput,
-  metric: AbilityMetricOption
+  metric: AbilityMeasurement
 ) {
   const trialMode = metric.trialMode ?? 'single';
   const matching = rows.filter(
@@ -42,7 +48,7 @@ function latestMeasurement(
       row.testType === metric.testType &&
       row.protocol === metric.protocol &&
       (row.protocolVersion ?? '') === metric.protocolVersion &&
-      row.testContext === testTemplateMetricContext(metric) &&
+      row.testContext === metric.testContext &&
       (trialMode !== 'single' || row.attempt === 1)
   );
   const latest = matching[0];
@@ -117,11 +123,7 @@ export function evaluateAbilityModel(
     codes: [...new Set([...codes, ...weightCodes])],
     teamId: athlete.teamId,
     teamName: athlete.teamName,
-  }).filter(
-    (row) =>
-      Number.isFinite(row.value) &&
-      row.measurementQuality === 'valid'
-  );
+  }).filter((row) => Number.isFinite(row.value) && row.measurementQuality === 'valid');
   const references = readPhysicalReferences(db, athlete.project);
   const rules = db
     .prepare(
@@ -139,7 +141,12 @@ export function evaluateAbilityModel(
   return {
     dimensions: model.dimensions.map(({ name, metrics }) => {
       const details = metrics.map((input) => {
-        const metric = catalog.get(testTemplateFieldKey(input));
+        const live = catalog.get(testTemplateFieldKey(input));
+        const metric =
+          input.measurement ??
+          (live && testMeasurementSides[live.measurementMode ?? 'single'].includes(input.side)
+            ? live.measurement
+            : undefined);
         const measurement = metric ? latestMeasurement(rows, input, metric) : null;
         const value = measurement?.value ?? null;
         const weight =
@@ -153,6 +160,7 @@ export function evaluateAbilityModel(
               row.value > 0
           );
         const standard =
+          input.basisMode !== 'team' &&
           measurement &&
           matchingAbilityReference(
             references,
@@ -164,10 +172,12 @@ export function evaluateAbilityModel(
             },
             Boolean(weight)
           );
-        const threshold = measurement && thresholdScore(rules, measurement);
+        const threshold =
+          input.basisMode !== 'team' && measurement && thresholdScore(rules, measurement);
         let score: number | null = null;
         let reference: number | null = null;
         let basis: string | null = null;
+        let basisSource: 'system' | 'team' | null = null;
         let referenceUnit = metric?.unit ?? '';
         let evaluatedValue: number | null = null;
         let method: AbilityResult['dimensions'][number]['metrics'][number]['method'] = null;
@@ -179,6 +189,7 @@ export function evaluateAbilityModel(
             referenceUnit = standard.unit;
             evaluatedValue = standard.weightRelative ? comparisonValue : null;
             basis = standard.sourceNote;
+            basisSource = 'system';
             method = standard.direction;
           }
         }
@@ -186,10 +197,12 @@ export function evaluateAbilityModel(
           score = threshold.score;
           method = 'threshold';
           reference = threshold.threshold;
+          basisSource = 'system';
           basis = `评分阈值 · ${threshold.version}（${threshold.comparison === 'gte' ? '≥' : '≤'}）`;
         }
         if (
           score === null &&
+          input.basisMode !== 'system' &&
           metric?.allowsTarget &&
           metric.direction !== 'neutral' &&
           input.target !== null &&
@@ -198,15 +211,28 @@ export function evaluateAbilityModel(
           score = ratioScore(metric.direction, value, input.target);
           if (score !== null) {
             reference = input.target;
-            basis = '自定义评价依据';
+            basis = input.basisMode === 'team' ? '队伍目标' : '自定义评价依据';
+            basisSource = 'team';
             method = metric.direction;
           }
         }
+        const status: AbilityMetricStatus =
+          score !== null
+            ? 'scored'
+            : !metric
+              ? 'check_configuration'
+              : value === null
+                ? 'unmeasured'
+                : (input.target !== null && metric.allowsTarget) || standard
+                  ? 'unscorable'
+                  : 'no_reference';
         return {
-          ...input,
-          label: metric
-            ? [metric.templateProjectName, metric.label].filter(Boolean).join(' · ')
-            : input.code,
+          code: input.code,
+          projectId: input.projectId,
+          side: input.side,
+          target: input.target,
+          basisMode: input.basisMode,
+          label: metric?.label ?? input.code,
           unit: metric?.unit ?? '',
           protocol: metric
             ? [metric.protocol, metric.protocolVersion && `v${metric.protocolVersion}`]
@@ -216,7 +242,9 @@ export function evaluateAbilityModel(
           value,
           date: measurement?.testDate ?? null,
           score,
+          status,
           basis,
+          basisSource,
           reference,
           referenceUnit,
           evaluatedValue,

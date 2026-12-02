@@ -1,21 +1,77 @@
-import type { TestMeasurementSide, TestTemplateField, TestTemplateMetric } from './test-template.js';
+import type {
+  TestMeasurementSide,
+  TestTemplateField,
+  TestTemplateMetric,
+  TestTrialMode,
+} from './test-template.js';
 
 export type AbilityMetricInput = TestTemplateField & {
   side: TestMeasurementSide;
   target: number | null;
+  basisMode?: 'system' | 'team';
 };
 
 export const abilityMetricKey = ({ code, projectId, side }: Omit<AbilityMetricInput, 'target'>) =>
   JSON.stringify([code, projectId ?? '', side]);
 
-export type AbilityModelInput = {
+export type AbilityMeasurement = Pick<
+  TestTemplateMetric,
+  'label' | 'unit' | 'protocol' | 'protocolVersion' | 'testType' | 'direction'
+> & {
+  testContext: string;
+  trialMode: TestTrialMode;
+  allowsTarget: boolean;
+};
+
+export function abilityMeasurementKey(measurement: AbilityMeasurement) {
+  const {
+    unit,
+    protocol,
+    protocolVersion,
+    testType,
+    testContext,
+    trialMode,
+    direction,
+    allowsTarget,
+  } = measurement;
+  return JSON.stringify([
+    unit,
+    protocol,
+    protocolVersion,
+    testType,
+    testContext,
+    trialMode,
+    direction,
+    allowsTarget,
+  ]);
+}
+
+export const legacyAbilityMeasurementKey = 'legacy';
+
+export type AbilityStoredMetric = AbilityMetricInput & { measurement?: AbilityMeasurement };
+export type AbilityDraftMetric = AbilityMetricInput & {
+  savedMeasurementKey?: string;
+  catalogMeasurementKey?: string;
+};
+
+export type AbilityModelInput<Metric = AbilityStoredMetric> = {
   name: string;
-  dimensions: Array<{ name: string; metrics: AbilityMetricInput[] }>;
+  dimensions: Array<{ name: string; metrics: Metric[] }>;
 };
 
 export type AbilityModel = AbilityModelInput & { id: string; revision: number };
+export type AbilityModelDraft = AbilityModelInput<AbilityDraftMetric> & {
+  id?: string;
+  revision?: number;
+};
 
-export type AbilityMetricOption = TestTemplateMetric & { allowsTarget: boolean };
+export type AbilityMetricOption = TestTemplateMetric & {
+  allowsTarget: boolean;
+  measurement: AbilityMeasurement;
+};
+
+export type AbilityMetricStatus =
+  'scored' | 'unmeasured' | 'no_reference' | 'check_configuration' | 'unscorable';
 
 export type AbilityResult = {
   dimensions: Array<{
@@ -30,7 +86,9 @@ export type AbilityResult = {
         date: string | null;
         value: number | null;
         score: number | null;
+        status: AbilityMetricStatus;
         basis: string | null;
+        basisSource: 'system' | 'team' | null;
         reference: number | null;
         referenceUnit: string;
         evaluatedValue: number | null;

@@ -1,4 +1,4 @@
-import type { AbilityModel, AbilityModelInput, AbilityModelsPayload, AbilityResult } from '../shared/ability-model';
+import type { AbilityModel, AbilityModelDraft, AbilityModelsPayload, AbilityResult } from '../shared/ability-model';
 import type { EvaluationStandard, ExerciseReferences, ImportMappingIssue, MetricDefinition, MetricReferences } from '../shared/data-management';
 import type { ExerciseDefinition } from '../shared/exercise-catalog';
 import type { TrainingRecordTemplate } from '../shared/training-record-template';
@@ -948,12 +948,12 @@ export const api = {
     if (modelId) params.set('modelId', modelId);
     return request<AbilityModelsPayload>(`/api/athletes/${athleteId}/ability-models?${params}`, { signal });
   },
-  previewAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelInput) {
+  previewAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft) {
     return request<AbilityResult>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
       method: 'POST', body: JSON.stringify({ ...draft, teamId }),
     });
   },
-  saveAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelInput | AbilityModel) {
+  saveAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft) {
     return request<AbilityModel>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
       method: 'PUT', body: JSON.stringify({ ...draft, teamId }),
     });

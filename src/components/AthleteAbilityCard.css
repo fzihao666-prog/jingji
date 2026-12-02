@@ -73,6 +73,13 @@
   max-width: 100%;
 }
 
+.ability-metric-configuration {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  justify-items: start;
+}
+
 .ability-model-editor .ability-radar-result {
   width: 100%;
 }

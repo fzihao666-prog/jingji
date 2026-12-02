@@ -2,16 +2,20 @@ import type { EChartsOption } from 'echarts';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  abilityMeasurementKey,
   abilityMetricKey,
+  legacyAbilityMeasurementKey,
+  type AbilityDraftMetric,
+  type AbilityMeasurement,
   type AbilityMetricInput,
   type AbilityMetricOption,
   type AbilityModel,
-  type AbilityModelInput,
+  type AbilityModelDraft,
   type AbilityModelsPayload,
   type AbilityResult,
 } from '../../shared/ability-model';
 import { testMeasurementSideLabels, testMeasurementSides } from '../../shared/test-template';
-import { api } from '../api';
+import { api, ApiRequestError } from '../api';
 import { EChart } from './EChart';
 import { AppCard, ContentState } from './PageLayout';
 import { profileRadarFrame } from './profile-radar-frame';
@@ -28,16 +32,25 @@ function metricLabel(label: string, side: AbilityMetricInput['side']) {
   return suffix ? `${label} · ${suffix}` : label;
 }
 
+const metricStatusLabels = {
+  scored: '已评分',
+  unmeasured: '待测',
+  no_reference: '缺少适用参考',
+  check_configuration: '测试配置需核对',
+  unscorable: '实测值不适用当前评分规则',
+};
+
 function metricDetail(item: MetricResult) {
-  const score = item.score === null ? '待评价' : `${scoreFormat.format(item.score)} 分`;
+  const score =
+    item.score === null ? metricStatusLabels[item.status] : `${scoreFormat.format(item.score)} 分`;
   const observed =
     item.value === null
-      ? '待测'
+      ? score
       : [item.date, `${valueFormat.format(item.value)} ${item.unit}`.trim(), score].join(' · ');
   if (!item.basis || item.reference === null) {
     return item.target === null
       ? observed
-      : `${observed} · 自定义目标值 ${valueFormat.format(item.target)} ${item.unit}`.trim();
+      : `${observed} · ${item.basisMode === 'team' ? '队伍目标' : '旧规则后备目标'} ${valueFormat.format(item.target)} ${item.unit}`.trim();
   }
   const evaluated =
     item.evaluatedValue === null
@@ -49,7 +62,11 @@ function metricDetail(item: MetricResult) {
       : item.method === 'lower_better'
         ? ' · 参考值 ÷ 评价值'
         : '';
-  return `${observed}${evaluated} · ${item.basis} ${valueFormat.format(item.reference)} ${item.referenceUnit}${formula}`.trim();
+  const basis =
+    item.basisSource === 'system' && item.method !== 'threshold'
+      ? `系统参考 · ${item.basis}`
+      : item.basis;
+  return `${observed}${evaluated} · ${basis} ${valueFormat.format(item.reference)} ${item.referenceUnit}${formula}`.trim();
 }
 
 function AbilityRadar({ result }: { result: AbilityResult }) {
@@ -100,7 +117,7 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
         type: 'radar',
         data: [
           {
-            name: '参考目标',
+            name: '满分量尺',
             value: dimensions.map(() => 100),
             symbol: 'none',
             itemStyle: { color: '#c59745' },
@@ -127,7 +144,11 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
       <EChart
         option={option}
         onChartClick={showDimension}
-        label={complete ? '运动员能力得分与参考目标对照' : '部分维度数据不足，雷达图显示参考目标'}
+        label={
+          complete
+            ? '运动员能力得分与满分量尺对照'
+            : '雷达图显示满分量尺，已评分维度和缺项原因可在下方查看'
+        }
       />
       <div className="ability-radar-details">
         {dimensions.map((dimension, index) => (
@@ -140,7 +161,7 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
             <summary>
               {dimension.name} ·{' '}
               {dimension.score === null
-                ? `数据不足（${dimension.validCount}/${dimension.metrics.length}）`
+                ? `${[...new Set(dimension.metrics.filter((item) => item.score === null).map((item) => metricStatusLabels[item.status]))].join('、')}（${dimension.validCount}/${dimension.metrics.length} 项已评分）`
                 : `${scoreFormat.format(dimension.score)} 分`}
             </summary>
             <ul>
@@ -161,9 +182,41 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
   );
 }
 
-type DraftMetric = { key: number; selection: string; target: string };
+type MetricIdentity = Pick<AbilityMetricInput, 'code' | 'projectId' | 'side'>;
+type DraftMetric = {
+  key: number;
+  selection: MetricIdentity | null;
+  target: string;
+  basisMode?: AbilityMetricInput['basisMode'];
+  measurement?: AbilityMeasurement;
+  source?: 'saved' | 'catalog';
+};
 type DraftDimension = { key: number; name: string; metrics: DraftMetric[] };
-const blankMetric = (key: number): DraftMetric => ({ key, selection: '', target: '' });
+const blankMetric = (key: number): DraftMetric => ({
+  key,
+  selection: null,
+  target: '',
+  basisMode: 'system',
+});
+
+function storedDraftMetric(
+  {
+    target,
+    basisMode,
+    measurement,
+    ...selection
+  }: AbilityModel['dimensions'][number]['metrics'][number],
+  key: number
+): DraftMetric {
+  return {
+    key,
+    selection,
+    target: target?.toString() ?? '',
+    basisMode,
+    measurement,
+    source: 'saved',
+  };
+}
 
 function AbilityEditor({
   scope,
@@ -187,25 +240,63 @@ function AbilityEditor({
       ? model.dimensions.map((dimension, index) => ({
           key: index,
           name: dimension.name,
-          metrics: dimension.metrics.map((metric, itemIndex) => ({
-            key: itemIndex,
-            selection: abilityMetricKey(metric),
-            target: metric.target?.toString() ?? '',
-          })),
+          metrics: dimension.metrics.map(storedDraftMetric),
         }))
       : [0, 1, 2].map((key) => ({ key, name: '', metrics: [blankMetric(0)] }))
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<AbilityResult | null>(null);
-  const options = catalog.flatMap((metric) =>
-    testMeasurementSides[metric.measurementMode ?? 'single'].map((side) => ({
-      metric,
-      side,
-      key: abilityMetricKey({ code: metric.code, projectId: metric.templateProjectId, side }),
-    }))
+  const [revision, setRevision] = useState(model?.revision);
+  const [conflict, setConflict] = useState(false);
+  const [latest, setLatest] = useState<AbilityModel>();
+  const [updatedCatalog, setUpdatedCatalog] = useState<AbilityMetricOption[]>();
+  const draftSignature = JSON.stringify([name, dimensions]);
+  const initialSignature = useRef(draftSignature);
+  const options = (updatedCatalog ?? catalog).flatMap((metric) =>
+    testMeasurementSides[metric.measurementMode ?? 'single'].map((side) => {
+      const selection = { code: metric.code, projectId: metric.templateProjectId, side };
+      return { metric, side, selection, key: abilityMetricKey(selection) };
+    })
   );
   const choices = new Map(options.map((option) => [option.key, option]));
+
+  function discard(action: () => void) {
+    if (draftSignature === initialSignature.current || window.confirm('放弃当前未保存的模型修改？'))
+      action();
+  }
+
+  function showConflict(cause: unknown) {
+    if (cause instanceof ApiRequestError && cause.code === 'ABILITY_REVISION_CONFLICT') {
+      setConflict(true);
+      setLatest(undefined);
+      setPreview(null);
+    }
+    setError(cause instanceof Error ? cause.message : '能力模型操作失败。');
+  }
+
+  async function loadLatest() {
+    if (!model || pending) return;
+    setPending(true);
+    setError('');
+    try {
+      const data = await api.abilityModels(
+        scope.athleteId,
+        scope.teamId,
+        scope.from,
+        scope.to,
+        model.id
+      );
+      const next = data.models.find((item) => item.id === model.id);
+      if (!data.canEdit || !next) throw new Error('当前队伍的模型已不可编辑。');
+      setLatest(next);
+      setUpdatedCatalog(data.catalog);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '最新模型读取失败。');
+    } finally {
+      setPending(false);
+    }
+  }
 
   function changeDimensions(next: DraftDimension[]) {
     setDimensions(next);
@@ -231,32 +322,36 @@ function AbilityEditor({
     event.preventDefault();
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const saving = submitter instanceof HTMLButtonElement && submitter.value === 'save';
-    if (dimensions.some(dimension => dimension.metrics.some(item => !choices.has(item.selection)))) {
-      setError('请为每行选择可用指标，或移除无需保留的指标。');
-      return;
-    }
-    const draft: AbilityModelInput = {
+    if (pending || conflict) return;
+    const draft: AbilityModelDraft = {
       name: name.trim(),
+      ...(model && { id: model.id, revision }),
       dimensions: dimensions.map((dimension) => ({
         name: dimension.name.trim(),
-        metrics: dimension.metrics.flatMap((item) => {
-          const choice = choices.get(item.selection);
-          return choice
-            ? [
-                {
-                  code: choice.metric.code,
-                  ...(choice.metric.templateProjectId ? { projectId: choice.metric.templateProjectId } : {}),
-                  side: choice.side,
-                  target: item.target ? Number(item.target) : null,
-                },
-              ]
-            : [];
+        metrics: dimension.metrics.flatMap((item): AbilityDraftMetric[] => {
+          if (!item.selection) return [];
+          const measurementKey = item.measurement && abilityMeasurementKey(item.measurement);
+          return [
+            {
+              ...item.selection,
+              basisMode: item.basisMode,
+              target: item.target ? Number(item.target) : null,
+              ...(item.source === 'saved' && {
+                savedMeasurementKey: measurementKey ?? legacyAbilityMeasurementKey,
+              }),
+              ...(item.source === 'catalog' && { catalogMeasurementKey: measurementKey }),
+            },
+          ];
         }),
       })),
     };
     if (
       draft.dimensions.some((dimension) =>
-        dimension.metrics.some((item) => item.target !== null && !(item.target > 0))
+        dimension.metrics.some(
+          (item) =>
+            (item.basisMode === 'team' && item.target === null) ||
+            (item.target !== null && !(item.target > 0))
+        )
       )
     ) {
       setError('自定义比例目标值须大于零。');
@@ -281,26 +376,25 @@ function AbilityEditor({
       const { athleteId, teamId, from, to } = scope;
       if (teamId === null) return;
       if (saving) {
-        const saved = await api.saveAbilityModel(
-          athleteId,
-          teamId,
-          from,
-          to,
-          model ? { ...draft, id: model.id, revision: model.revision } : draft
-        );
+        const saved = await api.saveAbilityModel(athleteId, teamId, from, to, draft);
         onSaved(saved);
       } else {
         setPreview(await api.previewAbilityModel(athleteId, teamId, from, to, draft));
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '能力模型操作失败。');
+      showConflict(cause);
     } finally {
       setPending(false);
     }
   }
 
   return (
-    <TemplatePreviewDialog title="配置能力模型" busy={pending} onClose={onClose} closeLabel="关闭">
+    <TemplatePreviewDialog
+      title="配置队伍能力模型"
+      busy={pending}
+      onClose={() => discard(onClose)}
+      closeLabel="关闭"
+    >
       <form
         className="test-template-editor ability-model-editor"
         onSubmit={submit}
@@ -316,12 +410,13 @@ function AbilityEditor({
                 maxLength={80}
                 onChange={(event) => {
                   setName(event.target.value);
+                  setPreview(null);
                   setError('');
                 }}
               />
             </label>
             {model && (
-              <button type="button" className="secondary-button" onClick={onCreate}>
+              <button type="button" className="secondary-button" onClick={() => discard(onCreate)}>
                 <Plus size={16} aria-hidden />
                 新建模型
               </button>
@@ -372,7 +467,15 @@ function AbilityEditor({
                 </button>
               </div>
               {dimension.metrics.map((row, rowIndex) => {
-                const option = choices.get(row.selection);
+                const selectionKey = row.selection ? abilityMetricKey(row.selection) : '';
+                const option = choices.get(selectionKey);
+                const measurement = row.measurement ?? option?.metric.measurement;
+                const catalogMeasurement = option?.metric.measurement;
+                const newVersion =
+                  catalogMeasurement &&
+                  (!row.measurement ||
+                    abilityMeasurementKey(catalogMeasurement) !==
+                      abilityMeasurementKey(row.measurement));
                 const update = (changes: Partial<DraftMetric>) =>
                   updateDimension(dimension.key, {
                     metrics: dimension.metrics.map((item) =>
@@ -385,28 +488,44 @@ function AbilityEditor({
                       测试指标
                       <select
                         required
-                        value={row.selection}
-                        onChange={(event) => update({ selection: event.target.value, target: '' })}
+                        value={selectionKey}
+                        onChange={(event) => {
+                          const choice = choices.get(event.target.value);
+                          update({
+                            selection: choice?.selection ?? null,
+                            measurement: choice?.metric.measurement,
+                            source: choice ? 'catalog' : undefined,
+                            basisMode: 'system',
+                            target: '',
+                          });
+                        }}
                       >
                         <option value="">选择指标</option>
                         {row.selection && !option && (
-                          <option value={row.selection}>当前指标不可用</option>
+                          <option value={selectionKey}>
+                            {measurement?.label ?? row.selection.code} · 目录不可选
+                          </option>
                         )}
                         {options.map(({ metric, side, key }) => (
                           <option
                             key={key}
                             value={key}
                             disabled={
-                              row.selection !== key &&
-                              dimension.metrics.some((item) => item.selection === key)
+                              selectionKey !== key &&
+                              dimension.metrics.some(
+                                (item) => item.selection && abilityMetricKey(item.selection) === key
+                              )
                             }
                           >
                             {[
-                              metric.templateProjectName,
-                              metricLabel(metric.label, side),
-                              metric.unit,
-                              metric.protocol,
-                              metric.protocolVersion && `v${metric.protocolVersion}`,
+                              selectionKey === key && row.measurement
+                                ? metricLabel(row.measurement.label, side)
+                                : metricLabel(metric.measurement.label, side),
+                              (selectionKey === key ? measurement : metric.measurement)?.unit,
+                              (selectionKey === key ? measurement : metric.measurement)?.protocol,
+                              (selectionKey === key ? measurement : metric.measurement)
+                                ?.protocolVersion &&
+                                `v${(selectionKey === key ? measurement : metric.measurement)?.protocolVersion}`,
                             ]
                               .filter(Boolean)
                               .join(' · ')}
@@ -414,17 +533,77 @@ function AbilityEditor({
                         ))}
                       </select>
                     </label>
-                    <label>
-                      自定义比例目标值
-                      <input
-                        type="number"
-                        step="any"
-                        value={row.target}
-                        disabled={!option?.metric.allowsTarget}
-                        placeholder="优先匹配现有标准"
-                        onChange={(event) => update({ target: event.target.value })}
-                      />
-                    </label>
+                    {row.selection && (
+                      <div className="ability-metric-configuration">
+                        <p>
+                          {measurement
+                            ? [
+                                measurement.label,
+                                measurement.unit,
+                                measurement.protocol,
+                                measurement.protocolVersion && `v${measurement.protocolVersion}`,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')
+                            : '测试配置需核对'}
+                          {!row.measurement && option && ' · 旧口径'}
+                        </p>
+                        {newVersion && (
+                          <button
+                            type="button"
+                            className="secondary-button"
+                            onClick={() => {
+                              const preserveTarget =
+                                measurement?.unit === catalogMeasurement.unit &&
+                                measurement?.direction === catalogMeasurement.direction &&
+                                catalogMeasurement.allowsTarget;
+                              update({
+                                measurement: catalogMeasurement,
+                                source: 'catalog',
+                                ...(!preserveTarget && { target: '', basisMode: 'system' }),
+                              });
+                            }}
+                          >
+                            {row.measurement ? '改用目录版本' : '核对并采用目录口径'}
+                          </button>
+                        )}
+                        <label>
+                          评分依据
+                          <select
+                            value={row.basisMode ?? 'legacy'}
+                            disabled={!measurement}
+                            onChange={(event) => {
+                              const basisMode = event.target.value === 'team' ? 'team' : 'system';
+                              update({ basisMode, target: '' });
+                            }}
+                          >
+                            {!row.basisMode && (
+                              <option value="legacy" disabled>
+                                旧规则（系统参考优先）
+                              </option>
+                            )}
+                            <option value="system">系统参考</option>
+                            <option value="team" disabled={!measurement?.allowsTarget}>
+                              队伍目标
+                            </option>
+                          </select>
+                        </label>
+                        {(row.basisMode === 'team' || (!row.basisMode && row.target)) && (
+                          <label>
+                            {row.basisMode === 'team' ? '队伍目标' : '旧规则后备目标'}
+                            {measurement?.unit && `（${measurement.unit}）`}
+                            <input
+                              type="number"
+                              step="any"
+                              value={row.target}
+                              disabled={!measurement?.allowsTarget}
+                              required={row.basisMode === 'team'}
+                              onChange={(event) => update({ target: event.target.value })}
+                            />
+                          </label>
+                        )}
+                      </div>
+                    )}
                     <button
                       type="button"
                       className="secondary-button"
@@ -470,10 +649,10 @@ function AbilityEditor({
               <Plus size={16} aria-hidden />
               添加维度
             </button>
-            <button type="submit" className="secondary-button" value="preview">
+            <button type="submit" className="secondary-button" value="preview" disabled={conflict}>
               预览雷达图
             </button>
-            <button type="submit" className="primary-button" value="save">
+            <button type="submit" className="primary-button" value="save" disabled={conflict}>
               保存模型
             </button>
           </div>
@@ -481,6 +660,59 @@ function AbilityEditor({
         <p role="alert" className={error ? undefined : 'visually-hidden'}>
           {error}
         </p>
+        {conflict && (
+          <section aria-label="保存冲突">
+            <p>草稿已保留。查看队伍最新版本，核对后再保存。</p>
+            {!latest ? (
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={pending}
+                onClick={loadLatest}
+              >
+                查看最新版本
+              </button>
+            ) : (
+              <>
+                <h3>
+                  {latest.name} · 修订 {latest.revision}
+                </h3>
+                <ul>
+                  {latest.dimensions.map((dimension, index) => (
+                    <li key={index}>
+                      {dimension.name}
+                      <ul>
+                        {dimension.metrics.map((item) => (
+                          <li key={abilityMetricKey(item)}>
+                            {metricLabel(item.measurement?.label ?? item.code, item.side)}
+                            {item.measurement?.protocol && ` · ${item.measurement.protocol}`}
+                            {item.measurement?.protocolVersion &&
+                              ` · v${item.measurement.protocolVersion}`}
+                            {` · ${item.basisMode === 'team' ? '队伍目标' : item.basisMode === 'system' ? '系统参考' : '旧规则'}`}
+                            {item.target !== null &&
+                              ` · ${item.target} ${item.measurement?.unit ?? ''}`}
+                          </li>
+                        ))}
+                      </ul>
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => {
+                    setRevision(latest.revision);
+                    setLatest(undefined);
+                    setError('');
+                    setConflict(false);
+                  }}
+                >
+                  已核对，保留草稿继续编辑
+                </button>
+              </>
+            )}
+          </section>
+        )}
         {preview && <AbilityRadar result={preview} />}
       </form>
     </TemplatePreviewDialog>
