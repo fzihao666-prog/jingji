@@ -23,8 +23,8 @@
   gap: 9px;
   color: #3e626c;
   background: rgb(255 255 255 / 74%);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .authority-formula svg {
@@ -75,14 +75,14 @@
 
 .access-summary span {
   color: #7a8d94;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .access-summary strong {
   margin-top: 4px;
   color: var(--ink);
   font:
-    800 19px Bahnschrift,
+    var(--weight-bold) var(--text-heading) Bahnschrift,
     'Microsoft YaHei UI',
     sans-serif;
 }
@@ -131,13 +131,13 @@
 
 .account-tree-head span {
   color: #85969b;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .account-tree-head strong {
   margin-top: 3px;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 .account-tree-head > button {
@@ -150,8 +150,8 @@
   gap: 5px;
   color: #fff;
   background: var(--ink);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -194,8 +194,8 @@
   align-items: center;
   justify-content: space-between;
   color: #83949a;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   letter-spacing: 0.04em;
 }
 
@@ -245,13 +245,13 @@
   place-items: center;
   color: #fff;
   background: #287b86;
-  font-weight: 800;
+  font-weight: var(--weight-bold);
 }
 
 .account-avatar {
   width: 38px;
   height: 38px;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .role-atl {
@@ -283,7 +283,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .account-list-copy strong i {
@@ -301,7 +301,7 @@
   margin-top: 5px;
   overflow: hidden;
   color: #809197;
-  font-size: 9px;
+  font-size: var(--text-caption);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -326,7 +326,7 @@
   display: grid;
   place-items: center;
   color: #7d9096;
-  font-size: 11px;
+  font-size: var(--text-caption);
   text-align: center;
 }
 
@@ -353,7 +353,7 @@
 }
 
 .create-card-title strong {
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .create-card-title button {
@@ -381,8 +381,8 @@
   display: block;
   margin-bottom: 4px;
   color: #577078;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .create-grid input,
@@ -395,14 +395,14 @@
   border-radius: 6px;
   color: var(--ink);
   background: #fff;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .account-create-card > .primary-button {
   width: 100%;
   min-height: 36px;
   margin-top: 10px;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .access-editor {
@@ -427,7 +427,7 @@
   width: 55px;
   height: 55px;
   border: 1px solid rgb(255 255 255 / 20%);
-  font-size: 19px;
+  font-size: var(--text-heading);
 }
 
 .access-profile > div:nth-child(2) {
@@ -436,14 +436,14 @@
 
 .access-profile > div:nth-child(2) > span {
   color: #71cfc2;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   letter-spacing: 0.08em;
 }
 
 .access-profile h2 {
   margin-top: 4px;
-  font-size: 19px;
+  font-size: var(--text-heading);
 }
 
 .access-profile p {
@@ -474,8 +474,8 @@
   gap: 6px;
   color: #f4b2a5;
   background: rgb(255 255 255 / 7%);
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -513,14 +513,14 @@
 
 .account-signature span {
   color: #7c9095;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .account-signature strong {
   margin-top: 3px;
   color: var(--ink);
   font:
-    700 11px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   letter-spacing: 0.03em;
 }
@@ -528,7 +528,7 @@
 .account-signature small {
   margin-top: 4px;
   color: #58727a;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .coordinate-section {
@@ -565,13 +565,13 @@
 
 .coordinate-title h3 {
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .coordinate-title p {
   margin-top: 3px;
   color: #809197;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .coordinate-title > button {
@@ -585,8 +585,8 @@
   gap: 4px;
   color: #276f6b;
   background: #fff;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -600,8 +600,8 @@
   display: block;
   margin-bottom: 5px;
   color: #536d76;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .coordinate-grid select,
@@ -616,7 +616,7 @@
   border-radius: 7px;
   color: var(--ink);
   background: #fbfcfc;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .coordinate-grid select {
@@ -670,8 +670,8 @@
   border-radius: 7px;
   color: #637980;
   background: #fff;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -703,8 +703,8 @@
   gap: 4px;
   color: #26756f;
   background: #f6fbfa;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -730,7 +730,7 @@
 
 .access-editor-footer span {
   color: #72878e;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .access-editor-footer-feedback {
@@ -746,7 +746,7 @@
   max-width: 100%;
   margin: 0;
   padding: 7px 11px;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .access-editor-empty {
@@ -769,7 +769,7 @@
 
 .access-editor-empty p {
   max-width: 310px;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .audit-panel {
@@ -803,14 +803,14 @@
 
 .audit-head strong {
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .audit-head small,
 .audit-head > span {
   color: #819298;
   margin-top: 3px;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .audit-table-wrap {
@@ -827,13 +827,13 @@
   padding: 10px 16px;
   border-bottom: 1px solid #e4ebec;
   text-align: left;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .audit-table-wrap th {
   color: #73878e;
   background: #f4f7f7;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .audit-table-wrap td {
@@ -844,7 +844,7 @@
   display: block;
   margin-top: 3px;
   color: #89989d;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .roster-area-fields {
@@ -863,7 +863,7 @@
   border-radius: 7px;
   background: #fff;
   color: var(--ink);
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 @media (width <= 1180px) {
@@ -970,11 +970,11 @@
   }
 
   .olympic-story-heading h1 {
-    font-size: 32px;
+    font-size: var(--text-number);
   }
 
   .olympic-story-heading aside strong {
-    font-size: 50px;
+    font-size: var(--text-display-large);
   }
 
   .olympic-pictogram-panel {
@@ -992,7 +992,7 @@
   }
 
   .olympic-sport > span:last-child {
-    font-size: 8px;
+    font-size: var(--text-caption);
   }
 
   .login-panel {
@@ -1052,8 +1052,8 @@
   }
 
   .mobile-header > span {
-    font-size: 13px;
-    font-weight: 700;
+    font-size: var(--text-small);
+    font-weight: var(--weight-bold);
   }
 
   .page-content {
@@ -1144,7 +1144,7 @@
   }
 
   .roster-filter-summary strong {
-    font-size: 16px;
+    font-size: var(--text-subheading);
   }
 
   .roster-result-line {
@@ -1212,7 +1212,7 @@
 
   .olympic-story-heading > div > p {
     margin-bottom: 5px;
-    font-size: 8px;
+    font-size: var(--text-caption);
   }
 
   .olympic-story-heading > div > p span {
@@ -1220,7 +1220,7 @@
   }
 
   .olympic-story-heading h1 {
-    font-size: 25px;
+    font-size: var(--text-section);
   }
 
   .olympic-story-heading aside {
@@ -1230,15 +1230,15 @@
   }
 
   .olympic-story-heading aside strong {
-    font-size: 42px;
+    font-size: var(--text-display);
   }
 
   .olympic-story-heading aside span {
-    font-size: 10px;
+    font-size: var(--text-caption);
   }
 
   .olympic-story-heading aside small {
-    font-size: 6px;
+    font-size: var(--text-caption);
   }
 
   .olympic-pictogram-panel {
@@ -1264,7 +1264,7 @@
 
   .olympic-sport > span:last-child {
     min-height: 9px;
-    font-size: 6.5px;
+    font-size: var(--text-caption);
   }
 
   .login-panel {
@@ -1277,11 +1277,11 @@
   }
 
   .login-heading h2 {
-    font-size: 34px;
+    font-size: var(--text-number);
   }
 
   .login-heading span {
-    font-size: 12px;
+    font-size: var(--text-caption);
   }
 
   .auth-input {
@@ -1419,7 +1419,7 @@
   }
 
   .olympic-story-heading h1 {
-    font-size: 23px;
+    font-size: var(--text-section);
   }
 
   .olympic-pictogram-panel {
@@ -1531,7 +1531,7 @@ fieldset.create-grid {
 
 .create-field-hint {
   color: var(--ink);
-  line-height: 1.5;
+  line-height: var(--leading-body);
 }
 
 .observer-team-selector {
@@ -1544,8 +1544,8 @@ fieldset.create-grid {
 .observer-team-selector legend {
   margin-bottom: 12px;
   color: var(--ink);
-  font-size: 13px;
-  font-weight: 700;
+  font-size: var(--text-small);
+  font-weight: var(--weight-bold);
 }
 
 .observer-team-toolbar {
@@ -1570,13 +1570,13 @@ fieldset.create-grid {
   color: var(--ink);
   background: #fff;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .observer-team-count {
   flex-shrink: 0;
   color: #536d76;
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1626,14 +1626,14 @@ fieldset.create-grid {
 
 .observer-team-name {
   color: var(--ink);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
   overflow-wrap: anywhere;
 }
 
 .observer-team-project {
   color: #536d76;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .observer-team-option:has(input:focus-visible) {
@@ -1652,7 +1652,7 @@ fieldset.create-grid {
   padding: 24px 12px;
   color: #536d76;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .create-grid .observer-team-selector {

@@ -48,20 +48,20 @@
 .coach-scope-modal > header span {
   color: #71d5c6;
   font:
-    800 8px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   letter-spacing: 0.15em;
 }
 
 .coach-scope-modal > header h2 {
   margin-top: 5px;
-  font-size: 21px;
+  font-size: var(--text-heading-large);
 }
 
 .coach-scope-modal > header p {
   margin-top: 6px;
   color: rgb(226 246 243 / 60%);
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .coach-scope-modal > header .icon-button {
@@ -102,7 +102,7 @@
   border: 0;
   outline: 0;
   color: var(--ink);
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .coach-scope-toolbar > div {
@@ -115,19 +115,19 @@
 
 .coach-scope-toolbar > div span {
   color: #748990;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .coach-scope-toolbar > div strong {
   color: #146d68;
   font:
-    900 20px Bahnschrift,
+    var(--weight-bold) var(--text-heading-large) Bahnschrift,
     sans-serif;
 }
 
 .coach-scope-toolbar > div small {
   color: #809297;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .coach-scope-list {
@@ -195,8 +195,8 @@
   place-items: center;
   color: #176f6a;
   background: #dff1ed;
-  font-size: 11px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .coach-scope-person,
@@ -214,19 +214,19 @@
 
 .coach-scope-person strong {
   color: #173f4a;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .coach-scope-person small {
   margin-top: 4px;
   color: #7d9197;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .coach-scope-region {
   overflow: hidden;
   color: #627a82;
-  font-size: 8px;
+  font-size: var(--text-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -244,7 +244,7 @@
 .coach-scope-modal > footer p {
   margin-right: auto;
   color: #748990;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 @media (width <= 820px) {
@@ -268,7 +268,7 @@
   }
 
   .coach-scope-modal > header h2 {
-    font-size: 17px;
+    font-size: var(--text-subheading);
   }
 
   .coach-scope-toolbar {

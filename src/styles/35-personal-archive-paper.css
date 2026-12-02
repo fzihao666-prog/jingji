@@ -11,6 +11,11 @@
   background: #fff;
 }
 
+.archive-profile-module .strength-module-title > svg {
+  border-radius: 3px;
+  background: #b60000;
+}
+
 .archive-import-notice {
   margin: 14px 18px 0;
   padding: 10px 13px;
@@ -20,8 +25,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .archive-sheet-scroll {
@@ -67,14 +72,14 @@
 }
 
 .archive-institute strong {
-  font-size: 19px;
+  font-size: var(--text-heading);
   letter-spacing: 0.08em;
 }
 
 .archive-institute span {
   margin-top: 6px;
-  font-size: 16px;
-  font-weight: 900;
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-bold);
   letter-spacing: 0.05em;
 }
 
@@ -83,7 +88,7 @@
   color: #111;
   text-align: center;
   font:
-    400 25px/1.34 SimSun,
+    var(--weight-regular) var(--text-section)/var(--leading-heading) SimSun,
     'Songti SC',
     serif;
   letter-spacing: 0.02em;
@@ -99,8 +104,8 @@
   align-content: start;
   gap: 4px;
   color: #181818;
-  font-size: 9px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .archive-brand .brand-logo {
@@ -122,7 +127,7 @@
   background: #c90000;
   display: grid;
   place-items: center;
-  font-size: 17px;
+  font-size: var(--text-subheading);
   letter-spacing: 0.04em;
   box-shadow: inset 0 -1px rgb(0 0 0 / 12%);
 }
@@ -149,13 +154,13 @@
 }
 
 .archive-basic-grid > div > span strong {
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .archive-basic-grid > div > span small {
   margin-top: 3px;
-  font-size: 8px;
-  font-weight: 400;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-regular);
 }
 
 .archive-basic-grid > div > b {
@@ -167,8 +172,8 @@
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10px;
-  font-weight: 500;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
 }
 
 .archive-score-summary {
@@ -177,23 +182,23 @@
   display: flex;
   align-items: center;
   gap: 38px;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .archive-score-summary strong {
   margin-left: 6px;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
 }
 
 .archive-score-summary .improved {
   color: #159562;
-  font-weight: 900;
+  font-weight: var(--weight-bold);
 }
 
 .archive-score-summary .declined {
   color: #cf291f;
-  font-weight: 900;
+  font-weight: var(--weight-bold);
 }
 
 .archive-score-table-wrap {
@@ -207,7 +212,7 @@
   table-layout: fixed;
   color: #111;
   font-family: 'Microsoft YaHei UI', sans-serif;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .archive-score-table th,
@@ -222,7 +227,7 @@
 .archive-score-table thead th {
   height: 25px;
   background: #fff;
-  font-weight: 800;
+  font-weight: var(--weight-bold);
 }
 
 .archive-score-table thead th:nth-child(1) {
@@ -234,7 +239,7 @@
 }
 
 .archive-score-table tbody th {
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .archive-score-table tbody th small {
@@ -261,22 +266,22 @@
 .archive-score-table .archive-score-red {
   color: #111;
   background: #f11516;
-  font-size: 12px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .archive-score-table .archive-score-yellow {
   color: #111;
   background: #ffc70b;
-  font-size: 12px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .archive-score-table .archive-score-green {
   color: #081b10;
   background: #10bf58;
-  font-size: 12px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .archive-score-table .archive-score-empty {
@@ -314,7 +319,7 @@
 .archive-radar text {
   fill: #333;
   font:
-    700 8px 'Microsoft YaHei UI',
+    var(--weight-bold) var(--text-caption) 'Microsoft YaHei UI',
     sans-serif;
 }
 
@@ -342,7 +347,7 @@
   justify-content: center;
   gap: 14px;
   color: #4e4e4e;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .archive-radar figcaption span {
@@ -380,8 +385,8 @@
   display: flex;
   justify-content: space-between;
   gap: 14px;
-  font-size: 7px;
-  line-height: 1.5;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 
 .archive-sheet-note span:last-child {
@@ -558,10 +563,53 @@
     width: 820px;
     padding: 30px 28px 25px;
   }
-
 }
 
 /* 个人档案：按身份、字段、图形标注与数值明细建立阅读层级。 */
+.personal-page .personal-identity-copy > span,
+.personal-page .personal-identity-copy p {
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
+  overflow-wrap: anywhere;
+}
+
+.personal-page .personal-dossier-group dl {
+  gap: 18px 24px;
+}
+
+.personal-page .personal-dossier-group dl > div {
+  padding-left: 12px;
+}
+
+.personal-page .personal-dossier-group dt {
+  color: #c7e3df;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
+}
+
+.personal-page .personal-dossier-group dd {
+  margin-top: 6px;
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-relaxed);
+  white-space: pre-line;
+}
+
+.personal-page .personal-header-metrics span {
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
+  white-space: normal;
+}
+
+.personal-page .personal-header-metrics strong {
+  font-size: clamp(var(--text-section), 2.2vw, var(--text-number));
+  line-height: var(--leading-tight);
+}
+
+.personal-page .personal-header-metrics strong small {
+  font-size: var(--text-caption);
+}
+
 .personal-page .personal-analysis-card-heading {
   padding: 20px 22px 16px;
   gap: 16px;
@@ -569,16 +617,16 @@
 
 .personal-page .personal-analysis-card-heading h3 {
   margin: 0 0 4px;
-  font-weight: 600;
-  font-size: 19px;
-  line-height: 1.4;
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-heading);
+  line-height: var(--leading-heading);
 }
 
 .personal-page .personal-analysis-card-heading p,
 .personal-page .analysis-method-note,
 .personal-page .body-atlas-note {
-  font-size: 12px;
-  line-height: 1.75;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
   overflow-wrap: anywhere;
 }
 
@@ -592,12 +640,12 @@
 
 .personal-page .body-composition-label span {
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .personal-page .body-composition-label strong {
   margin: 3px 0;
-  font-size: 26px;
+  font-size: var(--text-section);
   font-variant-numeric: tabular-nums;
 }
 
@@ -617,23 +665,23 @@
 .personal-page .body-comp-metric-card dt {
   flex-wrap: wrap;
   color: var(--ink);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 
 .personal-page .body-comp-metric-card dt small {
   color: #526a70;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .personal-page .body-comp-metric-card dd strong {
-  font-size: 24px;
+  font-size: var(--text-section);
   font-variant-numeric: tabular-nums;
 }
 
 .personal-page .body-comp-metric-card dd small {
   color: #526a70;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .personal-page .profile-training-status-metrics > div {
@@ -642,31 +690,36 @@
 }
 
 .personal-page .profile-training-status-metrics dt {
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .personal-page .profile-training-status-metrics small {
   color: #526a70;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .personal-page .profile-training-status-metrics strong {
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
 }
 
 .personal-page .profile-training-status-primary strong {
-  font-size: clamp(24px, 2.4vw, 32px);
-  line-height: 1.3;
+  font-size: clamp(var(--text-section), 2.4vw, var(--text-number));
+  line-height: var(--leading-heading);
   letter-spacing: -0.03em;
 }
 
 .personal-page .profile-training-status-primary strong.is-empty {
-  font-size: 15px;
+  font-size: var(--text-body);
   letter-spacing: normal;
 }
 
 @media (width <= 720px) {
+  .personal-page .personal-dossier-group dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
   .personal-page .personal-analysis-card-heading {
     padding: 16px;
   }
@@ -677,6 +730,6 @@
   }
 
   .personal-page .body-composition-label strong {
-    font-size: 22px;
+    font-size: var(--text-heading-large);
   }
 }

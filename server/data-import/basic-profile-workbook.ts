@@ -12,14 +12,9 @@ export const BASIC_PROFILE_HEADERS = [
 export const ATHLETE_PROFILE_SHEET = '运动员档案';
 export const ATHLETE_PROFILE_HEADERS = [
   '运动员编号', '姓名', '录入检查', '性别', '出生年月', '身高（cm）', '体重（kg）',
-  '运动项目', '代表队伍', '具体小项', '位置号位', '技术等级', '最好成绩', '最好成绩对应赛事',
-  '成绩日期', '备战赛事', '当前训练限制', '身体测量日期', '初始训练时间', '优势项',
+  '运动项目', '代表队伍', '小项／场上位置', '技术等级', '最好成绩', '最好成绩对应赛事',
+  '成绩日期', '备战赛事', '当前训练限制', '身体测量日期',
 ] as const;
-
-// 保留旧模板的完整表头，供改名后的历史工作表自动识别。
-export const LEGACY_ATHLETE_PROFILE_HEADERS = ATHLETE_PROFILE_HEADERS
-  .filter((header) => header !== '位置号位')
-  .map((header) => header === '具体小项' ? '小项／场上位置' : header);
 
 export const BASIC_TEST_SHEET = '体能与专项测试';
 export const BASIC_SCREENING_SHEET = '功能筛查';
@@ -47,7 +42,7 @@ export function buildBasicProfileWorkbook(athletes: ReadonlyArray<{ name: string
     const sheet = workbook.addWorksheet(name, { views: [{ state: 'frozen', xSplit: 1, ySplit: 3 }] });
     sheet.columns = headers.map(header => ({
       header, width: header.includes('备注') || header.includes('限制') ? 29 : 20,
-      style: { numFmt: ['出生年月', '初始训练时间', '优势项', '位置号位'].includes(header) ? '@' : header.endsWith('日期') ? 'yyyy-mm-dd' : 'General' },
+      style: { numFmt: header === '出生年月' ? '@' : header.endsWith('日期') ? 'yyyy-mm-dd' : 'General' },
     }));
     const instructions = layout.notes.map(note => note.split("\n示例：")[0]);
     const examples = layout.notes.map(note => `示例：${note.split("\n示例：")[1]}`);

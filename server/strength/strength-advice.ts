@@ -1,4 +1,3 @@
-import { parseMeasurementNumber } from '../../shared/measurement-normalization.ts';
 import { chatCompletion, configuredModels } from '../core/ai-client.ts';
 import { db } from '../core/db.ts';
 import { cleanString } from '../core/utils.ts';
@@ -17,12 +16,12 @@ export function parseStrengthValues(input: unknown, targetsOnly = false) {
     if (targetsOnly && !metric.targetEnabled) continue;
     const raw = source[metric.key];
     if (raw === '' || raw === null || raw === undefined) continue;
-    const value = parseMeasurementNumber(raw);
-    if (value === null || value < metric.min || value > metric.max) {
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < metric.min || value > metric.max) {
       errors.push(`${metric.label}应在${metric.min}至${metric.max}${metric.unit}之间`);
       continue;
     }
-    values[metric.key] = value;
+    values[metric.key] = Math.round(value * 10) / 10;
   }
   return { values, errors };
 }

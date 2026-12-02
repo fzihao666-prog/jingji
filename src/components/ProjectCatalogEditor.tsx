@@ -1,9 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { Plus, Save } from 'lucide-react';
 import type { ProjectCatalogField, ProjectNameCatalog } from '../../shared/project-name-catalog';
 import { api } from '../api';
-import { ManagementForm } from './DataManagementWorkspace';
-import './ProjectNameCatalogPanel.css';
 
 type Project = ProjectNameCatalog['projects'][number];
 const emptyField = { source: '', name: '', unit: '', protocol: '', version: '' };
@@ -41,193 +39,147 @@ export function ProjectCatalogEditor({
   catalog,
   onClose,
   onSaved,
-  focusField,
 }: {
   project: Project;
   catalog: ProjectNameCatalog;
   onClose: () => void;
   onSaved: () => void;
-  focusField?: string;
 }) {
-  const [initial] = useState(() => suggestedFields(project, catalog));
+  const heading = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(project.name);
-  const [fields, setFields] = useState(() =>
-    initial.map((value, id) => ({ id, value, removed: false }))
-  );
-  const nextId = useRef(initial.length);
-  const fieldInputs = useRef(new Map<number, HTMLInputElement>());
-  const initialFocus = initial.findIndex((item) => item.source === focusField);
-  useEffect(() => {
-    if (initialFocus < 0) return;
-    const frame = requestAnimationFrame(() => fieldInputs.current.get(initialFocus)?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [initialFocus]);
-
-  const activeFields = fields.flatMap(({ value, removed }) => (removed ? [] : [value]));
-  const fieldsEdited = JSON.stringify(activeFields) !== JSON.stringify(initial);
-  const nameChanged = name.trim() !== project.name;
-
-  function update(id: number, key: keyof ProjectCatalogField, value: string) {
+  const [fields, setFields] = useState(() => suggestedFields(project, catalog));
+  const [fieldsEdited, setFieldsEdited] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => nameRef.current?.focus(), []);
+  const editField = (index: number, key: keyof ProjectCatalogField, value: string) => {
+    setFieldsEdited(true);
     setFields((items) =>
-      items.map((item) =>
-        item.id === id ? { ...item, value: { ...item.value, [key]: value } } : item
-      )
+      items.map((field, position) => (position === index ? { ...field, [key]: value } : field))
     );
+  };
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await api.saveProjectCatalog({
+        kind: project.kind,
+        source: project.name,
+        name,
+        ...(fieldsEdited ? { fields } : {}),
+      });
+      onSaved();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '项目保存失败，请重试。');
+    } finally {
+      setSaving(false);
+    }
   }
-
-  function addField() {
-    const id = nextId.current++;
-    setFields((items) => [...items, { id, value: { ...emptyField }, removed: false }]);
-    requestAnimationFrame(() => fieldInputs.current.get(id)?.focus());
-  }
-
   return (
-    <ManagementForm
-      close={onClose}
-      onSaved={onSaved}
-      submitLabel="保存项目"
-      canSave={Boolean(name.trim() && (nameChanged || fieldsEdited))}
-      dirty={nameChanged || fieldsEdited}
-      save={() =>
-        api.saveProjectCatalog({
-          kind: project.kind,
-          source: project.name,
-          name,
-          ...(fieldsEdited ? { fields: activeFields } : {}),
-        })
-      }
-    >
-      <div className="project-catalog-editor">
-        <fieldset>
-          <legend>项目名称</legend>
-          <p className="management-muted">
-            {[...project.sources, `${project.recordCount} 条记录`].join(' · ')}
+    <form onSubmit={submit} aria-labelledby={heading} className="data-import-review">
+      <div className="data-import-review-head">
+        <div>
+          <h3 id={heading}>编辑{project.kind === 'training' ? '训练' : '测试'}项目</h3>
+          <p>
+            {project.sources.join('、')} · {project.recordCount} 条记录
           </p>
-          <label>
-            标准项目名称
-            <input
-              required
-              maxLength={120}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          {nameChanged && (
-            <p className="management-muted" role="status">
-              保存后，相关历史记录会按新名称显示。
-            </p>
-          )}
-        </fieldset>
-        <fieldset className="project-catalog-fieldset">
-          <legend>导入字段</legend>
-          <p className="management-muted">
-            {project.kind === 'training'
-              ? '每日训练可按项目设置强度单位，时长、次数和组数沿用模板单位。'
-              : '字段配置用于后续导入，历史成绩保留原单位和协议。'}
-          </p>
-          {fields.length === 0 && <p className="management-muted">暂无字段配置。</p>}
-          <div className="project-catalog-field-list">
-            {fields.map(({ id, value, removed }) => (
-              <section
-                className="project-catalog-field"
-                key={id}
-                data-removed={removed || undefined}
-              >
-                <div className="project-catalog-field-header">
-                  <h3>
-                    {value.name.trim() || value.source.trim() || '新字段'}
-                    {removed && ' · 待移除'}
-                  </h3>
+        </div>
+      </div>
+      <label className="data-import-date">
+        <span>项目名称</span>
+        <input
+          ref={nameRef}
+          required
+          maxLength={120}
+          value={name}
+          disabled={saving}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </label>
+      <p>项目改名会统一历史显示。单位、协议和版本用于后续填报，已入库记录保留原口径。</p>
+      {project.kind === 'training' && (
+        <p>每日训练可按项目设置强度单位；时长、次数和组数沿用模板表头单位。</p>
+      )}
+      <div className="data-import-table-wrap" role="region" aria-label="项目字段配置" tabIndex={0}>
+        <table className="data-import-table">
+          <thead>
+            <tr>
+              {['填报字段', '显示名称', '单位', '协议', '版本', '操作'].map((label) => (
+                <th key={label} scope="col">
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {fields.map((field, index) => (
+              <tr key={index}>
+                {(
+                  [
+                    ['source', '填报字段', 120],
+                    ['name', '显示名称', 120],
+                    ['unit', '单位', 24],
+                    ['protocol', '协议', 160],
+                    ['version', '版本', 9],
+                  ] as const
+                ).map(([key, label, maxLength]) => (
+                  <td key={key}>
+                    <input
+                      value={field[key]}
+                      aria-label={`第 ${index + 1} 项${label}`}
+                      maxLength={maxLength}
+                      disabled={saving}
+                      required={key === 'source' || key === 'name'}
+                      inputMode={key === 'version' ? 'numeric' : undefined}
+                      pattern={key === 'version' ? '[1-9][0-9]{0,8}' : undefined}
+                      onChange={(event) => editField(index, key, event.target.value)}
+                    />
+                  </td>
+                ))}
+                <td>
                   <button
                     type="button"
                     className="secondary-button"
+                    disabled={saving}
+                    aria-label={`移除第 ${index + 1} 项字段配置`}
                     onClick={() => {
-                      setFields((items) =>
-                        items.map((item) =>
-                          item.id === id ? { ...item, removed: !removed } : item
-                        )
-                      );
+                      setFieldsEdited(true);
+                      setFields((items) => items.filter((_, position) => position !== index));
                     }}
                   >
-                    {removed ? '撤销移除' : '移除字段'}
+                    移除
                   </button>
-                </div>
-                {!removed && (
-                  <>
-                    <div className="project-catalog-fields-grid">
-                      <label>
-                        填报字段
-                        <input
-                          required
-                          maxLength={120}
-                          value={value.source}
-                          ref={(element) => {
-                            if (element) fieldInputs.current.set(id, element);
-                            else fieldInputs.current.delete(id);
-                          }}
-                          onChange={(event) => update(id, 'source', event.target.value)}
-                        />
-                      </label>
-                      <label>
-                        显示名称
-                        <input
-                          required
-                          maxLength={120}
-                          value={value.name}
-                          onChange={(event) => update(id, 'name', event.target.value)}
-                        />
-                      </label>
-                    </div>
-                    <div className="project-catalog-fields-grid">
-                      <label>
-                        标准单位
-                        <input
-                          maxLength={24}
-                          value={value.unit}
-                          onChange={(event) => update(id, 'unit', event.target.value)}
-                        />
-                      </label>
-                      <details className="project-catalog-field-options">
-                        <summary>
-                          协议与版本{value.version && <small> · 版本 {value.version}</small>}
-                        </summary>
-                        <label>
-                          测试协议
-                          <input
-                            maxLength={160}
-                            value={value.protocol}
-                            onChange={(event) => update(id, 'protocol', event.target.value)}
-                          />
-                        </label>
-                        <label>
-                          版本
-                          <input
-                            inputMode="numeric"
-                            onInvalid={(event) => {
-                              const details = event.currentTarget.closest('details');
-                              if (details) details.open = true;
-                            }}
-                            pattern="[1-9][0-9]{0,8}"
-                            maxLength={9}
-                            value={value.version}
-                            onChange={(event) => update(id, 'version', event.target.value)}
-                          />
-                        </label>
-                      </details>
-                    </div>
-                  </>
-                )}
-              </section>
+                </td>
+              </tr>
             ))}
-          </div>
-          <div>
-            <button type="button" className="secondary-button" onClick={addField}>
-              <Plus size={16} aria-hidden="true" />
-              添加字段
-            </button>
-          </div>
-        </fieldset>
+          </tbody>
+        </table>
       </div>
-    </ManagementForm>
+      <div className="metric-dictionary-filters">
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={saving}
+          onClick={() => {
+            setFieldsEdited(true);
+            setFields((items) => [...items, { ...emptyField }]);
+          }}
+        >
+          <Plus size={16} aria-hidden="true" />
+          添加字段
+        </button>
+        <button type="submit" className="primary-button" disabled={saving || !name.trim()}>
+          <Save size={16} aria-hidden="true" />
+          {saving ? '保存中…' : '保存项目'}
+        </button>
+        <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>
+          取消
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </form>
   );
 }

@@ -1,5 +1,4 @@
 import { removedAccountUsernamePattern } from './removed-account.ts';
-import { migrateMetricAliases } from '../data-import/metric-alias-store.ts';
 import { initializeTestTemplates } from '../data-import/test-template-store.ts';
 import { initializeAthleteLastTeam, initializeSubmissionProvenance } from '../report/submission-provenance.ts';
 import { initializeTeamTrainingStatistics } from '../team-training/team-training-stats.ts';
@@ -23,7 +22,6 @@ import { PROVINCES } from '../../shared/regions.ts';
 import { PROJECT_META, normalizeProject } from '../../shared/projects.ts';
 import { OVERVIEW_METRICS } from '../../shared/overview-metrics.ts';
 import { preserveLegacySpecialChampionModels } from './db-migrations.ts';
-import { backfillExercises } from './exercise-catalog.ts';
 import { initializeSystemData } from './db-system-data.ts';
 import { initializePhysicalChampionReferences } from './physical-champion-references.ts';
 
@@ -193,6 +191,25 @@ export function initializeDatabase(
     UNIQUE (project, gender, test_type, body_weight_kg, level_code)
   );
 
+  CREATE TABLE IF NOT EXISTS strength_day_statuses (
+    project TEXT NOT NULL,
+    athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+    training_date TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('在训', '集训', '休整', '离队')),
+    plan_json TEXT,
+    plan_version INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (project, athlete_id, training_date)
+  );
+
+  CREATE TABLE IF NOT EXISTS strength_attendance_baselines (
+    project TEXT NOT NULL,
+    team_id INTEGER NOT NULL REFERENCES project_teams(id),
+    athlete_ids_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by INTEGER NOT NULL REFERENCES users(id),
+    PRIMARY KEY (project, team_id)
+  );
+
   CREATE TABLE IF NOT EXISTS training_plans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     athlete_id INTEGER NOT NULL,
@@ -327,18 +344,6 @@ export function initializeDatabase(
   migrateNullableInjuryPainScore(db, databaseExistedBeforeStartup && databasePath !== ':memory:'
     ? join(dirname(databasePath), 'backups', `before-injury-pain-nullable-${randomUUID()}.db`) : undefined);
 
-  // 先取得写锁再检查列与索引，避免两个启动进程同时决定执行同一迁移。
-  function updateSchema(update: (connection: DatabaseSync) => void) {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      update(db);
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-  }
-
   function hasColumn(table: string, column: string) {
     return (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some(
       (item) => item.name === column
@@ -349,6 +354,13 @@ export function initializeDatabase(
     return Boolean(
       db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
     );
+  }
+
+  if (!hasColumn('strength_day_statuses', 'plan_json')) {
+    db.exec('ALTER TABLE strength_day_statuses ADD COLUMN plan_json TEXT');
+  }
+  if (!hasColumn('strength_day_statuses', 'plan_version')) {
+    db.exec('ALTER TABLE strength_day_statuses ADD COLUMN plan_version INTEGER NOT NULL DEFAULT 0');
   }
 
   // 空数据库首次启动时 data_import_batches 尚未创建；已有库才执行该兼容列迁移。
@@ -441,7 +453,27 @@ export function initializeDatabase(
   }
   preserveLegacySpecialChampionModels(db);
 
-  updateSchema(initializeSystemData);
+  initializeSystemData(db);
+  // strength_result_sets 在后续统一建表块创建；仅对已有数据库执行历史编码回填。
+  if (tableExists('strength_result_sets')) {
+    db.exec(`
+    UPDATE strength_result_sets
+    SET exercise_code = CASE exercise_name
+      WHEN '深蹲' THEN 'SQUAT'
+      WHEN '卧拉' THEN 'BENCH_PULL'
+      WHEN '划船测功仪功能' THEN 'ROWING_ERG_FUNCTION'
+      WHEN '循环力量耐力' THEN 'CIRCUIT_STRENGTH_ENDURANCE'
+      WHEN '拉伸再生组合' THEN 'RECOVERY_MOBILITY'
+      WHEN '水上专项划行' THEN 'WATER_SPECIAL_ROWING'
+      WHEN '综合协调训练' THEN 'COORDINATION_TRAINING'
+      WHEN '跑步间歇' THEN 'RUN_INTERVAL'
+      WHEN '高拉速度力量' THEN 'HIGH_PULL_SPEED'
+      ELSE exercise_code
+    END
+    WHERE NULLIF(trim(exercise_code), '') IS NULL;
+  `);
+  }
+
   if (!hasColumn('special_test_events', 'project')) {
     const legacyEvents = db
       .prepare(
@@ -1015,7 +1047,6 @@ export function initializeDatabase(
     const basicProfileColumns = {
       event_item: "TEXT NOT NULL DEFAULT ''",
       representative_unit: "TEXT NOT NULL DEFAULT ''",
-      training_start_year: 'INTEGER CHECK(training_start_year BETWEEN 1000 AND 9999)',
       training_years: 'REAL CHECK(training_years >= 0)',
       best_result_event: "TEXT NOT NULL DEFAULT ''",
       best_result_date: "TEXT NOT NULL DEFAULT ''",
@@ -1128,6 +1159,19 @@ export function initializeDatabase(
     FOREIGN KEY (created_by) REFERENCES users(id)
   );
 
+  CREATE TABLE IF NOT EXISTS strength_day_actual_inputs (
+    project TEXT NOT NULL,
+    athlete_id INTEGER NOT NULL,
+    training_date TEXT NOT NULL,
+    plan_set_id TEXT NOT NULL,
+    partial_reps REAL,
+    partial_weight_kg REAL,
+    result_set_id INTEGER UNIQUE REFERENCES strength_result_sets(id) ON DELETE SET NULL,
+    PRIMARY KEY (project, athlete_id, training_date, plan_set_id),
+    FOREIGN KEY (project, athlete_id, training_date)
+      REFERENCES strength_day_statuses(project, athlete_id, training_date) ON DELETE CASCADE
+  );
+
   CREATE TABLE IF NOT EXISTS metric_definitions (
     code TEXT PRIMARY KEY,
     label TEXT NOT NULL,
@@ -1141,15 +1185,6 @@ export function initializeDatabase(
     active INTEGER NOT NULL DEFAULT 1,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
-
-  CREATE TABLE IF NOT EXISTS athlete_ability_models (
-    id TEXT PRIMARY KEY,
-    team_id INTEGER NOT NULL REFERENCES project_teams(id) ON DELETE CASCADE,
-    name TEXT NOT NULL,
-    dimensions_json TEXT NOT NULL,
-    revision INTEGER NOT NULL DEFAULT 1
-  );
-  CREATE INDEX IF NOT EXISTS idx_athlete_ability_models_team ON athlete_ability_models (team_id, name);
 
   CREATE TABLE IF NOT EXISTS champion_model_standards (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1796,7 +1831,18 @@ export function initializeDatabase(
     }
 
     db.exec(`
-  DROP TRIGGER IF EXISTS prune_athlete_team_affiliations;
+  CREATE TABLE IF NOT EXISTS athlete_team_affiliations (
+    athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+    team_id INTEGER NOT NULL REFERENCES project_teams(id) ON DELETE CASCADE,
+    PRIMARY KEY (athlete_id, team_id)
+  );
+  CREATE TRIGGER IF NOT EXISTS prune_athlete_team_affiliations
+  AFTER UPDATE OF project, team_id ON athletes
+  BEGIN
+    DELETE FROM athlete_team_affiliations WHERE athlete_id = NEW.id AND (
+      team_id = NEW.team_id OR team_id IN (SELECT id FROM project_teams WHERE project <> NEW.project)
+    );
+  END;
   CREATE INDEX IF NOT EXISTS idx_athletes_team_id ON athletes (team_id);
   CREATE INDEX IF NOT EXISTS idx_strength_result_sets_data_batch ON strength_result_sets (data_import_batch_id);
   CREATE TRIGGER IF NOT EXISTS sync_athlete_team_id_after_insert
@@ -5704,7 +5750,6 @@ export function initializeDatabase(
   initializeTrainingReports(db);
   // 旧初始化和历史种子完成后调整测试唯一键；部署时在开始接受写入前完成迁移。
   initializeTestTemplates(db);
-  updateSchema(migrateMetricAliases);
   migrateMultiSportFacts(db, databaseExistedBeforeStartup && databasePath !== ':memory:'
     ? join(dirname(databasePath), 'backups', `before-multi-sport-${randomUUID()}.db`) : undefined);
   migrateNullableSrpe(db, databaseExistedBeforeStartup && databasePath !== ':memory:' ? join(dirname(databasePath), 'backups', `before-nullable-srpe-${randomUUID()}.db`) : undefined);
@@ -5735,8 +5780,7 @@ export function initializeDatabase(
     }
     db.exec('COMMIT');
   } catch(error) { if(db.isTransaction) db.exec('ROLLBACK'); throw error; }
-  updateSchema(initializeEnodeDatabase);
-  runInitializationOnce('link_exercise_codes_v1', () => backfillExercises(db));
+  initializeEnodeDatabase(db);
   initializeTeamTrainingStatistics(db);
   initializeSubmissionProvenance(db);
   initializeAthleteLastTeam(db);

@@ -20,7 +20,6 @@ import {
   YAxis,
 } from 'recharts';
 import type { SpecialPageKey } from '../components/AppShell';
-import { TREND_CONNECTS_NULLS } from '../components/trend-connection';
 import {
   AppCard,
   ContentState,
@@ -43,7 +42,6 @@ type Props = {
   loading: boolean;
   section: Exclude<SpecialPageKey, 'special-overview'>;
   onSectionChange: (section: SpecialPageKey) => void;
-  onPlanOpen: () => void;
 };
 
 type Session = {
@@ -105,11 +103,6 @@ const SECTION_META: Record<
     group: '训练记录',
     title: '训练记录',
     description: '按当前项目和日期范围查看专项训练历史记录。',
-  },
-  'special-schedule': {
-    group: '训练执行',
-    title: '训练安排',
-    description: '协调技术、战术、体能与恢复训练，形成清晰可执行的周计划。',
   },
 };
 
@@ -395,7 +388,6 @@ export function TrendChart({
             dot={{ r: 3, strokeWidth: 2, fill: '#fff' }}
             activeDot={{ r: 6 }}
             fill={`url(#fill-${metric})`}
-            connectNulls={TREND_CONNECTS_NULLS}
           />
           {secondary && (
             <Line
@@ -405,7 +397,6 @@ export function TrendChart({
               strokeWidth={2.5}
               strokeDasharray="5 4"
               dot={false}
-              connectNulls={TREND_CONNECTS_NULLS}
             />
           )}
         </AreaChart>
@@ -801,7 +792,6 @@ export function SpecialTestsPage({
   loading,
   section,
   onSectionChange,
-  onPlanOpen,
 }: Props) {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -820,9 +810,6 @@ export function SpecialTestsPage({
       className="overview-page-heading special-page-heading"
       title="专项训练"
       filters={filters}
-      filterActions={
-        <button type="button" className="primary-button" onClick={onPlanOpen}>训练计划</button>
-      }
     />
   );
   if (!supportsSpecialAnalysis) return <PageContainer>

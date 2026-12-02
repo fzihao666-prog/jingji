@@ -1,4 +1,3 @@
-import { athleteProfilePosition } from '../../shared/athlete-profile-position.ts';
 import { formatAthleteNumber } from '../../shared/athlete-number.ts';
 import { normalizeProject } from '../../shared/projects.ts';
 import ExcelJS from 'exceljs';
@@ -388,14 +387,13 @@ export function buildBasicDataExport(project: string, athleteIds: number[]) {
   };
   profiles.forEach((row, index) => {
     const notes = String(row.notes ?? '');
-    const { eventItem, position } = athleteProfilePosition(String(row.project), String(row.event_item ?? ''), String(row.position ?? ''));
     write(ATHLETE_PROFILE_SHEET, index + 4, {
       姓名: String(row.name), 性别: String(row.gender ?? ''),
       出生年月: /^出生年月：(.+)$/m.exec(notes)?.[1] ?? String(row.birth_date ?? '').slice(0, 7),
       '身高（cm）': row.height_cm == null ? null : Number(row.height_cm),
       '体重（kg）': row.weight_kg == null ? null : Number(row.weight_kg),
       运动项目: String(row.project), 代表队伍: String(row.representative_unit ?? ''),
-      具体小项: eventItem, 位置号位: position,
+      '小项／场上位置': String(row.event_item || row.position || ''),
       技术等级: String(row.technical_level ?? ''), 最好成绩: String(row.best_result ?? ''),
       最好成绩对应赛事: String(row.best_result_event ?? ''), 成绩日期: date(row.best_result_date),
       备战赛事: String(row.current_event ?? ''), 当前训练限制: /^当前训练限制：(.+)$/m.exec(notes)?.[1] ?? '',

@@ -56,10 +56,11 @@
                 data-id="{{item.id}}" data-kind="team" bindchange="changeExcelPerson">
                 <view class="import-picker"><text class="import-picker-label">选择所属队伍</text><text class="import-picker-arrow" aria-hidden="true">›</text></view>
               </picker>
-              <picker wx:if="{{item.needsMatch}}" range="{{item.candidates}}" range-key="label"
+              <picker wx:if="{{item.needsMatch && item.candidates.length}}" range="{{item.candidates}}" range-key="label"
                 disabled="{{!!busy}}" data-id="{{item.id}}" data-kind="match" bindchange="changeExcelPerson">
                 <view class="import-picker"><text class="import-picker-label">选择对应档案</text><text class="import-picker-arrow" aria-hidden="true">›</text></view>
               </picker>
+              <view wx:if="{{item.needsMatch && !item.candidates.length}}" class="card-head-note">请核对原文件姓名和所选队伍后重新上传。</view>
             </view>
             <view wx:if="{{peopleBack || peopleMore}}" class="import-actions">
               <button wx:if="{{peopleBack}}" class="secondary-button" disabled="{{!!busy}}" data-list="people" data-step="-1" bindtap="pageReview">上一组</button>

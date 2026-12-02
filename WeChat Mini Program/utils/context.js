@@ -23,9 +23,7 @@ async function loadContext(options = {}) {
     api.athletes()
   ]);
   const projects = projectResult.projects || [];
-  if (!projects.length) {
-    throw new Error(user.role === 'ATL' ? '当前账号暂无可访问项目，请联系管理员配置。' : '当前账号暂无可访问队伍。');
-  }
+  if (!projects.length) throw new Error('当前账号暂无可访问项目，请联系管理员配置。');
   const storedProject = app.globalData.currentProject;
   const project = projects.includes(app.globalData.pendingProject)
     ? app.globalData.pendingProject

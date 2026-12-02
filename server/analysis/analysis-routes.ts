@@ -1,6 +1,3 @@
-import { registerAbilityModelRoutes } from './ability-model-routes.ts';
-import { readProfileRadarMeasurements, type ProfileRadarMeasurement } from './profile-radar-measurements.ts';
-import { radarMeasurementCodes, radarMetricAliases } from '../../shared/athlete-radar-model.ts';
 import { buildPhysicalChampion } from './physical-champion-service.ts';
 import { PHYSICAL_CHAMPION_DIMENSIONS } from '../../shared/physical-champion.ts';
 import { registerCustomTestTrendRoutes } from './custom-test-trend-routes.ts';
@@ -9,7 +6,7 @@ import { registerPhysicalChampionRoutes } from './physical-champion-routes.ts';
 import { z } from 'zod';
 import type { Express } from 'express';
 import { db } from '../core/db.ts';
-import { accessibleAthleteIds, accessibleTeams, hasAthleteAccess, selectableProjects, teamsWithAthleteCounts } from '../core/permissions.ts';
+import { accessibleAthleteIds, hasAthleteAccess, selectableProjects } from '../core/permissions.ts';
 import {
   cleanString,
   formatServerNumber,
@@ -82,11 +79,70 @@ export function athleteProfileScope(
   });
 }
 
+export const radarMeasurementCodes = [
+  'rowing_on_water_time_sec',
+  'erg_2k_sec',
+  'erg_5000_sec',
+  'erg_5k_sec',
+  'erg_30min_20spm_split_sec',
+  'erg_peak_power_w',
+  'seven_stroke_power_w',
+
+  'squat_kg',
+  'squatKg',
+
+  'bench_pull_kg',
+  'benchPullKg',
+
+  'clean_kg',
+
+  'high_pull_kg',
+  'highPullKg',
+
+  'vertical_jump_cm',
+  'verticalJumpCm',
+
+  'bench_pull_2min_reps',
+  'bench_pull2_min_reps',
+
+  'front_plank_sec',
+  'frontPlankSec',
+] as const;
+
+export const radarMetricAliases: Partial<
+  Record<RadarDimensionDefinition['key'], readonly (typeof radarMeasurementCodes)[number][]>
+> = {
+  rowing_on_water_time: ['rowing_on_water_time_sec'],
+  rowing_erg_2000_time: ['erg_2k_sec'],
+
+  rowing_erg_5000_time: ['erg_5000_sec', 'erg_5k_sec'],
+
+  rowing_erg_30min_20spm_split: ['erg_30min_20spm_split_sec'],
+
+  rowing_erg_peak_power: ['erg_peak_power_w', 'seven_stroke_power_w'],
+
+  relative_squat: ['squat_kg', 'squatKg'],
+
+  relative_bench_pull: ['bench_pull_kg', 'benchPullKg'],
+
+  relative_high_pull: ['clean_kg', 'high_pull_kg', 'highPullKg'],
+
+  vertical_jump: ['vertical_jump_cm', 'verticalJumpCm'],
+
+  bench_pull_2min: ['bench_pull_2min_reps', 'bench_pull2_min_reps'],
+
+  front_plank: ['front_plank_sec', 'frontPlankSec'],
+};
+
 const RADAR_DIMENSIONS_BY_PROJECT: Partial<
   Record<string, Record<'special' | 'physical', readonly RadarDimensionDefinition[]>>
 > = { ROWING: ROWING_RADAR_DIMENSIONS };
 
-type ProfileRadarSeries = Omit<ProfileRadarMeasurement, 'code' | 'value' | 'testDate' | 'domain' | 'sessionQuality' | 'measurementQuality' | 'attempt' | 'sessionId'> & {
+type ProfileRadarMeasurement = {
+  code: string; value: number; testDate: string; testType: string; label: string; unit: string;
+  protocol: string; protocolVersion: string; testContext: string; side: string; domain: string | null;
+};
+type ProfileRadarSeries = Omit<ProfileRadarMeasurement, 'code' | 'value' | 'testDate' | 'domain'> & {
   key: string;
   points: Array<{ date: string; value: number }>;
 };
@@ -96,16 +152,12 @@ const physicalTestCodes = new Set<string>(
 );
 const physicalTestDomains = new Set([
   'strength', 'strength_endurance', 'explosive', 'core', 'flexibility',
-  'endurance', 'anaerobic', 'vo2max', 'asymmetry', 'fitness', 'foundation',
+  'endurance', 'anaerobic', 'vo2max', 'asymmetry',
 ]);
 
 function profileRadarKind(row: ProfileRadarMeasurement) {
-  if (/FMS|功能筛查|功能动作|身体测量|身体成分/i.test(row.testType)) return null;
   if (/体能|力量素质/.test(row.testType)) return 'physical';
-  if (!/专项/.test(row.testType)) {
-    if (physicalTestCodes.has(row.code) || physicalTestDomains.has(row.domain ?? '')) return 'physical';
-    return row.domain === 'project' || row.domain === 'technique' ? 'special' : null;
-  }
+  if (!/专项/.test(row.testType)) return null;
   // 「其他测试」历史行可能使用默认的专项测试类型，按通用体能指标归类。
   return physicalTestCodes.has(row.code) || physicalTestDomains.has(row.domain ?? '')
     ? 'physical'
@@ -154,13 +206,27 @@ export function firstRadarMeasurement(
 export function registerAnalysisRoutes(app: Express) {
   registerPhysicalChampionRoutes(app);
   registerCustomTestTrendRoutes(app);
-  registerAbilityModelRoutes(app);
   registerDailyTrainingRoutes(app);
   app.get('/api/overview/teams', requireAuth, (req, res) => {
     const user = req.authUser!;
     const project = cleanString(req.query.project);
     if (!isProject(project)) return res.status(400).json({ message: '请选择有效项目。' });
-    res.json({ teams: teamsWithAthleteCounts(user, project) });
+    const ids = accessibleAthleteIds(user);
+    if (!ids.length) return res.json({ teams: [] });
+    const placeholders = ids.map(() => '?').join(',');
+    const teams = db
+      .prepare(
+        `
+      SELECT pt.id, pt.project, pt.name, COUNT(a.id) AS athleteCount
+      FROM project_teams pt
+      JOIN athletes a ON a.team_id = pt.id AND a.active = 1
+      WHERE pt.active = 1 AND pt.project = ? AND a.id IN (${placeholders})
+      GROUP BY pt.id, pt.project, pt.name
+      ORDER BY pt.name
+    `
+      )
+      .all(project, ...ids);
+    res.json({ teams });
   });
 
   app.get('/api/overview', requireAuth, (req, res) => {
@@ -204,13 +270,27 @@ export function registerAnalysisRoutes(app: Express) {
       ).map((row) => row.id);
     }
     if (requestedTeamId) {
-      if (!accessibleTeams(user, project).some((team) => team.id === requestedTeamId))
-        return res.status(403).json({ message: '无权查看该队伍。' });
-      if (ids.length) {
-        ids = (db.prepare(
-          `SELECT id FROM athletes WHERE id IN (${ids.map(() => '?').join(',')}) AND team_id = ?`
-        ).all(...ids, requestedTeamId) as Array<{ id: number }>).map((row) => row.id);
-      }
+      if (!ids.length)
+        return res.status(403).json({ message: '无权查看该队伍或该队伍当前没有可访问运动员。' });
+      const selectedTeam = db
+        .prepare(
+          `
+        SELECT pt.id FROM project_teams pt
+        JOIN athletes a ON a.team_id = pt.id AND a.active = 1
+        WHERE pt.id = ? AND pt.project = ? AND pt.active = 1 AND a.id IN (${ids.map(() => '?').join(',')})
+        LIMIT 1
+      `
+        )
+        .get(requestedTeamId, project, ...ids) as { id: number } | undefined;
+      if (!selectedTeam)
+        return res.status(403).json({ message: '无权查看该队伍或该队伍当前没有可访问运动员。' });
+      ids = (
+        db
+          .prepare(
+            `SELECT id FROM athletes WHERE id IN (${ids.map(() => '?').join(',')}) AND team_id = ?`
+          )
+          .all(...ids, requestedTeamId) as Array<{ id: number }>
+      ).map((row) => row.id);
     }
     if (user.role === 'ATL') {
       if (!user.athleteId)
@@ -263,8 +343,9 @@ export function registerAnalysisRoutes(app: Express) {
       ids = [requestedId];
     }
     if (teamId) {
-      if (!accessibleTeams(user, project).some((team) => team.id === teamId))
-        return res.status(403).json({ message: '无权查看该队伍。' });
+      const team = db
+        .prepare('SELECT id FROM project_teams WHERE id = ? AND project = ? AND active = 1')
+        .get(teamId, project);
       const members = ids.length
         ? (db
             .prepare(
@@ -272,8 +353,8 @@ export function registerAnalysisRoutes(app: Express) {
             )
             .all(...ids, teamId) as Array<{ id: number }>)
         : [];
-      if (requestedId && !members.length)
-        return res.status(403).json({ message: '所选运动员不属于当前队伍。' });
+      if (!team || !members.length)
+        return res.status(403).json({ message: '无权查看该队伍或该队伍当前没有可访问运动员。' });
       ids = members.map((row) => row.id);
     }
     if (!ids.length) return res.json({ records: [] });
@@ -578,21 +659,41 @@ export function registerAnalysisRoutes(app: Express) {
     const athlete = db
       .prepare(
         `
-        SELECT a.project, a.gender, COALESCE(ap.current_event, '') AS currentEvent,
-          t.id AS teamId, t.name AS teamName
+        SELECT a.project, a.gender, COALESCE(ap.current_event, '') AS currentEvent
         FROM athletes a
         LEFT JOIN athlete_profiles ap ON ap.athlete_id = a.id
-        LEFT JOIN project_teams t ON t.id = a.team_id AND t.project = a.project
         WHERE a.id = ? AND a.active = 1
       `
       )
       .get(athleteId) as
-      { project: string; gender: string | null; currentEvent: string; teamId: number | null; teamName: string | null } | undefined;
+      { project: string; gender: string | null; currentEvent: string } | undefined;
     if (!athlete) return res.status(404).json({ message: '运动员不存在。' });
     res.setHeader('Cache-Control', 'no-store');
     const configured = RADAR_DIMENSIONS_BY_PROJECT[athlete.project];
-    const team = athlete.teamId && athlete.teamName ? { teamId: athlete.teamId, teamName: athlete.teamName } : undefined;
-    const measurementRows = readProfileRadarMeasurements(db, athleteId, athlete.project, from, to, team);
+    const measurementRows = db
+      .prepare(
+        `
+        SELECT tm.metric_code AS code, tm.value_num AS value, ts.test_date AS testDate,
+          ts.test_type AS testType, ts.protocol, ts.protocol_version AS protocolVersion,
+          ts.context_key AS testContext, tm.side, tm.unit, md.domain,
+          COALESCE(md.label, tm.metric_code) AS label
+        FROM test_sessions ts
+        JOIN test_measurements tm ON tm.test_session_id = ts.id
+        LEFT JOIN metric_definitions md ON md.code = tm.metric_code
+        WHERE ts.athlete_id = ? AND ts.test_date BETWEEN ? AND ?
+          AND ts.project_code = ? AND ts.project_status = 'confirmed'
+          AND ts.quality = 'valid' AND tm.quality = 'valid'
+          AND ts.is_demo = 0 AND tm.is_demo = 0
+          AND trim(ts.source) <> '' AND trim(tm.source) <> ''
+          AND lower(ts.source) NOT LIKE '%demo%' AND lower(tm.source) NOT LIKE '%demo%'
+          AND lower(ts.source) NOT LIKE '%seed%' AND lower(tm.source) NOT LIKE '%seed%'
+          AND lower(ts.source) NOT LIKE '%estimated%' AND lower(tm.source) NOT LIKE '%estimated%'
+          AND lower(ts.source) NOT LIKE '%synthetic%' AND lower(ts.source) NOT LIKE '%simulation%'
+          AND lower(tm.source) NOT LIKE '%synthetic%' AND lower(tm.source) NOT LIKE '%simulation%'
+        ORDER BY ts.test_date DESC, ts.id DESC, tm.id DESC
+      `
+      )
+      .all(athleteId, from, to, athlete.project) as ProfileRadarMeasurement[];
     const series = { special: new Map<string, ProfileRadarSeries>(), physical: new Map<string, ProfileRadarSeries>() };
     for (const row of measurementRows) {
       if (!Number.isFinite(row.value)) continue;
@@ -613,10 +714,7 @@ export function registerAnalysisRoutes(app: Express) {
     const latestMeasurements = new Map<string, RadarMeasurementRow>();
     for (const row of measurementRows) {
       const code = radarMeasurementCodes.find((candidate) => candidate === row.code);
-      // 固定雷达使用默认测试条件，具名项目和侧别成绩仍留在各自的实测序列。
-      if (row.sessionQuality === 'valid' && row.measurementQuality === 'valid' &&
-          !row.testContext && row.side === 'center' && row.attempt === 1 &&
-          code && row.value > 0 && !latestMeasurements.has(code)) latestMeasurements.set(code, { ...row, code });
+      if (code && row.value > 0 && !latestMeasurements.has(code)) latestMeasurements.set(code, { ...row, code });
     }
 
     const weightStatement = db.prepare(`

@@ -166,16 +166,16 @@ export function readTeamWeeklyReportSnapshot(
   const strengthRows = db
     .prepare(
       `
-      SELECT s.athlete_id AS athleteId,a.name AS athleteName,COALESCE(d.exercise_name,r.exercise_name) AS exercise,
+      SELECT s.athlete_id AS athleteId,a.name AS athleteName,r.exercise_name AS exercise,
         COUNT(*) AS sets,SUM(r.actual_reps) AS reps,
         ROUND(SUM(r.actual_reps*r.actual_weight_kg),2) AS volumeKg
-      FROM strength_result_sets r LEFT JOIN exercise_definitions d ON d.exercise_code=r.exercise_code JOIN training_sessions s ON s.id=r.training_session_id
+      FROM strength_result_sets r JOIN training_sessions s ON s.id=r.training_session_id
       JOIN athletes a ON a.id=s.athlete_id
       WHERE s.athlete_id IN (${placeholders}) AND s.project_code=? AND s.project_status='confirmed'
         AND s.session_date BETWEEN ? AND ? AND ${valid('s')} AND ${realSource('r')}
         AND s.id IN (${rows.length ? rows.map((r) => r.id).join(',') : 'NULL'})
         AND r.completed=1 AND r.actual_reps>=0 AND r.actual_weight_kg>=0
-      GROUP BY s.athlete_id,a.name,r.exercise_code,exercise ORDER BY a.name,s.athlete_id,r.exercise_name
+      GROUP BY s.athlete_id,a.name,r.exercise_name ORDER BY a.name,s.athlete_id,r.exercise_name
     `
     )
     .all(...athletes.map((a) => a.id), query.project, range.from, range.to) as NonNullable<
@@ -424,8 +424,8 @@ export function readTeamWeeklyReportSnapshot(
   const strengthDetails = db
     .prepare(
       `SELECT s.athlete_id AS athleteId,a.name AS athleteName,
-    s.session_date AS date,r.*,COALESCE(d.exercise_name,r.exercise_name) AS exercise,r.actual_reps AS reps,r.actual_weight_kg AS weightKg,r.completed
-    FROM strength_result_sets r LEFT JOIN exercise_definitions d ON d.exercise_code=r.exercise_code JOIN training_sessions s ON s.id=r.training_session_id JOIN athletes a ON a.id=s.athlete_id
+    s.session_date AS date,r.*,r.exercise_name AS exercise,r.actual_reps AS reps,r.actual_weight_kg AS weightKg,r.completed
+    FROM strength_result_sets r JOIN training_sessions s ON s.id=r.training_session_id JOIN athletes a ON a.id=s.athlete_id
     WHERE s.id IN (${rows.length ? rows.map((r) => r.id).join(',') : 'NULL'}) AND ${realSource('r')}
     ORDER BY a.id,s.session_date,r.exercise_name`
     )
@@ -447,11 +447,11 @@ export function readTeamWeeklyReportSnapshot(
     .get() as { n: number };
   const strengthPrevious = db
     .prepare(
-      `SELECT s.athlete_id AS athleteId,a.name AS athleteName,COALESCE(d.exercise_name,r.exercise_name) AS exercise,
+      `SELECT s.athlete_id AS athleteId,a.name AS athleteName,r.exercise_name AS exercise,
     COUNT(*) AS sets,SUM(r.actual_reps) AS reps,ROUND(SUM(r.actual_reps*r.actual_weight_kg),2) AS volumeKg
-    FROM strength_result_sets r LEFT JOIN exercise_definitions d ON d.exercise_code=r.exercise_code JOIN training_sessions s ON s.id=r.training_session_id JOIN athletes a ON a.id=s.athlete_id
+    FROM strength_result_sets r JOIN training_sessions s ON s.id=r.training_session_id JOIN athletes a ON a.id=s.athlete_id
     WHERE s.id IN (${previousRows.length ? previousRows.map((r) => r.id).join(',') : 'NULL'}) AND ${realSource('r')}
-    AND r.completed=1 AND r.actual_reps>=0 AND r.actual_weight_kg>=0 GROUP BY s.athlete_id,a.name,r.exercise_code,exercise ORDER BY a.id,r.exercise_name`
+    AND r.completed=1 AND r.actual_reps>=0 AND r.actual_weight_kg>=0 GROUP BY s.athlete_id,a.name,r.exercise_name ORDER BY a.id,r.exercise_name`
     )
     .all() as NonNullable<TeamWeeklyReport['strength']>;
   return {

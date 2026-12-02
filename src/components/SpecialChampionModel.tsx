@@ -1,4 +1,3 @@
-import { ERGOMETER_LEVELS } from '../../shared/champion-model';
 import { Trophy } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
@@ -23,6 +22,18 @@ type EventRow = {
 };
 
 type ErgometerTestType = '2000M' | '5000M' | '30MIN_20SPM';
+
+const ERGOMETER_LEVELS = [
+  { code: 'BASIC', label: '基础' },
+  { code: 'YOUTH_3', label: '青少三级' },
+  { code: 'YOUTH_2', label: '青少二级' },
+  { code: 'YOUTH_1', label: '青少一级' },
+  { code: 'PROVINCIAL', label: '省市' },
+  { code: 'PROVINCIAL_EXCELLENT', label: '省优' },
+  { code: 'NATIONAL_EXCELLENT', label: '国优' },
+  { code: 'U23_INTERNATIONAL', label: 'U23' },
+  { code: 'INTERNATIONAL_EXCELLENT', label: '国际' },
+] as const;
 
 function normalizeErgometerValue(value: string | undefined, testType: ErgometerTestType) {
   if (!value) return '-';

@@ -1,21 +1,16 @@
-import { canEditPhysicalChampionValues, canManageGlobalPhysicalReferences } from '../../shared/physical-champion-policy.ts';
-import { evaluationStandards, exerciseReferences, metricInputSchema, metricReferences, MetricDefinitionError, protectedMetricCodes, saveMetricDefinition } from './data-management-store.ts';
-import { exerciseDefinitions, saveExercise } from '../core/exercise-catalog.ts';
-import { STRENGTH_BODY_POSITIONS, STRENGTH_TRAINING_CATEGORIES } from '../../shared/strength-training.ts';
-import { prefillTemplateAthleteNumber } from './template-athlete-number.ts';
+import { formatAthleteNumber } from '../../shared/athlete-number.ts';
 import { registerTestTemplateRoutes } from './test-template-routes.ts';
 import { registerProjectCatalogRoutes } from './project-catalog-routes.ts';
 import { buildBasicProfileWorkbook } from './basic-profile-workbook.ts';
 import { ImportRequestError } from './data-import-revision.ts';
-import { conflictingMetricAliasIds, readMetricAliases, saveMetricAlias, MetricAliasError } from './metric-alias-store.ts';
-import { readTestMetricDefinitions, testTemplateCatalog } from './test-template-store.ts';
+import { readImportMetricDefinitions } from './import-metric-catalog.ts';
 import type { ImportMetricDefinition } from '../../shared/import-metric-choice.ts';
 import { buildBasicDataExport, buildUnifiedDataExport } from './data-import-export.ts';
 export { buildUnifiedDataExport, writeUnifiedExportRows } from './data-import-export.ts';
 import { UNIFIED_IMPORT_HEADERS, IMPORT_PURPOSE_SHEETS } from '../../shared/data-import-template.ts';
 import { templateHeaderKey } from '../../shared/import-template-fields.ts';
 import { buildImportWorkbook } from './template-workbook.ts';
-import { dataImportScope, assertDataImportBatchAccess, canReadCommittedImports } from './data-import-access.ts';
+import { dataImportScope, assertDataImportBatchAccess } from './data-import-access.ts';
 export { dataImportScope } from './data-import-access.ts';
 import ExcelJS from 'exceljs';
 import { discardDataImport } from './discard-data-import.ts';
@@ -60,34 +55,6 @@ function dataImportCandidates(user: AuthUser) {
     .map(athlete => ({ ...athlete, active: false }))];
 }
 
-function readImportMappingIssues(user: AuthUser, project: string) {
-  const rows = db.prepare(`
-    SELECT b.id,b.source_filename AS batch,i.source_sheet AS sheet,i.source_address AS address,
-      COALESCE(NULLIF(json_extract(i.payload_json,'$.sourceMetricName'),''), NULLIF(i.metric_label,''),i.source_address) AS field,
-      COALESCE(NULLIF(json_extract(i.payload_json,'$.metricSelectionError'),''),json_extract(i.payload_json,'$.unitConflict')) AS message
-    FROM data_import_batches b JOIN data_import_items i ON i.batch_id=b.id
-    WHERE b.project=? AND b.created_by=? AND b.status='reviewing' AND i.quality='error' AND i.resolution<>'skip'
-      AND (NULLIF(json_extract(i.payload_json,'$.metricSelectionError'),'') IS NOT NULL
-        OR NULLIF(json_extract(i.payload_json,'$.unitConflict'),'') IS NOT NULL)
-    ORDER BY b.created_at DESC, i.id
-  `).all(project, user.id);
-  if (!rows.length) return [];
-  const candidates = dataImportCandidates(user);
-  const readable = new Map<string, boolean>();
-  return rows.flatMap(({ id, batch, sheet, address, field, message }) => {
-    const batchId = String(id);
-    if (!readable.has(batchId)) {
-      try { assertDataImportBatchAccess(user, batchId, candidates); readable.set(batchId, true); }
-      catch (error) {
-        if (!(error instanceof ImportRequestError)) throw error;
-        readable.set(batchId, false);
-      }
-    }
-    return readable.get(batchId) ? [{ batch: String(batch), sheet: String(sheet), address: String(address),
-      field: String(field), message: String(message) }] : [];
-  });
-}
-
 const importTemplatePath = (name: string) =>
   ['public', 'dist'].map(directory => resolve(process.cwd(), directory, 'templates', name)).find(existsSync);
 
@@ -118,17 +85,14 @@ export function buildPurposeTemplate(
   for (const sheetName of sheetNames) {
     const sheet = workbook.getWorksheet(sheetName)!;
     const headers = (sheet.getRow(3).values as ExcelJS.CellValue[]).slice(1).map(value => templateHeaderKey(String(value)));
-    const numberColumn = headers.indexOf('系统运动员编号') + 1;
-    if (numberColumn) sheet.getColumn(numberColumn).hidden = true;
     athletes.forEach((athlete, index) => {
-      const row = sheet.getRow(index + 4);
-      row.values = headers.map(label => {
+      sheet.getRow(index + 4).values = headers.map(label => {
+        if (label === '系统运动员编号') return formatAthleteNumber(athlete.id);
         if (label === '姓名') return athlete.name;
         if (label === '所属队伍') return athlete.team;
         if (label === '运动项目') return project;
         return null;
       });
-      if (numberColumn) prefillTemplateAthleteNumber(row.getCell(numberColumn), project, athlete);
     });
   }
   return workbook;
@@ -213,8 +177,8 @@ function expectedImportRevision(value: unknown): number {
     throw new ImportRequestError('草稿修订号格式无效。', 400);
   return revision;
 }
-function authorizeImportBatch(user: AuthUser, batchId: string, readOnly = false) {
-  return assertDataImportBatchAccess(user, batchId, dataImportCandidates(user), readOnly);
+function authorizeImportBatch(user: AuthUser, batchId: string) {
+  return assertDataImportBatchAccess(user, batchId, dataImportCandidates(user));
 }
 
 export function registerDataImportRoutes(app: Express, legacyTestFixtures = false) {
@@ -225,7 +189,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
     if (!project) return res.status(400).json({ message: '请选择有效的运动项目。' });
     if (!dataImportScope(req.authUser!, project).allowed) return res.status(403).json({ message: '当前账号无权查看该项目测试字典。' });
     try {
-      return res.json({ metrics: testTemplateCatalog(db, project).map(({ code, label, unit }) => ({ code, label, unit })) });
+      return res.json({ metrics: readImportMetricDefinitions(project).map(({ code, label, unit }) => ({ code, label, unit })) });
     } catch (error) {
       return res.status(400).json({ message: error instanceof Error ? error.message : '测试字典读取失败。' });
     }
@@ -264,7 +228,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
         const athletes = strengthImportCandidates(req.authUser!)
           .filter((athlete) => athlete.project === project && (!team || athlete.team === team))
           .map((athlete) => ({ id: athlete.id, name: athlete.name, team: athlete.team }));
-        const metrics = kind === 'test' ? testTemplateCatalog(db, project) : undefined;
+        const metrics = kind === 'test' ? readImportMetricDefinitions(project) : undefined;
         const workbook = kind === 'profile'
           ? buildBasicProfileWorkbook(team ? athletes : [])
           : buildPurposeTemplate(kind, project, athletes, metrics);
@@ -301,8 +265,8 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
     requireRole('SCC', 'REG', 'TD', 'DMD'),
     async (req, res) => {
       try {
-        authorizeImportBatch(req.authUser!, cleanString(req.params.id), true);
-        const batch = getDataImportBatch(cleanString(req.params.id), req.authUser!.id, false, undefined, req.authUser!);
+        authorizeImportBatch(req.authUser!, cleanString(req.params.id));
+        const batch = getDataImportBatch(cleanString(req.params.id), req.authUser!.id);
         const workbook = buildImportErrorReport(batch);
         const buffer = await workbook.xlsx.writeBuffer();
         const filename = `竞迹导入问题清单_${batch.filename.replace(/\.(xls|xlsx)$/i, '')}.xlsx`;
@@ -418,24 +382,20 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
       const project = cleanString(req.query.project);
       if (!isProject(project))
         return res.status(400).json({ message: '请选择有效的运动项目。' });
-      const scope = dataImportScope(req.authUser!, project);
-      if (!scope.allowed)
+      if (!dataImportScope(req.authUser!, project).allowed)
         return res.status(403).json({ message: '当前账号无权查看该项目的导入记录。' });
-      const team = cleanString(req.query.team);
-      if (team && !scope.allowedTeams.has(team))
-        return res.status(403).json({ message: '当前账号无权查看该队伍的导入记录。' });
       const user = req.authUser!;
       const candidates = dataImportCandidates(user);
       const batches = listDataImportBatches(project, user.id, id => {
         try {
-          assertDataImportBatchAccess(user, id, candidates, true);
+          assertDataImportBatchAccess(user, id, candidates);
           return true;
         } catch (error) {
           if (error instanceof ImportRequestError && (error.status === 403 || error.status === 404))
             return false;
           throw error;
         }
-      }, { includeOtherCommitted: canReadCommittedImports(user), team });
+      });
       res.setHeader('Cache-Control', 'no-store');
       res.json({ batches });
     }
@@ -478,8 +438,8 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
     requireRole('SCC', 'REG', 'TD', 'DMD'),
     (req, res) => {
       try {
-        authorizeImportBatch(req.authUser!, cleanString(req.params.id), true);
-        res.json({ batch: getDataImportBatch(cleanString(req.params.id), req.authUser!.id, false, undefined, req.authUser!) });
+        authorizeImportBatch(req.authUser!, cleanString(req.params.id));
+        res.json({ batch: getDataImportBatch(cleanString(req.params.id), req.authUser!.id) });
       } catch (error) {
         res
           .status(error instanceof ImportRequestError ? error.status : 404)
@@ -619,7 +579,6 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
         WITH test_projects AS (
           SELECT g.project, c.value AS metricCode, GROUP_CONCAT(g.name, '、') AS projectName
           FROM test_template_groups g, json_each(g.codes_json) c
-          WHERE g.team_id IS NULL
           GROUP BY g.project, c.value
         )
         SELECT ts.test_type AS testType,
@@ -650,45 +609,20 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
     '/api/data-management/metrics',
     requireAuth,
     requireRole('SCC', 'REG', 'TD', 'DMD'),
-    (req, res) => {
-      const query = z.object({ project: z.string().max(40).optional() }).safeParse(req.query);
-      const project = normalizeProject(query.data?.project);
-      if (!query.success || (query.data.project && !project))
-        return res.status(400).json({ message: '运动项目无效。' });
-      const user = req.authUser!;
-      const scope = project ? dataImportScope(user, project) : null;
-      if (scope && !scope.allowed) return res.status(403).json({ message: '无权读取该项目。' });
-      const athleteIds = project ? accessibleAthleteIds(user) : [];
-      const references = project && scope ? metricReferences(db, project, scope.allowedTeams, athleteIds) : {};
-      const movementReferences = project && scope ? exerciseReferences(db, project, scope.allowedTeams, athleteIds) : {};
-      const mappingIssues = project ? readImportMappingIssues(user, project) : [];
-      res.setHeader('Cache-Control', 'no-store');
-      const aliases = readMetricAliases(db);
-      const locked = project && (user.role === 'TD' || user.role === 'DMD') ? protectedMetricCodes(db) : null;
-      const metrics = readTestMetricDefinitions(db).filter(metric => !metric.groupKey).map(({ groupKey: _groupKey, ...metric }) => ({ ...metric, measurementLocked: locked?.has(metric.code) ?? false }));
-      res.json({ metrics, aliases, conflictingAliasIds: project ? conflictingMetricAliasIds(aliases, project) : [],
-        exercises: exerciseDefinitions(db), references, exerciseReferences: movementReferences, mappingIssues });
+    (_req, res) => {
+      const metrics = db
+        .prepare(
+          `SELECT code, label, domain, unit, direction, frequency, active FROM metric_definitions ORDER BY active DESC, domain, label`
+        )
+        .all();
+      const aliases = db
+        .prepare(
+          `SELECT alias, normalized_alias AS normalizedAlias, metric_code AS metricCode, canonical_label AS canonicalLabel, unit, side FROM metric_aliases ORDER BY metric_code, alias`
+        )
+        .all();
+      res.json({ metrics, aliases });
     }
   );
-
-  app.put('/api/data-management/exercises/:code', requireAuth, requireRole('TD','DMD'), (req,res) => {
-    const parsed = z.object({
-      code: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,79}$/), name: z.string().trim().min(1).max(80),
-      category: z.enum(STRENGTH_TRAINING_CATEGORIES), bodyPosition: z.enum(STRENGTH_BODY_POSITIONS),
-      unit: z.string().trim().max(24), parameters: z.array(z.enum(['sets','reps','load','durationMin','distanceKm'])).max(5),
-      active: z.boolean(), create: z.boolean(),
-      aliases: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
-    }).safeParse({...req.body, code:req.params.code});
-    if (!parsed.success) return res.status(400).json({message:'动作字段无效，请核对编码、名称和参数'});
-    try {
-      saveExercise(db,parsed.data,parsed.data.create,parsed.data.aliases);
-      res.json({message:'动作已保存'});
-    } catch (error) {
-      if (error instanceof Error && ['动作编码已存在','动作不存在','该名称已关联其他动作'].includes(error.message))
-        return res.status(409).json({message:error.message});
-      throw error;
-    }
-  });
 
   app.put(
     '/api/data-management/metrics/:code',
@@ -696,14 +630,26 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
     requireRole('TD', 'DMD'),
     (req, res) => {
       const code = cleanString(req.params.code);
-      const input = metricInputSchema.safeParse(req.body);
-      if (!input.success || !(input.data.create ? /^[a-z][a-z0-9_]{1,80}$/ : /^[a-z][a-z0-9_]{0,80}$/i).test(code))
-        return res.status(400).json({ message: '请核对指标编码、名称、单位和测试规则。' });
-      try { saveMetricDefinition(db, code, input.data); }
-      catch (error) {
-        if (error instanceof MetricDefinitionError) return res.status(error.status).json({ message: error.message });
-        throw error;
-      }
+      const label = cleanString(req.body?.label);
+      const unit = cleanString(req.body?.unit);
+      const active = req.body?.active === false ? 0 : 1;
+      if (!/^[a-z][a-z0-9_]{1,80}$/.test(code) || !label || label.length > 80 || unit.length > 24)
+        return res.status(400).json({ message: '指标编码、名称或单位不合法。' });
+      const current = db.prepare('SELECT unit FROM metric_definitions WHERE code=?').get(code) as { unit: string } | undefined;
+      if (current && current.unit !== unit && db.prepare(`
+        SELECT 1 WHERE EXISTS (SELECT 1 FROM test_measurements WHERE metric_code=?)
+          OR EXISTS (SELECT 1 FROM test_template_metric_details WHERE metric_code=?)
+          OR EXISTS (SELECT 1 FROM test_template_downloads d, json_each(d.columns_json) c
+            WHERE json_extract(c.value,'$.code')=?)
+      `).get(code, code, code))
+        return res.status(409).json({ message: '此指标已有正式定义、模板或成绩，请创建新版本以更改单位。' });
+      const result = db
+        .prepare(
+          `UPDATE metric_definitions SET label = ?, unit = ?, active = ?, updated_at = CURRENT_TIMESTAMP WHERE code = ?`
+        )
+        .run(label, unit, active, code);
+      if (!result.changes)
+        return res.status(404).json({ message: '指标不存在；请先通过正式导入或迁移建立指标。' });
       res.json({ message: '指标字典已更新。' });
     }
   );
@@ -713,19 +659,26 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
     requireAuth,
     requireRole('TD', 'DMD'),
     (req, res) => {
-      const body = z.object({
-        id: z.number().int().positive().optional(), alias: z.string(), metricCode: z.string(),
-        side: z.string().default('center'), source: z.string().default(''),
-        project: z.string().default(''), protocol: z.string().default(''),
-      }).safeParse(req.body);
-      if (!body.success) return res.status(400).json({ message: '别名参数无效。' });
-      if (readTestMetricDefinitions(db, body.data.metricCode)[0]?.groupKey)
-        return res.status(403).json({ message: '请在对应的测试项目中维护别名。' });
-      try { saveMetricAlias(db, body.data); }
-      catch (error) {
-        if (error instanceof MetricAliasError) return res.status(error.status).json({ message: error.message });
-        throw error;
-      }
+      const alias = cleanString(req.body?.alias);
+      const metricCode = cleanString(req.body?.metricCode);
+      const side = ['left', 'right', 'bilateral', 'center'].includes(cleanString(req.body?.side))
+        ? cleanString(req.body?.side)
+        : 'center';
+      const metric = db
+        .prepare(`SELECT label, unit FROM metric_definitions WHERE code = ? AND active = 1`)
+        .get(metricCode) as { label: string; unit: string } | undefined;
+      if (!alias || alias.length > 80 || !metric)
+        return res.status(400).json({ message: '别名或指标编码无效。' });
+      db.prepare(
+        `INSERT INTO metric_aliases (alias, normalized_alias, metric_code, canonical_label, unit, side) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(alias) DO UPDATE SET normalized_alias = excluded.normalized_alias, metric_code = excluded.metric_code, canonical_label = excluded.canonical_label, unit = excluded.unit, side = excluded.side, updated_at = CURRENT_TIMESTAMP`
+      ).run(
+        alias,
+        alias.normalize('NFKC').replace(/\s+/g, '').toLowerCase(),
+        metricCode,
+        metric.label,
+        metric.unit,
+        side
+      );
       res.json({ message: '指标别名已保存。' });
     }
   );
@@ -734,26 +687,8 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
     '/api/data-management/standards',
     requireAuth,
     requireRole('SCC', 'REG', 'TD', 'DMD'),
-    (req, res) => {
-      const query = z.object({ project: z.string().max(40).optional() }).safeParse(req.query);
-      const project = normalizeProject(query.data?.project);
-      if (!query.success || (query.data.project && !project))
-        return res.status(400).json({ message: '运动项目无效。' });
-      const user = req.authUser!;
-      if (project && !dataImportScope(user, project).allowed)
-        return res.status(403).json({ message: '无权读取该项目。' });
-      res.setHeader('Cache-Control', 'no-store');
-      const permissions = accountPermissions(user.id);
-      const canManagePhysical = canManageGlobalPhysicalReferences(user.role, permissions);
-      const canEditPhysical = Boolean(project && canEditPhysicalChampionValues(user.role, permissions, project));
+    (_req, res) => {
       res.json({
-        canManagePhysical,
-        canEditPhysical,
-        evaluations: project
-          ? evaluationStandards(db, project, {
-              canEditPhysical, canManagePhysical,
-            })
-          : [],
         athlete: ['athletes', 'athlete_profiles', 'athlete_origins', 'athlete_aliases'],
         training: {
           types: ['专项训练', '体能训练', '恢复训练', '休息'],

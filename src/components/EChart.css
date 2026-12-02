@@ -18,14 +18,14 @@
   border-radius: 5px;
   color: #41615d;
   background: #edf5f3;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .app-chart-example-note {
   margin: 0 0 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .chart-wrap:has(> .app-chart-example),

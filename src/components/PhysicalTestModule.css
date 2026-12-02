@@ -26,7 +26,7 @@
   align-items: center;
   gap: 0.5rem;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--text-caption);
 }
 
 .physical-test-toolbar select {
@@ -37,7 +37,7 @@
   background: var(--paper);
   color: var(--ink);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--text-caption);
 }
 
 .physical-test-canvas {
@@ -48,8 +48,8 @@
 .physical-test-note {
   margin: 0.5rem 0 0;
   color: var(--muted);
-  font-size: 0.72rem;
-  line-height: 1.6;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 .physical-test-standard {
@@ -63,14 +63,14 @@
 .physical-test-standard h3 {
   margin: 0 0 0.4rem;
   color: var(--ink);
-  font-size: 0.95rem;
+  font-size: var(--text-subheading);
 }
 
 .physical-test-standard-source {
   margin: 0 0 0.75rem;
   color: var(--muted);
-  font-size: 0.72rem;
-  line-height: 1.6;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 .physical-test-standard dl {
@@ -90,30 +90,30 @@
 
 .physical-test-standard dt {
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: var(--text-caption);
 }
 
 .physical-test-standard dd {
   margin: 0;
   color: var(--river);
-  font-size: 1.05rem;
-  font-weight: 700;
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-bold);
   font-variant-numeric: tabular-nums;
 }
 
 .physical-test-standard dd small {
   margin-left: 0.25rem;
   color: var(--muted);
-  font-size: 0.68rem;
-  font-weight: 500;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
 }
 
 .physical-test-standard-foot {
   display: block;
   margin-top: 0.75rem;
   color: var(--muted);
-  font-size: 0.7rem;
-  line-height: 1.6;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 @media (width <= 960px) {

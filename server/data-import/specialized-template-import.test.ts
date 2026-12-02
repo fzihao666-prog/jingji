@@ -14,7 +14,6 @@ import {
   parseStrengthImportFile,
   validateStrengthImportRow,
 } from '../strength/strength-training-routes.ts';
-import { parseStrengthValues } from '../strength/strength-advice.ts';
 import { parseSpecialTestWorkbook } from '../special/special-training-routes.ts';
 import {
   buildStrengthImportWorkbook,
@@ -66,7 +65,6 @@ describe('独立简化模板往返', () => {
     const workbook = buildStrengthImportWorkbook();
     // 空白模板不带编号列，模拟仍含系统编号的旧文件。
     const sheet = workbook.getWorksheet('训练结果数据')!;
-    expect((sheet.getRow(3).values as unknown[]).some(value => String(value).startsWith('系统运动员编号'))).toBe(false);
     sheet.getRow(3).getCell(sheet.getRow(3).cellCount + 1).value = '系统运动员编号';
     fill(workbook, '训练结果数据', {
       系统运动员编号: 1,
@@ -197,16 +195,4 @@ it('力量强度缺失留空，未知原文保留，不自动填AN或套用水�
   const raw = validateStrengthImportRow({ ...input, intensityZone: 'Z2' }, 4, people);
   expect(raw.intensityZone).toBe('Z2');
   expect(raw.warnings.join('')).toContain('保留原文');
-});
-
-it('AI 原始重量与标准列等价，来源不明或单位矛盾时拒绝入库', () => {
-  const row = { athleteId: 1, exerciseName: '深蹲', trainingDate: '2026-10-01', actualReps: 6 };
-  const ai = validateStrengthImportRow({...row,actualWeight:100,actualWeightUnit:'lb'}, 1, people);
-  const template = validateStrengthImportRow({...row,actualWeightKg:45.359237}, 1, people);
-  expect(ai.errors).toEqual([]);
-  expect(ai.actualWeightKg).toBe(template.actualWeightKg);
-  expect(parseStrengthValues({benchPressKg:45.359237}).values.benchPressKg).toBe(ai.actualWeightKg);
-  expect(ai.sourceQuantities.actualWeight).toEqual({value:'100',unit:'lb'});
-  expect(validateStrengthImportRow({...row,actualWeight:100},1,people).errors.length).toBeGreaterThan(0);
-  expect(validateStrengthImportRow({...row,actualWeight:100,actualWeightUnit:'lb',actualWeightKg:90},1,people).errors.length).toBeGreaterThan(0);
 });

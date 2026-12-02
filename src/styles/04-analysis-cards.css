@@ -38,8 +38,8 @@
 
 .analysis-caption {
   color: #71868d;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .analysis-period-tabs button.active {
@@ -108,13 +108,13 @@
 .content-pie > div:last-child strong {
   color: #103e49;
   font:
-    800 20px Bahnschrift,
+    var(--weight-bold) var(--text-heading-large) Bahnschrift,
     sans-serif;
 }
 
 .content-pie > div:last-child span {
   color: #809197;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .content-legend {
@@ -140,12 +140,12 @@
 
 .content-legend span {
   color: #526b73;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .content-legend strong {
   color: #173f49;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .training-ratio-layout {
@@ -171,20 +171,20 @@
 .training-ratio-legend b {
   color: #60777e;
   font:
-    700 8px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   white-space: nowrap;
 }
 
 .training-ratio-legend strong {
-  font-size: 9px;
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 
 .analysis-empty-note {
   margin: -2px 0 0;
   color: #82949a;
-  font-size: 8px;
+  font-size: var(--text-caption);
   text-align: center;
 }
 
@@ -220,14 +220,14 @@
 
 .training-volume-kpis span {
   color: #6e8389;
-  font-size: 8px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .training-volume-kpis strong {
   color: #123f4a;
   font:
-    900 17px/1 Bahnschrift,
+    var(--weight-bold) var(--text-subheading)/1 Bahnschrift,
     sans-serif;
   white-space: nowrap;
 }
@@ -235,14 +235,14 @@
 .training-volume-kpis small {
   margin-left: 2px;
   color: #6a838a;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .training-volume-kpis em {
   margin-left: 5px;
   color: #8a9a9e;
   font:
-    700 7px 'Microsoft YaHei UI',
+    var(--weight-bold) var(--text-caption) 'Microsoft YaHei UI',
     sans-serif;
   font-style: normal;
 }
@@ -302,8 +302,8 @@
 
 .training-analytics-summary span {
   color: #6d858b;
-  font-size: 8px;
-  font-weight: 850;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   letter-spacing: 0.04em;
 }
 
@@ -311,7 +311,7 @@
   overflow: hidden;
   color: #123f4a;
   font:
-    900 20px/1 Bahnschrift,
+    var(--weight-bold) var(--text-heading-large)/1 Bahnschrift,
     sans-serif;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
@@ -321,14 +321,14 @@
 .training-analytics-summary small {
   margin-left: 2px;
   color: #6d858b;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .training-analytics-summary em {
   overflow: hidden;
   color: #738890;
   font:
-    700 8px 'Microsoft YaHei UI',
+    var(--weight-bold) var(--text-caption) 'Microsoft YaHei UI',
     sans-serif;
   font-style: normal;
   text-overflow: ellipsis;
@@ -355,12 +355,12 @@
 
 .training-analytics-double-metric strong {
   display: block;
-  font-size: 15px;
+  font-size: var(--text-body);
 }
 
 .training-analytics-double-metric em {
   display: block;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .training-analytics-grid {
@@ -395,20 +395,20 @@
 
 .training-analytics-chart > header span {
   color: #70878e;
-  font-size: 7px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   letter-spacing: 0.12em;
 }
 
 .training-analytics-chart > header h3 {
   color: #173f49;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .training-analytics-chart > header > small {
   padding-top: 3px;
   color: #7c9096;
-  font-size: 8px;
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 
@@ -429,7 +429,7 @@
   border-radius: 4px;
   background: #edf5f3;
   color: #41615d;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .training-analytics-chart .analysis-chart-module {
@@ -448,8 +448,8 @@
 .training-analytics-chart > p {
   margin: -2px 0 0;
   color: #788d93;
-  font-size: 8px;
-  line-height: 1.45;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 
 .training-analytics-rpe {

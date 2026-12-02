@@ -19,17 +19,40 @@
   gap: 18px;
 }
 
+.injury-title-lockup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.injury-title-lockup > span {
+  width: 42px;
+  height: 42px;
+  color: #fff;
+  background: linear-gradient(145deg, #0b5360, #16978d);
+  display: grid;
+  place-items: center;
+  box-shadow: 6px 6px 0 #dcefeb;
+}
+
+.injury-title-lockup small {
+  color: #168f88;
+  font:
+    var(--weight-bold) var(--text-caption) Bahnschrift,
+    sans-serif;
+  letter-spacing: 0.15em;
+}
+
 .injury-title-lockup h2 {
-  margin: 0;
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 600;
+  margin-top: 2px;
+  color: #0a3442;
+  font-size: var(--text-subheading);
 }
 
 .injury-title-lockup p {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 13px;
+  margin-top: 2px;
+  color: #72868d;
+  font-size: var(--text-caption);
 }
 
 .injury-module-loading {
@@ -39,8 +62,8 @@
   align-items: center;
   justify-content: center;
   gap: 9px;
-  font-size: 10px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .injury-module-body {
@@ -82,31 +105,31 @@
 .injury-state-block span,
 .injury-current-name span {
   color: #72868d;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .injury-state-block strong {
   margin-top: 4px;
   color: var(--injury-color);
-  font-size: 18px;
+  font-size: var(--text-heading);
 }
 
 .injury-state-block small {
   margin-top: 3px;
   color: #6f8289;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .injury-current-name strong {
   margin-top: 5px;
   color: #103b48;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .injury-current-name small {
   margin-top: 5px;
   color: #647b83;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .injury-current-review {
@@ -128,21 +151,21 @@
 
 .injury-current-review small {
   color: #778b91;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .injury-current-review strong {
   margin-top: 4px;
   color: #163e4a;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .injury-current-review em {
   margin-top: 3px;
   color: var(--injury-color);
-  font-size: 8px;
+  font-size: var(--text-caption);
   font-style: normal;
-  font-weight: 800;
+  font-weight: var(--weight-bold);
 }
 
 .injury-clear-state {
@@ -151,7 +174,7 @@
   flex-direction: row !important;
   align-items: center;
   gap: 10px;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .injury-clear-state svg {
@@ -173,15 +196,15 @@
 
 .injury-guidance-grid span {
   color: #168c85;
-  font-size: 8px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .injury-guidance-grid p {
   margin-top: 7px;
   color: #4f6972;
-  font-size: 9px;
-  line-height: 1.55;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 
 .injury-history-panel {
@@ -205,12 +228,12 @@
 
 .injury-history-heading strong {
   color: #153e4a;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .injury-history-heading small {
   color: #84969b;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .injury-timeline {
@@ -255,7 +278,7 @@
 .injury-timeline time {
   color: #537079;
   font:
-    800 9px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
 }
 
@@ -266,13 +289,13 @@
 
 .injury-timeline article div strong {
   color: #163e4a;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .injury-timeline article div span {
   margin-top: 3px;
   color: #76898f;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .injury-timeline article > b {
@@ -280,13 +303,13 @@
   color: var(--injury-color);
   background: color-mix(in srgb, var(--injury-color) 9%, #fff);
   text-align: center;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .injury-timeline article > small {
   color: #85969b;
   text-align: right;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .injury-history-empty {
@@ -297,7 +320,7 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .injury-history-more {
@@ -306,8 +329,8 @@
   border: 0;
   color: #147d77;
   background: #edf7f5;
-  font-size: 9px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -317,8 +340,8 @@
   border-left: 4px solid #d8503e;
   color: #a83a2d;
   background: #fff0ec;
-  font-size: 9px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .injury-message.success {
@@ -360,14 +383,14 @@
 .injury-dialog > header small {
   color: #80dace;
   font:
-    800 8px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   letter-spacing: 0.16em;
 }
 
 .injury-dialog > header h2 {
   margin-top: 4px;
-  font-size: 18px;
+  font-size: var(--text-heading);
 }
 
 .injury-dialog > header button {
@@ -399,8 +422,8 @@
   display: block;
   margin-bottom: 5px;
   color: #617981;
-  font-size: 9px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .injury-form-grid input,
@@ -413,7 +436,7 @@
   background: #fff;
   outline: 0;
   font:
-    700 10px 'Microsoft YaHei UI',
+    var(--weight-bold) var(--text-caption) 'Microsoft YaHei UI',
     sans-serif;
 }
 
@@ -427,7 +450,7 @@
   min-height: 72px;
   padding: 9px 10px;
   resize: vertical;
-  line-height: 1.5;
+  line-height: var(--leading-body);
 }
 
 .injury-form-grid input:focus,
@@ -451,7 +474,7 @@
   margin-right: auto;
   max-width: 350px;
   color: #758990;
-  font-size: 8px;
-  line-height: 1.5;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 

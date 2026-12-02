@@ -59,13 +59,13 @@
 
 .ai-management-summary dt {
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: var(--text-small);
 }
 
 .ai-management-summary dd {
   margin: 0;
-  font-size: 1.25rem;
-  line-height: 1.25;
+  font-size: var(--text-heading-large);
+  line-height: var(--leading-heading);
   overflow-wrap: anywhere;
 }
 
@@ -79,17 +79,4 @@
   border-radius: 0.5rem;
   background: var(--paper);
   color: var(--ink);
-}
-
-.parameter-ai-module > summary {
-  width: fit-content;
-  font-size: 1.125rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.parameter-ai-content {
-  display: grid;
-  gap: 0.75rem;
-  margin-top: 0.75rem;
 }

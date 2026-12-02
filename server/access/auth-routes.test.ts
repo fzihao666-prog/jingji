@@ -54,13 +54,14 @@ beforeAll(async () => {
       birth_date TEXT, native_place TEXT, phone TEXT, region TEXT, city TEXT, county TEXT,
       reviewed_by INTEGER, reviewed_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE coach_work_status (user_id INTEGER PRIMARY KEY, status TEXT, team_id INTEGER, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE athlete_team_affiliations (athlete_id INTEGER, team_id INTEGER, PRIMARY KEY (athlete_id, team_id));
     CREATE TABLE project_teams (id INTEGER PRIMARY KEY, project TEXT, name TEXT, active INTEGER DEFAULT 1);
+    INSERT INTO project_teams (id, project, name) VALUES (1, 'ROWING', '测试队伍');
     CREATE TABLE athletes (id INTEGER PRIMARY KEY, name TEXT, project TEXT, team TEXT, team_id INTEGER, gender TEXT, birth_date TEXT, source TEXT DEFAULT 'manual', profile_status TEXT DEFAULT 'complete',region TEXT,city TEXT,county TEXT,active INTEGER DEFAULT 1);
     CREATE UNIQUE INDEX idx_athletes_identity ON athletes (name,project,team);
     CREATE TABLE athlete_origins (athlete_id INTEGER PRIMARY KEY,province TEXT,city TEXT,county TEXT,source TEXT,quality TEXT);
     CREATE TABLE athlete_profiles (athlete_id INTEGER PRIMARY KEY,native_place TEXT,phone TEXT,created_at TEXT,updated_at TEXT);
     CREATE TABLE user_area_permissions (user_id INTEGER,area_level TEXT,province TEXT,city TEXT,county TEXT,granted_by INTEGER);
-    CREATE TABLE user_dashboard_preferences (user_id INTEGER, dashboard TEXT, project TEXT, scope TEXT, layout_json TEXT, updated_at TEXT, PRIMARY KEY(user_id, dashboard, project, scope));
     CREATE TABLE user_project_permissions (user_id INTEGER,project TEXT,granted_by INTEGER);
     CREATE TABLE user_team_permissions (user_id INTEGER,project TEXT,team TEXT,granted_by INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id, project, team));
     CREATE TABLE training_plans (id INTEGER PRIMARY KEY, team_id INTEGER, model TEXT, title TEXT, published_at TEXT);
@@ -99,9 +100,8 @@ beforeEach(() => {
   afterCompare = undefined;
   passwordFailure = undefined;
   db.exec(
-    'DELETE FROM user_dashboard_preferences; DELETE FROM coach_profiles; DELETE FROM users; DELETE FROM registration_requests; DELETE FROM athletes; DELETE FROM app_metadata; DELETE FROM athlete_origins; DELETE FROM athlete_profiles; DELETE FROM user_area_permissions; DELETE FROM user_project_permissions; DELETE FROM user_team_permissions; DELETE FROM account_profiles; DELETE FROM audit_logs;'
+    'DELETE FROM coach_profiles; DELETE FROM users; DELETE FROM registration_requests; DELETE FROM athletes; DELETE FROM app_metadata; DELETE FROM athlete_origins; DELETE FROM athlete_profiles; DELETE FROM user_area_permissions; DELETE FROM user_project_permissions; DELETE FROM user_team_permissions; DELETE FROM account_profiles; DELETE FROM audit_logs;'
   );
-  db.exec("DELETE FROM project_teams; INSERT INTO project_teams (id, project, name) VALUES (1, 'ROWING', '测试队伍');");
   const passwordHash = bcrypt.hashSync(correctPassword, 4);
   const insertUser = db.prepare(
     'INSERT INTO users (id, username, password_hash, display_name, role, athlete_id, active, session_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
@@ -619,49 +619,4 @@ it('同名队伍需要明确确认才恢复，保留原队伍 ID 和停用运动
   expect(await conflict.json()).toMatchObject({ code: 'TEAM_INACTIVE' });
   expect((await (await create(true)).json())).toMatchObject({ id: 97, message: '队伍已恢复。' });
   expect(db.prepare('SELECT active FROM athletes WHERE id = 97').get()).toEqual({ active: 0 });
-});
-
-it.each([
-  { role: 'SCC', projectGrant: 'ROWING', extraProjectGrant: 'CYCLING_ROAD', teamProject: 'ROWING', teamGrant: '测试队伍', teamIds: [1], projects: ['ROWING'] },
-  { role: 'DMD', projectGrant: '*', extraProjectGrant: 'CYCLING_ROAD', teamProject: '*', teamGrant: '*', teamIds: [1, 91, 92], projects: ['CANOE_SPRINT', 'ROWING'] },
-])('$role 只在业务筛选中显示有可见有效队伍的项目', async ({ role, projectGrant, extraProjectGrant, teamProject, teamGrant, teamIds, projects }) => {
-  db.prepare('UPDATE users SET role=? WHERE id=1').run(role);
-  db.prepare('INSERT INTO user_project_permissions VALUES (1, ?, 1), (1, ?, 1)').run(projectGrant, extraProjectGrant);
-  db.prepare('INSERT INTO user_team_permissions (user_id,project,team,granted_by) VALUES (1,?,?,1)').run(teamProject, teamGrant);
-  db.exec(`
-    INSERT INTO project_teams VALUES (91,'ROWING','其他队伍',1), (92,'CANOE_SPRINT','皮划艇队',1), (93,'VOLLEYBALL','停用队伍',0);
-    INSERT INTO user_dashboard_preferences VALUES (1,'app-context','*','current-project','{"project":"CYCLING_ROAD"}','');
-  `);
-  const { body } = await login('active_user', correctPassword);
-  const headers = { Authorization: `Bearer ${body.token}` };
-  const scope = await fetch(`${baseUrl}/api/preferences/current-project`, { headers });
-  expect(scope.status).toBe(200);
-  expect(await scope.json()).toEqual({ project: null, projects });
-  const directory = await fetch(`${baseUrl}/api/admin/teams`, { headers });
-  expect(directory.status).toBe(200);
-  const { teams, canCreateProjects } = await directory.json() as { teams: { id: number }[]; canCreateProjects: string[] };
-  expect(teams.map((team) => team.id).sort((a: number, b: number) => a - b)).toEqual(teamIds);
-  if (role === 'DMD') expect(canCreateProjects).toContain('CYCLING_ROAD');
-  const registration = await fetch(`${baseUrl}/api/registration/teams`);
-  expect(await registration.json()).toMatchObject({ teams: expect.arrayContaining([{ id: 92, project: 'CANOE_SPRINT', name: '皮划艇队' }]) });
-});
-
-it('管理员可以在无队伍时创建首支队伍，随后项目出现在业务筛选中', async () => {
-  db.exec(`
-    UPDATE users SET role='DMD' WHERE id=1;
-    DELETE FROM project_teams;
-    INSERT INTO user_project_permissions VALUES (1,'*',1);
-    INSERT INTO user_team_permissions (user_id,project,team,granted_by) VALUES (1,'*','*',1);
-  `);
-  const { body } = await login('active_user', correctPassword);
-  const headers = { Authorization: `Bearer ${body.token}`, 'content-type': 'application/json' };
-  const scope = () => fetch(`${baseUrl}/api/preferences/current-project`, { headers }).then(response => response.json());
-  expect(await scope()).toEqual({ project: null, projects: [] });
-  const created = await fetch(`${baseUrl}/api/admin/teams`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ project: 'CYCLING_ROAD', name: '首支测试队' }),
-  });
-  expect(created.status).toBe(201);
-  expect(await scope()).toEqual({ project: null, projects: ['CYCLING_ROAD'] });
 });

@@ -31,21 +31,21 @@
 }
 
 .body-composition-label span {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.02em;
   color: rgb(31 41 55 / 68%);
 }
 
 .body-composition-label strong {
-  font-size: 22px;
-  line-height: 1.05;
-  font-weight: 700;
+  font-size: var(--text-heading-large);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-bold);
 }
 
 .body-composition-label small {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
   color: #59636b;
 }
 
@@ -146,7 +146,7 @@
   display: flex;
   gap: 18px;
   margin-top: 12px;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: rgb(28 48 58 / 68%);
 }
 
@@ -192,15 +192,15 @@
   justify-content: space-between;
   gap: 6px;
   color: rgb(28 48 58 / 62%);
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .body-comp-metric-card dt small {
   flex: 0 0 auto;
   color: rgb(28 48 58 / 42%);
-  font-size: 7px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .body-comp-metric-card dd {
@@ -230,13 +230,13 @@
 
 .body-composition-trends > header strong {
   color: #294850;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .body-composition-trends > header small {
   color: rgb(28 48 58 / 48%);
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .body-composition-trend-tabs {
@@ -254,7 +254,7 @@
   background: rgb(248 251 251 / 88%);
   color: rgb(28 48 58 / 64%);
   cursor: pointer;
-  font: 600 8px 'Microsoft YaHei UI', sans-serif;
+  font: var(--weight-semibold) var(--text-caption) 'Microsoft YaHei UI', sans-serif;
   white-space: nowrap;
 }
 
@@ -283,29 +283,29 @@
 .body-composition-trend-figure figcaption > span {
   overflow: hidden;
   color: rgb(28 48 58 / 52%);
-  font-size: 8px;
+  font-size: var(--text-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .body-composition-trend-figure figcaption strong {
   color: #24444d;
-  font-size: 14px;
-  font-weight: 750;
+  font-size: var(--text-body);
+  font-weight: var(--weight-bold);
   font-variant-numeric: tabular-nums;
 }
 
 .body-composition-trend-figure figcaption strong small {
   color: rgb(28 48 58 / 60%);
-  font-size: 8px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .body-composition-trend-figure figcaption em {
   grid-column: 1 / -1;
   margin-top: 1px;
   color: rgb(28 48 58 / 48%);
-  font-size: 8px;
+  font-size: var(--text-caption);
   font-style: normal;
 }
 
@@ -317,16 +317,16 @@
 
 .body-comp-metric-card dd strong {
   color: #17343f;
-  font-size: clamp(18px, 1.8vw, 24px);
-  font-weight: 700;
+  font-size: clamp(var(--text-heading), 1.8vw, var(--text-section));
+  font-weight: var(--weight-bold);
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
 .body-comp-metric-card dd small {
   color: rgb(28 48 58 / 72%);
-  font-size: 9px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .body-comp-metric-card.is-secondary {
@@ -335,6 +335,6 @@
 
 .body-comp-metric-card.is-secondary dd strong {
   color: #34545c;
-  font-size: clamp(17px, 1.6vw, 22px);
+  font-size: clamp(var(--text-subheading), 1.6vw, var(--text-heading-large));
 }
 

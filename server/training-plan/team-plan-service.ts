@@ -30,7 +30,6 @@ const item = z
   .object({
     id: z.string().trim().min(1).max(100),
     title: z.string().trim().min(1).max(200),
-    exerciseCode: z.string().trim().min(1).max(80).optional(),
     description: z.string().max(2000).default(''),
   })
   .strict();

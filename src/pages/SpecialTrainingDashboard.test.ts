@@ -9,7 +9,7 @@ vi.mock('../components/EChart', () => ({ EChart: () => null }));
 import { SpecialTrainingDashboard } from './SpecialTrainingDashboard';
 import { StrengthTrainingDashboard } from './TrainingDashboards';
 function render(project: Project) {
-  return renderToStaticMarkup(createElement(SpecialTrainingDashboard, { project, from: '2026-10-01', to: '2026-10-31', onPlanOpen() {} }));
+  return renderToStaticMarkup(createElement(SpecialTrainingDashboard, { project, from: '2026-10-01', to: '2026-10-31' }));
 }
 it('赛艇专项首页在训练数据未加载时也挂载原冠军模型', () => {
   const html = render('ROWING');
@@ -22,26 +22,40 @@ it.each(['CYCLING_ROAD', 'VOLLEYBALL'] as const)('%s不装配水上专项冠军�
 
 it('全局队伍筛选由应用维护，专项首页不再显示局部队伍选择', () => {
   const html = renderToStaticMarkup(createElement(SpecialTrainingDashboard, {
-    project: 'ROWING', teamId: 12, from: '2026-10-01', to: '2026-10-31', onPlanOpen() {},
+    project: 'ROWING', teamId: 12, from: '2026-10-01', to: '2026-10-31',
   }));
   expect(html).not.toContain('专项训练队伍筛选');
   expect(html).toContain('正在同步专项训练数据');
 });
 
-it('专项和体能总览将训练计划放到筛选栏同一组', () => {
+it('专项首页下线训练计划入口后保留全局筛选', () => {
   const filters = createElement('div', null, '全局训练筛选');
   const shared = { project: 'ROWING' as const, from: '2026-10-01', to: '2026-10-31', filters };
-  const pages = [
-    createElement(SpecialTrainingDashboard, { ...shared, onPlanOpen() {} }),
-    createElement(StrengthTrainingDashboard, { ...shared, athletes: [], onNavigate() {} }),
-  ];
+  const html = renderToStaticMarkup(createElement(SpecialTrainingDashboard, shared));
+  const header = html.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0] ?? '';
+  expect(header).toMatch(/训练<\/h1>[\s\S]*app-page-header-filter-row[\s\S]*全局训练筛选/);
+  expect(header).not.toContain('训练计划</button>');
+});
 
-  for (const page of pages) {
-    const html = renderToStaticMarkup(page);
-    const header = html.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0] ?? '';
-    expect(header).toMatch(/训练<\/h1>[\s\S]*app-page-header-filter-row[\s\S]*全局训练筛选[\s\S]*app-page-header-filter-actions[\s\S]*训练计划<\/button>/);
-    if (page.type === StrengthTrainingDashboard) {
-      expect(header).toMatch(/训练计划<\/button>[\s\S]*Enode VBT<\/button>/);
-    }
-  }
+it('体能总览在顶部提供单一运动员筛选', () => {
+  const html = renderToStaticMarkup(createElement(StrengthTrainingDashboard, {
+    project: 'ROWING', athletes: [],
+    renderFilters: (filters) => createElement('div', null, '全局训练筛选', filters),
+  }));
+  const header = html.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0] ?? '';
+  expect(header).toContain('体能训练</h1>');
+  expect(html).toMatch(/体能训练<\/h1>[\s\S]*strength-overview-fixed[\s\S]*全局训练筛选[\s\S]*运动员：/);
+  expect(header).not.toMatch(/训练情况|训练计划|Enode VBT/);
+  expect(html).not.toContain('athlete-analysis-selector');
+});
+
+it('训练计划区直接使用所选队伍名称，包括队伍暂无运动员时', () => {
+  const html = renderToStaticMarkup(createElement(StrengthTrainingDashboard, {
+    project: 'ROWING',
+    teamId: 12,
+    teamName: '测试队',
+    athletes: [],
+    renderFilters: (filters) => filters,
+  }));
+  expect(html).toContain('测试队 当日训练计划情况');
 });

@@ -32,7 +32,7 @@
 .reports-period {
   flex: 1 1 280px;
   margin: 0;
-  line-height: 1.8;
+  line-height: var(--leading-relaxed);
 }
 
 .reports-heading h2,
@@ -69,7 +69,7 @@
 
 .reports-note {
   color: var(--muted);
-  line-height: 1.8;
+  line-height: var(--leading-relaxed);
 }
 
 .reports-page :focus-visible {
@@ -101,14 +101,14 @@
 
 .reports-supplement > summary {
   cursor: pointer;
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 
 .reports-consent {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  line-height: 1.8;
+  line-height: var(--leading-relaxed);
 }
 
 .reports-consent input {

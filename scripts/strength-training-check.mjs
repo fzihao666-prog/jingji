@@ -1,19 +1,29 @@
 import { spawn } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import ExcelJS from 'exceljs';
 
 const root = process.cwd();
-const databasePath = resolve(root, 'data', 'strength-training-check.db');
-const cleanupTargets = [databasePath, `${databasePath}-wal`, `${databasePath}-shm`];
+const fixtureRoot = mkdtempSync(resolve(tmpdir(), 'jingji-strength-check-'));
+const databasePath = resolve(fixtureRoot, 'strength-training-check.db');
 const port = 8792;
 const base = `http://127.0.0.1:${port}`;
-for (const target of cleanupTargets)
-  if (target.startsWith(resolve(root, 'data')) && existsSync(target)) rmSync(target);
-
 const server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
   cwd: root,
-  env: { ...process.env, PORT: String(port), DATABASE_PATH: databasePath },
+  env: {
+    ...process.env,
+    HOST: '127.0.0.1',
+    PORT: String(port),
+    NODE_ENV: 'test',
+    DATABASE_PATH: databasePath,
+    ATHLETE_PHOTO_ROOT: resolve(fixtureRoot, 'photos'),
+    JWT_SECRET: randomBytes(48).toString('hex'),
+  },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let serverError = '';
@@ -22,13 +32,9 @@ server.stderr.on('data', (chunk) => {
 });
 
 async function waitForServer() {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
+  for (let attempt = 0; attempt < 100 && server.exitCode === null; attempt += 1) {
     try {
-      const response = await fetch(`${base}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ username: 'admin01', password: 'demo123' }),
-      });
+      const response = await fetch(`${base}/health`);
       if (response.ok) return;
     } catch {}
     await new Promise((resolveWait) => setTimeout(resolveWait, 150));
@@ -129,6 +135,95 @@ async function previewWorkbook(token, athlete) {
   return jsonRequest('/api/strength-training/import/preview', { method: 'POST', body }, token);
 }
 
+async function checkAttendanceBaseline(token, project) {
+  const database = new DatabaseSync(databasePath);
+  try {
+    database.exec('PRAGMA busy_timeout = 5000');
+    const teamName = '体能参训基准验证队';
+    const teamId = Number(database.prepare('INSERT INTO project_teams (project, name) VALUES (?, ?)').run(project, teamName).lastInsertRowid);
+    const addAthlete = database.prepare('INSERT INTO athletes (name, project, team, team_id) VALUES (?, ?, ?, ?)');
+    const original = addAthlete.run('基准成员甲', project, teamName, teamId).lastInsertRowid;
+    const other = addAthlete.run('基准成员乙', project, teamName, teamId).lastInsertRowid;
+    const setup = { project, teamId, from: '2026-08-24', to: '2026-08-24' };
+    const load = (range, auth = token) => jsonRequest(
+      `/api/strength-day-summary?${new URLSearchParams(range)}`, {}, auth
+    ).then(({ attendance }) => attendance);
+    const save = (range, auth = token) => jsonRequest('/api/strength-attendance-baseline', {
+      method: 'POST',
+      body: JSON.stringify(range),
+    }, auth).then(({ attendance }) => attendance);
+    const snapshot = (planned) => ({ baseline: { expected: 2, planned }, canSetBaseline: false });
+
+    assert.deepEqual(await load(setup), { baseline: null, canSetBaseline: true });
+    const differentProject = project === 'ROWING' ? 'VOLLEYBALL' : 'ROWING';
+    assert.equal(await load({ ...setup, project: differentProject }), null);
+    await assert.rejects(save({ ...setup, project: differentProject }), /403/);
+    await assert.rejects(save({ ...setup, expected: 99 }), /400/);
+    await assert.rejects(save(setup, ''), /401/);
+    const coach = await jsonRequest('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'coach01', password: 'demo123' }),
+    });
+    assert.equal(await load(setup, coach.token), null);
+    await assert.rejects(save(setup, coach.token), /403/);
+    assert.deepEqual(await Promise.all([save(setup), save(setup)]), [snapshot(0), snapshot(0)]);
+
+    const addPlan = database.prepare(`INSERT INTO strength_day_statuses
+      (project, athlete_id, training_date, status, plan_json) VALUES (?, ?, ?, '在训', ?)`);
+    const plan = JSON.stringify([{ id: 'action', name: '训练', sets: [{ id: 'set', plannedReps: 1, plannedWeightKg: 1 }] }]);
+    addPlan.run(project, original, '2026-08-24', plan);
+    addPlan.run(project, original, '2026-08-25', plan);
+    addPlan.run(project, other, '2026-08-22', plan);
+    database.prepare('UPDATE athletes SET active = 0 WHERE id = ?').run(original);
+    assert.deepEqual(await load(setup), snapshot(1));
+    const newcomer = addAthlete.run('新增成员', project, teamName, teamId).lastInsertRowid;
+    addAthlete.run('新增成员乙', project, teamName, teamId);
+    addPlan.run(project, newcomer, '2026-08-24', plan);
+    assert.deepEqual(await load(setup), snapshot(1));
+    assert.deepEqual(await load({ ...setup, to: '2026-08-30' }), snapshot(1));
+    assert.deepEqual(await load({ ...setup, from: '2026-08-01', to: '2026-08-31' }), snapshot(2));
+    assert.deepEqual(await save(setup), snapshot(1));
+    assert.equal(await load({ ...setup, athleteId: Number(other) }), null);
+
+    const todayAtBeijing = Date.now() + 8 * 3_600_000;
+    const on = (offset) => new Date(todayAtBeijing + offset * 86_400_000).toISOString().slice(0, 10);
+    const personal = (from, to = from, auth = token, scope = setup) => jsonRequest(
+      `/api/strength-day-summary?${new URLSearchParams({ ...scope, from, to, athleteId: Number(newcomer) })}`,
+      {}, auth
+    ).then(({ personalAttendance }) => personalAttendance);
+    const insertPersonalPlan = database.prepare(`INSERT OR REPLACE INTO strength_day_statuses
+      (project, athlete_id, training_date, status, plan_json) VALUES (?, ?, ?, ?, ?)`);
+    for (const offset of [-6, -5, -4, -3, -2, -1, 0, 1]) {
+      insertPersonalPlan.run(project, newcomer, on(offset), offset === -1 ? '休整' : '在训', plan);
+    }
+    const record = database.prepare(`INSERT INTO training_sessions
+      (athlete_id, session_date, session_order, training_type, structure_type, intensity_zone,
+        project_code, project_status, training_category, quality, is_demo, source)
+      VALUES (?, ?, ?, '力量训练', '体能训练', '', ?, 'confirmed', ?, ?, ?, ?)`);
+    record.run(newcomer, on(-6), 1, project, 'physical', 'valid', 0, 'manual');
+    record.run(newcomer, on(-6), 2, project, 'physical', 'partial', 0, 'manual');
+    record.run(newcomer, on(-5), 1, project, 'physical', 'estimated', 0, 'manual');
+    record.run(newcomer, on(-4), 1, project, 'special', 'valid', 0, 'manual');
+    record.run(newcomer, on(-3), 1, differentProject, 'physical', 'valid', 0, 'manual');
+    record.run(newcomer, on(-2), 1, project, 'physical', 'valid', 1, 'manual');
+    record.run(newcomer, on(-2), 2, project, 'physical', 'valid', 0, 'synthetic_attendance_check');
+    record.run(newcomer, on(-7), 1, project, 'physical', 'valid', 0, 'manual');
+    assert.deepEqual(await personal(on(-6)), { dayStatus: '已参训', isRestDay: false, period: { planned: 0, completed: 1, incomplete: 0, noTraining: 0 } });
+    assert.deepEqual(await personal(on(-7)), { dayStatus: '已参训', isRestDay: false, period: { planned: 0, completed: 1, incomplete: 0, noTraining: 0 } });
+    assert.equal((await personal(on(-5))).dayStatus, '未参训');
+    assert.deepEqual(await personal(on(-1)), { dayStatus: '未参训', isRestDay: true, period: { planned: 0, completed: 0, incomplete: 0, noTraining: 1 } });
+    assert.equal((await personal(on(0))).dayStatus, '待完成');
+    assert.equal((await personal(on(1))).dayStatus, '待完成');
+    assert.deepEqual(await personal(on(-6), on(1)), { dayStatus: '已参训', isRestDay: false, period: { planned: 2, completed: 1, incomplete: 4, noTraining: 1 } });
+    record.run(newcomer, on(0), 1, project, 'physical', 'valid', 0, 'manual');
+    assert.deepEqual(await personal(on(-6), on(1)), { dayStatus: '已参训', isRestDay: false, period: { planned: 1, completed: 2, incomplete: 4, noTraining: 1 } });
+    assert.equal(await personal(on(-6), on(1), coach.token), null);
+    assert.equal(await personal(on(-6), on(1), token, { ...setup, project: differentProject }), null);
+  } finally {
+    database.close();
+  }
+}
+
 try {
   await waitForServer();
   const login = await jsonRequest('/api/auth/login', {
@@ -139,11 +234,12 @@ try {
   const athleteResponse = await jsonRequest('/api/athletes', {}, token);
   const athlete = athleteResponse.athletes[0];
   if (!athlete) throw new Error('测试库没有运动员。');
+  await checkAttendanceBaseline(token, athlete.project);
 
   const firstPreview = await previewWorkbook(token, athlete);
   if (firstPreview.total !== 2 || firstPreview.valid !== 2 || firstPreview.invalid !== 0)
     throw new Error(`首次预览错误：${JSON.stringify(firstPreview)}`);
-  const submit = () => jsonRequest(
+  const firstCommit = await jsonRequest(
     '/api/strength-training/import/commit',
     {
       method: 'POST',
@@ -155,17 +251,9 @@ try {
     },
     token
   );
-  const [firstCommit, concurrent] = await Promise.all([submit(),submit()]);
-  if (JSON.stringify(firstCommit) !== JSON.stringify(concurrent))
-    throw new Error('并发提交应只写入一次，并返回同一回执');
   if (firstCommit.imported !== 2 || firstCommit.sessions !== 1)
     throw new Error(`首次提交错误：${JSON.stringify(firstCommit)}`);
 
-  const retries = await Promise.all([1, 2].map(() => jsonRequest('/api/strength-training/import/commit', {
-    method: 'POST', body: JSON.stringify({token:firstPreview.token}),
-  }, token)));
-  if (!retries.every(receipt => JSON.stringify(receipt) === JSON.stringify(firstCommit)))
-    throw new Error('同批次重试应返回首次回执');
   const secondPreview = await previewWorkbook(token, athlete);
   if (secondPreview.duplicate !== 2)
     throw new Error(`重复检测错误：${JSON.stringify(secondPreview)}`);
@@ -225,6 +313,8 @@ try {
         persistence: 'passed',
         duplicateDetection: 'passed',
         sameDayMultipleSessions: 'passed',
+        attendanceBaseline: 'passed',
+        personalAttendance: 'passed',
         sessions: importedSessions.length,
         rows: importedSessions.reduce((sum, session) => sum + session.sets.length, 0),
       },
@@ -233,8 +323,10 @@ try {
     )
   );
 } finally {
-  server.kill('SIGTERM');
-  await new Promise((resolveWait) => server.once('exit', resolveWait));
-  for (const target of cleanupTargets)
-    if (target.startsWith(resolve(root, 'data')) && existsSync(target)) rmSync(target);
+  if (server.exitCode === null && server.signalCode === null) {
+    const exited = once(server, 'exit');
+    server.kill('SIGTERM');
+    await exited;
+  }
+  rmSync(fixtureRoot, { recursive: true, force: true });
 }

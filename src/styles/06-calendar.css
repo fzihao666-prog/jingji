@@ -28,7 +28,7 @@
   padding: 8px;
   text-align: center;
   color: #7d8f96;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .calendar-cell.selected {
@@ -64,14 +64,14 @@
 
 .day-detail-heading span {
   color: var(--teal);
-  font-size: 8px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .day-detail-heading h2 {
   color: var(--ink);
   margin-top: 4px;
-  font-size: 15px;
+  font-size: var(--text-body);
 }
 
 .record-count {
@@ -108,8 +108,8 @@
   place-items: center;
   color: #fff;
   background: var(--river);
-  font-size: 11px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .record-top > div:nth-child(2) {
@@ -123,27 +123,27 @@
 
 .record-top strong {
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .record-top small {
   color: #89989e;
   margin-top: 2px;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .day-record-list h3 {
   color: #264a57;
   margin-top: 12px;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .day-record-list h3 small {
   display: block;
   color: #829198;
   margin-top: 4px;
-  font-weight: 400;
-  font-size: 8px;
+  font-weight: var(--weight-regular);
+  font-size: var(--text-caption);
 }
 
 .record-metrics {
@@ -158,7 +158,7 @@
   align-items: center;
   gap: 5px;
   color: #5f757e;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .record-metrics svg {
@@ -173,8 +173,8 @@
   border-radius: 7px;
   color: #956125;
   background: #fff7e7;
-  font-size: 8px;
-  line-height: 1.55;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 
 .message-banner {
@@ -185,7 +185,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .message-banner svg {

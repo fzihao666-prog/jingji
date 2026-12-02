@@ -1,18 +1,16 @@
-import type { AbilityModel, AbilityModelDraft, AbilityModelSync, AbilityModelsPayload, AbilityResult, AbilityTeamEditorData, AbilityTeamSummary } from '../shared/ability-model';
-import type { EvaluationStandard, ExerciseReferences, ImportMappingIssue, MetricDefinition, MetricReferences } from '../shared/data-management';
-import type { ExerciseDefinition } from '../shared/exercise-catalog';
 import type { TrainingRecordTemplate } from '../shared/training-record-template';
 import type { DailyTrainingData } from '../shared/daily-training';
+import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance } from '../shared/strength-day-status';
+import type { StrengthActualSet, StrengthDayPlan } from '../shared/strength-day-plan';
 import type { CustomTestTrend } from '../shared/custom-test-trend';
 import type { ProjectCatalogSettings, ProjectNameCatalog, ProjectNameMapping } from '../shared/project-name-catalog';
-import type { TestTemplateField, NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestTemplatePreview } from '../shared/test-template';
+import type { TestTemplateGroup, TestTemplateGroupInput, TestTemplateMetric, TestTemplateMetricInput, TestTemplatePreview } from '../shared/test-template';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
 import type { TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod, TeamTrainingBoard } from '../shared/team-training-stats';
 import type { AiManagementData, AiSettings } from '../shared/ai-management';
 import type { EnodeImportResult, EnodePersonDecision, EnodePreview, EnodeQuery, EnodeData } from '../shared/enode';
 import type { WeeklyGenerationInput } from '../shared/team-weekly-generation';
 import type { ImportStatistics } from '../shared/import-statistics';
-import type { TeamPlan } from '../shared/team-plan';
 import {
   reportPreviewSchema,
   reportCommentarySchema,
@@ -21,7 +19,6 @@ import {
   type ReportRange,
   type ReportCommentary,
 } from '../shared/training-report';
-import type { CatalogPlan, PlanExecutionRow } from '../shared/training-plan-catalog';
 import {
   resetAccountPasswordSchema,
   resetAccountPasswordResponseSchema,
@@ -61,7 +58,6 @@ import type {
   StrengthTest,
   StrengthTrainingSession,
   TeamPermission,
-  TrainingPlan,
   TrainingRecord,
   User,
   ErgometerChampionModelPayload,
@@ -216,15 +212,6 @@ export const api = {
     body.append('teamId', String(teamId));
     body.append('mappings', JSON.stringify(mappings));
     return request<TeamTrainingImportResult>('/api/team-training-stats/import', { method: 'POST', body });
-  },
-  teamPlanTemplate() {
-    return request<Blob>('/api/team-plans/template', { responseType: 'xlsx' });
-  },
-  importTeamPlanWorkbook(file: File, project: Project, teamId: number) {
-    const query = new URLSearchParams({ project, teamId: String(teamId) });
-    const body = new FormData();
-    body.append('file', file);
-    return request<{ drafts: { id: number; title: string; sessions: number }[]; skipped: number }>(`/api/team-plans/import?${query}`, { method: 'POST', body });
   },
   teamTrainingStats(project: Project, teamId: number, period: TeamTrainingPeriod, date?: string, signal?: AbortSignal) {
     const params = new URLSearchParams({ project, teamId: String(teamId), period, view: 'board' });
@@ -650,52 +637,6 @@ export const api = {
       body: JSON.stringify(input),
     });
   },
-  async teamPlans(params: { athleteId?: number; project?: string } = {}) {
-    const query = new URLSearchParams();
-    if (params.athleteId !== undefined) query.set('athleteId', String(params.athleteId));
-    if (params.project) query.set('project', params.project);
-    return request<{
-      plans: TeamPlan[];
-      teams: Pick<ProjectTeam, 'id' | 'project' | 'name'>[];
-      athletes: Pick<Athlete, 'id' | 'name' | 'teamId' | 'project'>[];
-    }>(`/api/team-plans?${query}`);
-  },
-  async updateTeamPlan(plan: TeamPlan) {
-    return request<{ plan: TeamPlan }>(`/api/team-plans/${plan.id}`, {
-      method: 'PUT',
-      body: JSON.stringify({
-        revision: plan.revision,
-        title: plan.title,
-        startDate: plan.startDate,
-        endDate: plan.endDate,
-        data: plan.data,
-      }),
-    });
-  },
-  async transitionTeamPlan(
-    planId: number,
-    input: {
-      revision: number;
-      action: 'submit' | 'return' | 'publish' | 'archive' | 'revise';
-      confirmed?: boolean;
-    }
-  ) {
-    return request<{ plan: TeamPlan }>(`/api/team-plans/${planId}/transition`, {
-      method: 'POST',
-      body: JSON.stringify(input),
-    });
-  },
-  async trainingPlanCatalog() {
-    return request<{ plans: CatalogPlan[] }>('/api/training-plans/catalog');
-  },
-  async planExecution(project: string) {
-    return request<{ date: string; athletes: PlanExecutionRow[] }>(
-      `/api/coach/plan-execution?${new URLSearchParams({ project })}`
-    );
-  },
-  async trainingPlans(athleteId: number) {
-    return request<{ plans: TrainingPlan[] }>(`/api/training-plans?athleteId=${athleteId}`);
-  },
   async injuryRecords(athleteId: number) {
     return request<{ records: InjuryRecord[] }>(`/api/athletes/${athleteId}/injuries`);
   },
@@ -732,11 +673,6 @@ export const api = {
       method: 'POST',
       body,
     });
-  },
-  async strengthTrainingResults(athleteId: number) {
-    return request<{ sessions: StrengthTrainingSession[] }>(
-      `/api/strength-training/results?athleteId=${athleteId}`
-    );
   },
   async currentProject(signal?: AbortSignal) {
     return request<{ project: Project | null; projects: Project[] }>(
@@ -813,9 +749,9 @@ export const api = {
       body,
     });
   },
-  async dataImportBatches(project: Project, team?: string) {
+  async dataImportBatches(project: Project) {
     return request<{ batches: DataImportBatchSummary[] }>(
-      `/api/data-import/batches?project=${encodeURIComponent(project)}${team ? `&team=${encodeURIComponent(team)}` : ''}`
+      `/api/data-import/batches?project=${encodeURIComponent(project)}`
     );
   },
   async dataImportBatch(id: string) {
@@ -909,38 +845,6 @@ export const api = {
       body: JSON.stringify({ conflictPolicy, expectedRevision }),
     });
   },
-  abilityManagementTeams(signal?: AbortSignal) {
-    return request<AbilityTeamSummary[]>('/api/admin/ability-models', { signal });
-  },
-  teamAbilityModels(teamId: number, signal?: AbortSignal) {
-    return request<AbilityTeamEditorData>(`/api/admin/ability-models/${teamId}`, { signal });
-  },
-  saveTeamAbilityModel(teamId: number, draft: AbilityModelDraft) {
-    return request<AbilityModel>(`/api/admin/ability-models/${teamId}`, {
-      method: 'PUT', body: JSON.stringify(draft),
-    });
-  },
-  syncTeamAbilityModel(input: AbilityModelSync) {
-    return request<{ count: number }>('/api/admin/ability-models/sync', {
-      method: 'PUT', body: JSON.stringify(input),
-    });
-  },
-  abilityModels(athleteId: number, teamId: number | null, from: string, to: string, modelId?: string, signal?: AbortSignal) {
-    const params = new URLSearchParams({ from, to });
-    if (teamId !== null) params.set('teamId', String(teamId));
-    if (modelId) params.set('modelId', modelId);
-    return request<AbilityModelsPayload>(`/api/athletes/${athleteId}/ability-models?${params}`, { signal });
-  },
-  previewAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft) {
-    return request<AbilityResult>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
-      method: 'POST', body: JSON.stringify({ ...draft, teamId }),
-    });
-  },
-  saveAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft) {
-    return request<AbilityModel>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
-      method: 'PUT', body: JSON.stringify({ ...draft, teamId }),
-    });
-  },
   customTestTrend(athleteId: number, query: {
     project: Project; teamId: number; from: string; to: string; metricCode?: string; protocol?: string; version?: number; seriesKey?: string;
   }, signal?: AbortSignal) {
@@ -964,6 +868,50 @@ export const api = {
     const params = new URLSearchParams({ project, teamId: String(teamId), from, to });
     if (athleteId !== undefined) params.set('athleteId', String(athleteId));
     return request<DailyTrainingData>(`/api/daily-training?${params}`, { signal });
+  },
+  strengthDayStatuses(athleteId: number, project: Project, from: string, to: string, signal: AbortSignal) {
+    const params = new URLSearchParams({ project, from, to });
+    return request<{ days: StrengthDayStatus[] }>(`/api/athletes/${athleteId}/strength-day-statuses?${params}`, { signal });
+  },
+  saveStrengthDayStatus(athleteId: number, project: Project, day: Pick<StrengthDayStatus, 'date' | 'status'>) {
+    return request<Pick<StrengthDayStatus, 'date' | 'status'>>(`/api/athletes/${athleteId}/strength-day-statuses`, {
+      method: 'PUT',
+      body: JSON.stringify({ project, ...day }),
+    });
+  },
+  strengthDayPlan(athleteId: number, project: Project, date: string, signal: AbortSignal) {
+    const params = new URLSearchParams({ project, date });
+    return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-plan?${params}`, { signal });
+  },
+  strengthDaySummary(project: Project, from: string, to: string, teamId: number | null, athleteId: number | null, signal: AbortSignal) {
+    const params = new URLSearchParams({ project, from, to });
+    if (teamId !== null) params.set('teamId', String(teamId));
+    if (athleteId !== null) params.set('athleteId', String(athleteId));
+    return request<{
+      days: { date: string; plannedLoad: number; actualLoad: number | null }[];
+      entries: (Omit<StrengthDayPlan, 'version'> & { date: string; athleteId: number; status: string })[];
+      attendance: StrengthTeamAttendance | null;
+      personalAttendance: StrengthPersonalAttendance | null;
+    }>(
+      `/api/strength-day-summary?${params}`, { signal });
+  },
+  setStrengthAttendanceBaseline(project: Project, teamId: number, from: string, to: string) {
+    return request<{ attendance: StrengthTeamAttendance }>('/api/strength-attendance-baseline', {
+      method: 'POST',
+      body: JSON.stringify({ project, teamId, from, to }),
+    });
+  },
+  saveStrengthDayPlan(athleteId: number, project: Project, date: string, plan: Pick<StrengthDayPlan, 'actions' | 'version'>) {
+    return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-plan`, {
+      method: 'PUT',
+      body: JSON.stringify({ project, date, ...plan }),
+    });
+  },
+  saveStrengthDayActual(athleteId: number, project: Project, date: string, version: number, sets: StrengthActualSet[]) {
+    return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-actual`, {
+      method: 'PUT',
+      body: JSON.stringify({ project, date, version, sets }),
+    });
   },
   customTrainingDetails(athleteId: number, project: Project, teamId: number, from: string, to: string, signal?: AbortSignal) {
     const params = new URLSearchParams({ project, teamId: String(teamId), from, to });
@@ -995,52 +943,26 @@ export const api = {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   },
-  async downloadTestTemplate(project: Project, team: string, expected: string, template?: NamedTestTemplate) {
-    const query = new URLSearchParams({ project, team });
-    if (template) {
-      query.set('templateId', template.id);
-      query.set('revision', String(template.revision));
-    }
-    const blob = await request<Blob>(`/api/data-import/test-template/download?${query}`,
-      { method: 'POST', body: JSON.stringify({ expected }), responseType: 'xlsx', timeoutMs: 35_000 });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    const name = template?.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || '测试成绩模板';
-    link.download = `竞迹${team}${name}.xlsx`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-  },
   testTemplatePreview(project: Project, team: string, signal?: AbortSignal) {
-    return request<TestTemplatePreview>(`/api/data-import/test-template?${new URLSearchParams({ project, team })}`, { signal, timeoutMs: 15_000 });
+    return request<TestTemplatePreview>(`/api/data-import/test-template?${new URLSearchParams({ project, team })}`, { signal });
   },
-  saveNamedTestTemplate(project: Project, team: string, name: string, fields: TestTemplateField[], template?: NamedTestTemplate) {
-    const resource = template ? `/${encodeURIComponent(template.id)}` : '';
-    return request<{ template: NamedTestTemplate }>(
-      `/api/data-import/test-template/named${resource}?${new URLSearchParams({ project, team })}`,
-      { method: template ? 'PUT' : 'POST', timeoutMs: 15_000, body: JSON.stringify({ name, fields, ...(template ? { revision: template.revision } : {}) }) });
+  createTestTemplateGroup(project: Project, team: string, input: TestTemplateGroupInput) {
+    return request<{ group: TestTemplateGroup; metrics: TestTemplateMetric[] }>(
+      `/api/data-import/test-template/groups?${new URLSearchParams({ project, team })}`,
+      { method: 'POST', body: JSON.stringify(input) });
   },
-  testProjects(project: Project, team: string, signal?: AbortSignal) {
-    return request<TestProjectDirectory>(`/api/data-import/test-template/projects?${new URLSearchParams({ project, team })}`, { signal });
+  createTestTemplateMetric(project: Project, team: string, input: TestTemplateMetricInput & { previousCode?: string }) {
+    return request<{ metric: TestTemplateMetric }>(`/api/data-import/test-template/metrics?${new URLSearchParams({ project, team })}`,
+      { method: 'POST', body: JSON.stringify(input) });
   },
-  saveTestProject(project: Project, team: string, input: TestProjectInput, id?: string) {
-    const resource = id ? `/${encodeURIComponent(id)}` : '';
-    return request<{ project: TestProject }>(
-      `/api/data-import/test-template/projects${resource}?${new URLSearchParams({ project, team })}`,
-      { method: id ? 'PUT' : 'POST', body: JSON.stringify(input) });
+  renameTestTemplateMetric(project: Project, team: string, code: string, label: string) {
+    return request<{ metric: TestTemplateMetric }>(`/api/data-import/test-template/metrics/${encodeURIComponent(code)}?${new URLSearchParams({ project, team })}`,
+      { method: 'PUT', body: JSON.stringify({ label }) });
   },
-  setTestProjectActive(project: Project, team: string, id: string, active: boolean) {
-    return request<{ active: boolean }>(
-      `/api/data-import/test-template/projects/${encodeURIComponent(id)}?${new URLSearchParams({ project, team })}`,
-      { method: 'PATCH', body: JSON.stringify({ active }) });
-  },
-  saveTestTemplateConfig(project: Project, team: string,
-    input: ({ action: 'project' | 'team'; fields: TestTemplateField[] } | { action: 'inherit' }) & { expectedFields: TestTemplateField[] }) {
-    return request<Pick<TestTemplatePreview, 'source' | 'codes' | 'projectCodes' | 'fields' | 'projectFields'>>(
+  saveTestTemplateConfig(project: Project, team: string, input: { action: 'project' | 'team'; codes: string[] } | { action: 'inherit' }) {
+    return request<Pick<TestTemplatePreview, 'source' | 'codes' | 'projectCodes'>>(
       `/api/data-import/test-template/config?${new URLSearchParams({ project, team })}`,
-      { method: 'PUT', timeoutMs: 15_000, body: JSON.stringify(input) });
+      { method: 'PUT', body: JSON.stringify(input) });
   },
   async dataImportMetrics(project: Project) {
     return request<{ metrics: Array<{ code: string; label: string; unit: string }> }>(
@@ -1060,60 +982,51 @@ export const api = {
       method: 'PUT', body: JSON.stringify(rule),
     });
   },
-  async dataManagementMetrics(project?: Project) {
+  async dataManagementMetrics() {
     return request<{
-      metrics: MetricDefinition[];
-      references: Record<string, MetricReferences>;
-      exerciseReferences: Record<string, ExerciseReferences>;
-      mappingIssues: ImportMappingIssue[];
-      conflictingAliasIds: number[];
-      exercises: ExerciseDefinition[];
+      metrics: Array<{
+        code: string;
+        label: string;
+        domain: string;
+        unit: string;
+        direction: string;
+        frequency: string;
+        active: number;
+      }>;
       aliases: Array<{
         alias: string;
-        id: number;
-        source: string;
-        project: string;
-        protocol: string;
         normalizedAlias: string;
         metricCode: string;
         canonicalLabel: string;
         unit: string;
         side: string;
       }>;
-    }>(`/api/data-management/metrics${project ? `?project=${project}` : ''}`);
-  },
-  async saveExercise(entry: ExerciseDefinition, create: boolean) {
-    return request<{message:string}>(`/api/data-management/exercises/${encodeURIComponent(entry.code)}`, {
-      method:'PUT', body:JSON.stringify({...entry,create}),
-    });
+    }>('/api/data-management/metrics');
   },
   async updateDataManagementMetric(
     code: string,
-    input: Pick<MetricDefinition, 'label' | 'unit'> & Partial<Pick<MetricDefinition, 'domain' | 'projects' | 'direction' | 'valueKind' | 'protocol' | 'minimum' | 'maximum' | 'measurementMode' | 'trialMode' | 'displayPrecision'>> & { active: boolean; create?: boolean; previousCode?: string }
+    input: { label: string; unit: string; active: boolean }
   ) {
     return request<{ message: string }>(
       `/api/data-management/metrics/${encodeURIComponent(code)}`,
       { method: 'PUT', body: JSON.stringify(input) }
     );
   },
-  async saveMetricAlias(input: { id?: number; alias: string; metricCode: string; side?: string; source?: string; project?: string; protocol?: string }) {
+  async saveMetricAlias(input: { alias: string; metricCode: string; side?: string }) {
     return request<{ message: string }>('/api/data-management/metric-aliases', {
       method: 'PUT',
       body: JSON.stringify(input),
     });
   },
-  async dataManagementStandards(project?: Project) {
+  async dataManagementStandards() {
     return request<{
-      evaluations: EvaluationStandard[];
-      canManagePhysical: boolean;
-      canEditPhysical: boolean;
       athlete: string[];
       training: { types: string[]; structures: string[]; zoneSystems: string[] };
       testing: string[];
       sources: string[];
       qualities: string[];
       retiredTables: string[];
-    }>(`/api/data-management/standards${project ? `?project=${project}` : ''}`);
+    }>('/api/data-management/standards');
   },
   async specialTrainingOverview(
     from: string,

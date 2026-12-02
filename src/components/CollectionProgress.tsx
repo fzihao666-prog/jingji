@@ -83,7 +83,7 @@ export function CollectionProgress({ project, team, lastCommit }: { project: Pro
               metricCodes: current.data!.metrics.filter(metric => metric.inTemplate &&
                 (!current.data?.expectation || current.data.expectation.metricCodes.includes(metric.code))).map(metric => metric.code),
             })}>{current.data.expectation ? '调整本期应测范围' : '设置本期应测范围'}</button>}
-          <p>按所选日期统计队伍默认模板指标的实测人数。</p>
+          <p>当前模板指标的实测人数按所选日期统计。</p>
           {!current.data.metrics.length && <p>当前队伍模板暂无测试指标。</p>}
           {current.data.metrics.map(metric => <details key={metric.code}>
             <summary>{metric.label} · {metric.coverage ? `应测已完成 ${metric.coverage.completed} 人，待测 ${metric.missing.length} 人` : `已测 ${metric.measured} 人，未查到成绩 ${metric.missing.length} 人`}</summary>

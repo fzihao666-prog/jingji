@@ -30,7 +30,7 @@
 .body-atlas-toolbar > div > span {
   color: #486770;
   font:
-    850 9px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     'Microsoft YaHei UI',
     sans-serif;
   letter-spacing: 0.1em;
@@ -38,13 +38,13 @@
 
 .body-atlas-toolbar strong {
   font:
-    900 19px 'Microsoft YaHei UI',
+    var(--weight-bold) var(--text-heading) 'Microsoft YaHei UI',
     sans-serif;
 }
 
 .body-atlas-toolbar small {
   color: #486770;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .body-atlas-toolbar label {
@@ -55,8 +55,8 @@
 
 .body-atlas-toolbar label span {
   color: #486770;
-  font-size: 8px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .body-atlas-toolbar select {
@@ -66,7 +66,7 @@
   border-radius: 6px;
   color: #123f49;
   background: #fff;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .body-atlas-source {
@@ -76,7 +76,7 @@
 .body-atlas-source strong {
   color: #0b6162;
   font:
-    900 13px Bahnschrift,
+    var(--weight-bold) var(--text-small) Bahnschrift,
     sans-serif;
 }
 
@@ -164,13 +164,13 @@
 .body-segment-callout text {
   fill: #486770;
   font:
-    700 11px 'Microsoft YaHei UI',
+    var(--weight-bold) var(--text-caption) 'Microsoft YaHei UI',
     sans-serif;
 }
 
 .body-segment-callout .body-chart-missing {
   fill: #486770;
-  font-weight: 800;
+  font-weight: var(--weight-bold);
 }
 
 .body-composition-simulation-v2 .body-sim-fat-shell {
