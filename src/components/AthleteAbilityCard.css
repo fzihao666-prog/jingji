@@ -25,36 +25,26 @@
   --chart-height: 290px;
 }
 
-.ability-radar-details {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-.ability-radar-details :is(th, td) {
-  padding: 8px;
-  border-bottom: 1px solid var(--line);
-  overflow-wrap: anywhere;
-  text-align: start;
-  vertical-align: top;
-}
-
-.ability-radar-details tbody th {
-  font-weight: 500;
-}
-
-.ability-radar-details thead th:first-child {
-  width: 30%;
-}
-
-.ability-radar-details .ability-dimension-row > * {
+.ability-radar-metrics {
+  margin: 0;
   font-size: 13px;
+}
+
+.ability-radar-metrics > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.ability-radar-metrics dt {
   font-weight: 600;
 }
 
-.ability-radar-details small {
-  display: block;
+.ability-radar-metrics dd {
+  margin: 0;
   color: var(--muted);
 }
 

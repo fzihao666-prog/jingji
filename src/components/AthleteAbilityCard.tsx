@@ -1,4 +1,4 @@
-import type { EChartsOption } from 'echarts';
+import type { EChartsOption, RadarSeriesOption } from 'echarts';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -23,50 +23,11 @@ import { TemplatePreviewDialog } from './TemplatePreviewDialog';
 import './AthleteAbilityCard.css';
 
 type Scope = { athleteId: number; teamId: number | null; from: string; to: string };
-type MetricResult = AbilityResult['dimensions'][number]['metrics'][number];
 const scoreFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
-const valueFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 8 });
 
 function metricLabel(label: string, side: AbilityMetricInput['side']) {
   const suffix = testMeasurementSideLabels[side];
   return suffix ? `${label} · ${suffix}` : label;
-}
-
-const metricStatusLabels = {
-  scored: '已评分',
-  unmeasured: '待测',
-  no_reference: '缺少适用参考',
-  check_configuration: '测试配置需核对',
-  unscorable: '实测值不适用当前评分规则',
-};
-
-function metricDetail(item: MetricResult) {
-  const score =
-    item.score === null ? metricStatusLabels[item.status] : `${scoreFormat.format(item.score)} 分`;
-  const observed =
-    item.value === null
-      ? score
-      : [item.date, `${valueFormat.format(item.value)} ${item.unit}`.trim(), score].join(' · ');
-  if (!item.basis || item.reference === null) {
-    return item.target === null
-      ? observed
-      : `${observed} · ${item.basisMode === 'team' ? '队伍目标' : '旧规则后备目标'} ${valueFormat.format(item.target)} ${item.unit}`.trim();
-  }
-  const evaluated =
-    item.evaluatedValue === null
-      ? ''
-      : ` · 评价值 ${valueFormat.format(item.evaluatedValue)} ${item.referenceUnit}`;
-  const formula =
-    item.method === 'higher_better'
-      ? ' · 评价值 ÷ 参考值'
-      : item.method === 'lower_better'
-        ? ' · 参考值 ÷ 评价值'
-        : '';
-  const basis =
-    item.basisSource === 'system' && item.method !== 'threshold'
-      ? `系统参考 · ${item.basis}`
-      : item.basis;
-  return `${observed}${evaluated} · ${basis} ${valueFormat.format(item.reference)} ${item.referenceUnit}${formula}`.trim();
 }
 
 function AbilityRadar({ result }: { result: AbilityResult }) {
@@ -75,96 +36,80 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
     {
       name: '前测',
       dimensions: beforeDimensions,
-      color: '#176f7f',
-      fill: 'rgba(27, 157, 149, 0.16)',
+      color: '#167681',
+      fill: 'rgba(55, 179, 185, 0.22)',
       symbol: 'diamond',
       lineType: 'dashed',
+      partialLabelPosition: 'top',
     },
     {
       name: '后测',
       dimensions,
-      color: '#bd4937',
-      fill: 'rgba(189, 73, 55, 0.16)',
+      color: '#bd565d',
+      fill: 'rgba(237, 128, 137, 0.25)',
       symbol: 'circle',
       lineType: 'solid',
+      partialLabelPosition: 'bottom',
     },
   ] as const;
+  const data: NonNullable<RadarSeriesOption['data']> = [
+    {
+      name: '满分标准',
+      value: dimensions.map(() => 100),
+      symbol: 'none',
+      itemStyle: { color: '#c52e3a' },
+      lineStyle: { width: 2 },
+    },
+  ];
+  const scoreDescriptions: string[] = [];
+  for (const phase of phases) {
+    const value = phase.dimensions.map((dimension) => dimension.score);
+    const scored = phase.dimensions.flatMap(({ name, score }) =>
+      score === null ? [] : [`${name} ${scoreFormat.format(score)} 分`]
+    );
+    if (!scored.length) continue;
+    const complete = scored.length === value.length;
+    scoreDescriptions.push(`${phase.name} ${scored.join('、')}`);
+    data.push({
+      name: phase.name,
+      value,
+      symbol: phase.symbol,
+      // 雷达图把缺测点定位在中心。缺测时仅显示有效分数的标签。
+      symbolSize: complete ? 6 : 0,
+      itemStyle: { color: phase.color },
+      ...(complete
+        ? { lineStyle: { type: phase.lineType, width: 2 }, areaStyle: { color: phase.fill } }
+        : {
+            lineStyle: { opacity: 0 },
+            label: { show: true, color: phase.color, position: phase.partialLabelPosition },
+          }),
+    });
+  }
   const option: EChartsOption = {
     animation: false,
     radar: {
       ...profileRadarFrame(dimensions.map((dimension) => dimension.name), 100),
+      radius: '59%',
       splitNumber: 5,
       splitArea: { show: false },
     },
     legend: { top: 0, itemWidth: 12, itemHeight: 12, selectedMode: false },
-    series: [
-      {
-        type: 'radar',
-        data: phases.flatMap((phase) =>
-          phase.dimensions.length &&
-          phase.dimensions.every((dimension) => dimension.score !== null)
-            ? [
-                {
-                  name: phase.name,
-                  value: phase.dimensions.map((dimension) => dimension.score),
-                  symbol: phase.symbol,
-                  symbolSize: 6,
-                  itemStyle: { color: phase.color },
-                  lineStyle: { type: phase.lineType, width: 2 },
-                  areaStyle: { color: phase.fill },
-                },
-              ]
-            : []
-        ),
-      },
-    ],
+    series: [{ type: 'radar', data }],
   };
   return (
     <section className="ability-radar-result" aria-label="能力维度评分">
-      <EChart option={option} label="各能力维度的前测与后测评分（满分 100 分）" />
-      <table className="ability-radar-details" aria-label="各维度的前后测成绩">
-        <thead>
-          <tr>
-            <th scope="col">维度</th>
-            {phases.map((phase) => (
-              <th key={phase.name} scope="col">
-                {phase.name}
-              </th>
-            ))}
-          </tr>
-        </thead>
+      <EChart
+        option={option}
+        label={['各能力维度前测与后测，满分 100 分', ...scoreDescriptions].join('。')}
+      />
+      <dl className="ability-radar-metrics" aria-label="各维度使用的指标">
         {dimensions.map((dimension, index) => (
-          <tbody key={`${index}:${dimension.name}`}>
-            <tr className="ability-dimension-row">
-              <th scope="row">{dimension.name}</th>
-              {phases.map((phase) => {
-                const score = phase.dimensions[index].score;
-                return (
-                  <td key={phase.name}>
-                    {score === null ? '—' : `${scoreFormat.format(score)} 分`}
-                  </td>
-                );
-              })}
-            </tr>
-            {dimension.metrics.map((item, metricIndex) => (
-              <tr key={abilityMetricKey(item)}>
-                <th scope="row">
-                  {metricLabel(item.label, item.side)}
-                  {item.protocol && <small>{item.protocol}</small>}
-                </th>
-                {phases.map((phase) => {
-                  const metric = phase.dimensions[index].metrics[metricIndex];
-                  return (
-                    <td key={phase.name}>
-                      {metric.status === 'unmeasured' ? '—' : metricDetail(metric)}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
+          <div key={`${index}:${dimension.name}`}>
+            <dt>{dimension.name}</dt>
+            <dd>{dimension.metrics.map((item) => metricLabel(item.label, item.side)).join('、')}</dd>
+          </div>
         ))}
-      </table>
+      </dl>
     </section>
   );
 }
