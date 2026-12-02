@@ -38,6 +38,7 @@
 .profile-picker-search,
 .profile-picker > select,
 .profile-picker-navigation :is(.secondary-button, .primary-button) {
+  block-size: 36px;
   min-block-size: 36px;
 }
 
