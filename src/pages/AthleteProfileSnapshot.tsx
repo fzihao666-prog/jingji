@@ -253,14 +253,16 @@ export function AthleteProfileSnapshot({
               </span>
             </div>
             <ul className="profile-identity-list">
-              <li>{projectEvent}</li>
+              <li className="profile-identity-project">{projectEvent}</li>
+              {teamName && <li>{teamName}</li>}
               {origin && <li>{origin}（输送单位）</li>}
+              {coach && <li>负责教练：{coach}</li>}
             </ul>
           </div>
         </div>
         <div className="profile-current-status">
           <h3>当前状态</h3>
-          <dl>
+          <dl className="profile-status-facts">
             <div>
               <dt>训练</dt>
               <dd
@@ -281,7 +283,7 @@ export function AthleteProfileSnapshot({
               <dt>技术等级</dt>
               <dd>{display(athlete.technicalLevel)}</dd>
             </div>
-            <div>
+            <div className="profile-status-specialty">
               <dt>专项特长</dt>
               <dd>{display(athlete.specialties)}</dd>
             </div>
@@ -328,7 +330,7 @@ export function AthleteProfileSnapshot({
               }
             />
             <Metric
-              label="最近实测"
+              label="最近测试"
               value={lastTest?.date.slice(5) ?? null}
               note={lastTest?.category ?? dataMessage(tests.status)}
             />
