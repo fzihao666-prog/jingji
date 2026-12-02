@@ -88,7 +88,34 @@ const FmsPersonalChart = lazy(() =>
     default: module.FmsPersonalChart,
   }))
 );
+// 仅控制运动员档案的模块展示，保留原组件、数据处理和其他页面功能。
+const PROFILE_MODULE_VISIBILITY = {
+  dailyTraining: false,
+  recentTestPerformance: false,
+  specialTest: false,
+  physicalTest: false,
+  trainingStatus: false,
+  physiologyAndRecovery: false,
+  enodeDailyStatus: false,
+  trainingRecords: false,
+  projectSpecial: false,
+};
 
+function daysBetweenInclusive(from: string, to: string) {
+  const [fy, fm, fd] = from.split('-').map(Number);
+  const [ty, tm, td] = to.split('-').map(Number);
+  const start = Date.UTC(fy, fm - 1, fd);
+  const end = Date.UTC(ty, tm - 1, td);
+  return Math.round((end - start) / 86400000) + 1;
+}
+
+function getLoadPeriodLabel(from: string, to: string) {
+  const days = daysBetweenInclusive(from, to);
+  if (days <= 1) return '日负荷';
+  if (days <= 7) return '周负荷';
+  if (days >= 28 && days <= 31) return '月负荷';
+  return '周期负荷';
+}
 type Props = {
   focusImportedTests?: boolean;
   filters?: ReactNode;
@@ -425,6 +452,7 @@ export function PersonalPage(props: Props) {
             )}
           </details>
           <section id="profile-test-records" tabIndex={-1} className="personal-profile-section personal-test-section" aria-label="测试模块">
+
             <div className="functional-test-grid">
               <AppCard variant="chart" className="professional-panel body-composition-profile-card">
                 <header className="personal-analysis-card-heading">
@@ -534,11 +562,69 @@ export function PersonalPage(props: Props) {
                     loading={radar.status === 'loading'}
                   />
                 </DeferredProfileContent>
-              </AppCard>
+              )}
+              {PROFILE_MODULE_VISIBILITY.specialTest && (
+                <AppCard
+                  variant="chart"
+                  className="professional-panel analysis-feature-panel athlete-radar-card"
+                >
+                  <header className="personal-analysis-card-heading">
+                    <div>
+                      <span>
+                        <h3>专项测试</h3>
+                        <p>当前周期实测成绩与正式参考标准对照</p>
+                      </span>
+                    </div>
+                  </header>
+                  <DeferredProfileContent label="专项测试">
+                    <AthleteRadarComparison
+                      title="专项测试"
+                      model={radarModels?.special ?? null}
+                      loading={radarModelsLoading}
+                    />
+                  </DeferredProfileContent>
+                </AppCard>
+              )}
+              {PROFILE_MODULE_VISIBILITY.physicalTest && (
+                <AppCard
+                  variant="chart"
+                  className="professional-panel analysis-feature-panel athlete-radar-card"
+                >
+                  <header className="personal-analysis-card-heading">
+                    <div>
+                      <span>
+                        <h3>体能测试</h3>
+                        <p>当前周期体能成绩、趋势与正式参考标准对照</p>
+                      </span>
+                    </div>
+                  </header>
+                  <DeferredProfileContent label="体能测试">
+                    <AthleteRadarComparison
+                      title="体能测试"
+                      model={radarModels?.physical ?? null}
+                      loading={radarModelsLoading}
+                    />
+                  </DeferredProfileContent>
+                </AppCard>
+              )}
             </div>
+            {PROFILE_MODULE_VISIBILITY.trainingStatus && (
+              <ProfileSection
+                title="训练情况"
+                subtitle="与同项目、同队且在当前授权范围内的团队平均对照；所有数据跟随页面总周期。"
+              >
+                <ProfileTrainingStatus
+                  trainingStatus={trainingStatus}
+                  loading={trainingStatusLoading}
+                />
+              </ProfileSection>
+            )}
+          </section>
+
+          {PROFILE_MODULE_VISIBILITY.physiologyAndRecovery && (
             <ProfileSection
-              title="训练情况"
-              subtitle="与同项目、同队且在当前授权范围内的团队平均对照；所有数据跟随页面总周期。"
+              title="生理生化与恢复状态"
+              subtitle="生理生化读取当前运动员在所选周期内的有效检测记录；恢复趋势跟随同一周期。"
             >
               <ProfileTrainingStatus
                 trainingStatus={comparison.data?.trainingStatus ?? null}
@@ -633,25 +719,21 @@ export function PersonalPage(props: Props) {
                   <ProjectFactVerification
                     athleteId={selectedAthlete.id}
                     project={selectedAthlete.project}
-                    onChanged={props.onChanged}
+                    mode={props.user.role === 'ATL' ? 'self' : 'coach'}
+                    onSaved={props.onChanged}
                   />
-                )}
-                <TrainingSessionEntry
-                  key={`${selectedAthlete.id}:${selectedAthlete.project}`}
-                  athleteId={selectedAthlete.id}
-                  project={selectedAthlete.project}
-                  mode={props.user.role === 'ATL' ? 'self' : 'coach'}
-                  onSaved={props.onChanged}
-                />
-              </>
-            )}
-          </ProfileSection>
-          <ProfileSection
-            title="项目专项"
-            subtitle="按当前项目加载专项规则，公共内容沿用统一模块。"
-          >
-            <ProjectSpecialTraining project={selectedAthlete.project} records={selectedRecords} />
-          </ProfileSection>
+                </>
+              )}
+            </ProfileSection>
+          )}
+          {PROFILE_MODULE_VISIBILITY.projectSpecial && (
+            <ProfileSection
+              title="项目专项"
+              subtitle="按当前项目加载专项规则，公共内容沿用统一模块。"
+            >
+              <ProjectSpecialTraining project={selectedAthlete.project} records={selectedRecords} />
+            </ProfileSection>
+          )}
         </>
       )}
     </PageContainer>
