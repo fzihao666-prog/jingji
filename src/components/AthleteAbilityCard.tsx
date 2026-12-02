@@ -67,9 +67,9 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
     const scored = phase.dimensions.flatMap(({ name, score }) =>
       score === null ? [] : [`${name} ${scoreFormat.format(score)} 分`]
     );
-    if (!scored.length) continue;
-    const complete = scored.length === value.length;
-    scoreDescriptions.push(`${phase.name} ${scored.join('、')}`);
+    const hasScores = scored.length > 0;
+    const complete = hasScores && scored.length === value.length;
+    if (hasScores) scoreDescriptions.push(`${phase.name} ${scored.join('、')}`);
     data.push({
       name: phase.name,
       value,
@@ -81,7 +81,7 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
         ? { lineStyle: { type: phase.lineType, width: 2 }, areaStyle: { color: phase.fill } }
         : {
             lineStyle: { opacity: 0 },
-            label: { show: true, color: phase.color, position: phase.partialLabelPosition },
+            label: { show: hasScores, color: phase.color, position: phase.partialLabelPosition },
           }),
     });
   }
