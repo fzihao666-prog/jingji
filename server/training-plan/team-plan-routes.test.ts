@@ -1,3 +1,4 @@
+import { initializeSystemData } from '../core/db-system-data.ts';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import express from 'express';
@@ -33,6 +34,7 @@ beforeAll(async () => {
   );
   const { migrateTeamPlans } = await import('../core/team-plan-migration.ts');
   migrateTeamPlans(db);
+  initializeSystemData(db);
   const { registerTeamPlanRoutes } = await import('./team-plan-routes.ts');
   const app = express();
   app.use(express.json());

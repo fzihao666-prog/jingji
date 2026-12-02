@@ -14,7 +14,7 @@ stages:
   # 这里复用 build@nodejs：它支持 nodeVersion，且不依赖测试报告。
   - step: build@nodejs
     name: ""
-    displayName: 静态检查、小程序契约、单元测试与接口冒烟
+    displayName: 静态检查、小程序契约、单元与集成回归
     # 固定与 Dockerfile / GitHub CI 同版本，同时满足 node:sqlite、Vite 和 Vitest 要求。
     # 平台若不支持此版本，应先配置兼容运行环境，不降级到旧 Node。
     nodeVersion: 22.23.2
@@ -23,9 +23,9 @@ stages:
     - npm config set registry https://registry.npmmirror.com
     - '# 快速失败：Node 版本不对时给出明确报错，而不是后面莫名的 import 语法错误'
     - node -e "console.log('Node', process.version, '/ npm', process.env.npm_config_user_agent||''); if(process.versions.node!=='22.23.2'){console.error('CI 固定使用 Node 22.23.2（与 Dockerfile 一致），当前 '+process.version+'；请在步骤 nodeVersion 中配置 22.23.2'); process.exit(1);}"
-    - '# 安装依赖并执行静态检查、小程序契约、Vitest 与服务端接口冒烟（与 .github/workflows/ci.yml 阻断检查同口径）；'
+    - '# 安装依赖并执行静态检查、小程序契约、Vitest（与 .github/workflows/ci.yml 阻断检查同口径）；'
     - '# 合成一条命令链，避免依赖未安装时后续命令在无 node_modules 状态下误跑'
-    - npm ci --no-audit --no-fund && npm run lint && npm run mini:typecheck && npm run mini:dictionary-check && npm run test && npm run api-check
+    - npm ci --no-audit --no-fund && npm run lint && npm run mini:typecheck && npm run mini:dictionary-check && npm run test
     checkpoints: {}
     caches:
     - "~/.npm"

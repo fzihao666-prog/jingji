@@ -1,3 +1,4 @@
+import { initializeSystemData } from '../core/db-system-data.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { Server } from 'node:http';
 import express from 'express';
@@ -43,6 +44,7 @@ beforeAll(async () => {
   vi.stubEnv('JWT_SECRET', 'test-only-coach-responsibility-secret-not-for-deployment');
   database = new DatabaseSync(':memory:');
   fixture.db = database;
+  initializeSystemData(database);
   database.exec(`
     CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, display_name TEXT, role TEXT,
       athlete_id INTEGER, active INTEGER DEFAULT 1, session_version INTEGER DEFAULT 0);

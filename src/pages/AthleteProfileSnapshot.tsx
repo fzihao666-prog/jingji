@@ -130,6 +130,7 @@ export function AthleteProfileSnapshot({
   const projectEvent = [projectLabel(athlete.project), event].filter(Boolean).join(' · ');
   const teamName = athlete.teamId ? athlete.team?.trim() : undefined;
   const coach = athlete.coaches?.trim() || athlete.headCoaches?.trim();
+  const measurements = profile?.recordedAnthropometrics;
   const best =
     athlete.bestResult?.trim() && athlete.bestResultEvent?.trim()
       ? [athlete.bestResultEvent, athlete.bestResult, athlete.bestResultDate]
@@ -266,14 +267,14 @@ export function AthleteProfileSnapshot({
               },
               ...(
                 [
-                  ['身高', profile?.heightCm, 'cm', profile?.heightMeasurementDate],
-                  ['体重', profile?.weightKg, 'kg', null],
+                  ['身高', measurements?.height, 'cm'],
+                  ['体重', measurements?.weight, 'kg'],
                 ] as const
-              ).map(([label, measurement, unit, date]) => ({
+              ).map(([label, measurement, unit]) => ({
                 label,
-                value: measurement != null ? (
+                value: measurement ? (
                   <>
-                    {quantity(measurement, unit)} {date && <small>{date}</small>}
+                    {quantity(measurement.value, unit)} <small>{measurement.date}</small>
                   </>
                 ) : (
                   dataMessage(overview.status, '未记录')
@@ -287,7 +288,7 @@ export function AthleteProfileSnapshot({
                     {experience && <small>训练 {experience}</small>}
                   </>
                 ) : (
-                  display(experience)
+                  display(athlete.trainingStartYear)
                 ),
               },
             ]}

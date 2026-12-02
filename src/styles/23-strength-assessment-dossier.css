@@ -21,37 +21,10 @@
 }
 
 .strength-module-title {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-}
-
-.strength-module-title > svg {
-  width: 39px;
-  height: 39px;
-  padding: 9px;
-  border-radius: 10px;
-  color: #fff;
-  background: linear-gradient(145deg, #0b4653, #17928c);
-}
-
-.strength-module-title span small,
-.strength-module-title span strong {
-  display: block;
-}
-
-.strength-module-title small {
-  color: var(--teal);
-  font:
-    var(--weight-bold) var(--text-caption) Bahnschrift,
-    sans-serif;
-  letter-spacing: 0.16em;
-}
-
-.strength-module-title strong {
-  margin-top: 3px;
+  margin: 0;
   color: var(--ink);
-  font-size: var(--text-body);
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .strength-module-actions {

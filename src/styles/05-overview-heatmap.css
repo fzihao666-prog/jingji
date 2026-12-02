@@ -83,15 +83,9 @@
 .physiology-cell.normal i {
   background: #7cb9a9;
 }
-.physiology-cell.sample i {
-  background: #bcd8d4;
-}
-.physiology-heatmap-row:nth-child(3n) .physiology-cell.sample:nth-child(2n) i {
-  background: #9fc9c3;
-}
-.physiology-heatmap-row:nth-child(2n) .physiology-cell.sample:nth-child(3n) i {
-  background: #d5e7e4;
-}
+.physiology-cell.sample i { background: #bcd8d4; }
+.physiology-heatmap-row:nth-child(3n) .physiology-cell.sample:nth-child(2n) i { background: #9fc9c3; }
+.physiology-heatmap-row:nth-child(2n) .physiology-cell.sample:nth-child(3n) i { background: #d5e7e4; }
 
 .physiology-cell.fluctuation i {
   background: #d8ad59;
@@ -687,8 +681,10 @@
   align-items: stretch;
 }
 
-.body-composition-profile-card {
+.body-composition-profile-card,
+.personal-imported-test-results {
   grid-column: 1 / -1;
+  min-width: 0;
 }
 
 .personal-fms-card {
@@ -1889,6 +1885,7 @@
     background-position: -200% 0;
   }
 }
+
 
 /* FMS七项评分：参考轮廓与实测分离，分数不再遮盖雷达中心。 */
 .fms-personal-chart.fms-radar-redesign {

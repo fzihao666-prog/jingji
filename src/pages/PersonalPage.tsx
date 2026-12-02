@@ -54,11 +54,29 @@ const StrengthProfileModule = lazy(() =>
     default: module.StrengthProfileModule,
   }))
 );
+const AthleteAbilityCard = lazy(() =>
+  import('../components/AthleteAbilityCard').then((module) => ({
+    default: module.AthleteAbilityCard,
+  }))
+);
 const FmsPersonalChart = lazy(() =>
   import('../components/TrainingAnalysisCharts').then((module) => ({
     default: module.FmsPersonalChart,
   }))
 );
+// 仅控制运动员档案的模块展示，保留原组件、数据处理和其他页面功能。
+const PROFILE_MODULE_VISIBILITY = {
+  dailyTraining: false,
+  recentTestPerformance: false,
+  specialTest: false,
+  physicalTest: false,
+  trainingStatus: false,
+  physiologyAndRecovery: false,
+  enodeDailyStatus: false,
+  trainingRecords: false,
+  projectSpecial: false,
+};
+
 function daysBetweenInclusive(from: string, to: string) {
   const [fy, fm, fd] = from.split('-').map(Number);
   const [ty, tm, td] = to.split('-').map(Number);
@@ -195,17 +213,22 @@ export function PersonalPage(props: Props) {
   const [positionMessage, setPositionMessage] = useState('');
   const canEditOwnPosition =
     props.user.role === 'ATL' && selectedAthlete?.id === props.user.athleteId;
+  const [injuryRevision, setInjuryRevision] = useState(0);
   const { from, to, project, refreshKey } = props;
   const periodScope = useMemo(() => {
     const previous = previousProfilePeriod(from, to);
     return selectedId && previous ? { id: selectedId, from, to, project, previous } : null;
   }, [selectedId, from, to, project]);
   const strengthScope = useMemo(() => (selectedId ? { id: selectedId } : null), [selectedId]);
+  const overviewScope = useMemo(
+    () => (periodScope ? { ...periodScope, refreshKey, injuryRevision } : null),
+    [periodScope, refreshKey, injuryRevision]
+  );
   const trainingScope = useMemo(
     () => (periodScope ? { ...periodScope, refreshKey } : null),
     [periodScope, refreshKey]
   );
-  const overview = useProfileData(trainingScope, loadOverview);
+  const overview = useProfileData(overviewScope, loadOverview);
   const previousTraining = useProfileData(trainingScope, loadPreviousTraining);
   const comparison = useProfileData(trainingScope, loadComparison);
   const wellness = useProfileData(trainingScope, loadWellness);
@@ -478,6 +501,14 @@ export function PersonalPage(props: Props) {
                   </DeferredProfileContent>
                 )}
               </AppCard>
+              <DeferredProfileContent label="多要素雷达图" className="personal-ability-slot">
+                <AthleteAbilityCard
+                  athleteId={selectedAthlete.id}
+                  teamId={selectedAthlete.teamId ?? null}
+                  from={props.from}
+                  to={props.to}
+                />
+              </DeferredProfileContent>
               {selectedAthlete.teamId && props.user.role !== 'OBS' && props.user.role !== 'ATL' && (
                 <section
                   className="personal-imported-test-results"
@@ -489,6 +520,7 @@ export function PersonalPage(props: Props) {
                     <CustomTestTrendCard
                       key={testScope}
                       athleteId={selectedAthlete.id}
+                      athleteName={selectedAthlete.name}
                       project={props.project}
                       teamId={selectedAthlete.teamId}
                       from={props.from}
@@ -534,6 +566,7 @@ export function PersonalPage(props: Props) {
                   athlete={selectedAthlete}
                   user={props.user}
                   asOfDate={props.to}
+                  onSaved={() => setInjuryRevision((revision) => revision + 1)}
                 />
               </div>
             )}

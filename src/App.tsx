@@ -57,8 +57,8 @@ const CoachManagementPage = lazy(() =>
 const TeamsPage = lazy(() =>
   import('./pages/TeamsPage').then((module) => ({ default: module.TeamsPage }))
 );
-const AiManagementPage = lazy(() =>
-  import('./pages/AiManagementPage').then((module) => ({ default: module.AiManagementPage }))
+const ParameterManagementPage = lazy(() =>
+  import('./pages/AiManagementPage').then((module) => ({ default: module.ParameterManagementPage }))
 );
 const AccountsPage = lazy(() =>
   import('./pages/AccountsPage').then((module) => ({ default: module.AccountsPage }))
@@ -531,7 +531,15 @@ export default function App() {
           <DataImportPage
             projects={shared.projects}
             onProjectChange={shared.onProjectChange}
+            initialTeamId={Number(trainingQuery.get('teamId')) || undefined}
             onViewEnode={() => changePage('strength-enode')}
+            onViewTestResults={(id, resultTeamId, date) => {
+              if (!changePage('personal', '?testResults=1')) return;
+              setTeamSelection({ project, id: resultTeamId });
+              setAthleteId(id);
+              if (date < from) setFrom(date);
+              if (date > to) setTo(date);
+            }}
             onViewTeamTraining={(id, date) => {
               const params = new URLSearchParams({ teamTraining: String(id), project });
               if (date) params.set('date', date);
@@ -548,10 +556,12 @@ export default function App() {
           <ReportsPage key={`${project}:${teamId ?? ''}`} project={project} teamId={teamId} />
         )}
         {page === 'data-management' && user.role !== 'ATL' && (
-          <DataManagementPage key={project} user={user} project={project} teamId={teamId} />
+          <DataManagementPage key={project} user={user} project={project} projects={projects} teamId={teamId} onProjectChange={shared.onProjectChange} />
         )}
         {page === 'athletes' && user.role !== 'ATL' && (
           <AthleteManagementPage
+            key={trainingQuery.get('editAthleteId') || 'roster'}
+            initialEditAthleteId={Number(trainingQuery.get('editAthleteId')) || undefined}
             user={user}
             initialAthletes={athletes}
             onChanged={() => setRefreshKey((key) => key + 1)}
@@ -565,6 +575,10 @@ export default function App() {
         {page === 'personal' && (
           <PersonalPage
             refreshKey={refreshKey}
+            focusImportedTests={trainingQuery.get('testResults') === '1'}
+            onEditProfile={user.role === 'ATL' || user.role === 'OBS' ? undefined : (athlete) => {
+              changePage('athletes', `?editAthleteId=${athlete.id}`);
+            }}
             filters={trainingFilters}
             {...shared}
             user={user}
@@ -588,7 +602,7 @@ export default function App() {
           />
         )}
         {page === 'accounts' && canOpenSystemPages && <AccountsPage />}
-        {page === 'ai-management' && user.role === 'DMD' && <AiManagementPage />}
+        {page === 'ai-management' && user.role === 'DMD' && <ParameterManagementPage />}
       </RouteErrorBoundary>
     </AppShell>
   );

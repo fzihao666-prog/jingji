@@ -1,0 +1,48 @@
+.ability-management-models,
+.ability-management-targets ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ability-management-models li,
+.ability-management-targets li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ability-management-models strong {
+  overflow-wrap: anywhere;
+}
+
+.ability-management-form,
+.ability-management-targets {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.ability-management-form p {
+  margin: 0;
+}
+
+.ability-management-targets .secondary-button {
+  justify-self: start;
+}
+
+.ability-management-targets label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ability-management-targets select {
+  max-width: 100%;
+}

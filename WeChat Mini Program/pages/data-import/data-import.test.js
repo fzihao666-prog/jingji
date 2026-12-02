@@ -19,7 +19,8 @@ function setup(role = 'SCC') {
     pageScrollTo: vi.fn(), switchTab: vi.fn(), showModal: vi.fn(({ success }) => success({ confirm: true }))
   };
   const mocks = {
-    '../../services/api': { currentProject: async () => ({ project: 'ROWING', projects: ['ROWING', 'CYCLING_ROAD'] }) },
+    '../../services/api': { currentProject: async () => ({ project: 'ROWING', projects: ['ROWING', 'CYCLING_ROAD'] }),
+      athletes: async () => ({ athletes: [{ id: 7, name: '已有队员', project: 'ROWING', team: team.name }] }) },
     '../../data/register-data': { sportRules: { ROWING: { activities: ['on_water'] } } },
     '../../services/data-import': importer, '../../utils/project-label': {
       projectOptions: (codes) => codes.map((code) => ({ code, label: code }))
@@ -51,6 +52,23 @@ const person = { id: 1, status: 'pending', name: '合成队员', normalizedName:
 const item = { id: 3, itemType: 'test_measurement', quality: 'valid', messages: [], payload: { personKey: '合成队员' } };
 const batch = { id: 'draft', revision: 1, filename: file.name, items: [item], athleteCandidates: [person],
   counts: { newCount: 1, overwriteCount: 0 } };
+
+it('训练或测试人员未匹配时，须从本队档案、新建或排除中选一项', async () => {
+  const { page, importer, wx } = setup();
+  await page.onLoad();
+  wx.chooseMessageFile.mockImplementation(({ success }) => success({ tempFiles: [file] }));
+  const unmatched = { ...person, messages: ['未匹配到队员，请在人员名单中关联已有档案、确认新建或排除。'] };
+  const draft = { ...batch, project: 'ROWING', athleteCandidates: [unmatched] };
+  importer.excel.mockResolvedValue({ batch: draft });
+  await page.uploadExcel();
+  expect(page.data.excel.needsPeople).toBe(1);
+  expect(page.data.people[0].candidates.map(choice => choice.id)).toEqual([7, null, null]);
+  await page.commitExcel();
+  expect(importer.updatePeople).not.toHaveBeenCalled();
+  importer.updatePeople.mockResolvedValue({ batch: { ...draft, athleteCandidates: [{ ...unmatched, confirmed: true }] } });
+  await page.changeExcelPerson(event({ id: 1, kind: 'match' }, '1'));
+  expect(importer.updatePeople).toHaveBeenCalledWith(draft, [{ id: 1, matchedAthleteId: null, confirmed: true, excluded: false }]);
+});
 
 it('运动员进入页面后不请求管理数据，授权教练能下载并打开项目模板', async () => {
   const athlete = setup('ATL');
@@ -141,6 +159,10 @@ it('Enode 统一预览两份文件，同名明确选择、新人同批建档', a
 
 it('切换导入类型时保留各自的校对草稿和结果，处理期间不能切换', async () => {
   const { page, importer, wx } = setup();
+  importer.teams.mockResolvedValue({ teams: [
+    { id: 1, project: 'ROWING', name: '测试队伍' },
+    { id: 2, project: 'CYCLING_ROAD', name: '自行车队' }
+  ] });
   await page.onLoad();
   wx.chooseMessageFile.mockImplementation(({ success }) => success({ tempFiles: [file] }));
   importer.excel.mockResolvedValue({ batch });
@@ -165,4 +187,10 @@ it('切换导入类型时保留各自的校对草稿和结果，处理期间不�
   expect(page.data.receipts.team).toContain('新增 2 项');
   page.onProjectChange(event({}, '1'));
   expect(page.data.receipts).toEqual({ excel: '', team: '', enode: '' });
+});
+
+it('导入项目只列出有授权队伍的项目', async () => {
+  const { page } = setup();
+  await page.onLoad();
+  expect(page.data.projects.map(({ code }) => code)).toEqual(['ROWING']);
 });

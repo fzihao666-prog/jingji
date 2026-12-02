@@ -90,33 +90,33 @@ function queryWellness(
   scope: ProfileScope,
   column: 'sleep_hours' | 'morning_pulse' | 'weight_kg' | 'fatigue_index'
 ) {
-  if (!scope.teamAthleteIds.length) return [] as NumericRow[];
+  const athleteIds = [...new Set([scope.athleteId, ...scope.teamAthleteIds])];
   return db
     .prepare(
       `
     SELECT athlete_id AS athleteId, wellness_date AS date, ${column} AS value
     FROM daily_wellness dw
-    WHERE dw.athlete_id IN (${scope.teamAthleteIds.map(() => '?').join(',')})
+    WHERE dw.athlete_id IN (${athleteIds.map(() => '?').join(',')})
       AND dw.wellness_date BETWEEN ? AND ? AND ${column} IS NOT NULL AND ${usableSql('dw')}
   `
     )
-    .all(...scope.teamAthleteIds, scope.from, scope.to) as NumericRow[];
+    .all(...athleteIds, scope.from, scope.to) as NumericRow[];
 }
 
 function queryRpe(scope: ProfileScope) {
-  if (!scope.teamAthleteIds.length) return [] as NumericRow[];
+  const athleteIds = [...new Set([scope.athleteId, ...scope.teamAthleteIds])];
   return db
     .prepare(
       `
     SELECT athlete_id AS athleteId, session_date AS date, AVG(rpe) AS value
     FROM training_sessions ts
-    WHERE ts.athlete_id IN (${scope.teamAthleteIds.map(() => '?').join(',')})
+    WHERE ts.athlete_id IN (${athleteIds.map(() => '?').join(',')})
       AND ts.session_date BETWEEN ? AND ? AND rpe IS NOT NULL AND ${usableSql('ts')}
       AND ts.project_code = ? AND ts.project_status = 'confirmed'
     GROUP BY athlete_id, session_date
   `
     )
-    .all(...scope.teamAthleteIds, scope.from, scope.to, scope.project) as NumericRow[];
+    .all(...athleteIds, scope.from, scope.to, scope.project) as NumericRow[];
 }
 
 function trend(key: string, label: string, unit: string, rows: NumericRow[], athleteId: number) {
