@@ -4,7 +4,7 @@ import type { Project } from '../types';
 import { addDays } from '../utils';
 import { StrengthDayPlanTable, withActual } from './StrengthDayPlanTable';
 import { StrengthLoadCard } from './StrengthLoadCard';
-import type { StrengthOverviewPeriod } from './StrengthOverviewCalendar';
+import { strengthOverviewPeriodLabel, type StrengthOverviewPeriod } from './StrengthOverviewCalendar';
 import { StrengthPersonalAttendanceCard } from './StrengthPersonalAttendanceCard';
 import { StrengthTeamAttendanceCard } from './StrengthTeamAttendanceCard';
 
@@ -41,6 +41,9 @@ export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, at
   for (let day = from; day <= to; day = addDays(day, 1)) dates.push(day);
   const detailIndex = new Map((result?.entries ?? []).map(entry => [`${entry.date}:${entry.athleteId}`, entry]));
   const visibleAthletes = athleteId === null ? athletes : athletes.filter(athlete => athlete.id === athleteId);
+  const athleteName = athleteId === null ? undefined : visibleAthletes[0]?.name;
+  const scopeName = athleteId === null ? teamName : athleteName;
+  const loadTitle = scopeName ? `${scopeName} ${strengthOverviewPeriodLabel[period]}训练负荷完成情况` : '训练负荷完成情况';
   const entries = dates.flatMap(day => visibleAthletes.map(athlete => {
     const entry = detailIndex.get(`${day}:${athlete.id}`);
     return {
@@ -59,9 +62,9 @@ export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, at
           <StrengthTeamAttendanceCard project={project} teamId={teamId} teamName={teamName} period={period} from={from} to={to}
             attendance={result?.attendance} loadError={error} />
         ) : (
-          <StrengthPersonalAttendanceCard athleteName={visibleAthletes[0]?.name ?? ''} period={period}
+          <StrengthPersonalAttendanceCard athleteName={athleteName ?? ''} period={period}
             attendance={result?.personalAttendance} loadError={error} />
-        ), <StrengthLoadCard days={result?.days} loadError={error} />)}
+        ), <StrengthLoadCard title={loadTitle} days={result?.days} loadError={error} />)}
       </section>
       <section className="strength-plan-section" aria-label="训练计划区">
         {children}

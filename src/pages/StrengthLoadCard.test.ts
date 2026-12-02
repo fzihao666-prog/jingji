@@ -1,5 +1,23 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { summarizeStrengthLoad } from './StrengthLoadCard';
+import { StrengthPeriodSummary } from './StrengthPeriodSummary';
+
+it.each([
+  [null, undefined, null, 'day', '训练负荷完成情况'],
+  [1, '测试队', null, 'week', '测试队 本周训练负荷完成情况'],
+  [1, '测试队', 2, 'month', '测试运动员 本月训练负荷完成情况'],
+] as const)('负荷卡片标题随队伍、运动员和周期变化', (teamId, teamName, athleteId, period, title) => {
+  const html = renderToStaticMarkup(createElement(StrengthPeriodSummary, {
+    project: 'ROWING', teamId, teamName, athleteId, athletes: [{ id: 2, name: '测试运动员' }],
+    from: '2026-12-01', to: '2026-12-02', period, revision: 0,
+    overview: (_attendanceCard, loadCard) => loadCard,
+    onSelect() {},
+    children: null,
+  }));
+  expect(html).toContain(`class="strength-metric-heading">${title}</span>`);
+});
 
 it('按周期合计负荷并以较大值为共用刻度，完成率可超过 100%', () => {
   expect(summarizeStrengthLoad([

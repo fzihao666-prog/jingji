@@ -107,7 +107,7 @@
   gap: 8px;
 }
 
-:is(.strength-team-attendance, .strength-personal-attendance) .strength-metric-heading {
+:is(.strength-team-attendance, .strength-personal-attendance, .strength-load-card) .strength-metric-heading {
   overflow-wrap: anywhere;
 }
 
