@@ -26,7 +26,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  margin-block: 12px 16px;
+  margin-block: 16px;
   color: var(--ink);
   font-size: 14px;
 }
@@ -49,8 +49,7 @@
 
 .profile-picker-search {
   display: flex;
-  flex: 1 1 240px;
-  max-inline-size: 336px;
+  flex: 0 1 264px;
   align-items: center;
   gap: 8px;
   padding-inline: 12px;
@@ -72,10 +71,8 @@
 }
 
 .profile-picker > select {
-  flex: 0 1 228px;
-  max-inline-size: 100%;
+  flex: 0 1 240px;
   padding-inline: 12px;
-  font-weight: 500;
 }
 
 .profile-picker-navigation {
@@ -130,14 +127,13 @@
 .profile-snapshot {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-  gap: 16px 24px;
+  gap: 16px 32px;
   padding: 20px;
-  background: color-mix(in srgb, var(--dossier-recess) 44%, var(--dossier-surface));
 }
 
 .profile-identity {
   display: grid;
-  grid-template-columns: clamp(88px, 11cqi, 144px) minmax(0, 1fr);
+  grid-template-columns: 88px minmax(0, 1fr);
   align-items: center;
   gap: 16px;
 }
@@ -172,18 +168,10 @@
 }
 
 .profile-identity-name h2 {
-  min-inline-size: 0;
   margin: 0;
-  font-size: clamp(24px, 3cqi, 36px);
+  font-size: clamp(26px, 3cqi, 34px);
   font-weight: 600;
   line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-
-.profile-identity-name > span {
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--dossier-recess);
 }
 
 .profile-identity-name > span,
@@ -208,11 +196,6 @@
   overflow-wrap: anywhere;
 }
 
-.profile-identity-project {
-  color: var(--ink);
-  font-weight: 600;
-}
-
 .profile-snapshot h3,
 .profile-summary-card h3 {
   margin: 0 0 8px;
@@ -222,32 +205,24 @@
 }
 
 .profile-current-status {
+  align-self: center;
   padding-inline-start: 24px;
   border-inline-start: 1px solid var(--dossier-rule);
 }
 
-.profile-status-facts {
-  display: flex;
-  flex-wrap: wrap;
+.profile-current-status dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 12px;
   margin: 0;
 }
 
-.profile-status-facts > div {
+.profile-current-status :where(dl) > div {
   display: grid;
-  align-content: start;
-  gap: 4px;
-  min-inline-size: 0;
-  font-size: 13px;
-}
-
-.profile-status-facts > .profile-status-specialty {
-  flex: 1 0 100%;
   grid-template-columns: max-content minmax(0, 1fr);
   align-items: baseline;
   gap: 8px;
-  padding-block-start: 8px;
-  border-block-start: 1px solid var(--dossier-rule);
+  font-size: 13px;
 }
 
 .profile-current-status dt,
@@ -260,14 +235,6 @@
 .profile-current-status dd {
   margin: 0;
   font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.profile-status-facts dd[data-tone] {
-  justify-self: start;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: color-mix(in srgb, currentcolor 9%, var(--dossier-surface));
 }
 
 .profile-current-status [data-tone='normal'] {
@@ -292,6 +259,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
+  justify-content: space-between;
   gap: 4px 12px;
   margin-block-end: 12px;
 }
@@ -311,17 +279,18 @@
 .profile-key-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
   margin: 0;
 }
 
 .profile-key-metric {
   min-inline-size: 0;
-  padding: 12px;
-  border: 1px solid var(--dossier-rule);
-  border-radius: 8px;
-  background: var(--dossier-surface);
-  overflow-wrap: anywhere;
+  padding-inline: 16px;
+  border-inline-start: 1px solid var(--dossier-rule);
+}
+
+.profile-key-metric:first-child {
+  padding-inline-start: 0;
+  border-inline-start: 0;
 }
 
 .profile-key-metric dt {
@@ -336,7 +305,7 @@
 }
 
 .profile-key-metric strong {
-  font-size: clamp(20px, 2.1cqi, 28px);
+  font-size: clamp(22px, 2.8cqi, 32px);
   font-weight: 600;
 }
 
@@ -525,21 +494,6 @@
   background: var(--dossier-team);
 }
 
-@container athlete-dossier (width >= 1080px) {
-  .profile-snapshot {
-    grid-template-columns: minmax(0, 1.32fr) minmax(0, 0.86fr) minmax(0, 1.7fr);
-    padding: 24px;
-  }
-
-  .profile-period-metrics {
-    grid-column: auto;
-    padding-block-start: 0;
-    padding-inline-start: 24px;
-    border-block-start: 0;
-    border-inline-start: 1px solid var(--dossier-rule);
-  }
-}
-
 @container athlete-dossier (width < 960px) {
   .profile-insights .profile-card-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -572,6 +526,12 @@
 
   .profile-key-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 12px;
+  }
+
+  .profile-key-metric:nth-child(odd) {
+    padding-inline-start: 0;
+    border-inline-start: 0;
   }
 }
 
@@ -583,7 +543,6 @@
   .profile-picker-search,
   .profile-picker > select {
     flex: 1 1 200px;
-    max-inline-size: 100%;
   }
 
   .profile-picker-navigation {
