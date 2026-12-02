@@ -34,11 +34,6 @@ import './ProfilePhysiology.css';
 const CustomTestTrendCard = lazy(() =>
   import('../components/CustomTestTrendCard').then(module => ({ default: module.CustomTestTrendCard }))
 );
-const RecentTestPerformance = lazy(() =>
-  import('../components/RecentTestPerformance').then((module) => ({
-    default: module.RecentTestPerformance,
-  }))
-);
 const ProjectFactVerification = lazy(() =>
   import('../components/ProjectFactVerification').then((module) => ({
     default: module.ProjectFactVerification,
@@ -500,16 +495,6 @@ export function PersonalPage(props: Props) {
                   </DeferredProfileContent>
                 </section>
               )}
-              <DeferredProfileContent label="近期测试表现">
-                <RecentTestPerformance
-                  key={testScope}
-                  athleteId={selectedAthlete.id}
-                  project={props.project}
-                  teamId={selectedAthlete.teamId ?? null}
-                  from={props.from}
-                  to={props.to}
-                />
-              </DeferredProfileContent>
               <AppCard
                 variant="chart"
                 className="professional-panel analysis-feature-panel athlete-radar-card"
