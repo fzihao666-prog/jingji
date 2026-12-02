@@ -514,7 +514,7 @@ export function PersonalPage(props: Props) {
                   </DeferredProfileContent>
                 )}
               </AppCard>
-              <DeferredProfileContent label="自定义能力雷达" className="personal-ability-slot">
+              <DeferredProfileContent label="多要素雷达图" className="personal-ability-slot">
                 <AthleteAbilityCard athleteId={selectedAthlete.id} teamId={selectedAthlete.teamId ?? null}
                   from={props.from} to={props.to} />
               </DeferredProfileContent>

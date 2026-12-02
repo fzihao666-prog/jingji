@@ -94,8 +94,12 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
   }
   const option: EChartsOption = {
     animation: false,
-    radar: frame,
-    legend: { top: 0 },
+    radar: {
+      ...frame,
+      splitNumber: 5,
+      splitArea: { show: false },
+    },
+    legend: { top: 0, itemWidth: 12, itemHeight: 12 },
     tooltip: {
       trigger: 'item',
       renderMode: 'richText',
@@ -117,21 +121,22 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
         type: 'radar',
         data: [
           {
-            name: '满分量尺',
+            name: '满分（100 分）',
             value: dimensions.map(() => 100),
             symbol: 'none',
-            itemStyle: { color: '#c59745' },
+            itemStyle: { color: '#bd4937' },
             lineStyle: { type: 'dashed', width: 2 },
           },
           ...(complete
             ? [
                 {
-                  name: '当前运动员',
+                  name: '当前得分',
                   value: dimensions.map((dimension) => dimension.score),
                   symbol: 'circle',
                   symbolSize: 6,
                   itemStyle: { color: '#176f7f' },
-                  areaStyle: { color: 'rgba(27, 157, 149, 0.20)' },
+                  lineStyle: { width: 2 },
+                  areaStyle: { color: 'rgba(27, 157, 149, 0.24)' },
                 },
               ]
             : []),
@@ -146,8 +151,8 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
         onChartClick={showDimension}
         label={
           complete
-            ? '运动员能力得分与满分量尺对照'
-            : '雷达图显示满分量尺，已评分维度和缺项原因可在下方查看'
+            ? '各项能力当前得分与 100 分满分对照'
+            : '雷达图显示 100 分满分轮廓，已评分维度和缺项原因可在下方查看'
         }
       />
       <div className="ability-radar-details">
@@ -771,7 +776,7 @@ export function AthleteAbilityCard(scope: Scope) {
       className="professional-panel analysis-feature-panel personal-ability-card"
     >
       <header className="personal-analysis-card-heading">
-        <h3>自定义能力雷达</h3>
+        <h3>多要素雷达图</h3>
         {available?.canEdit && (
           <button
             type="button"
