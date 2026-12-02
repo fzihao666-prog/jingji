@@ -1955,7 +1955,6 @@ it('每日训练可下载原模板，经统一导入后在授权项目和队伍�
   expect(details.status).toBe(200);
   expect(await details.json()).toMatchObject({ rows: expect.arrayContaining([
     { template: '每日训练', session: '虚构训练动作', field: '强度', unit: 'kg', value: 42.5 },
-    { template: '每日训练', session: '虚构训练动作', field: 'PRE', value: 7 },
   ].map(row => expect.objectContaining(row))) });
   const rosterResponse = await fetch(`${base}/api/daily-training?${query}`, { headers });
   expect(rosterResponse.status).toBe(200);
@@ -1968,8 +1967,13 @@ it('每日训练可下载原模板，经统一导入后在授权项目和队伍�
   expect(await recordsResponse.json()).toMatchObject({ rows: [
     expect.objectContaining({ projectName: '仅填写训练内容', durationMin: null, intensity: null, pre: null }),
     expect.objectContaining({ projectName: '虚构训练动作', date: '2025-11-26',
-      intensity: 42.5, intensityUnit: 'kg', repetitions: 8, sets: 4, durationMin: 15, pre: 7 }),
+      intensity: 42.5, intensityUnit: 'kg', repetitions: 8, sets: 4, durationMin: 15, rpe: 7, pre: null }),
   ] });
+  const overview = await fetch(`${base}/api/athletes/701/overview?project=ROWING&from=2025-11-26&to=2025-11-26`, { headers });
+  expect(overview.status).toBe(200);
+  expect(await overview.json()).toMatchObject({ overview: { records: expect.arrayContaining([
+    expect.objectContaining({ content: '虚构训练动作', durationMin: 15, rpe: 7, srpe: 105 }),
+  ]) } });
   const otherTeam = db.prepare("SELECT id FROM project_teams WHERE name='HTTP乙队'").get()?.id;
   query.set('teamId', String(otherTeam));
   expect((await fetch(`${base}/api/daily-training?${query}`, { headers })).status).toBe(403);

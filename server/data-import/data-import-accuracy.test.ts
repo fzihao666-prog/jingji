@@ -130,9 +130,8 @@ it('改名每日训练的 A100 姓名缺失可以在线补填，并保留原行�
   expect(fixed.errorCount).toBe(0);
   expect(fixed.items[0]).toMatchObject({ itemType: 'training_session', athleteId: 1,
     sourceSheet: '周五力量训练', sourceAddress: 'A100', valueNum: 12,
-    payload: { templateSheet: '每日训练', trainingRecordRowDetails: expect.arrayContaining([
+    payload: { templateSheet: '每日训练', rpe: 0, srpe: 0, trainingRecordRowDetails: expect.arrayContaining([
       { order: 1, field: '强度', unit: 'kg', number: 0, text: null },
-      { order: 1, field: 'PRE', unit: '', number: 0, text: null },
     ]) } });
   expect(commit(fixed.id, 'skip').createdRecords).toBe(1);
 });
@@ -192,7 +191,8 @@ it('每日训练按表头识别改名和重排列，保留原始来源且重复�
   expect(batch.items[0]).toMatchObject({ sourceSheet: '11月力量安排', sourceAddress: 'J4', eventDate: '2025-11-25', valueNum: 12 });
   expect(batch.summary.recognizedSheets).toEqual([{ name: '11月力量安排', type: '每日训练', items: 1, note: expect.any(String) }]);
   expect(commit(batch.id, 'skip').createdRecords).toBe(1);
-  expect(db.prepare("SELECT value_num FROM training_record_details WHERE field='PRE'").get()).toEqual({ value_num: 0 });
+  expect(db.prepare('SELECT rpe,srpe FROM training_sessions').get()).toEqual({ rpe: 0, srpe: 0 });
+  expect(db.prepare("SELECT value_num FROM training_record_details WHERE field='PRE'").get()).toBeUndefined();
   const replay = analyzeDataImport({ buffer, filename: '重复.xlsx', project: PROJECT,
     mimetype: '', userId: USER_ID, athletes, team: 'A队', allowedTeams: new Set(['A队']) });
   const same = analyzeDataImport({ buffer, filename: '重复.xlsx', project: PROJECT,
@@ -3054,14 +3054,16 @@ it('编号区分同队同名者，并将重复编号的冲突身份留待人工�
   expect(duplicate.athleteCandidates[0].messages.join('')).toContain('编号101重复');
 });
 
-it('每日训练下载模板往返保存时长和分开的强度、单位、次数、组数及 PRE', async () => {
+it('每日训练下载模板将 RPE 写入课次并按实际时长计算 SRPE', async () => {
   const { default: ExcelJS } = await import('exceljs');
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.readFile('public/templates/每日训练模板.xlsx');
   const sheet = workbook.getWorksheet('每日训练')!;
+  expect(sheet.getCell('J1').text).toBe('RPE');
+  expect(sheet.getCell('J4').dataValidation.formulae).toEqual([0, 10]);
   sheet.getRow(4).values = ['张某', { formula: '"不能作为业务字段"', result: '不能作为业务字段' },
     new Date('2025-11-25T00:00:00Z'), '杠铃深蹲', 60.5, 'kg', 8, 3, 12.5, 7];
-  sheet.getRow(5).values = ['张某', null, '2025-11-25', '杠铃深蹲', 0, 'kg', 8, 1];
+  sheet.getRow(5).values = ['张某', null, '2025-11-25', '杠铃深蹲', 0, 'kg', 8, 1, null, 5];
   const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
   const options = { buffer, team: 'A队' };
   const batch = analyze({}, options);
@@ -3070,16 +3072,31 @@ it('每日训练下载模板往返保存时长和分开的强度、单位、次�
   expect(commit(batch.id, 'skip').createdRecords).toBe(2);
   expect(db.prepare(`SELECT content,duration_min,duration_reported,rpe,srpe,project_code
     FROM training_sessions ORDER BY session_order`).all()).toEqual([
-    { content: '杠铃深蹲', duration_min: 12.5, duration_reported: 1, rpe: null, srpe: null, project_code: 'ROWING' },
-    { content: '杠铃深蹲', duration_min: 0, duration_reported: 0, rpe: null, srpe: null, project_code: 'ROWING' },
+    { content: '杠铃深蹲', duration_min: 12.5, duration_reported: 1, rpe: 7, srpe: 87.5, project_code: 'ROWING' },
+    { content: '杠铃深蹲', duration_min: 0, duration_reported: 0, rpe: 5, srpe: null, project_code: 'ROWING' },
   ]);
   expect(db.prepare(`SELECT field,unit,value_num AS value FROM training_record_details
     WHERE template_name='每日训练' AND session_id=(SELECT MIN(id) FROM training_sessions) ORDER BY field`).all())
     .toEqual(expect.arrayContaining([
       { field: '强度', unit: 'kg', value: 60.5 }, { field: '次数', unit: '次', value: 8 },
-      { field: '组数', unit: '组', value: 3 }, { field: 'PRE', unit: '', value: 7 },
+      { field: '组数', unit: '组', value: 3 },
     ]));
   expect(analyze({}, options).id).toBe(batch.id);
+});
+
+it('每日训练校对 RPE 后按新时长计算负荷并入库', () => {
+  const batch = analyze({ 周五训练: [
+    ['姓名', '录入检查', '训练日期', '训练内容', '强度（数值）', '强度单位', '次数', '组数', '时长（分钟）', 'RPE'],
+    [], [], ['张某', null, '2025-11-25', '杠铃深蹲', null, null, null, null, 60, 11],
+  ] }, { team: 'A队' });
+  expect(batch.items[0].itemType).toBe('invalid_row');
+  expect(batch.items[0].messages.join('')).toContain('周五训练!J4 RPE');
+  const fixed = updateDataImportItems({ batchId: batch.id, userId: USER_ID, athletes,
+    corrections: [{ id: batch.items[0].id, sourceCells: { RPE: 5.5, '时长（分钟）': 40 } }] });
+  expect(fixed.errorCount).toBe(0);
+  expect(fixed.items[0].payload).toMatchObject({ rpe: 5.5, srpe: 220 });
+  expect(commit(fixed.id, 'skip').createdRecords).toBe(1);
+  expect(db.prepare('SELECT rpe,srpe FROM training_sessions').get()).toEqual({ rpe: 5.5, srpe: 220 });
 });
 
 it('每日训练拒绝缺姓名、缺日期、混合单位文本和错误次数', () => {

@@ -44,7 +44,7 @@ import { dataImportPersonKey, normalizeImportPersonName } from '../../shared/dat
 import { normalizeImportFilename } from './import-filename.ts';
 import { canReadCommittedImports } from './data-import-access.ts';
 import type { AuthUser } from '../core/shared-server.ts';
-import { DAILY_TRAINING_HEADERS, recognizeImportSheet } from './import-sheet-recognition.ts';
+import { DAILY_TRAINING_HEADERS, LEGACY_DAILY_TRAINING_HEADERS, recognizeImportSheet } from './import-sheet-recognition.ts';
 import { recognizeWorkbookHeaders, workbookHeaderColumns, workbookHeaderKey } from './workbook-headers.ts';
 import { validateRegistrationDemographics } from '../../shared/registration-demographics.ts';
 import {
@@ -2189,10 +2189,11 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
   const teamId = testTemplateTeamId(db, project, team);
   if (!teamId) throw new Error('上传每日训练前请选择有效的项目和队伍。');
   const headers = matrix[0]?.map(normalizedText) ?? [];
-  if (headers.length !== DAILY_TRAINING_HEADERS.length ||
-      DAILY_TRAINING_HEADERS.some(label => headers.filter(header => header === normalizedText(label)).length !== 1))
+  const templateHeaders = headers.includes(normalizedText('PRE')) ? LEGACY_DAILY_TRAINING_HEADERS : DAILY_TRAINING_HEADERS;
+  if (headers.length !== templateHeaders.length ||
+      templateHeaders.some(label => headers.filter(header => header === normalizedText(label)).length !== 1))
     throw new Error('每日训练模板表头无效，请使用「模板下载」中的每日训练模板。');
-  const columns = DAILY_TRAINING_HEADERS.map(label => headers.indexOf(normalizedText(label)));
+  const columns = templateHeaders.map(label => headers.indexOf(normalizedText(label)));
   const roster = new Set(db.prepare('SELECT id FROM athletes WHERE project=? AND team_id=?')
     .all(project, teamId).map(row => Number(row.id)));
   const candidates = athletes.filter(athlete => roster.has(athlete.id) && athlete.project === project && athlete.team === team);
@@ -2205,7 +2206,7 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
   for (let index = 3; index < matrix.length; index++) {
     const values = columns.map(column => matrix[index]?.[column]);
     if (!values.some((value, column) => column !== 1 && text(value))) continue;
-    const [name, , date, content, intensity, unit, reps, sets, duration, pre] = values;
+    const [name, , date, content, intensity, unit, reps, sets, duration, rawRpe] = values;
     const athleteName = text(name);
     const trainingContent = text(content);
     const eventDate = parseImportFullDate(date);
@@ -2232,13 +2233,13 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
     const repetitionCount = readNumber(6, reps, positiveInteger, '次数须为正整数。');
     const setCount = readNumber(7, sets, positiveInteger, '组数须为正整数。');
     const durationMin = readNumber(8, duration, value => value > 0 && value <= 1440, '时长须为大于 0 且不超过 1440 的分钟数。');
-    const preValue = readNumber(9, pre, Number.isFinite, 'PRE 只填数字。');
+    const rpe = readNumber(9, rawRpe, value => value >= 0 && value <= 10, 'RPE 须为 0—10 的数字。');
     const reportedUnits = new Map([
       ['强度', intensityValue === null ? null : intensityUnit],
       ['次数', repetitionCount === null ? null : '次'],
       ['组数', setCount === null ? null : '组'],
       ['时长', durationMin === null ? null : '分钟'],
-      ['PRE', preValue === null ? null : ''],
+      ['RPE', rpe === null ? null : ''],
     ]);
     const trainingProjectFields = fields.filter(field => reportedUnits.has(field.source) &&
       reportedUnits.get(field.source) !== null && (!field.unit || field.unit === reportedUnits.get(field.source)));
@@ -2246,7 +2247,7 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
       rawAthleteName: athleteName, eventDate, sessionLabel: trainingContent,
       payload: { sourceRow: {
         rowIndex: index, templateSheet: DAILY_TRAINING_SHEET, headers: matrix[0].map(text),
-        columns: DAILY_TRAINING_HEADERS.flatMap((header, column) => column === 1 ? [] : [[normalizedText(header), columns[column]]]),
+        columns: templateHeaders.flatMap((header, column) => column === 1 ? [] : [[normalizedText(header), columns[column]]]),
         values: matrix[index].map((value, column) => column === columns[1] ? '' : typeof value === 'number' ? value : text(value)),
       } } };
     if (messages.length) {
@@ -2266,7 +2267,6 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
     add('强度', intensityUnit, intensityValue);
     add('次数', '次', repetitionCount);
     add('组数', '组', setCount);
-    add('PRE', '', preValue);
     items.push(itemBase({
       ...source, itemType: 'training_session', athleteId, valueNum: durationMin, unit: 'min',
       businessKey: `${identity}|${eventDate}|session|${order}`,
@@ -2276,6 +2276,8 @@ function parseDailyTrainingSheet(matrix: Matrix, project: string, team: string, 
         projectCode: project, team, dateSource: 'row', dateAddress: cellAddress(index, columns[2]),
         sessionOrder: order, sessionOrderProvided: true, content: trainingContent,
         durationMin, durationReported: durationMin !== null,
+        rpe, srpe: durationMin === null || rpe === null ? null : durationMin * rpe,
+        srpeCalculated: true,
         trainingRecordTeamId: teamId, trainingRecordName: DAILY_TRAINING_SHEET,
         trainingRecordRowDetails: details, trainingRecordHasDetails: details.length > 0,
         ...(trainingProjectFields.length ? { trainingProjectFields } : {}),
@@ -3745,7 +3747,7 @@ function validateImportItem(
       importTrainingContext(item);
     } catch (error) { messages.push(`错误：${error instanceof Error ? error.message : '训练活动无效'}`); }
     if (optionalNumber(payload.cadenceRpm) !== null && Number(payload.cadenceRpm) < 0) messages.push('错误：踏频不能小于0');
-    if (payload.srpeCalculated) {
+    if (dailyTraining || payload.srpeCalculated) {
       const duration = optionalNumber(payload.durationMin);
       const rpe = optionalNumber(payload.rpe);
       payload.srpe = duration === null || rpe === null ? null : duration * rpe;

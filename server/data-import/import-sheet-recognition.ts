@@ -9,10 +9,12 @@ import {
 } from './basic-profile-workbook.ts';
 import { recognizeWorkbookHeaders, workbookHeaderColumns, workbookHeaderKey, type WorkbookHeaderTemplate } from './workbook-headers.ts';
 
-export const DAILY_TRAINING_HEADERS = ['姓名', '录入检查', '训练日期', '训练内容', '强度（数值）', '强度单位', '次数', '组数', '时长（分钟）', 'PRE'];
+export const DAILY_TRAINING_HEADERS = ['姓名', '录入检查', '训练日期', '训练内容', '强度（数值）', '强度单位', '次数', '组数', '时长（分钟）', 'RPE'];
+export const LEGACY_DAILY_TRAINING_HEADERS = DAILY_TRAINING_HEADERS.map(header => header === 'RPE' ? 'PRE' : header);
 
 const templateDefinitions: WorkbookHeaderTemplate[] = [
   { name: DAILY_TRAINING_SHEET, headers: DAILY_TRAINING_HEADERS },
+  { name: DAILY_TRAINING_SHEET, headers: LEGACY_DAILY_TRAINING_HEADERS },
   { name: BASIC_PROFILE_SHEET, headers: BASIC_PROFILE_HEADERS },
   { name: ATHLETE_PROFILE_SHEET, headers: ATHLETE_PROFILE_HEADERS },
   { name: ATHLETE_PROFILE_SHEET, headers: LEGACY_ATHLETE_PROFILE_HEADERS },

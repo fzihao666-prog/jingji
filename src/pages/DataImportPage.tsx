@@ -1023,7 +1023,7 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
             <Download size={16} aria-hidden />
             <div>
               <strong>每日训练模板</strong>
-              <span>训练内容、强度、次数、组数、时长与 PRE</span>
+              <span>训练内容、强度、次数、组数、时长与 RPE</span>
             </div>
           </button>
         </div>
