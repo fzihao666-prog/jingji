@@ -14,7 +14,7 @@ import {
   basicTestProjects, importedTestFieldCode, saveImportedTestField, type ImportedTestField, testTemplateCatalog, readTestTemplateDownload, testTemplateTeamId, TEST_TEMPLATE_SHEET, TEST_TEMPLATE_META, TEST_TEMPLATE_FORMAT,
   type TestTemplateDownload,
 } from './test-template-store.ts';
-import { isLegacyVolleyballPosition } from '../../shared/athlete-profile-position.ts';
+import { isLegacyAthletePosition } from '../../shared/athlete-profile-position.ts';
 import { ATHLETE_PROFILE_HEADERS, ATHLETE_PROFILE_SHEET, BASIC_PROFILE_HEADERS, BASIC_PROFILE_SHEET, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET } from './basic-profile-workbook.ts';
 import { parseTrainingYears } from '../../shared/training-years.ts';
 import { saveSubmissionProvenance } from '../report/submission-provenance.ts';
@@ -1335,7 +1335,7 @@ function parseStandardSheet(
       const rawBestResultDate = standardValue(row, header.columns, '成绩日期');
       const rawStartSportDate = standardValue(row, header.columns, '开始运动日期');
       const legacyEventOrPosition = standardText(row, header.columns, '小项／场上位置');
-      const legacyPosition = isLegacyVolleyballPosition(project, legacyEventOrPosition);
+      const legacyPosition = isLegacyAthletePosition(project, legacyEventOrPosition);
       if (gender && !['男', '女'].includes(gender)) messages.push('错误：性别只能填写男或女');
       const payload = {
         ...base.payload,

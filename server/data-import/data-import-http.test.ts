@@ -2910,19 +2910,27 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
   ]) } });
 });
 
-it('排球档案拆分小项和位置号位，旧表分流且新表可单独更新位置', async () => {
+it.each([
+  { project: 'VOLLEYBALL', teamId: 9910, legacyPosition: '副攻', event: '室内六人制', position: '主攻' },
+  { project: 'FOOTBALL', teamId: 9920, legacyPosition: '守门员', event: '十一人制', position: '左边后卫' },
+  { project: 'ROWING', teamId: 9930, legacyPosition: '舵手', event: '男子八人单桨有舵手', position: '6号位' },
+  { project: 'SWIMMING', teamId: 9940, legacyPosition: '＃８', event: '100米自由泳', position: '2号' },
+])('$project 档案独立导入、导出和显示小项及位置号位', async ({ project, teamId, legacyPosition, event, position }) => {
+  const oldProfileId = teamId + 1;
+  const splitProfileId = teamId + 2;
+  const legacyImportId = teamId + 3;
   db.exec(`
-    INSERT INTO project_teams (id, project, name) VALUES (9910, 'VOLLEYBALL', '合成位置审查队');
-    INSERT INTO user_project_permissions (user_id, project, granted_by) VALUES (701, 'VOLLEYBALL', 701);
-    INSERT INTO user_team_permissions (user_id, project, team, granted_by) VALUES (701, 'VOLLEYBALL', '合成位置审查队', 701);
+    INSERT INTO project_teams (id, project, name) VALUES (${teamId}, '${project}', '合成位置审查队');
+    INSERT OR IGNORE INTO user_project_permissions (user_id, project, granted_by) VALUES (701, '${project}', 701);
+    INSERT INTO user_team_permissions (user_id, project, team, granted_by) VALUES (701, '${project}', '合成位置审查队', 701);
     INSERT INTO athletes (id, name, project, team, team_id) VALUES
-      (9911, '合成旧档案', 'VOLLEYBALL', '合成位置审查队', 9910),
-      (9912, '合成分列样本', 'VOLLEYBALL', '合成位置审查队', 9910),
-      (9913, '合成旧表样本', 'VOLLEYBALL', '合成位置审查队', 9910);
-    INSERT INTO athlete_profiles (athlete_id, event_item, position) VALUES
-      (9911, '副攻', ''), (9912, '室内六人制', '');
+      (${oldProfileId}, '合成旧档案', '${project}', '合成位置审查队', ${teamId}),
+      (${splitProfileId}, '合成分列样本', '${project}', '合成位置审查队', ${teamId}),
+      (${legacyImportId}, '合成旧表样本', '${project}', '合成位置审查队', ${teamId});
   `);
-  const scope = new URLSearchParams({ project: 'VOLLEYBALL', team: '合成位置审查队' });
+  db.prepare("INSERT INTO athlete_profiles (athlete_id, event_item) VALUES (?, ?), (?, ?)")
+    .run(oldProfileId, legacyPosition, splitProfileId, event);
+  const scope = new URLSearchParams({ project, team: '合成位置审查队' });
   const auth = { authorization: `Bearer ${token}` };
   const workbook = async (path: string) => {
     const response = await fetch(`${base}/current/api/data-import/${path}`, { headers: auth });
@@ -2954,34 +2962,33 @@ it('排球档案拆分小项和位置号位，旧表分流且新表可单独更�
   expect(sheet.getCell('B4').formula).toContain('ISNUMBER(N4)');
   expect(sheet.getCell('J4').numFmt).toBe('@');
   const rowNumber = [4, 5, 6].find(row => sheet.getCell(row, 1).text === '合成分列样本')!;
-  sheet.getCell(rowNumber, headers.indexOf('位置号位')).value = '主攻';
+  sheet.getCell(rowNumber, headers.indexOf('位置号位')).value = position;
   await submit(template, '合成位置更新');
-  expect(selectProfile(9912)).toEqual({ event_item: '室内六人制', position: '主攻' });
+  expect(selectProfile(splitProfileId)).toEqual({ event_item: event, position });
 
   const output = await workbook(`export?format=basic&${scope}`);
   const exported = output.getWorksheet(ATHLETE_PROFILE_SHEET)!;
   const oldRow = [4, 5, 6].find(row => exported.getCell(row, 1).text === '合成旧档案')!;
   expect(exported.getCell(oldRow, headers.indexOf('具体小项')).text).toBe('');
-  expect(exported.getCell(oldRow, headers.indexOf('位置号位')).text).toBe('副攻');
+  expect(exported.getCell(oldRow, headers.indexOf('位置号位')).text).toBe(legacyPosition);
 
   const legacy = new ExcelJS.Workbook();
   const legacySheet = legacy.addWorksheet(ATHLETE_PROFILE_SHEET);
   legacySheet.addRow(['姓名', '小项／场上位置']);
-  legacySheet.addRow(['合成旧表样本', '副攻']);
+  legacySheet.addRow(['合成旧表样本', legacyPosition]);
   await submit(legacy, '合成位置旧表');
-  expect(selectProfile(9913)).toEqual({ event_item: '', position: '副攻' });
-  expect(selectProfile(9911)).toEqual({ event_item: '副攻', position: '' });
+  expect(selectProfile(legacyImportId)).toEqual({ event_item: '', position: legacyPosition });
+  expect(selectProfile(oldProfileId)).toEqual({ event_item: legacyPosition, position: '' });
 
   const roster = await fetch(`${base}/api/athletes`, { headers: auth });
   expect(roster.status).toBe(200);
   expect(await roster.json()).toMatchObject({ athletes: expect.arrayContaining([
-    expect.objectContaining({ id: 9911, eventItem: '', athletePosition: '副攻' }),
-    expect.objectContaining({ id: 9912, eventItem: '室内六人制', athletePosition: '主攻' }),
+    expect.objectContaining({ id: oldProfileId, eventItem: '', athletePosition: legacyPosition }),
+    expect.objectContaining({ id: splitProfileId, eventItem: event, athletePosition: position }),
   ]) });
-  db.prepare("UPDATE athlete_profiles SET position='8号' WHERE athlete_id=9911").run();
+  db.prepare("UPDATE athlete_profiles SET position='8号' WHERE athlete_id=?").run(oldProfileId);
   const withExplicitPosition = await fetch(`${base}/api/athletes`, { headers: auth });
   expect(await withExplicitPosition.json()).toMatchObject({ athletes: expect.arrayContaining([
-    expect.objectContaining({ id: 9911, eventItem: '', athletePosition: '8号' }),
+    expect.objectContaining({ id: oldProfileId, eventItem: '', athletePosition: '8号' }),
   ]) });
-
 });
