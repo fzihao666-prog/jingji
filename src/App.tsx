@@ -1,7 +1,8 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, getToken, setToken } from './api';
-import { pageFromLocation } from './page-routing';
-import { trainingRecordScope } from './training-record-scope';
+import { pageFromLocation, pageNeedsProject } from './page-routing';
+import { finishPageLoadRecovery, recoverPageLoad } from './page-load-recovery';
+import { needsTrainingRecords } from './training-record-scope';
 import {
   AppShell,
   type PageKey,
@@ -9,6 +10,7 @@ import {
 } from './components/AppShell';
 import { BrandLogo } from './components/BrandLogo';
 import { DateToolbar } from './components/DateToolbar';
+import { ContentState } from './components/PageLayout';
 import { LoginPage } from './pages/LoginPage';
 import type { Athlete, Project, ProjectTeam, TrainingRecord, User } from './types';
 import { addDays, toIsoDate } from './utils';
@@ -88,8 +90,24 @@ function orderedProjects(values: string[]) {
   return PROJECTS.filter((project) => available.has(project));
 }
 
+function RouteContent({ onReady, children }: { onReady: () => void; children: ReactNode }) {
+  useEffect(onReady, [onReady]);
+  return children;
+}
+
 class RouteErrorBoundary extends Component<{ page: PageKey; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
+  private hasRenderedRoute = false;
+
+  private markRouteReady = () => {
+    if (this.hasRenderedRoute) return;
+    this.hasRenderedRoute = true;
+    finishPageLoadRecovery();
+  };
+
+  componentDidCatch(error: Error) {
+    void recoverPageLoad(error, () => this.state.failed && !this.hasRenderedRoute);
+  }
 
   static getDerivedStateFromError() {
     return { failed: true };
@@ -110,7 +128,7 @@ class RouteErrorBoundary extends Component<{ page: PageKey; children: ReactNode 
             </div>
           }
         >
-          {this.props.children}
+          <RouteContent onReady={this.markRouteReady}>{this.props.children}</RouteContent>
         </Suspense>
       );
     return (
@@ -255,34 +273,23 @@ export default function App() {
     return () => controller.abort();
   }, [user, refreshKey]);
 
-  const recordScope = trainingRecordScope(
-    page,
-    user?.role === 'ATL' ? (user.athleteId ?? null) : athleteId
-  );
-  const recordsRequired = recordScope !== undefined;
-  const recordsAthleteId = recordScope?.athleteId ?? null;
+  const recordsRequired = needsTrainingRecords(page);
 
   useEffect(() => {
-    if (!user || !athletesReady || !project) return;
-    const selected = recordsAthleteId
-      ? athletes.find((athlete) => athlete.id === recordsAthleteId)
-      : null;
-    if (selected && selected.project !== project) {
-      setAthleteId(user.role === 'ATL' ? user.athleteId : null);
-      return;
-    }
     if (!recordsRequired) {
       setRecords([]);
       setLoading(false);
+      setGlobalError('');
       return;
     }
+    if (!user || !athletesReady || !project) return;
     let active = true;
     const controller = new AbortController();
     setRecords([]);
     setLoading(true);
     setGlobalError('');
     api
-      .records(from, to, recordsAthleteId, project, teamId ?? undefined, controller.signal)
+      .records(from, to, null, project, teamId ?? undefined, controller.signal)
       .then(({ records: nextRecords }) => { if (active) setRecords(nextRecords); })
       .catch((error) =>
         active && setGlobalError(error instanceof Error ? error.message : '训练数据加载失败。')
@@ -295,10 +302,8 @@ export default function App() {
   }, [
     user,
     athletesReady,
-    athletes,
     from,
     to,
-    recordsAthleteId,
     project,
     teamId,
     recordsRequired,
@@ -374,11 +379,11 @@ export default function App() {
       </div>
     );
   if (!user) return <LoginPage onLogin={login} />;
-  const needsRoster = page !== 'overview';
-  const bootError =
-    ((!projectReady || !project) && projectError) ||
-    (project && needsRoster && !athletesReady && rosterError);
-  if (bootError || !projectReady || (project && needsRoster && !athletesReady))
+  const needsProject = pageNeedsProject(page);
+  const needsRoster = page === 'athletes' || page === 'coaches' || (needsProject && page !== 'overview');
+  const waitingForRoster = needsRoster && (!needsProject || project !== null) && !athletesReady;
+  const bootError = ((!projectReady || !project) && projectError) || (waitingForRoster && rosterError);
+  if (bootError || !projectReady || waitingForRoster)
     return (
       <div className="boot-screen">
         <BrandLogo className="large" />
@@ -391,91 +396,68 @@ export default function App() {
         )}
       </div>
     );
-  if (!project)
-    return (
-      <div className="boot-screen">
-        <BrandLogo className="large" />
-        <strong>竞迹</strong>
-        <p>当前账号暂无可访问项目。</p>
-      </div>
-    );
-
   const trainingQuery = new URLSearchParams(routeHash.split('?')[1]);
-  const trainingTarget = trainingQuery.get('teamTraining');
-  const importedTeamId = trainingQuery.get('project') === project && trainingTarget
-    ? Number(trainingTarget) || null : null;
-  const focusTrainingStats = trainingTarget !== null || /^#\/?team-training-stats(?:\?|$)/.test(routeHash);
-  const importedDate = trainingQuery.get('date');
-  const canViewTrainingStats = ['SCC', 'REG', 'TD', 'DMD', 'OBS'].includes(user.role);
 
-  const shared = {
-    teamId,
-    records,
-    athletes: projectAthletes,
-    project,
-    projects: projects.length ? projects : project ? [project] : [],
-    from,
-    to,
-    athleteId,
-    loading,
-    onRangeChange: (nextFrom: string, nextTo: string) => {
-      setFrom(nextFrom);
-      setTo(nextTo);
-    },
-    onAthleteChange: setAthleteId,
-    onProjectChange: (nextProject: Project) => {
-      if (nextProject !== project && importNavigationGuard.current && !importNavigationGuard.current()) return;
-      if (nextProject !== project && page === 'special-overview' && focusTrainingStats) changePage(page);
-      setProject(nextProject);
-      setTeamSelection(null);
-      setAthleteId(null);
-      void api.saveCurrentProject(nextProject).catch(() => undefined);
-    },
-  };
-  const usesGlobalTrainingFilter =
-    page === 'overview' ||
-    page === 'physiology-biochemistry' ||
-    page === 'personal' ||
-    page.startsWith('special-') ||
-    page.startsWith('strength-');
+  function renderProjectPages(project: Project, user: User) {
+    const trainingTarget = trainingQuery.get('teamTraining');
+    const importedTeamId = trainingQuery.get('project') === project && trainingTarget
+      ? Number(trainingTarget) || null : null;
+    const focusTrainingStats = trainingTarget !== null || /^#\/?team-training-stats(?:\?|$)/.test(routeHash);
+    const importedDate = trainingQuery.get('date');
+    const canViewTrainingStats = ['SCC', 'REG', 'TD', 'DMD', 'OBS'].includes(user.role);
 
-  const renderTrainingFilters = (scopeFilters?: ReactNode, showDates = true) => (
-    <DateToolbar
-      {...shared}
-      presetMode="period"
-      layout="scope-first"
-      teams={teams}
-      teamError={teamError}
-      scopeFilters={scopeFilters}
-      showDates={showDates}
-      onTeamChange={(id) => {
-        if (page === 'special-overview' && focusTrainingStats) changePage(page);
-        setTeamSelection(id === null ? null : { project, id });
+    const shared = {
+      teamId,
+      records,
+      athletes: projectAthletes,
+      project,
+      projects: projects.length ? projects : project ? [project] : [],
+      from,
+      to,
+      athleteId,
+      loading,
+      onRangeChange: (nextFrom: string, nextTo: string) => {
+        setFrom(nextFrom);
+        setTo(nextTo);
+      },
+      onAthleteChange: setAthleteId,
+      onProjectChange: (nextProject: Project) => {
+        if (nextProject !== project && importNavigationGuard.current && !importNavigationGuard.current()) return;
+        if (nextProject !== project && page === 'special-overview' && focusTrainingStats) changePage(page);
+        setProject(nextProject);
+        setTeamSelection(null);
         setAthleteId(null);
-        setRecords([]);
-      }}
-    />
-  );
-  const trainingFilters = usesGlobalTrainingFilter ? renderTrainingFilters() : null;
+        void api.saveCurrentProject(nextProject).catch(() => undefined);
+      },
+    };
+    const usesGlobalTrainingFilter =
+      page === 'overview' ||
+      page === 'physiology-biochemistry' ||
+      page === 'personal' ||
+      page.startsWith('special-') ||
+      page.startsWith('strength-');
 
-  return (
-    <AppShell
-      user={user}
-      page={page}
-      onPageChange={changePage}
-      onLogout={logout}
-      onProfileNameChange={renameOwnProfile}
-    >
-      {globalError && <div className="global-error">{globalError}</div>}
-      {(projectError || (needsRoster && rosterError)) && (
-        <div className="global-error" role="alert">
-          {projectError || rosterError}{' '}
-          <button type="button" className="secondary-button" onClick={() => setRefreshKey((key) => key + 1)}>
-            重试
-          </button>
-        </div>
-      )}
-      <RouteErrorBoundary page={page}>
+    const renderTrainingFilters = (scopeFilters?: ReactNode, showDates = true) => (
+      <DateToolbar
+        {...shared}
+        presetMode="period"
+        layout="scope-first"
+        teams={teams}
+        teamError={teamError}
+        scopeFilters={scopeFilters}
+        showDates={showDates}
+        onTeamChange={(id) => {
+          if (page === 'special-overview' && focusTrainingStats) changePage(page);
+          setTeamSelection(id === null ? null : { project, id });
+          setAthleteId(null);
+          setRecords([]);
+        }}
+      />
+    );
+    const trainingFilters = usesGlobalTrainingFilter ? renderTrainingFilters() : null;
+
+    return (
+      <>
         {page === 'overview' && <OverviewPage {...shared} user={user} filters={trainingFilters} />}
         {page === 'special-overview' && (
           <SpecialTrainingDashboard
@@ -526,7 +508,6 @@ export default function App() {
         {page === 'physiology-biochemistry' && (
           <PhysiologyBiochemistryPage filters={trainingFilters} project={project} from={from} to={to} />
         )}
-        {page === 'bluetooth' && <BluetoothConnectPage user={user} />}
         {page === 'data-import' && user.role !== 'ATL' && (
           <DataImportPage
             projects={shared.projects}
@@ -558,20 +539,6 @@ export default function App() {
         {page === 'data-management' && user.role !== 'ATL' && (
           <DataManagementPage key={project} user={user} project={project} projects={projects} teamId={teamId} onProjectChange={shared.onProjectChange} />
         )}
-        {page === 'athletes' && user.role !== 'ATL' && (
-          <AthleteManagementPage
-            key={trainingQuery.get('editAthleteId') || 'roster'}
-            initialEditAthleteId={Number(trainingQuery.get('editAthleteId')) || undefined}
-            user={user}
-            initialAthletes={athletes}
-            onChanged={() => setRefreshKey((key) => key + 1)}
-            onOpenProfile={(athlete) => {
-              if (isProject(athlete.project)) setProject(athlete.project);
-              setAthleteId(athlete.id);
-              changePage('personal');
-            }}
-          />
-        )}
         {page === 'personal' && (
           <PersonalPage
             refreshKey={refreshKey}
@@ -583,6 +550,47 @@ export default function App() {
             {...shared}
             user={user}
             onChanged={() => setRefreshKey((key) => key + 1)}
+          />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <AppShell
+      user={user}
+      page={page}
+      onPageChange={changePage}
+      onLogout={logout}
+      onProfileNameChange={renameOwnProfile}
+    >
+      {recordsRequired && globalError && <div className="global-error">{globalError}</div>}
+      {(projectError || (needsRoster && rosterError)) && (
+        <div className="global-error" role="alert">
+          {projectError || rosterError}{' '}
+          <button type="button" className="secondary-button" onClick={() => setRefreshKey((key) => key + 1)}>
+            重试
+          </button>
+        </div>
+      )}
+      <RouteErrorBoundary page={page}>
+        {needsProject && (project
+          ? renderProjectPages(project, user)
+          : <ContentState kind="empty" title="当前账号暂无可访问项目" />)}
+        {page === 'bluetooth' && <BluetoothConnectPage user={user} />}
+        {page === 'athletes' && user.role !== 'ATL' && (
+          <AthleteManagementPage
+            key={trainingQuery.get('editAthleteId') || 'roster'}
+            initialEditAthleteId={Number(trainingQuery.get('editAthleteId')) || undefined}
+            user={user}
+            initialAthletes={athletes}
+            onChanged={() => setRefreshKey((key) => key + 1)}
+            onOpenProfile={(athlete) => {
+              if (!isProject(athlete.project) || !changePage('personal')) return;
+              setProject(athlete.project);
+              setTeamSelection(athlete.teamId ? { project: athlete.project, id: athlete.teamId } : null);
+              setAthleteId(athlete.id);
+            }}
           />
         )}
         {page === 'coaches' && user.role !== 'ATL' && (

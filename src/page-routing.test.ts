@@ -1,5 +1,15 @@
 import { expect, it } from 'vitest';
-import { pageFromLocation } from './page-routing';
+import { pageFromLocation, pageNeedsProject } from './page-routing';
+
+it.each(['athletes', 'coaches', 'teams', 'regions', 'accounts', 'ai-management', 'bluetooth'] as const)(
+  '没有可访问项目时仍可进入 %s',
+  (page) => expect(pageNeedsProject(page)).toBe(false)
+);
+
+it.each(['overview', 'personal', 'special-records', 'strength-overview', 'data-import', 'data-management', 'reports'] as const)(
+  '%s 需要选定项目',
+  (page) => expect(pageNeedsProject(page)).toBe(true)
+);
 
 it.each([
   ['/training-plans', '', '', 'overview'],
