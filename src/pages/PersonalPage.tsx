@@ -17,10 +17,10 @@ import type { ProfilePhysiologyRecord } from '../../shared/profile-physiology';
 import { projectLabel } from '../../shared/projects';
 import { trainingPeriodSummary } from '../../shared/training-period-summary';
 import { api } from '../api';
+import { DailyTrainingPersonalCard } from '../components/DailyTrainingCards';
 import { EnodeTrends } from '../components/EnodeTrends';
 import { AppCard, ContentState, PageContainer, PageHeader } from '../components/PageLayout';
 import ProtectedAthletePhoto from '../components/ProtectedAthletePhoto';
-import { sortTrendRows, TREND_CONNECTS_NULLS } from '../components/trend-connection';
 import type {
   Athlete,
   AthleteRadarModelsPayload,
@@ -97,6 +97,19 @@ const FmsPersonalChart = lazy(() =>
     default: module.FmsPersonalChart,
   }))
 );
+
+// 仅控制运动员档案的模块展示，保留原组件、数据处理和其他页面功能。
+const PROFILE_MODULE_VISIBILITY = {
+  dailyTraining: false,
+  recentTestPerformance: false,
+  specialTest: false,
+  physicalTest: false,
+  trainingStatus: false,
+  physiologyAndRecovery: false,
+  enodeDailyStatus: false,
+  trainingRecords: false,
+  projectSpecial: false,
+};
 
 function daysBetweenInclusive(from: string, to: string) {
   const [fy, fm, fd] = from.split('-').map(Number);
@@ -440,12 +453,7 @@ export function PersonalPage(props: Props) {
     setDossierDataLoading(true);
     setDossierDataError(false);
     api
-      .wellnessTrends(
-        selectedAthlete.id,
-        props.from,
-        props.to,
-        selectedAthlete.project as Project
-      )
+      .wellnessTrends(selectedAthlete.id, props.from, props.to, selectedAthlete.project as Project)
       .then(({ trends }) => {
         if (!ignored) setWellnessTrends(trends);
       })
@@ -916,110 +924,120 @@ export function PersonalPage(props: Props) {
                 </DeferredProfileContent>
               </AppCard>
             </div>
-            <ProfileSection
-              title="训练情况"
-              subtitle="与同项目、同队且在当前授权范围内的团队平均对照；所有数据跟随页面总周期。"
-            >
-              <ProfileTrainingStatus
-                trainingStatus={trainingStatus}
-                loading={trainingStatusLoading}
-              />
-            </ProfileSection>
+            {PROFILE_MODULE_VISIBILITY.trainingStatus && (
+              <ProfileSection
+                title="训练情况"
+                subtitle="与同项目、同队且在当前授权范围内的团队平均对照；所有数据跟随页面总周期。"
+              >
+                <ProfileTrainingStatus
+                  trainingStatus={trainingStatus}
+                  loading={trainingStatusLoading}
+                />
+              </ProfileSection>
+            )}
           </section>
 
-          <ProfileSection
-            title="生理生化与恢复状态"
-            subtitle="生理生化读取当前运动员在所选周期内的有效检测记录；恢复趋势跟随同一周期。"
-          >
-            <ProfilePhysiologyRecords
-              records={physiologyRecords}
-              from={props.from}
-              to={props.to}
-              loading={profileAnalysisLoading}
-              error={physiologyError}
-            />
-            <WellnessTrendCards
-              trends={wellnessTrends}
-              loading={dossierDataLoading}
-              error={dossierDataError}
-              from={props.from}
-              to={props.to}
-            />
-            <EnodeTrends
-              key={`enode-wellness:${selectedAthlete.id}:${selectedAthlete.project}:${props.from}:${props.to}`}
-              athleteId={selectedAthlete.id}
-              project={selectedAthlete.project}
-              from={props.from}
-              to={props.to}
-              kind="wellness"
-            />
-            {props.user.role !== 'OBS' && (
-              <InjuryRecoveryModule
-                athlete={selectedAthlete}
-                user={props.user}
-                asOfDate={props.to}
+          {PROFILE_MODULE_VISIBILITY.physiologyAndRecovery && (
+            <ProfileSection
+              title="生理生化与恢复状态"
+              subtitle="生理生化读取当前运动员在所选周期内的有效检测记录；恢复趋势跟随同一周期。"
+            >
+              <ProfilePhysiologyRecords
+                records={physiologyRecords}
+                from={props.from}
+                to={props.to}
+                loading={profileAnalysisLoading}
+                error={physiologyError}
               />
-            )}
-            <StrengthProfileModule
-              key={selectedAthlete.id}
-              athlete={selectedAthlete}
-              user={props.user}
-              preloaded={
-                recentStrength.key === testScope
-                  ? recentStrength
-                  : { tests: [], loading: true, error: false }
-              }
-              onTestsChanged={(tests) =>
-                setRecentStrength((current) =>
-                  current.key === testScope
-                    ? { key: testScope, tests, loading: false, error: false }
-                    : current
-                )
-              }
-            />
-          </ProfileSection>
-          <ProfileSection
-            title="训练记录"
-            subtitle={
-              props.user.role === 'OBS'
-                ? '训练课次与 RPE 趋势。'
-                : '公共课次填写，按实际活动显示专项字段。'
-            }
-          >
-            <EnodeTrends
-              key={`enode-rpe:${selectedAthlete.id}:${selectedAthlete.project}:${props.from}:${props.to}`}
-              athleteId={selectedAthlete.id}
-              project={selectedAthlete.project}
-              from={props.from}
-              to={props.to}
-              kind="sessionRpe"
-            />
-            {(props.user.role === 'ATL' ||
-              ['SCC', 'REG', 'TD', 'DMD'].includes(props.user.role)) && (
-              <>
-                {props.user.role !== 'ATL' && (
-                  <ProjectFactVerification
-                    athleteId={selectedAthlete.id}
-                    project={selectedAthlete.project}
-                    onChanged={props.onChanged}
-                  />
-                )}
-                <TrainingSessionEntry
-                  key={`${selectedAthlete.id}:${selectedAthlete.project}`}
+              <WellnessTrendCards
+                trends={wellnessTrends}
+                loading={dossierDataLoading}
+                error={dossierDataError}
+                from={props.from}
+                to={props.to}
+              />
+              {PROFILE_MODULE_VISIBILITY.enodeDailyStatus && (
+                <EnodeTrends
+                  key={`enode-wellness:${selectedAthlete.id}:${selectedAthlete.project}:${props.from}:${props.to}`}
                   athleteId={selectedAthlete.id}
                   project={selectedAthlete.project}
-                  mode={props.user.role === 'ATL' ? 'self' : 'coach'}
-                  onSaved={props.onChanged}
+                  from={props.from}
+                  to={props.to}
+                  kind="wellness"
                 />
-              </>
-            )}
-          </ProfileSection>
-          <ProfileSection
-            title="项目专项"
-            subtitle="按当前项目加载专项规则，公共内容沿用统一模块。"
-          >
-            <ProjectSpecialTraining project={selectedAthlete.project} records={selectedRecords} />
-          </ProfileSection>
+              )}
+              {props.user.role !== 'OBS' && (
+                <InjuryRecoveryModule
+                  athlete={selectedAthlete}
+                  user={props.user}
+                  asOfDate={props.to}
+                />
+              )}
+              <StrengthProfileModule
+                key={selectedAthlete.id}
+                athlete={selectedAthlete}
+                user={props.user}
+                preloaded={
+                  recentStrength.key === testScope
+                    ? recentStrength
+                    : { tests: [], loading: true, error: false }
+                }
+                onTestsChanged={(tests) =>
+                  setRecentStrength((current) =>
+                    current.key === testScope
+                      ? { key: testScope, tests, loading: false, error: false }
+                      : current
+                  )
+                }
+              />
+            </ProfileSection>
+          )}
+          {PROFILE_MODULE_VISIBILITY.trainingRecords && (
+            <ProfileSection
+              title="训练记录"
+              subtitle={
+                props.user.role === 'OBS'
+                  ? '训练课次与 RPE 趋势。'
+                  : '公共课次填写，按实际活动显示专项字段。'
+              }
+            >
+              <EnodeTrends
+                key={`enode-rpe:${selectedAthlete.id}:${selectedAthlete.project}:${props.from}:${props.to}`}
+                athleteId={selectedAthlete.id}
+                project={selectedAthlete.project}
+                from={props.from}
+                to={props.to}
+                kind="sessionRpe"
+              />
+              {(props.user.role === 'ATL' ||
+                ['SCC', 'REG', 'TD', 'DMD'].includes(props.user.role)) && (
+                <>
+                  {props.user.role !== 'ATL' && (
+                    <ProjectFactVerification
+                      athleteId={selectedAthlete.id}
+                      project={selectedAthlete.project}
+                      onChanged={props.onChanged}
+                    />
+                  )}
+                  <TrainingSessionEntry
+                    key={`${selectedAthlete.id}:${selectedAthlete.project}`}
+                    athleteId={selectedAthlete.id}
+                    project={selectedAthlete.project}
+                    mode={props.user.role === 'ATL' ? 'self' : 'coach'}
+                    onSaved={props.onChanged}
+                  />
+                </>
+              )}
+            </ProfileSection>
+          )}
+          {PROFILE_MODULE_VISIBILITY.projectSpecial && (
+            <ProfileSection
+              title="项目专项"
+              subtitle="按当前项目加载专项规则，公共内容沿用统一模块。"
+            >
+              <ProjectSpecialTraining project={selectedAthlete.project} records={selectedRecords} />
+            </ProfileSection>
+          )}
         </>
       )}
     </PageContainer>
@@ -1189,7 +1207,7 @@ function WellnessTrendCards({
                       </dl>
                       <EChart
                         option={wellnessTrendOption(trend, from, to)}
-                        label={`${trend.label}每日变化：当前运动员${hasTeamMean ? '与团队平均' : ''}；最近记录 ${wellnessValue(latest.personalValue, trend)}，${change === null ? '暂无周期对比' : `较首条记录变化 ${wellnessValue(change, trend)}`}。跨缺失日期连接前后真实记录。`}
+                        label={`${trend.label}每日变化：当前运动员${hasTeamMean ? '与团队平均' : ''}；最近记录 ${wellnessValue(latest.personalValue, trend)}，${change === null ? '暂无周期对比' : `较首条记录变化 ${wellnessValue(change, trend)}`}。缺失日期不连线。`}
                       />
                       <p className="personal-wellness-axis-note">横轴：日期 · 纵轴：{axisLabel}</p>
                       <div
@@ -1265,8 +1283,7 @@ function wellnessValue(value: number, trend: WellnessTrend) {
 function wellnessTrendOption(trend: WellnessTrend, from: string, to: string): EChartsOption {
   const fromTime = Date.parse(`${from}T00:00:00Z`);
   const toTime = Date.parse(`${to}T00:00:00Z`);
-  const points = sortTrendRows(trend.points, (point) => point.date);
-  const hasTeamMean = points.some((point) => point.teamMean !== null);
+  const hasTeamMean = trend.points.some((point) => point.teamMean !== null);
   return {
     animation: false,
     useUTC: true,
@@ -1317,13 +1334,13 @@ function wellnessTrendOption(trend: WellnessTrend, from: string, to: string): EC
         id: trend.key,
         name: '当前运动员',
         type: 'line',
-        connectNulls: TREND_CONNECTS_NULLS,
+        connectNulls: false,
         symbol: 'circle',
         symbolSize: 7,
         lineStyle: { width: 3, color: '#176f7f' },
         itemStyle: { color: '#176f7f' },
         areaStyle: { color: 'rgb(23 111 127 / 10%)' },
-        data: points.map((point) => [
+        data: trend.points.map((point) => [
           Date.parse(`${point.date}T00:00:00Z`),
           point.personalValue,
         ]),
@@ -1334,12 +1351,12 @@ function wellnessTrendOption(trend: WellnessTrend, from: string, to: string): EC
               id: `${trend.key}-team`,
               name: '团队平均',
               type: 'line' as const,
-              connectNulls: TREND_CONNECTS_NULLS,
+              connectNulls: false,
               symbol: 'emptyCircle',
               symbolSize: 6,
               lineStyle: { width: 2.5, type: 'dashed' as const, color: '#8a651e' },
               itemStyle: { color: '#8a651e' },
-              data: points.map((point) => [
+              data: trend.points.map((point) => [
                 Date.parse(`${point.date}T00:00:00Z`),
                 point.teamMean,
               ]),
@@ -1419,7 +1436,7 @@ function ProfilePhysiologyRecords({
         type: 'line',
         data: points.map((record) => [dateValue(record.date), record.value]),
         smooth: false,
-        connectNulls: TREND_CONNECTS_NULLS,
+        connectNulls: false,
         showSymbol: true,
         symbol: 'circle',
         symbolSize: 8,
