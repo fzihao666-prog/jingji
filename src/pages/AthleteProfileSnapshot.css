@@ -49,10 +49,10 @@
 
 .profile-picker-search {
   display: flex;
-  flex: 0 1 264px;
+  flex: 0 1 216px;
   align-items: center;
   gap: 8px;
-  padding-inline: 12px;
+  padding-inline: 10px;
 }
 
 .profile-picker-search svg {
@@ -71,8 +71,8 @@
 }
 
 .profile-picker > select {
-  flex: 0 1 240px;
-  padding-inline: 12px;
+  flex: 0 1 192px;
+  padding-inline: 10px;
 }
 
 .profile-picker-navigation {
@@ -84,6 +84,7 @@
 
 .profile-picker-navigation .secondary-button {
   min-block-size: 44px;
+  padding-inline: 10px;
 }
 
 .profile-picker-navigation [aria-disabled='true'] {
@@ -538,11 +539,6 @@
 @media (width < 680px) {
   .profile-picker > label {
     flex: 0 0 100%;
-  }
-
-  .profile-picker-search,
-  .profile-picker > select {
-    flex: 1 1 200px;
   }
 
   .profile-picker-navigation {
