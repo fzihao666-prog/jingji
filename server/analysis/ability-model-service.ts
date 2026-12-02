@@ -34,10 +34,11 @@ type Rule = {
   comparison: 'gte' | 'lte';
 };
 
-function latestMeasurement(
+function phaseMeasurement(
   rows: ProfileRadarMeasurement[],
   input: AbilityMetricInput,
-  metric: AbilityMeasurement
+  metric: AbilityMeasurement,
+  phase: 'before' | 'after'
 ) {
   const trialMode = metric.trialMode ?? 'single';
   const matching = rows.filter(
@@ -53,21 +54,23 @@ function latestMeasurement(
   );
   const latest = matching[0];
   if (!latest) return null;
+  const endpoint = phase === 'before' ? matching[matching.length - 1] : latest;
+  if (phase === 'before' && endpoint.testDate === latest.testDate) return null;
+
+  const date = endpoint.testDate;
+
+  const sameDay = matching.filter((row) => row.testDate === date);
+  const first = sameDay[0];
   if (trialMode === 'best' || trialMode === 'average') {
-    const sameDay = matching.filter((row) => row.testDate === latest.testDate);
     const value = summarizeTestTrials(
       sameDay.map((row) => row.value),
       trialMode,
       metric.direction
     );
-    if (trialMode === 'best') return sameDay.find((row) => row.value === value) ?? latest;
-    return { ...latest, value };
+    if (trialMode === 'best') return sameDay.find((row) => row.value === value) ?? first;
+    return { ...first, value };
   }
-  return matching.reduce(
-    (result, row) =>
-      row.testDate === latest.testDate && row.attempt > result.attempt ? row : result,
-    latest
-  );
+  return sameDay.reduce((result, row) => (row.attempt > result.attempt ? row : result), first);
 }
 
 function thresholdScore(rules: Rule[], measurement: ProfileRadarMeasurement) {
@@ -138,8 +141,8 @@ export function evaluateAbilityModel(
   `
     )
     .all(athlete.project, athlete.gender) as Rule[];
-  return {
-    dimensions: model.dimensions.map(({ name, metrics }) => {
+  const evaluateDimensions = (phase: 'before' | 'after') =>
+    model.dimensions.map(({ name, metrics }) => {
       const details = metrics.map((input) => {
         const live = catalog.get(testTemplateFieldKey(input));
         const metric =
@@ -147,7 +150,7 @@ export function evaluateAbilityModel(
           (live && testMeasurementSides[live.measurementMode ?? 'single'].includes(input.side)
             ? live.measurement
             : undefined);
-        const measurement = metric ? latestMeasurement(rows, input, metric) : null;
+        const measurement = metric ? phaseMeasurement(rows, input, metric, phase) : null;
         const value = measurement?.value ?? null;
         const weight =
           measurement &&
@@ -257,6 +260,9 @@ export function evaluateAbilityModel(
           ? Math.round((scores.reduce((sum, value) => sum + value, 0) / scores.length) * 10) / 10
           : null;
       return { name, metrics: details, score, validCount: scores.length };
-    }),
+    });
+  return {
+    dimensions: evaluateDimensions('after'),
+    beforeDimensions: evaluateDimensions('before'),
   };
 }

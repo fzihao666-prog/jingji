@@ -438,12 +438,16 @@ it('队伍能力模型复用测试事实，支持预览、保存、重排和按�
         (9102,9001,'2026-01-11','专项测试','标准计时','1','ROWING','confirmed'),
         (9103,9001,'2026-01-15','专项测试','标准动作','2','ROWING','confirmed'),
         (9104,9001,'2026-02-01','专项测试','标准动作','1','ROWING','confirmed'),
-        (9105,9002,'2026-01-10','专项测试','标准动作','1','ROWING','confirmed');
+        (9105,9002,'2026-01-10','专项测试','标准动作','1','ROWING','confirmed'),
+        (9106,9001,'2026-01-05','专项测试','标准动作','1','ROWING','confirmed'),
+        (9107,9001,'2026-01-07','专项测试','标准动作','1','ROWING','confirmed');
     INSERT INTO test_measurements(test_session_id,metric_code,unit,side,value_num)
       VALUES(9101,'ability_test_kg','kg','left',80),(9101,'ability_test_kg','kg','right',120),
         (9101,'ability_test_neutral','次','center',5),
         (9102,'ability_test_sec','s','center',10),(9103,'ability_test_kg','kg','left',200),
-        (9104,'ability_test_kg','kg','left',200),(9105,'ability_test_kg','kg','left',30);
+        (9104,'ability_test_kg','kg','left',200),(9105,'ability_test_kg','kg','left',30),
+        (9106,'ability_test_kg','kg','left',0),(9106,'ability_test_kg','kg','right',60),
+        (9107,'ability_test_kg','kg','left',70);
   `);
   const path = (id: number) => `/api/athletes/${id}/ability-models?${range}`;
   const headers = { Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}`,
@@ -463,7 +467,13 @@ it('队伍能力模型复用测试事实，支持预览、保存、重排和按�
   const draft = { name: '阶段能力', dimensions };
   const preview = await request(9001, 'POST', draft);
   expect(preview.status).toBe(200);
-  expect((await preview.json() as AbilityResult).dimensions).toMatchObject([
+  const previewResult = await preview.json() as AbilityResult;
+  expect(previewResult).toMatchObject({ beforeDimensions: [
+    { score: 30, metrics: [{ date: '2026-01-05', value: 0, score: 0 }, { score: 60 }] },
+    { score: 60 },
+    { score: null, validCount: 1, metrics: [{ score: 0 }, { date: null, score: null }] },
+  ] });
+  expect(previewResult.dimensions).toMatchObject([
     { score: 90, metrics: [{ value: 80, score: 80 }, { value: 120, score: 100 }] },
     { score: 100 },
     { score: 65, validCount: 2 },
@@ -478,10 +488,15 @@ it('队伍能力模型复用测试事实，支持预览、保存、重排和按�
   expect((await request(9003, 'PUT', updated)).status).toBe(404);
   expect((await request(9001, 'PUT', updated)).status).toBe(200);
   expect((await request(9001, 'PUT', updated)).status).toBe(409);
-  expect((await read(path(9001)) as AbilityModelsPayload).result?.dimensions).toMatchObject([
-    { name: '力量耐力', score: 50 }, { score: 90 }, { score: 100 },
-    { score: null, validCount: 0, metrics: [{ value: 5, score: null }] },
-  ]);
+  expect((await read(path(9001)) as AbilityModelsPayload).result).toMatchObject({
+    dimensions: [
+      { name: '力量耐力', score: 50 }, { score: 90 }, { score: 100 },
+      { score: null, validCount: 0, metrics: [{ value: 5, score: null }] },
+    ],
+    beforeDimensions: [
+      { name: '力量耐力', score: null }, { score: 30 }, { score: 60 }, { score: null },
+    ],
+  });
   expect((await read(path(9002)) as AbilityModelsPayload).result?.dimensions[1]).toMatchObject({
     score: null, validCount: 1, metrics: [{ value: 30, score: 30 }, { value: null, score: null }],
   });

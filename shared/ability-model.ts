@@ -96,6 +96,7 @@ export type AbilityResult = {
       }
     >;
   }>;
+  beforeDimensions: AbilityResult['dimensions'];
 };
 
 export type AbilityModelsPayload = {

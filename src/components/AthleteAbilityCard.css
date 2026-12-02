@@ -26,25 +26,36 @@
 }
 
 .ability-radar-details {
-  padding-block: 4px;
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 12px;
 }
 
-.ability-radar-details details {
-  padding: 8px 0;
-  border-top: 1px solid var(--line);
+.ability-radar-details :is(th, td) {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  text-align: start;
+  vertical-align: top;
 }
 
-.ability-radar-details summary {
-  cursor: pointer;
+.ability-radar-details tbody th {
+  font-weight: 500;
 }
 
-.ability-radar-details ul {
-  margin: 6px 0 0;
-  padding-inline-start: 22px;
+.ability-radar-details thead th:first-child {
+  width: 30%;
 }
 
-.ability-radar-details li span {
+.ability-radar-details .ability-dimension-row > * {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ability-radar-details small {
   display: block;
+  color: var(--muted);
 }
 
 .ability-model-editor,

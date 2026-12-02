@@ -70,119 +70,101 @@ function metricDetail(item: MetricResult) {
 }
 
 function AbilityRadar({ result }: { result: AbilityResult }) {
-  const { dimensions } = result;
-  const complete = dimensions.every((dimension) => dimension.score !== null);
-  const details = useRef<Array<HTMLDetailsElement | null>>([]);
-  const labels = dimensions.map((dimension) => dimension.name);
-  const frame = profileRadarFrame(labels, 100, true);
-  function showDimension(event: unknown) {
-    if (
-      typeof event !== 'object' ||
-      event === null ||
-      !('targetType' in event) ||
-      event.targetType !== 'axisName' ||
-      !('name' in event)
-    )
-      return;
-    dimensions.forEach(({ name }, index) => {
-      const detail = details.current[index];
-      if (event.name === name && detail) {
-        detail.open = true;
-        detail.scrollIntoView({ block: 'nearest' });
-      }
-    });
-  }
+  const { dimensions, beforeDimensions } = result;
+  const phases = [
+    {
+      name: '前测',
+      dimensions: beforeDimensions,
+      color: '#176f7f',
+      fill: 'rgba(27, 157, 149, 0.16)',
+      symbol: 'diamond',
+      lineType: 'dashed',
+    },
+    {
+      name: '后测',
+      dimensions,
+      color: '#bd4937',
+      fill: 'rgba(189, 73, 55, 0.16)',
+      symbol: 'circle',
+      lineType: 'solid',
+    },
+  ] as const;
   const option: EChartsOption = {
     animation: false,
     radar: {
-      ...frame,
+      ...profileRadarFrame(dimensions.map((dimension) => dimension.name), 100),
       splitNumber: 5,
       splitArea: { show: false },
     },
-    legend: { top: 0, itemWidth: 12, itemHeight: 12 },
-    tooltip: {
-      trigger: 'item',
-      renderMode: 'richText',
-      confine: true,
-      formatter: () =>
-        dimensions
-          .map((dimension) =>
-            [
-              dimension.name,
-              ...dimension.metrics.map(
-                (item) => `${metricLabel(item.label, item.side)} · ${metricDetail(item)}`
-              ),
-            ].join('\n')
-          )
-          .join('\n\n'),
-    },
+    legend: { top: 0, itemWidth: 12, itemHeight: 12, selectedMode: false },
     series: [
       {
         type: 'radar',
-        data: [
-          {
-            name: '满分（100 分）',
-            value: dimensions.map(() => 100),
-            symbol: 'none',
-            itemStyle: { color: '#bd4937' },
-            lineStyle: { type: 'dashed', width: 2 },
-          },
-          ...(complete
+        data: phases.flatMap((phase) =>
+          phase.dimensions.length &&
+          phase.dimensions.every((dimension) => dimension.score !== null)
             ? [
                 {
-                  name: '当前得分',
-                  value: dimensions.map((dimension) => dimension.score),
-                  symbol: 'circle',
+                  name: phase.name,
+                  value: phase.dimensions.map((dimension) => dimension.score),
+                  symbol: phase.symbol,
                   symbolSize: 6,
-                  itemStyle: { color: '#176f7f' },
-                  lineStyle: { width: 2 },
-                  areaStyle: { color: 'rgba(27, 157, 149, 0.24)' },
+                  itemStyle: { color: phase.color },
+                  lineStyle: { type: phase.lineType, width: 2 },
+                  areaStyle: { color: phase.fill },
                 },
               ]
-            : []),
-        ],
+            : []
+        ),
       },
     ],
   };
   return (
     <section className="ability-radar-result" aria-label="能力维度评分">
-      <EChart
-        option={option}
-        onChartClick={showDimension}
-        label={
-          complete
-            ? '各项能力当前得分与 100 分满分对照'
-            : '雷达图显示 100 分满分轮廓，已评分维度和缺项原因可在下方查看'
-        }
-      />
-      <div className="ability-radar-details">
+      <EChart option={option} label="各能力维度的前测与后测评分（满分 100 分）" />
+      <table className="ability-radar-details" aria-label="各维度的前后测成绩">
+        <thead>
+          <tr>
+            <th scope="col">维度</th>
+            {phases.map((phase) => (
+              <th key={phase.name} scope="col">
+                {phase.name}
+              </th>
+            ))}
+          </tr>
+        </thead>
         {dimensions.map((dimension, index) => (
-          <details
-            key={`${index}:${dimension.name}`}
-            ref={(element) => {
-              details.current[index] = element;
-            }}
-          >
-            <summary>
-              {dimension.name} ·{' '}
-              {dimension.score === null
-                ? `${[...new Set(dimension.metrics.filter((item) => item.score === null).map((item) => metricStatusLabels[item.status]))].join('、')}（${dimension.validCount}/${dimension.metrics.length} 项已评分）`
-                : `${scoreFormat.format(dimension.score)} 分`}
-            </summary>
-            <ul>
-              {dimension.metrics.map((item) => (
-                <li key={abilityMetricKey(item)}>
-                  <strong>{metricLabel(item.label, item.side)}</strong>
-                  <span>
-                    {metricDetail(item)}
-                    {item.protocol && ` · ${item.protocol}`}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </details>
+          <tbody key={`${index}:${dimension.name}`}>
+            <tr className="ability-dimension-row">
+              <th scope="row">{dimension.name}</th>
+              {phases.map((phase) => {
+                const score = phase.dimensions[index].score;
+                return (
+                  <td key={phase.name}>
+                    {score === null ? '—' : `${scoreFormat.format(score)} 分`}
+                  </td>
+                );
+              })}
+            </tr>
+            {dimension.metrics.map((item, metricIndex) => (
+              <tr key={abilityMetricKey(item)}>
+                <th scope="row">
+                  {metricLabel(item.label, item.side)}
+                  {item.protocol && <small>{item.protocol}</small>}
+                </th>
+                {phases.map((phase) => {
+                  const metric = phase.dimensions[index].metrics[metricIndex];
+                  return (
+                    <td key={phase.name}>
+                      {metric.status === 'unmeasured' ? '—' : metricDetail(metric)}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
         ))}
-      </div>
+      </table>
     </section>
   );
 }
