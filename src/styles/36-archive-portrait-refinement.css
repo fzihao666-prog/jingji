@@ -21,18 +21,18 @@
 }
 
 .archive-institute strong {
-  font-size: 20px;
+  font-size: var(--text-heading-large);
 }
 
 .archive-institute span {
   margin-top: 7px;
-  font-size: 17px;
+  font-size: var(--text-subheading);
 }
 
 .archive-sheet-header h2 {
   margin-top: 5px;
-  font-size: 24px;
-  line-height: 1.42;
+  font-size: var(--text-section);
+  line-height: var(--leading-heading);
 }
 
 .archive-brand .brand-logo {
@@ -42,7 +42,7 @@
 
 .archive-section-title {
   height: 43px;
-  font-size: 18px;
+  font-size: var(--text-heading);
 }
 
 .archive-basic-grid {
@@ -68,7 +68,7 @@
 
 .archive-basic-grid > div > b {
   padding-bottom: 6px;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .archive-score-summary {
@@ -123,11 +123,11 @@
 }
 
 .archive-score-table-wrap.detail .archive-score-table {
-  font-size: 8.5px;
+  font-size: var(--text-caption);
 }
 
 .archive-score-table-wrap.detail .archive-score-table tbody th {
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .archive-score-table-wrap.detail .archive-score-table td span + span {

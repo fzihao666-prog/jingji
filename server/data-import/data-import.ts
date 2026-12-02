@@ -18,6 +18,7 @@ import { COMPACT_ATHLETE_SHEET, COMPACT_ATHLETE_COLUMNS, compactAthleteHeaderKey
 import { trainingContext } from '../../shared/training-context.ts';
 import { ACTIVITY_LABELS, SPORT_RULES_VERSION } from '../../shared/sport-rules.ts';
 import { DAILY_TRAINING_SHEET } from '../../shared/daily-training.ts';
+import { STRENGTH_DAY_ACTUAL_SOURCE } from '../../shared/strength-day-plan.ts';
 import { projectNameResolver, readProjectNameMappings } from '../core/project-name-mappings.ts';
 import { projectCatalogSettingsLookup } from '../core/project-catalog-settings.ts';
 import { findTestSession, saveTestSession } from '../core/test-session-store.ts';
@@ -2031,8 +2032,9 @@ function importStrengthSessions(item: ParsedImportItem | DataImportItemView): Im
   if (!item.athleteId) return [];
   const order = optionalNumber(item.payload.sessionOrder);
   const sessions = db.prepare(`SELECT ts.id, ts.project_code, ts.session_order AS sessionOrder, ts.content AS label FROM training_sessions ts
-    WHERE ts.athlete_id = ? AND ts.session_date = ? AND ${order !== null ? 'ts.session_order = ?' : `(ts.training_type = '力量训练' OR EXISTS (SELECT 1 FROM strength_result_sets srs WHERE srs.training_session_id = ts.id)) AND ts.content = ?`}
-    ORDER BY ts.session_order`).all(item.athleteId, item.eventDate, order ?? item.sessionLabel) as Array<ImportStrengthSession & { project_code: string | null }>;
+    WHERE ts.athlete_id = ? AND ts.session_date = ? AND ts.source <> ?
+      AND ${order !== null ? 'ts.session_order = ?' : `(ts.training_type = '力量训练' OR EXISTS (SELECT 1 FROM strength_result_sets srs WHERE srs.training_session_id = ts.id)) AND ts.content = ?`}
+    ORDER BY ts.session_order`).all(item.athleteId, item.eventDate, STRENGTH_DAY_ACTUAL_SOURCE, order ?? item.sessionLabel) as Array<ImportStrengthSession & { project_code: string | null }>;
   return sessions.filter(session => importSnapshotMatches(item, session));
 }
 function findImportStrengthSession(item: ParsedImportItem | DataImportItemView) {

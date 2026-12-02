@@ -191,6 +191,25 @@ export function initializeDatabase(
     UNIQUE (project, gender, test_type, body_weight_kg, level_code)
   );
 
+  CREATE TABLE IF NOT EXISTS strength_day_statuses (
+    project TEXT NOT NULL,
+    athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+    training_date TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('在训', '集训', '休整', '离队')),
+    plan_json TEXT,
+    plan_version INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (project, athlete_id, training_date)
+  );
+
+  CREATE TABLE IF NOT EXISTS strength_attendance_baselines (
+    project TEXT NOT NULL,
+    team_id INTEGER NOT NULL REFERENCES project_teams(id),
+    athlete_ids_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by INTEGER NOT NULL REFERENCES users(id),
+    PRIMARY KEY (project, team_id)
+  );
+
   CREATE TABLE IF NOT EXISTS training_plans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     athlete_id INTEGER NOT NULL,
@@ -335,6 +354,13 @@ export function initializeDatabase(
     return Boolean(
       db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
     );
+  }
+
+  if (!hasColumn('strength_day_statuses', 'plan_json')) {
+    db.exec('ALTER TABLE strength_day_statuses ADD COLUMN plan_json TEXT');
+  }
+  if (!hasColumn('strength_day_statuses', 'plan_version')) {
+    db.exec('ALTER TABLE strength_day_statuses ADD COLUMN plan_version INTEGER NOT NULL DEFAULT 0');
   }
 
   // 空数据库首次启动时 data_import_batches 尚未创建；已有库才执行该兼容列迁移。
@@ -1131,6 +1157,19 @@ export function initializeDatabase(
     UNIQUE (training_session_id, exercise_name, set_index),
     FOREIGN KEY (training_session_id) REFERENCES training_sessions(id) ON DELETE CASCADE,
     FOREIGN KEY (created_by) REFERENCES users(id)
+  );
+
+  CREATE TABLE IF NOT EXISTS strength_day_actual_inputs (
+    project TEXT NOT NULL,
+    athlete_id INTEGER NOT NULL,
+    training_date TEXT NOT NULL,
+    plan_set_id TEXT NOT NULL,
+    partial_reps REAL,
+    partial_weight_kg REAL,
+    result_set_id INTEGER UNIQUE REFERENCES strength_result_sets(id) ON DELETE SET NULL,
+    PRIMARY KEY (project, athlete_id, training_date, plan_set_id),
+    FOREIGN KEY (project, athlete_id, training_date)
+      REFERENCES strength_day_statuses(project, athlete_id, training_date) ON DELETE CASCADE
   );
 
   CREATE TABLE IF NOT EXISTS metric_definitions (

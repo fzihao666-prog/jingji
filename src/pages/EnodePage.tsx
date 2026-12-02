@@ -2,7 +2,6 @@ import { useState, type ReactNode } from 'react';
 import { EnodeTrends } from '../components/EnodeTrends';
 import { PageContainer, PageHeader } from '../components/PageLayout';
 import type { Athlete } from '../types';
-import type { StrengthPageKey } from '../components/AppShell';
 import type { EnodeKind } from '../../shared/enode';
 
 export function EnodeAthletePanel({
@@ -62,7 +61,7 @@ export function EnodePage({
   project,
   from,
   to,
-  onNavigate,
+  onBack,
 }: {
   filters?: ReactNode;
   athletes: Athlete[];
@@ -70,25 +69,17 @@ export function EnodePage({
   project: string;
   from: string;
   to: string;
-  onNavigate: (page: StrengthPageKey) => void;
+  onBack: () => void;
 }) {
   return (
     <PageContainer>
-      <PageHeader title="Enode VBT" filters={filters} />
-      <nav className="strength-category-tabs" aria-label="体能分析视图">
-        <button type="button" onClick={() => onNavigate('strength-overview')}>
-          训练总览
-        </button>
-        <button type="button" onClick={() => onNavigate('strength-analysis')}>
-          训练分析
-        </button>
-        <button type="button" onClick={() => onNavigate('strength-assessment')}>
-          体能评估
-        </button>
-        <button type="button" className="active" aria-current="page">
-          Enode VBT
-        </button>
-      </nav>
+      <PageHeader
+        title="Enode VBT"
+        filters={filters}
+        filterActions={
+          <button type="button" className="secondary-button" onClick={onBack}>返回体能训练</button>
+        }
+      />
       <p>按运动员和动作查看原始测量变化。周期跟随页面日期筛选，未测量指标保留空状态。</p>
       <EnodeAthletePanel
         athletes={athletes}

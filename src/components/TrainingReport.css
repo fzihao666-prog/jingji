@@ -15,7 +15,7 @@
 
 .training-report header > span {
   color: var(--river);
-  font-size: 11px;
+  font-size: var(--text-caption);
   letter-spacing: 0.14em;
 }
 
@@ -30,8 +30,8 @@
 .training-report small {
   display: block;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: normal;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-regular);
 }
 
 .training-report h3 small {
@@ -54,7 +54,7 @@
 
 .training-report-kpis strong {
   display: block;
-  font-size: 26px;
+  font-size: var(--text-section);
   color: var(--river);
   padding-block: 10px;
 }
@@ -86,8 +86,8 @@
 
 .training-report-note {
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 .training-report-controls {
@@ -138,7 +138,7 @@
 .training-report .training-report-consent {
   display: flex;
   align-items: start;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
   flex-basis: 100%;
 }
@@ -150,7 +150,7 @@
 .training-report table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .training-report th,

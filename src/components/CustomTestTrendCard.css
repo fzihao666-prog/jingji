@@ -3,7 +3,7 @@
   gap: 4px;
   min-width: 0;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-body);
 }
 
 .custom-test-trend-select select {
@@ -20,5 +20,5 @@
 .custom-test-trend-summary {
   margin-block: 0;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-body);
 }

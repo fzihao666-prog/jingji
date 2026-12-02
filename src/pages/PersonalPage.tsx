@@ -28,7 +28,6 @@ import type {
   OverviewMeasurement,
   ProfileTrainingStatusPayload,
   Project,
-  SpecialTestEvent,
   StrengthTest,
   TrainingRecord,
   User,
@@ -37,6 +36,11 @@ import type {
 import { formatNumber } from '../utils';
 import './ProfilePhysiology.css';
 
+const DailyTrainingPersonalCard = lazy(() =>
+  import('../components/DailyTrainingCards').then((module) => ({
+    default: module.DailyTrainingPersonalCard,
+  }))
+);
 const RecentTestPerformance = lazy(() =>
   import('../components/RecentTestPerformance').then((module) => ({
     default: module.RecentTestPerformance,
@@ -273,9 +277,6 @@ export function PersonalPage(props: Props) {
   const testScope = `${selectedAthlete?.id}:${selectedAthlete?.project}:${props.from}:${props.to}`;
   const [dossierDataError, setDossierDataError] = useState(false);
   const [wellnessTrends, setWellnessTrends] = useState<WellnessTrend[]>([]);
-  const [specialTestScope, setSpecialTestScope] = useState('');
-  const [specialTestError, setSpecialTestError] = useState(false);
-  const [specialTests, setSpecialTests] = useState<SpecialTestEvent[]>([]);
   const [bodyCompositionHistory, setBodyCompositionHistory] = useState<BodyCompositionRecord[]>([]);
   const [bodyCompositionLoading, setBodyCompositionLoading] = useState(false);
   const [bodyCompositionError, setBodyCompositionError] = useState(false);
@@ -446,35 +447,18 @@ export function PersonalPage(props: Props) {
     let ignored = false;
     if (!selectedAthlete) {
       setWellnessTrends([]);
-      setSpecialTests([]);
       return;
     }
-    setSpecialTestScope(testScope);
-    setSpecialTestError(false);
     setWellnessTrends([]);
-    setSpecialTests([]);
     setDossierDataLoading(true);
     setDossierDataError(false);
-    Promise.allSettled([
-      api.wellnessTrends(
-        selectedAthlete.id,
-        props.from,
-        props.to,
-        selectedAthlete.project as Project
-      ),
-      api.specialTests(
-        props.from,
-        props.to,
-        selectedAthlete.project as Project,
-        selectedAthlete.id
-      ),
-    ])
-      .then(([wellness, tests]) => {
-        if (ignored) return;
-        setDossierDataError(wellness.status === 'rejected');
-        setWellnessTrends(wellness.status === 'fulfilled' ? wellness.value.trends : []);
-        setSpecialTestError(tests.status === 'rejected');
-        setSpecialTests(tests.status === 'fulfilled' ? tests.value.events : []);
+    api
+      .wellnessTrends(selectedAthlete.id, props.from, props.to, selectedAthlete.project as Project)
+      .then(({ trends }) => {
+        if (!ignored) setWellnessTrends(trends);
+      })
+      .catch(() => {
+        if (!ignored) setDossierDataError(true);
       })
       .finally(() => {
         if (!ignored) setDossierDataLoading(false);
@@ -818,13 +802,18 @@ export function PersonalPage(props: Props) {
             </section>
           </section>
 
-          {PROFILE_MODULE_VISIBILITY.dailyTraining && (
-            <section className="personal-profile-section" aria-label="个人每日训练">
-              <DailyTrainingPersonalCard key={`${props.project}:${selectedAthlete.id}`}
-                project={props.project} teamId={selectedAthlete.teamId ?? null}
-                from={props.from} to={props.to} athleteId={selectedAthlete.id} />
-            </section>
-          )}
+          <section className="personal-profile-section" aria-label="个人每日训练">
+            <DeferredProfileContent label="个人每日训练">
+              <DailyTrainingPersonalCard
+                key={selectedAthlete.id}
+                athleteId={selectedAthlete.id}
+                project={selectedAthlete.project as Project}
+                teamId={selectedAthlete.teamId ?? null}
+                from={props.from}
+                to={props.to}
+              />
+            </DeferredProfileContent>
+          </section>
 
           <section className="personal-profile-section personal-test-section" aria-label="测试模块">
             <div className="functional-test-grid">
@@ -884,67 +873,56 @@ export function PersonalPage(props: Props) {
                   </DeferredProfileContent>
                 )}
               </AppCard>
-              {PROFILE_MODULE_VISIBILITY.recentTestPerformance && (
-                <DeferredProfileContent label="近期测试表现">
-                  <RecentTestPerformance
-                    key={testScope}
-                    tests={recentStrength.key === testScope ? recentStrength.tests : []}
-                    events={specialTestScope === testScope ? specialTests : []}
-                    athleteId={selectedAthlete.id}
-                    project={selectedAthlete.project}
-                    from={props.from}
-                    to={props.to}
-                    strengthLoading={recentStrength.key !== testScope || recentStrength.loading}
-                    specialLoading={specialTestScope !== testScope || dossierDataLoading}
-                    strengthError={recentStrength.key === testScope && recentStrength.error}
-                    specialError={specialTestScope === testScope && specialTestError}
+              <DeferredProfileContent label="近期测试表现">
+                <RecentTestPerformance
+                  key={testScope}
+                  athleteId={selectedAthlete.id}
+                  project={selectedAthlete.project as Project}
+                  teamId={selectedAthlete.teamId ?? null}
+                  from={props.from}
+                  to={props.to}
+                />
+              </DeferredProfileContent>
+              <AppCard
+                variant="chart"
+                className="professional-panel analysis-feature-panel athlete-radar-card"
+              >
+                <header className="personal-analysis-card-heading">
+                  <div>
+                    <span>
+                      <h3>专项测试</h3>
+                      <p>当前周期实测成绩与正式参考标准对照</p>
+                    </span>
+                  </div>
+                </header>
+                <DeferredProfileContent label="专项测试">
+                  <AthleteRadarComparison
+                    title="专项测试"
+                    model={radarModels?.special ?? null}
+                    loading={radarModelsLoading}
                   />
                 </DeferredProfileContent>
-              )}
-              {PROFILE_MODULE_VISIBILITY.specialTest && (
-                <AppCard
-                  variant="chart"
-                  className="professional-panel analysis-feature-panel athlete-radar-card"
-                >
-                  <header className="personal-analysis-card-heading">
-                    <div>
-                      <span>
-                        <h3>专项测试</h3>
-                        <p>当前周期实测成绩与正式参考标准对照</p>
-                      </span>
-                    </div>
-                  </header>
-                  <DeferredProfileContent label="专项测试">
-                    <AthleteRadarComparison
-                      title="专项测试"
-                      model={radarModels?.special ?? null}
-                      loading={radarModelsLoading}
-                    />
-                  </DeferredProfileContent>
-                </AppCard>
-              )}
-              {PROFILE_MODULE_VISIBILITY.physicalTest && (
-                <AppCard
-                  variant="chart"
-                  className="professional-panel analysis-feature-panel athlete-radar-card"
-                >
-                  <header className="personal-analysis-card-heading">
-                    <div>
-                      <span>
-                        <h3>体能测试</h3>
-                        <p>当前周期体能成绩、趋势与正式参考标准对照</p>
-                      </span>
-                    </div>
-                  </header>
-                  <DeferredProfileContent label="体能测试">
-                    <AthleteRadarComparison
-                      title="体能测试"
-                      model={radarModels?.physical ?? null}
-                      loading={radarModelsLoading}
-                    />
-                  </DeferredProfileContent>
-                </AppCard>
-              )}
+              </AppCard>
+              <AppCard
+                variant="chart"
+                className="professional-panel analysis-feature-panel athlete-radar-card"
+              >
+                <header className="personal-analysis-card-heading">
+                  <div>
+                    <span>
+                      <h3>体能测试</h3>
+                      <p>当前周期体能成绩、趋势与正式参考标准对照</p>
+                    </span>
+                  </div>
+                </header>
+                <DeferredProfileContent label="体能测试">
+                  <AthleteRadarComparison
+                    title="体能测试"
+                    model={radarModels?.physical ?? null}
+                    loading={radarModelsLoading}
+                  />
+                </DeferredProfileContent>
+              </AppCard>
             </div>
             {PROFILE_MODULE_VISIBILITY.trainingStatus && (
               <ProfileSection

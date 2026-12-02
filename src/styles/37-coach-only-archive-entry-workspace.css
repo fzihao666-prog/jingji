@@ -54,27 +54,27 @@
 
 .archive-entry-athlete span {
   color: #77898e;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .archive-entry-athlete strong {
   margin-top: 2px;
   color: #153b46;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 .archive-entry-athlete small {
   margin-top: 2px;
   color: #70838a;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .archive-entry-meta label > span {
   display: block;
   margin-bottom: 5px;
   color: #61767d;
-  font-size: 9px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .archive-entry-meta label > div {
@@ -101,7 +101,7 @@
   color: #153944;
   background: #fff;
   outline: 0;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .archive-entry-meta label > div input {
@@ -184,7 +184,7 @@
 .archive-live-preview > header span {
   color: #b00000;
   font:
-    900 7px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   letter-spacing: 0.17em;
 }
@@ -192,7 +192,7 @@
 .archive-live-preview > header strong {
   margin-top: 4px;
   color: #123945;
-  font-size: 16px;
+  font-size: var(--text-subheading);
 }
 
 .archive-preview-scope {
@@ -208,21 +208,21 @@
 
 .archive-preview-scope span {
   color: #a22920;
-  font-size: 8px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .archive-preview-scope strong {
   color: #4e201c;
   font:
-    900 13px Bahnschrift,
+    var(--weight-bold) var(--text-small) Bahnschrift,
     sans-serif;
 }
 
 .archive-preview-scope small {
   grid-column: 1 / -1;
   color: #8a6d69;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .archive-preview-stats {
@@ -251,14 +251,14 @@
 
 .archive-preview-stats span {
   color: #71858c;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .archive-preview-stats strong {
   margin-top: 5px;
   color: #113944;
   font:
-    900 18px Bahnschrift,
+    var(--weight-bold) var(--text-heading) Bahnschrift,
     'Microsoft YaHei UI',
     sans-serif;
 }
@@ -266,8 +266,8 @@
 .archive-preview-stats strong small {
   margin-left: 2px;
   color: #7c8f95;
-  font-size: 7px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .archive-live-preview .archive-radar {
@@ -291,8 +291,8 @@
   display: flex;
   align-items: flex-start;
   gap: 7px;
-  font-size: 8px;
-  line-height: 1.6;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 .archive-preview-rule svg {
@@ -308,8 +308,8 @@
   border-left: 3px solid #d39b18;
   color: #745711;
   background: #fff8e7;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .archive-entry-modal .strength-save-error {

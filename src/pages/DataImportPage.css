@@ -16,7 +16,7 @@
   gap: 6px;
   min-width: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .data-import-template-team select {
@@ -34,7 +34,7 @@
 .data-import-review-head > div:first-child > span {
   color: #71d7c8;
   font:
-    800 10px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   letter-spacing: 0.18em;
 }
@@ -72,12 +72,12 @@
 }
 
 .data-import-safety strong {
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .data-import-safety span {
   color: #b9d5d7;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .data-import-grid {
@@ -110,12 +110,12 @@
 }
 
 .data-import-card-heading strong {
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .data-import-card-heading span {
   color: #789097;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .data-import-drop {
@@ -144,12 +144,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .data-import-drop span {
   color: #728b91;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .data-import-table input,
@@ -160,7 +160,7 @@
   border-radius: 8px;
   color: #153540;
   background: #fff;
-  font-size: 9px;
+  font-size: var(--text-caption);
   outline: 0;
 }
 
@@ -175,8 +175,8 @@
   gap: 7px;
   color: #fff;
   background: #108b81;
-  font-size: 9px;
-  font-weight: 850;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -218,12 +218,12 @@
 }
 
 .data-import-template strong {
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .data-import-template span {
   color: #60708a;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 
@@ -273,13 +273,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .data-import-history-list small {
   grid-column: 2;
   color: #82969b;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .batch-state {
@@ -289,8 +289,8 @@
   text-align: center;
   color: #9b6e11;
   background: #fff1cb;
-  font-size: 7px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .batch-state.committed {
@@ -325,9 +325,9 @@
   max-height: 45vh;
   overflow-y: auto;
   box-shadow: 0 8px 32px rgb(4 35 45 / 20%);
-  font-size: 14px;
-  line-height: 1.6;
-  font-weight: 650;
+  font-size: var(--text-body);
+  line-height: var(--leading-relaxed);
+  font-weight: var(--weight-semibold);
   pointer-events: auto;
 }
 
@@ -405,21 +405,21 @@
 
 .data-import-summary span {
   color: #71878d;
-  font-size: 8px;
-  font-weight: 750;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .data-import-summary strong {
   margin-top: 5px;
   font:
-    850 24px Bahnschrift,
+    var(--weight-bold) var(--text-section) Bahnschrift,
     sans-serif;
 }
 
 .data-import-summary small {
   margin-top: auto;
   color: #92a3a7;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .data-import-summary .warning strong {
@@ -431,7 +431,7 @@
 }
 
 .data-import-summary .status-text {
-  font-size: 17px;
+  font-size: var(--text-subheading);
   color: #148a81;
 }
 
@@ -475,17 +475,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #193a44;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .sheet-audit-grid span {
   color: #5e777e;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .sheet-audit-grid small {
   color: #8b9ca0;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .data-import-review {
@@ -504,13 +504,13 @@
 
 .data-import-review-head h2 {
   margin-top: 3px;
-  font-size: 18px;
+  font-size: var(--text-heading);
 }
 
 .data-import-review-head p {
   margin-top: 4px;
   color: #7d9095;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .data-import-review-actions {
@@ -528,8 +528,8 @@
   gap: 6px;
   color: #176f6b;
   background: #fff;
-  font-size: 8px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -555,7 +555,7 @@
   flex: 1;
   border: 0;
   outline: 0;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .data-import-filters {
@@ -571,8 +571,8 @@
   border-radius: 99px;
   color: #697f85;
   background: #f8fbfb;
-  font-size: 8px;
-  font-weight: 750;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -603,7 +603,7 @@
   padding: 0 9px;
   color: #71878d;
   background: #f3f7f7;
-  font-size: 8px;
+  font-size: var(--text-caption);
   text-align: left;
 }
 
@@ -611,7 +611,7 @@
   padding: 7px 9px;
   border-top: 1px solid #e7eded;
   vertical-align: middle;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .data-import-table tr.error {
@@ -688,7 +688,7 @@
 .data-import-table td > small {
   margin-top: 3px;
   color: #82969b;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .quality-pill {
@@ -699,8 +699,8 @@
   justify-content: center;
   color: #0e7c72;
   background: #def2ee;
-  font-size: 7px;
-  font-weight: 900;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .quality-pill.warning {
@@ -736,7 +736,7 @@
 .training-value-inputs span,
 .metric-value-input span {
   color: #72878d;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .import-messages {
@@ -746,8 +746,8 @@
 
 .import-messages span {
   color: #6f8388;
-  font-size: 7px;
-  line-height: 1.45;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 
 .error .import-messages span {
@@ -779,14 +779,14 @@
 
 .data-import-commit-bar small {
   color: #7c9095;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .data-import-empty {
   padding: 24px !important;
   color: #82969b;
   text-align: center;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .spin {
@@ -880,8 +880,8 @@
   gap: 6px;
   color: #11776f;
   background: #f4faf9;
-  font-size: 8px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .data-import-candidates .data-import-review-head > button:disabled {
@@ -916,8 +916,8 @@
 
 .data-import-candidate-grid label span {
   color: #6e858a;
-  font-size: 7px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .data-import-candidate-grid input,
@@ -929,13 +929,13 @@
   border-radius: 7px;
   color: #173a43;
   background: #fff;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .data-import-candidate-grid small {
   grid-column: 1/-1;
   color: #899da1;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .candidate-state {
@@ -946,8 +946,8 @@
   border-radius: 99px;
   color: #9a6b0d;
   background: #ffedbd;
-  font-size: 7px;
-  font-weight: 850;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .candidate-state.created,
@@ -991,8 +991,8 @@
   border-radius: 6px;
   color: #963e36;
   background: #fff8f7;
-  font-size: 10px;
-  font-weight: 500;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
   line-height: 16px;
   white-space: nowrap;
   cursor: pointer;
@@ -1026,8 +1026,8 @@
   gap: 6px;
   color: #17645c;
   background: #fff;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -1044,15 +1044,15 @@
 
 .data-import-new-tag {
   color: #1a7f72;
-  font-size: 10px;
-  font-weight: 750;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .data-import-gate {
   display: block;
   margin-top: 6px;
   color: #b6473a;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .data-import-gate button {
@@ -1060,15 +1060,15 @@
   padding: 0;
   color: #17645c;
   background: none;
-  font-size: 11px;
-  font-weight: 750;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   text-decoration: underline;
   cursor: pointer;
 }
 
 .import-messages .conflict-overwrite {
   color: #b6473a;
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 
 .data-import-pagination {
@@ -1081,7 +1081,7 @@
 
 .data-import-pagination small {
   color: #7b8f94;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .data-import-pagination > div {
@@ -1141,21 +1141,21 @@
 .data-import-dialog > header span {
   color: #0d9488;
   font:
-    800 9px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   letter-spacing: 0.18em;
 }
 
 .data-import-dialog h2 {
   margin: 3px 0 0;
-  font-size: 19px;
+  font-size: var(--text-heading);
 }
 
 .data-import-dialog header p {
   margin: 3px 0 0;
   max-width: 720px;
   color: #6e8389;
-  font-size: 10px;
+  font-size: var(--text-caption);
 }
 
 .data-import-icon-button {
@@ -1184,8 +1184,8 @@
   border: 1px solid #cfdcdd;
   border-radius: 9px;
   background: #fff;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -1235,17 +1235,17 @@
 
 .data-import-confirm-counts dt {
   color: var(--ink);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: var(--text-caption);
+  line-height: var(--leading-heading);
 }
 
 .data-import-confirm-counts dd {
   margin: 6px 0 0;
   overflow-wrap: anywhere;
-  font-size: clamp(20px, 5vw, 28px);
+  font-size: clamp(var(--text-heading-large), 5vw, var(--text-page));
   font-variant-numeric: tabular-nums;
-  font-weight: 750;
-  line-height: 1.2;
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
 }
 
 .data-import-confirm-actions {
@@ -1275,7 +1275,7 @@
 .data-import-person-list table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .data-import-person-list th,
@@ -1290,7 +1290,7 @@
   top: 0;
   color: #6c8288;
   background: #f7fbfb;
-  font-size: 9px;
+  font-size: var(--text-caption);
   letter-spacing: 0.08em;
 }
 
@@ -1298,8 +1298,8 @@
   margin-inline-start: 6px;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 9px;
-  font-weight: 750;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   white-space: nowrap;
 }
 
@@ -1318,7 +1318,7 @@
   padding: 6px 8px;
   border: 1px solid #cfdcdd;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: var(--text-caption);
   background: #fff;
 }
 
@@ -1328,8 +1328,8 @@
   border-radius: 8px;
   color: #8a5a10;
   background: #fdf4e2;
-  font-size: 10px;
-  line-height: 1.5;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 
 .data-import-result {
@@ -1362,7 +1362,7 @@
 }
 
 .metric-dictionary-aliases dt {
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .metric-dictionary-aliases dd {
@@ -1419,7 +1419,7 @@
 }
 
 .body-measurement-inputs label span {
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .body-measurement-inputs input {
@@ -1437,8 +1437,8 @@
   white-space: normal;
   overflow-wrap: anywhere;
   word-break: normal;
-  line-height: 1.5;
-  font-size: 11px;
+  line-height: var(--leading-body);
+  font-size: var(--text-caption);
 }
 
 .data-import-review-table th {
@@ -1480,8 +1480,8 @@
 
 .data-import-review-table td > small,
 .data-import-review-table .import-messages span {
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 .data-import-review-table .import-messages {
@@ -1492,8 +1492,8 @@
 .import-source-details {
   margin-top: 8px;
   color: #6f8388;
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 .import-source-details summary {
@@ -1541,13 +1541,13 @@
 .import-value-review-card h3,
 .import-value-review-heading h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-body);
 }
 
 .import-value-review-card p {
   margin: 6px 0;
-  line-height: 1.6;
-  font-size: 12px;
+  line-height: var(--leading-relaxed);
+  font-size: var(--text-caption);
 }
 
 .import-value-review-notice {
@@ -1573,7 +1573,7 @@
 .import-value-review-split label {
   display: grid;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .import-value-review-comparison-wrap {
@@ -1585,7 +1585,7 @@
 .import-value-review-comparison {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .import-value-review-comparison caption {
@@ -1631,7 +1631,7 @@
   color: var(--river);
   background: var(--paper);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-caption);
   cursor: pointer;
 }
 
@@ -1644,7 +1644,7 @@
   color: var(--ink);
   background: var(--paper);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .import-value-review-card button:disabled,
@@ -1697,7 +1697,7 @@
 
 .data-import-steps li[aria-current='step'] {
   color: var(--ink);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
 }
 
 .data-import-steps li > span {
@@ -1713,7 +1713,7 @@
 .data-import-save-status {
   padding: 0 16px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .data-import-count-summary {
@@ -1725,7 +1725,7 @@
 
 .data-import-count-summary p {
   margin: 0 0 6px;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .data-import-count-summary small {
@@ -1741,22 +1741,22 @@
 .data-import-page .data-import-save-status,
 .data-import-page .import-messages span,
 .data-import-page .data-import-table td small {
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 .data-import-page .data-import-review-table th,
 .data-import-page .data-import-review-table td,
 .data-import-page .data-import-review-table input,
 .data-import-page .data-import-review-table select {
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
 }
 
 .data-import-count-summary summary,
 .import-source-editor summary {
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-small);
   padding: 8px 0;
 }
 
@@ -1766,7 +1766,7 @@
 }
 
 .data-import-next-actions strong {
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 .data-import-next-actions button,
@@ -1775,8 +1775,8 @@
 }
 
 .import-source-editor p {
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 .import-source-editor-fields {
@@ -1790,7 +1790,7 @@
 }
 
 .import-source-editor-fields label > span {
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .import-source-editor-fields input,
@@ -1805,7 +1805,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 @media (width <= 720px) {
@@ -1838,12 +1838,12 @@
     display: block;
     width: 100%;
     padding: 12px 16px;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 
   .data-import-review-table td::before {
     display: block;
-    font-weight: 600;
+    font-weight: var(--weight-semibold);
     margin-bottom: 6px;
   }
 
@@ -1882,7 +1882,7 @@
   .data-import-page .data-import-review-table input,
   .data-import-page .data-import-review-table select {
   min-height: 44px;
-  font-size: 16px;
+  font-size: var(--text-subheading);
 }
 
   .data-import-page .data-import-review-table td:first-child {
@@ -1921,7 +1921,7 @@
 
 .data-import-template-panel > h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-subheading);
 }
 
 .data-import-template-panel .data-import-hero-actions {

@@ -124,7 +124,9 @@ describe('档案与训练总览空数据', () => {
   it('无运动员时档案保留资料、测试、恢复、身体成分和两个雷达分组', async () => {
     const page = createPage('profile');
     const view = await page.loadPageData({ ...scope, selectedAthleteId: 0, athletes: [] });
-    expect(view.primaryCells).toHaveLength(9);
+    expect(view.primaryCells.map((cell) => cell.label)).toEqual([
+      '项目', '队伍', '负责教练', '性别', '年龄', '身高', '体重', '健康状态',
+    ]);
     expect(view.trainingSummary).toHaveLength(4);
     expect(view.trainingSummary.every((row) => row.value === '--')).toBe(true);
     expect(view.testMetrics.length).toBeGreaterThan(0);
@@ -146,7 +148,6 @@ describe('档案与训练总览空数据', () => {
     expect(view.wellnessError).toContain('加载失败');
     expect(view.benchmarkError).toContain('加载失败');
     expect(view.radarGroups).toHaveLength(2);
-    expect(view.primaryCells).toHaveLength(9);
   });
   it('总览首屏固定生成核心卡片、分类和空人员分页', () => {
     const page = createPage('index');
@@ -368,7 +369,6 @@ describe('档案添加入口与列表刷新', () => {
     page.scheduleRadarDraw = () => {};
     await page.loadPage();
     expect(page.data.canAddAthlete).toBe(role !== 'ATL');
-    expect(page.data.primaryCells).toHaveLength(9);
   });
   it('入口传递当前项目与队伍作为预选，未获权限不能导航', () => {
     const destinations = [];

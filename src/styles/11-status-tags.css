@@ -32,7 +32,7 @@
   gap: 5px 11px;
   color: #71868c;
   background: #fbfdfd;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .composition-legend span {
@@ -50,7 +50,7 @@
 .composition-legend em {
   margin-left: auto;
   color: #98a8ad;
-  font-size: 7px;
+  font-size: var(--text-caption);
   font-style: normal;
 }
 
@@ -111,14 +111,14 @@
 .training-years-swarm article > span {
   color: #6c858b;
   font:
-    850 8px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     'Microsoft YaHei UI',
     sans-serif;
 }
 
 .training-years-swarm article > strong {
   color: #174e5a;
-  font-size: 9px;
+  font-size: var(--text-caption);
 }
 
 .training-years-dot-cluster {
@@ -150,7 +150,7 @@
   color: #47666e;
   background: #fff;
   font:
-    800 7px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   font-style: normal;
 }
@@ -159,7 +159,7 @@
   align-self: end;
   color: #153f49;
   font:
-    900 18px/1 Bahnschrift,
+    var(--weight-bold) var(--text-heading)/1 Bahnschrift,
     'Microsoft YaHei UI',
     sans-serif;
   font-variant-numeric: tabular-nums;
@@ -168,13 +168,13 @@
 .training-years-swarm article > b small {
   margin-left: 2px;
   color: #667f86;
-  font-size: 7px;
+  font-size: var(--text-caption);
 }
 
 .training-years-swarm article > em {
   color: #667f86;
   font:
-    800 8px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     'Microsoft YaHei UI',
     sans-serif;
   font-style: normal;
@@ -216,14 +216,14 @@
   gap: 4px 8px;
   color: #71868c;
   background: #fbfdfd;
-  font-size: 8px;
+  font-size: var(--text-caption);
 }
 
 .training-years-summary strong {
   margin-left: 3px;
   color: #315b65;
   font:
-    800 9px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     'Microsoft YaHei UI',
     sans-serif;
 }
@@ -248,7 +248,7 @@
   display: block;
   color: #143f49;
   font:
-    900 14px Bahnschrift,
+    var(--weight-bold) var(--text-body) Bahnschrift,
     'Microsoft YaHei UI',
     sans-serif;
 }
@@ -308,7 +308,7 @@
   stroke: rgb(8 70 76 / 55%);
   stroke-width: 2px;
   font:
-    900 10px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   pointer-events: none;
 }

@@ -4,8 +4,8 @@
 
 .recent-test-description {
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: var(--text-small);
+  line-height: var(--leading-relaxed);
 }
 
 .recent-test-performance > select {
@@ -22,14 +22,14 @@
 }
 
 .recent-test-summary dt {
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--muted);
 }
 
 .recent-test-summary dd {
   margin: 6px 0 0;
-  font-size: 18px;
-  font-weight: 600;
+  font-size: var(--text-heading);
+  font-weight: var(--weight-semibold);
 }
 
 .recent-test-performance .app-echart {

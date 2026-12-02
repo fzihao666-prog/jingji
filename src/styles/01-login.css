@@ -78,14 +78,14 @@
 
 .brand-block strong {
   display: block;
-  font-size: 21px;
+  font-size: var(--text-heading-large);
   letter-spacing: 0.16em;
 }
 
 .brand-block small {
   display: block;
   font:
-    600 8px/1.5 Bahnschrift,
+    var(--weight-semibold) var(--text-caption)/var(--leading-body) Bahnschrift,
     sans-serif;
   letter-spacing: 0.19em;
   opacity: 0.65;
@@ -236,7 +236,7 @@
   margin-bottom: 10px;
   color: #7de5dd;
   font:
-    700 10px/1.4 Bahnschrift,
+    var(--weight-bold) var(--text-caption)/var(--leading-heading) Bahnschrift,
     sans-serif;
   letter-spacing: 0.2em;
 }
@@ -250,10 +250,10 @@
 }
 
 .olympic-story-heading h1 {
-  font-size: clamp(32px, 3.1vw, 54px);
-  line-height: 1.1;
+  font-size: clamp(var(--text-number), 3.1vw, var(--text-display-large));
+  line-height: var(--leading-tight);
   letter-spacing: -0.055em;
-  font-weight: 900;
+  font-weight: var(--weight-bold);
 }
 
 .olympic-story-heading h1 em {
@@ -283,15 +283,15 @@
 
 .olympic-story-heading aside span {
   color: #e6f8f8;
-  font-size: 12px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   white-space: nowrap;
 }
 
 .olympic-story-heading aside small {
   color: rgb(194 230 235 / 54%);
   font:
-    600 7px/1.3 Bahnschrift,
+    var(--weight-semibold) var(--text-caption)/var(--leading-heading) Bahnschrift,
     sans-serif;
   letter-spacing: 0.08em;
   white-space: nowrap;
@@ -376,9 +376,9 @@
   min-height: 13px;
   overflow: hidden;
   color: #21415e;
-  font-size: clamp(7px, 0.62vw, 10px);
-  line-height: 1.15;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-bold);
   text-align: center;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -410,7 +410,7 @@
   color: var(--teal);
   margin-bottom: 12px;
   font:
-    700 12px/1.4 Bahnschrift,
+    var(--weight-bold) var(--text-caption)/var(--leading-heading) Bahnschrift,
     'Microsoft YaHei UI',
     sans-serif;
   letter-spacing: 0.1em;
@@ -419,8 +419,8 @@
 
 .login-heading h2 {
   color: var(--ink);
-  font-size: clamp(34px, 2.7vw, 46px);
-  line-height: 1.1;
+  font-size: clamp(var(--text-number), 2.7vw, var(--text-display-large));
+  line-height: var(--leading-tight);
   letter-spacing: -0.045em;
 }
 
@@ -428,7 +428,7 @@
   display: block;
   color: #73838a;
   margin-top: 11px;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .login-box form {
@@ -440,8 +440,8 @@
   display: block;
   color: #3f5962;
   margin-bottom: 8px;
-  font-size: 13px;
-  font-weight: 700;
+  font-size: var(--text-small);
+  font-weight: var(--weight-bold);
 }
 
 .login-box input,
@@ -473,7 +473,7 @@
 
 .login-box input::placeholder {
   color: #93a4aa;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .auth-input {
@@ -507,7 +507,7 @@
   border: 0;
   background: transparent;
   box-shadow: none;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 .login-box .auth-input:not(.password-auth-input) input {
@@ -552,7 +552,7 @@
   align-items: center;
   gap: 8px;
   color: #53676f;
-  font-size: 13px;
+  font-size: var(--text-small);
   cursor: pointer;
 }
 
@@ -567,7 +567,7 @@
   margin: 0;
   color: inherit;
   font-size: inherit;
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 .forgot-password {
@@ -577,8 +577,8 @@
   border-bottom: 1px solid transparent;
   background: transparent;
   color: #167982;
-  font-size: 13px;
-  font-weight: 700;
+  font-size: var(--text-small);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -602,7 +602,7 @@
 .login-submit-stack .login-button {
   background: linear-gradient(105deg, #075364, #0b686a);
   box-shadow: 0 12px 25px rgb(6 75 85 / 18%);
-  font-size: 15px;
+  font-size: var(--text-body);
 }
 
 .login-submit-stack .login-button:hover {
@@ -613,7 +613,7 @@
   border-color: #2f858a;
   color: #0b5c65;
   background: #fff;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 
 .login-button {
@@ -628,8 +628,8 @@
   border-left: 3px solid #dc634a;
   color: #b84936;
   background: #fff4f1;
-  font-size: 11px;
-  line-height: 1.55;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
   display: flex;
   align-items: center;
   gap: 7px;
@@ -644,7 +644,7 @@
   border-left: 3px solid #2f9b83;
   background: #edf8f4;
   color: #187866;
-  font-size: 11px;
+  font-size: var(--text-caption);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -661,8 +661,8 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -698,14 +698,14 @@
 .register-section-title b {
   color: #258e87;
   font:
-    700 9px Bahnschrift,
+    var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
   letter-spacing: 0.08em;
 }
 
 .register-section-title strong {
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .form-grid {
@@ -733,15 +733,15 @@
 .registration-complete h3 {
   color: var(--ink);
   margin-top: 14px;
-  font-size: 21px;
+  font-size: var(--text-heading-large);
 }
 
 .registration-complete p {
   max-width: 340px;
   color: #667c84;
   margin: 8px 0 22px;
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: var(--text-caption);
+  line-height: var(--leading-relaxed);
 }
 
 

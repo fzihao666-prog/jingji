@@ -67,15 +67,15 @@
 }
 
 .scope-card span {
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .scope-card small {
   color: rgb(225 244 240 / 48%);
   margin-top: 3px;
-  font-size: 8.5px;
-  line-height: 1.5;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 
 .project-mark {
@@ -183,14 +183,14 @@
 }
 
 .primary-nav button strong {
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .primary-nav button small {
   margin-top: 3px;
-  font-size: 9px;
+  font-size: var(--text-caption);
   opacity: 0.48;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 
 .special-nav {
@@ -244,7 +244,7 @@
   border-radius: 6px;
   gap: 7px;
   color: rgb(225 243 240 / 56%);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .primary-nav .special-nav-tree button i {
@@ -281,7 +281,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-weight: 800;
+  font-weight: var(--weight-bold);
   background: #d8efea;
   color: var(--ink);
 }
@@ -289,7 +289,7 @@
 .user-avatar.small {
   width: 30px;
   height: 30px;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .user-copy {
@@ -306,12 +306,12 @@
 }
 
 .user-copy strong {
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .user-copy small {
   margin-top: 3px;
-  font-size: 9px;
+  font-size: var(--text-caption);
   color: rgb(255 255 255 / 40%);
 }
 
@@ -357,7 +357,7 @@
 
 .modal-heading h2 {
   color: var(--ink);
-  font-size: 20px;
+  font-size: var(--text-heading-large);
 }
 
 .password-modal form {
@@ -369,8 +369,8 @@
   display: block;
   margin-bottom: 7px;
   color: #405b65;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .password-modal input {
@@ -386,7 +386,7 @@
   border-radius: 7px;
   color: #526c75;
   background: #edf3f4;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .editable-name {
@@ -468,8 +468,8 @@
   display: block;
   margin-bottom: 4px;
   color: var(--teal);
-  font-size: 9px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   letter-spacing: 0.13em;
 }
 
@@ -482,8 +482,8 @@
   display: block;
   margin-bottom: 7px;
   color: #405b65;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
 }
 
 .name-editor-modal input {
@@ -494,8 +494,8 @@
   border-radius: 8px;
   color: var(--ink);
   background: #fbfdfc;
-  font-size: 15px;
-  font-weight: 700;
+  font-size: var(--text-body);
+  font-weight: var(--weight-bold);
 }
 
 .name-editor-modal input:focus {
@@ -509,7 +509,7 @@
   border-left: 3px solid var(--signal);
   color: #b84c39;
   background: #fff2ef;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
 .name-editor-actions {
@@ -546,14 +546,14 @@
 .page-heading h1 {
   color: var(--ink);
   margin-top: 5px;
-  font-size: 31px;
+  font-size: var(--text-page);
   letter-spacing: -0.04em;
 }
 
 .page-heading > div > p:last-child {
   color: var(--muted);
   margin-top: 7px;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .date-toolbar {
@@ -581,8 +581,8 @@
   border-radius: 7px;
   background: transparent;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   padding: 0 9px;
   cursor: pointer;
 }
@@ -619,12 +619,12 @@
   background: transparent;
   color: var(--ink);
   font:
-    600 10px Bahnschrift,
+    var(--weight-semibold) var(--text-caption) Bahnschrift,
     sans-serif;
 }
 
 .date-input span {
-  font-size: 10px;
+  font-size: var(--text-caption);
   color: #8b9aa0;
 }
 
@@ -653,8 +653,8 @@
   gap: 5px;
   color: var(--ink);
   background: transparent;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
   transition:
     background 0.18s ease,
@@ -736,7 +736,7 @@
   color: #334c53;
   background: #f7fbfb;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-caption);
   outline: none;
 }
 
@@ -756,8 +756,8 @@
   gap: 7px;
   color: #465a61;
   background: transparent;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
   transition:
     background 0.15s ease,
@@ -774,8 +774,8 @@
 
 .project-select-option > span small {
   color: #809399;
-  font-size: 9px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
 }
 
 .project-select-option:hover {
@@ -849,8 +849,8 @@
   gap: 4px;
   color: #627980;
   background: transparent;
-  font-size: 10px;
-  font-weight: 850;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
   cursor: pointer;
 }
 
@@ -894,7 +894,7 @@
   border-radius: 9px;
   color: #b54030;
   background: #fff0ee;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 
@@ -920,7 +920,7 @@
   min-width: 0;
   max-width: 252px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 .toolbar-team-select [role="alert"] {

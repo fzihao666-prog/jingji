@@ -2,8 +2,8 @@
   grid-column: 1 / -1;
   padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px));
   text-align: center;
-  font-size: 0.8125rem;
-  line-height: 1.6;
+  font-size: var(--text-small);
+  line-height: var(--leading-relaxed);
 }
 
 .icp-footer a {

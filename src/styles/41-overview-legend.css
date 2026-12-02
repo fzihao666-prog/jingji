@@ -21,8 +21,8 @@
 
 .training-analytics-volume-comparison > header h3 {
   color: var(--ink);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-semibold);
 }
 
 .training-analytics-volume-comparison > header > small,
@@ -30,8 +30,8 @@
   margin: 0;
   padding: 0;
   color: #52636a;
-  font-size: 12px;
-  font-weight: 400;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-regular);
 }
 
 .training-analytics-volume-comparison .training-analytics-canvas {
