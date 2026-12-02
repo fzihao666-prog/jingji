@@ -73,7 +73,6 @@ export function RecentTestPerformance(props: {
       <header className="personal-analysis-card-heading">
         <div>
           <span>
-            <small>RECENT TEST PERFORMANCE</small>
             <h3>近期测试表现</h3>
           </span>
         </div>

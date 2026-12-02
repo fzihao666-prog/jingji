@@ -1,20 +1,4 @@
-import {
-  Activity,
-  ClipboardList,
-  Building2,
-  CalendarCheck,
-  ChartNoAxesCombined,
-  Clock3,
-  Dumbbell,
-  FlaskConical,
-  HeartPulse,
-  Layers3,
-  MapPin,
-  Trophy,
-  UserRound,
-  UsersRound,
-  type LucideIcon,
-} from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import { lazy, Suspense, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { formatAthleteNumber } from '../../shared/athlete-number';
 import { projectLabel } from '../../shared/projects';
@@ -89,21 +73,10 @@ function signed(value: number, digits = 1) {
   return `${value > 0 ? '+' : ''}${formatNumber(value, digits)}`;
 }
 
-function Card({
-  title,
-  icon: Icon,
-  children,
-}: {
-  title: string;
-  icon: LucideIcon;
-  children: ReactNode;
-}) {
+function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
     <AppCard variant="compact" className="profile-summary-card">
-      <h3>
-        <Icon size={18} aria-hidden="true" />
-        {title}
-      </h3>
+      <h3>{title}</h3>
       {children}
     </AppCard>
   );
@@ -124,23 +97,18 @@ function Rows({ rows }: { rows: Row[] }) {
 
 function Metric({
   label,
-  icon: Icon,
   value,
   unit,
   note,
 }: {
   label: string;
-  icon: LucideIcon;
   value: string | null;
   unit?: string;
   note?: string;
 }) {
   return (
     <div className="profile-key-metric">
-      <dt>
-        <Icon size={16} aria-hidden="true" />
-        {label}
-      </dt>
+      <dt>{label}</dt>
       <dd>
         <strong className={value === null ? 'profile-key-missing' : undefined}>
           {value ?? note}
@@ -266,7 +234,7 @@ export function AthleteProfileSnapshot({
             <ProtectedAthletePhoto
               athlete={athlete}
               alt={`${athlete.name}的头像`}
-              fallback={<UserRound size={40} aria-hidden="true" />}
+              fallback={<span aria-hidden="true">{athlete.name.slice(0, 1)}</span>}
             />
           </div>
           <div>
@@ -278,16 +246,8 @@ export function AthleteProfileSnapshot({
               </span>
             </div>
             <ul className="profile-identity-list">
-              <li>
-                <Activity size={16} aria-hidden="true" />
-                {projectEvent}
-              </li>
-              {origin && (
-                <li>
-                  <Building2 size={16} aria-hidden="true" />
-                  {origin}（输送单位）
-                </li>
-              )}
+              <li>{projectEvent}</li>
+              {origin && <li>{origin}（输送单位）</li>}
             </ul>
           </div>
         </div>
@@ -322,16 +282,12 @@ export function AthleteProfileSnapshot({
         </div>
         <div className="profile-period-metrics">
           <div className="profile-period-heading">
-            <h3>
-              <CalendarCheck size={17} aria-hidden="true" />
-              本周期关键指标
-            </h3>
+            <h3>本周期关键指标</h3>
             <span>{overview.status === 'idle' ? '请选择有效日期范围' : `${from} 至 ${to}`}</span>
           </div>
           <dl className="profile-key-metrics">
             <Metric
               label="训练负荷"
-              icon={Dumbbell}
               value={current.totalSrpe === null ? null : formatNumber(current.totalSrpe, 1)}
               unit="AU"
               note={
@@ -342,7 +298,6 @@ export function AthleteProfileSnapshot({
             />
             <Metric
               label="训练课次"
-              icon={Layers3}
               value={current.sessions === null ? null : formatNumber(current.sessions)}
               unit="次"
               note={
@@ -353,7 +308,6 @@ export function AthleteProfileSnapshot({
             />
             <Metric
               label="训练时长"
-              icon={Clock3}
               value={
                 current.totalDurationMin === null
                   ? null
@@ -368,7 +322,6 @@ export function AthleteProfileSnapshot({
             />
             <Metric
               label="最近实测"
-              icon={FlaskConical}
               value={lastTest?.date.slice(5) ?? null}
               note={lastTest?.category ?? dataMessage(tests.status)}
             />
@@ -377,7 +330,7 @@ export function AthleteProfileSnapshot({
       </section>
 
       <div className="profile-card-grid">
-        <Card title="基础信息" icon={UserRound}>
+        <Card title="基础信息">
           <Rows
             rows={[
               {
@@ -413,7 +366,7 @@ export function AthleteProfileSnapshot({
             ]}
           />
         </Card>
-        <Card title="组织与角色" icon={Building2}>
+        <Card title="组织与角色">
           <Rows
             rows={[
               { label: '所属队伍', value: display(teamName) },
@@ -437,7 +390,7 @@ export function AthleteProfileSnapshot({
             </button>
           )}
         </Card>
-        <Card title="竞技与成绩" icon={Trophy}>
+        <Card title="竞技与成绩">
           <Rows
             rows={[
               { label: '备战赛事', value: display(athlete.currentEvent) },
@@ -446,7 +399,7 @@ export function AthleteProfileSnapshot({
             ]}
           />
         </Card>
-        <Card title={observer ? '记录明细' : '记录与维护'} icon={ClipboardList}>
+        <Card title={observer ? '记录明细' : '记录与维护'}>
           {injury && injury.status !== 'healthy' && (
             <p className="profile-follow-up">
               {[injury.injuryName, injury.reviewDate && `复查 ${injury.reviewDate}`]
@@ -468,13 +421,10 @@ export function AthleteProfileSnapshot({
         </div>
       )}
 
-      <section className="profile-insights" aria-label="本周期快速洞察">
-        <SectionHeader
-          title="本周期快速洞察"
-          icon={<ChartNoAxesCombined size={20} aria-hidden="true" />}
-        />
+      <section className="profile-insights" aria-label="本周期汇总">
+        <SectionHeader title="本周期汇总" />
         <div className="profile-card-grid">
-          <Card title="训练摘要" icon={Dumbbell}>
+          <Card title="训练摘要">
             <p className="profile-card-meta">
               {current.sessions === null
                 ? '实际时长构成'
@@ -491,7 +441,7 @@ export function AthleteProfileSnapshot({
               />
             )}
           </Card>
-          <Card title="状态摘要" icon={HeartPulse}>
+          <Card title="状态摘要">
             <p className="profile-card-meta">周期实测日均值</p>
             <Rows
               rows={wellnessMetrics.map(({ label, mean, unit, points }) => ({
@@ -501,13 +451,13 @@ export function AthleteProfileSnapshot({
                     dataMessage(wellness.status)
                   ) : (
                     <>
-                      {quantity(mean, unit)} <small>· {points.length} 天</small>
+                      {quantity(mean, unit)} <small>{points.length} 天实测</small>
                     </>
                   ),
               }))}
             />
           </Card>
-          <Card title="测试摘要" icon={FlaskConical}>
+          <Card title="测试摘要">
             {testMetrics.length ? (
               <Rows
                 rows={testMetrics.slice(0, 3).map((metric) => ({
@@ -521,10 +471,16 @@ export function AthleteProfileSnapshot({
                         ? `${metric.attemptCount} 条实测试次`
                         : quantity(metric.value, metric.unit, 2)}
                       <small>
-                        {metric.date}
-                        {metric.difference === null
-                          ? ''
-                          : ` · 较 ${metric.previousDate} ${signed(metric.difference, 2)} ${metric.unit}`}
+                        <time dateTime={metric.date}>{metric.date}</time>
+                        {metric.difference !== null && metric.previousDate && (
+                          <>
+                            {' '}
+                            · 较 <time dateTime={metric.previousDate}>
+                              {metric.previousDate}
+                            </time>{' '}
+                            {signed(metric.difference, 2)} {metric.unit}
+                          </>
+                        )}
                       </small>
                     </>
                   ),
@@ -534,7 +490,7 @@ export function AthleteProfileSnapshot({
               <p className="profile-card-empty">{dataMessage(tests.status)}</p>
             )}
           </Card>
-          <Card title="队内对比" icon={UsersRound}>
+          <Card title="队内对比">
             {comparisons.length ? (
               <ul className="profile-comparison">
                 {comparisons.map((metric) => {

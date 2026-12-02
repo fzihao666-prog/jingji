@@ -1,5 +1,5 @@
 import type { EChartsOption } from 'echarts';
-import { CalendarRange, FileText, Save } from 'lucide-react';
+import { Save } from 'lucide-react';
 import {
   lazy,
   Suspense,
@@ -344,6 +344,7 @@ export function PersonalPage(props: Props) {
     <PageContainer className="personal-page">
       <PageHeader
         title="运动员档案"
+        className="personal-page-heading"
         filters={props.filters}
         actions={selectedAthlete && (
           <button type="button" className="secondary-button" onClick={() => {
@@ -354,7 +355,7 @@ export function PersonalPage(props: Props) {
             report.scrollIntoView({ block: 'start' });
             report.querySelector('summary')?.focus({ preventScroll: true });
           }}>
-            <FileText size={16} aria-hidden="true" />训练报告
+            训练报告
           </button>
         )}
       />
@@ -368,7 +369,6 @@ export function PersonalPage(props: Props) {
         <ContentState
           kind="empty"
           className="personal-empty"
-          icon={<CalendarRange size={34} />}
           title="请选择运动员"
           description={
             canSwitchAthlete
@@ -493,7 +493,7 @@ export function PersonalPage(props: Props) {
                 <header className="personal-analysis-card-heading">
                   <div>
                     <span>
-                      <h3>（FMS）功能动作筛查</h3>
+                      <h3>功能动作筛查（FMS）</h3>
                     </span>
                   </div>
                   <strong>
@@ -758,7 +758,6 @@ function ProfileSection({
     <section id={id} tabIndex={id ? -1 : undefined} className="personal-profile-section" aria-label={title}>
       <header className="personal-profile-section-heading">
         <div>
-          <span>ATHLETE DOSSIER</span>
           <h2>{title}</h2>
           <p>{subtitle}</p>
         </div>

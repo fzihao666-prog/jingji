@@ -1,9 +1,24 @@
-.profile-picker,
-.profile-first-screen {
-  --profile-blue: #225da8;
-  --profile-border: #dce6f3;
-  --profile-tint: #eff5fc;
-  --profile-soft: #f7faff;
+.personal-page {
+  --dossier-rule: #d8dfe0;
+  --dossier-control: #818e92;
+  --dossier-muted: #54646b;
+  --dossier-surface: var(--paper);
+  --dossier-recess: #f1f4f4;
+  --dossier-accent: var(--action-fill);
+  --dossier-team: #738387;
+}
+
+.personal-page > .personal-page-heading.app-page-header-with-filters {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.personal-page-heading .app-page-header-filter-row {
+  grid-column: 1 / -1;
+}
+
+.personal-page-heading .app-page-header-actions {
+  width: auto;
 }
 
 .profile-picker {
@@ -11,13 +26,13 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  margin-block: 12px 16px;
+  margin-block: 16px;
   color: var(--ink);
+  font-size: 14px;
 }
 
 .profile-picker > label {
-  font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .profile-picker-search,
@@ -25,17 +40,16 @@
 .profile-position-editor input {
   min-inline-size: 0;
   min-block-size: 44px;
-  border: 1px solid var(--profile-border);
-  border-radius: 9px;
+  border: 1px solid var(--dossier-control);
+  border-radius: 8px;
   color: var(--ink);
-  background: var(--profile-soft);
+  background: var(--dossier-surface);
   font: inherit;
-  font-size: 14px;
 }
 
 .profile-picker-search {
   display: flex;
-  flex: 0 1 270px;
+  flex: 0 1 264px;
   align-items: center;
   gap: 8px;
   padding-inline: 12px;
@@ -43,13 +57,12 @@
 
 .profile-picker-search svg {
   flex: none;
-  color: var(--profile-blue);
+  color: var(--dossier-muted);
 }
 
 .profile-picker-search input {
   inline-size: 100%;
   min-inline-size: 0;
-  min-block-size: 42px;
   padding: 0;
   border: 0;
   color: inherit;
@@ -58,7 +71,7 @@
 }
 
 .profile-picker > select {
-  flex: 0 1 235px;
+  flex: 0 1 240px;
   padding-inline: 12px;
 }
 
@@ -81,38 +94,48 @@
 .profile-picker-feedback {
   flex: 1 0 100%;
   margin: 0;
-  color: var(--muted);
-  font-size: 13px;
+  color: var(--dossier-muted);
 }
 
-.profile-picker :is(input, select, button):focus-visible,
+.profile-picker-search:focus-within,
+.profile-picker :is(select, button):focus-visible,
 .profile-first-screen :is(input, button):focus-visible {
-  outline: 2px solid var(--profile-blue);
+  outline: 2px solid var(--dossier-accent);
   outline-offset: 2px;
+}
+
+.profile-picker-search input:where(:focus-visible) {
+  outline: 0;
 }
 
 .profile-first-screen {
   container: athlete-dossier / inline-size;
   display: grid;
-  gap: 16px;
+  gap: 20px;
   color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-snapshot,
+.profile-card-grid,
+.profile-origin-map {
+  border: 1px solid var(--dossier-rule);
+  border-radius: 12px;
+  background: var(--dossier-surface);
 }
 
 .profile-snapshot {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.75fr) minmax(0, 1.55fr);
-  gap: 18px;
-  padding: 18px;
-  border: 1px solid var(--profile-border);
-  border-radius: 12px;
-  background: var(--profile-tint);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 16px 32px;
+  padding: 20px;
 }
 
 .profile-identity {
   display: grid;
-  grid-template-columns: minmax(64px, 0.62fr) minmax(0, 1.35fr);
-  gap: 14px;
-  align-items: start;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
 }
 
 .profile-photo {
@@ -121,10 +144,11 @@
   aspect-ratio: 7 / 8;
   place-items: center;
   overflow: hidden;
-  border: 1px solid var(--profile-border);
-  border-radius: 10px;
-  color: var(--profile-blue);
-  background: var(--profile-soft);
+  border-radius: 8px;
+  color: var(--dossier-muted);
+  background: var(--dossier-recess);
+  font-size: 32px;
+  font-weight: 500;
 }
 
 .profile-photo img {
@@ -138,79 +162,66 @@
 .profile-identity-name {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  margin-block-end: 10px;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-block-end: 8px;
 }
 
 .profile-identity-name h2 {
   margin: 0;
-  font-size: clamp(26px, 3cqi, 32px);
+  font-size: clamp(26px, 3cqi, 34px);
+  font-weight: 600;
   line-height: 1.2;
 }
 
-.profile-identity-name > span {
-  padding: 2px 6px;
-  border-radius: 5px;
-  color: var(--muted);
-  background: var(--profile-soft);
+.profile-identity-name > span,
+.profile-comparison small {
+  color: var(--dossier-muted);
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
 }
 
 .profile-identity-list,
 .profile-comparison {
   display: grid;
-  gap: 8px;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.profile-identity-list li {
-  display: flex;
-  align-items: start;
-  gap: 8px;
+.profile-identity-list {
+  color: var(--dossier-muted);
+  font-size: 14px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.profile-identity-list svg,
-.profile-snapshot h3 svg,
-.profile-summary-card h3 svg,
-.profile-key-metric dt svg {
-  flex: none;
-  color: var(--profile-blue);
-}
-
-.profile-current-status,
-.profile-period-metrics {
-  padding-inline-start: 16px;
-  border-inline-start: 1px solid var(--profile-border);
 }
 
 .profile-snapshot h3,
 .profile-summary-card h3 {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0;
+  margin: 0 0 8px;
   font-size: 15px;
+  font-weight: 600;
   line-height: 1.4;
+}
+
+.profile-current-status {
+  align-self: center;
+  padding-inline-start: 24px;
+  border-inline-start: 1px solid var(--dossier-rule);
 }
 
 .profile-current-status dl {
   display: grid;
-  gap: 6px;
-  margin: 8px 0 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
 }
 
 .profile-current-status :where(dl) > div {
   display: grid;
-  grid-template-columns: 4.6em minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   align-items: baseline;
-  gap: 4px;
+  gap: 8px;
   font-size: 13px;
 }
 
@@ -218,116 +229,120 @@
 .profile-summary-rows dt,
 .profile-card-meta,
 .profile-card-empty {
-  color: var(--muted);
+  color: var(--dossier-muted);
 }
 
 .profile-current-status dd {
-  justify-self: start;
   margin: 0;
-  padding: 1px 7px;
-  border-radius: 5px;
-  background: var(--profile-soft);
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .profile-current-status [data-tone='normal'] {
-  color: #176345;
-  background: #e5f5ed;
+  color: var(--dossier-accent);
 }
 
 .profile-current-status [data-tone='attention'] {
   color: #874409;
-  background: #fff2e1;
 }
 
 .profile-current-status [data-tone='alert'] {
   color: #9d302e;
-  background: #fcebea;
+}
+
+.profile-period-metrics {
+  grid-column: 1 / -1;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--dossier-rule);
 }
 
 .profile-period-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 9px;
-  margin-block-end: 8px;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-block-end: 12px;
+}
+
+.profile-period-heading h3 {
+  margin: 0;
 }
 
 .profile-period-heading > span,
 .profile-key-metric small,
 .profile-key-metric :where(dd) > span,
 .profile-summary-rows small {
-  color: var(--muted);
+  color: var(--dossier-muted);
   font-size: 12px;
 }
 
 .profile-key-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 7px;
   margin: 0;
 }
 
 .profile-key-metric {
   min-inline-size: 0;
-  padding: 9px 7px;
-  border: 1px solid var(--profile-border);
-  border-radius: 8px;
-  background: var(--profile-soft);
+  padding-inline: 16px;
+  border-inline-start: 1px solid var(--dossier-rule);
+}
+
+.profile-key-metric:first-child {
+  padding-inline-start: 0;
+  border-inline-start: 0;
 }
 
 .profile-key-metric dt {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 650;
+  color: var(--dossier-muted);
+  font-size: 13px;
 }
 
 .profile-key-metric dd {
-  margin: 5px 0 0;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
+  margin: 4px 0 0;
+  line-height: 1.25;
+  white-space: normal;
 }
 
 .profile-key-metric strong {
-  font-size: clamp(21px, 2cqi, 28px);
+  font-size: clamp(22px, 2.8cqi, 32px);
+  font-weight: 600;
 }
 
 .profile-key-metric .profile-key-missing {
-  color: var(--muted);
+  color: var(--dossier-muted);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .profile-key-metric small,
 .profile-summary-rows small {
   display: block;
   margin-block-start: 4px;
+  font-weight: 400;
 }
 
 .profile-card-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  align-items: stretch;
+  gap: 1px;
+  overflow: hidden;
+  background: var(--dossier-rule);
+}
+
+.profile-insights .profile-card-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.95fr) minmax(0, 1.1fr) minmax(0, 1.3fr);
 }
 
 .profile-first-screen .profile-summary-card {
   display: block;
   min-inline-size: 0;
-  padding: 0 13px 10px;
-  border: 1px solid var(--profile-border);
-  border-radius: 10px;
-  background: var(--paper);
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  border-radius: 0;
+  background: var(--dossier-surface);
   box-shadow: none;
-}
-
-.profile-summary-card h3 {
-  margin-inline: -13px;
-  padding: 10px 13px;
-  border-radius: 9px 9px 0 0;
-  background: var(--profile-soft);
 }
 
 .profile-summary-rows {
@@ -337,39 +352,40 @@
 .profile-summary-rows > div {
   display: grid;
   grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-  gap: 7px;
-  padding-block: 6px;
-  border-block-end: 1px solid var(--profile-tint);
+  gap: 8px;
+  padding-block: 8px;
+  border-block-start: 1px solid var(--dossier-rule);
   font-size: 13px;
-  line-height: 1.4;
-}
-
-.profile-summary-rows > div:where(:last-child) {
-  border-block-end: 0;
+  line-height: 1.45;
 }
 
 .profile-summary-rows dd {
   margin: 0;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  font-weight: 500;
 }
 
-.profile-position-editor {
+.profile-summary-rows time {
+  white-space: nowrap;
+}
+
+.profile-position-editor,
+.profile-record-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-block-start: 6px;
+  gap: 8px;
+  margin-block-start: 8px;
 }
 
 .profile-position-editor label {
-  flex: 1 1 110px;
+  flex: 1 1 112px;
   min-inline-size: 0;
 }
 
 .profile-position-editor input {
   inline-size: 100%;
   padding-inline: 8px;
+  font-size: 14px;
 }
 
 .profile-position-editor .primary-button,
@@ -379,7 +395,7 @@
 
 .profile-position-editor small {
   flex: 0 0 100%;
-  color: var(--muted);
+  color: var(--dossier-muted);
 }
 
 .profile-position-editor small:where(:empty) {
@@ -391,60 +407,63 @@
 }
 
 .profile-origin-map {
-  padding: 12px;
-  border: 1px solid var(--profile-border);
-  border-radius: 10px;
-  background: var(--paper);
-}
-
-.profile-comparison {
-  margin-block-start: 8px;
+  padding: 16px;
 }
 
 .profile-insights > header {
-  margin-block: 6px 10px;
+  margin-block: 4px 12px;
 }
 
 .profile-insights > header h2 {
-  font-size: 19px;
+  font-size: 20px;
+  font-weight: 600;
 }
 
 .profile-card-meta,
-.profile-card-empty {
-  margin: 8px 0 3px;
+.profile-card-empty,
+.profile-record-actions small,
+.profile-follow-up {
+  color: var(--dossier-muted);
   font-size: 12px;
+}
+
+.profile-card-meta,
+.profile-card-empty,
+.profile-follow-up {
+  margin: 8px 0;
+}
+
+.profile-comparison {
+  gap: 12px;
 }
 
 .profile-comparison li {
   display: grid;
   gap: 4px;
-  padding-block-end: 6px;
-  border-block-end: 1px solid var(--profile-tint);
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--dossier-rule);
   font-size: 13px;
 }
 
-.profile-comparison li:last-child {
-  padding-block-end: 0;
-  border-block-end: 0;
-}
-
-.profile-comparison small {
-  color: var(--muted);
-  font-size: 12px;
+.profile-comparison :is(strong, b) {
+  font-weight: 600;
 }
 
 .profile-comparison li > div {
   display: grid;
-  grid-template-columns: 2.3em minmax(14px, 1fr) auto;
+  grid-template-columns: 2.3em minmax(16px, 1fr) minmax(80px, auto);
   align-items: center;
-  gap: 6px;
-  font-variant-numeric: tabular-nums;
+  gap: 8px;
+}
+
+.profile-comparison b {
+  text-align: end;
 }
 
 .profile-comparison i {
-  block-size: 5px;
-  border-radius: 8px;
-  background: var(--profile-tint);
+  block-size: 4px;
+  border-radius: 4px;
+  background: var(--dossier-recess);
 }
 
 .profile-comparison i::before {
@@ -452,54 +471,53 @@
   inline-size: var(--profile-bar-width);
   block-size: 100%;
   border-radius: inherit;
-  background: var(--profile-blue);
+  background: var(--dossier-accent);
   content: '';
 }
 
 .profile-comparison li > div:last-child i::before {
-  opacity: 0.55;
+  background: var(--dossier-team);
 }
 
-@container athlete-dossier (width < 1160px) {
-  .profile-snapshot {
-    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-    gap: 12px 18px;
-  }
-
-  .profile-identity {
-    grid-template-columns: minmax(72px, 112px) minmax(0, 1fr);
-  }
-
-  .profile-period-metrics {
-    grid-column: 1 / -1;
-    padding-block-start: 12px;
-    padding-inline-start: 0;
-    border-block-start: 1px solid var(--profile-border);
-    border-inline-start: 0;
-  }
-}
-
-@container athlete-dossier (width < 1000px) {
-  .profile-card-grid {
+@container athlete-dossier (width < 960px) {
+  .profile-card-grid,
+  .profile-insights .profile-card-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@container athlete-dossier (width < 600px) {
+@container athlete-dossier (width < 640px) {
   .profile-snapshot,
-  .profile-card-grid {
+  .profile-card-grid,
+  .profile-insights .profile-card-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .profile-snapshot {
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .profile-identity {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 12px;
   }
 
   .profile-current-status {
     padding-block-start: 12px;
     padding-inline-start: 0;
-    border-block-start: 1px solid var(--profile-border);
+    border-block-start: 1px solid var(--dossier-rule);
     border-inline-start: 0;
   }
 
   .profile-key-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 12px;
+  }
+
+  .profile-key-metric:nth-child(odd) {
+    padding-inline-start: 0;
+    border-inline-start: 0;
   }
 }
 
@@ -516,22 +534,4 @@
   .profile-picker-navigation {
     margin-inline-start: 0;
   }
-}
-
-.profile-record-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: start;
-  gap: 6px;
-  margin-block-start: 8px;
-}
-
-.profile-record-actions small,
-.profile-follow-up {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.profile-follow-up {
-  margin-block: 8px 0;
 }

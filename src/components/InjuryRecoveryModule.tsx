@@ -2,7 +2,6 @@ import {
   Activity,
   AlertTriangle,
   CalendarClock,
-  HeartPulse,
   LoaderCircle,
   Plus,
   ShieldCheck,
@@ -114,14 +113,8 @@ export function InjuryRecoveryModule({ athlete, user, asOfDate, onSaved }: Props
     <section className="injury-recovery-module">
       <header className="injury-module-heading">
         <div className="injury-title-lockup">
-          <span>
-            <HeartPulse size={20} />
-          </span>
-          <div>
-            <small>INJURY & RECOVERY</small>
-            <h2>伤病与恢复</h2>
-            <p>记录当前状态、训练限制和恢复进程</p>
-          </div>
+          <h2>伤病与恢复</h2>
+          <p>训练限制、恢复安排与历史记录</p>
         </div>
         <button type="button" className="secondary-button" onClick={openDialog}>
           <Plus size={16} />
@@ -268,7 +261,6 @@ export function InjuryRecoveryModule({ athlete, user, asOfDate, onSaved }: Props
           >
             <header>
               <div>
-                <small>{isAthlete ? 'PAIN FEEDBACK' : 'HEALTH RECORD'}</small>
                 <h2 id="injury-dialog-title">
                   {isAthlete ? '提交疼痛反馈' : '新增伤病与恢复记录'}
                 </h2>
