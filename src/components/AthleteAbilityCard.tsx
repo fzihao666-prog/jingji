@@ -36,8 +36,8 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
     {
       name: '前测',
       dimensions: beforeDimensions,
-      color: '#167681',
-      fill: 'rgba(55, 179, 185, 0.22)',
+      color: '#08716b',
+      fill: 'rgba(8, 113, 107, 0.15)',
       symbol: 'diamond',
       lineType: 'dashed',
       partialLabelPosition: 'top',
@@ -45,8 +45,8 @@ function AbilityRadar({ result }: { result: AbilityResult }) {
     {
       name: '后测',
       dimensions,
-      color: '#bd565d',
-      fill: 'rgba(237, 128, 137, 0.25)',
+      color: '#4255a3',
+      fill: 'rgba(66, 85, 163, 0.17)',
       symbol: 'circle',
       lineType: 'solid',
       partialLabelPosition: 'bottom',
