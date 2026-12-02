@@ -107,7 +107,17 @@
   gap: 8px;
 }
 
-:is(.strength-team-attendance, .strength-personal-attendance, .strength-load-card) .strength-metric-heading {
+.strength-summary-heading h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.strength-summary-scope {
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
   overflow-wrap: anywhere;
 }
 

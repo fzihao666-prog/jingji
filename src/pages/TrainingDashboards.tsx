@@ -27,7 +27,6 @@ import {
   ContentState,
   PageContainer,
   PageHeader,
-  SectionHeader,
 } from '../components/PageLayout';
 import type {
   Athlete,
@@ -600,30 +599,20 @@ export function StrengthTrainingDashboard({
           project={project} teamId={teamId ?? null} teamName={teamName} athleteId={athleteId} athletes={athletes} from={from} to={to}
           period={period} revision={factsRevision}
           overview={(attendanceCard, loadCard) => loading ? (
-        <ContentState
-          kind="loading"
-          title="正在同步体能训练数据"
-          icon={<Activity className="spin" />}
-        />
-      ) : error ? (
-        <ContentState kind="error" title="体能训练数据加载失败" description="请刷新页面重试。" />
-      ) : (
-          <>
-            <SectionHeader
-              title="整体体能指标概览"
-              description={
-                athleteId
-                  ? '当前运动员在所选周期内的体能训练汇总'
-                  : '当前项目、权限与组织范围内的整体体能训练数据'
-              }
+            <ContentState
+              kind="loading"
+              title="正在同步体能训练数据"
+              icon={<Activity className="spin" />}
             />
+          ) : error ? (
+            <ContentState kind="error" title="体能训练数据加载失败" description="请刷新页面重试。" />
+          ) : (
             <PhysicalCoreMetrics
               sessions={analysisSessions}
               attendanceCard={attendanceCard}
               loadCard={loadCard}
             />
-          </>
-      )}
+          )}
           onSelect={(day, memberId) => {
             chooseDate(day);
             if (memberId !== undefined) chooseAthlete(memberId);

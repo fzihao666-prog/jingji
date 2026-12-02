@@ -4,13 +4,10 @@ import { api } from '../api';
 import { AppCard } from '../components/PageLayout';
 import type { Project } from '../types';
 import { formatNumber } from '../utils';
-import { strengthOverviewPeriodLabel, type StrengthOverviewPeriod } from './StrengthOverviewCalendar';
 
-export function StrengthTeamAttendanceCard({ project, teamId, teamName, period, from, to, attendance, loadError }: {
+export function StrengthTeamAttendanceCard({ project, teamId, from, to, attendance, loadError }: {
   project: Project;
   teamId: number | null;
-  teamName?: string;
-  period: StrengthOverviewPeriod;
   from: string;
   to: string;
   attendance: StrengthTeamAttendance | null | undefined;
@@ -21,7 +18,6 @@ export function StrengthTeamAttendanceCard({ project, teamId, teamName, period, 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const baseline = attendance?.baseline ?? saved;
-  const title = teamName ? `${teamName} ${strengthOverviewPeriodLabel[period]}参训情况` : '参训情况';
 
   async function setBaseline() {
     if (teamId === null || saving ||
@@ -41,7 +37,7 @@ export function StrengthTeamAttendanceCard({ project, teamId, teamName, period, 
 
   return (
     <AppCard variant="compact" className="training-dashboard-metric strength-team-attendance">
-      <span ref={heading} tabIndex={-1} className="strength-metric-heading">{title}</span>
+      <span ref={heading} tabIndex={-1} className="strength-metric-heading">参训情况</span>
       {baseline ? (
         <div className="strength-team-attendance-breakdown">
           <div className="strength-team-attendance-ring" style={{

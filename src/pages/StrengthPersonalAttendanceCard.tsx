@@ -1,7 +1,7 @@
 import type { StrengthPersonalAttendance } from '../../shared/strength-day-status';
 import { AppCard } from '../components/PageLayout';
 import { formatNumber } from '../utils';
-import { strengthOverviewPeriodLabel, type StrengthOverviewPeriod } from './StrengthOverviewCalendar';
+import type { StrengthOverviewPeriod } from './StrengthOverviewCalendar';
 
 const statusTone = {
   已参训: 'attended',
@@ -48,15 +48,14 @@ function AttendancePie({ period }: { period: StrengthPersonalAttendance['period'
   );
 }
 
-export function StrengthPersonalAttendanceCard({ athleteName, period, attendance, loadError }: {
-  athleteName: string;
+export function StrengthPersonalAttendanceCard({ period, attendance, loadError }: {
   period: StrengthOverviewPeriod;
   attendance: StrengthPersonalAttendance | null | undefined;
   loadError: string;
 }) {
   return (
     <AppCard variant="compact" className="training-dashboard-metric strength-personal-attendance">
-      <span className="strength-metric-heading">{`${athleteName} ${strengthOverviewPeriodLabel[period]}参训情况`}</span>
+      <span className="strength-metric-heading">参训情况</span>
       {loadError ? <em role="alert">参训情况读取失败</em>
         : attendance === undefined ? <em role="status">正在读取参训情况…</em>
         : attendance === null ? <em>暂无个人参训数据</em>

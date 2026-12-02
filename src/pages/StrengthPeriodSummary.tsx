@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api';
+import { SectionHeader } from '../components/PageLayout';
 import type { Project } from '../types';
 import { addDays } from '../utils';
 import { StrengthDayPlanTable, withActual } from './StrengthDayPlanTable';
@@ -41,9 +42,7 @@ export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, at
   for (let day = from; day <= to; day = addDays(day, 1)) dates.push(day);
   const detailIndex = new Map((result?.entries ?? []).map(entry => [`${entry.date}:${entry.athleteId}`, entry]));
   const visibleAthletes = athleteId === null ? athletes : athletes.filter(athlete => athlete.id === athleteId);
-  const athleteName = athleteId === null ? undefined : visibleAthletes[0]?.name;
-  const scopeName = athleteId === null ? teamName : athleteName;
-  const loadTitle = scopeName ? `${scopeName} ${strengthOverviewPeriodLabel[period]}训练负荷完成情况` : '训练负荷完成情况';
+  const scopeName = (athleteId === null ? teamName : visibleAthletes[0]?.name) ?? '全部队伍';
   const entries = dates.flatMap(day => visibleAthletes.map(athlete => {
     const entry = detailIndex.get(`${day}:${athlete.id}`);
     return {
@@ -58,13 +57,17 @@ export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, at
   return (
     <>
       <section aria-label="整体体能指标" className="strength-period-summary">
+        <SectionHeader className="strength-summary-heading" title={<>
+          <span>整体体能指标概览</span>
+          <small className="strength-summary-scope">{scopeName} · {strengthOverviewPeriodLabel[period]}</small>
+        </>} />
         {overview(athleteId === null ? (
-          <StrengthTeamAttendanceCard project={project} teamId={teamId} teamName={teamName} period={period} from={from} to={to}
+          <StrengthTeamAttendanceCard project={project} teamId={teamId} from={from} to={to}
             attendance={result?.attendance} loadError={error} />
         ) : (
-          <StrengthPersonalAttendanceCard athleteName={athleteName ?? ''} period={period}
+          <StrengthPersonalAttendanceCard period={period}
             attendance={result?.personalAttendance} loadError={error} />
-        ), <StrengthLoadCard title={loadTitle} days={result?.days} loadError={error} />)}
+        ), <StrengthLoadCard days={result?.days} loadError={error} />)}
       </section>
       <section className="strength-plan-section" aria-label="训练计划区">
         {children}

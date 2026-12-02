@@ -39,12 +39,12 @@ function LoadRow({ label, value, scale, tone }: {
   );
 }
 
-export function StrengthLoadCard({ title, days, loadError }: { title: string; days?: readonly DailyLoad[]; loadError: string }) {
+export function StrengthLoadCard({ days, loadError }: { days?: readonly DailyLoad[]; loadError: string }) {
   const { planned, actual, scale, completion } = summarizeStrengthLoad(days ?? []);
 
   return (
     <AppCard variant="compact" className="training-dashboard-metric strength-load-card">
-      <span className="strength-metric-heading">{title}</span>
+      <span className="strength-metric-heading">训练负荷完成情况</span>
       {loadError ? <em role="alert">训练负荷读取失败</em> : days === undefined ? (
         <em role="status">正在读取训练负荷…</em>
       ) : (
