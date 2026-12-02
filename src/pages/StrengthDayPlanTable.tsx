@@ -15,6 +15,10 @@ export type StrengthDayPlanAction = {
 
 type PlanSet = StrengthDayPlanAction['sets'][number];
 
+function plannedLoad(set: PlanSet) {
+  return set.plannedReps * set.plannedWeightKg;
+}
+
 function actualLoad(set: PlanSet) {
   if (set.actualReps === null || set.actualWeightKg === null) return null;
   return set.actualReps * set.actualWeightKg;
@@ -37,8 +41,15 @@ function display(value: number | null) {
 }
 
 function displayCompletion(sets: PlanSet[]) {
-  const rate = completion(sets);
+  return displayPercent(completion(sets));
+}
+
+function displayPercent(rate: number | null) {
   return rate === null ? '—' : `${formatNumber(rate, 1)}%`;
+}
+
+function loadCompletion(actual: number | null, planned: number) {
+  return actual === null || planned === 0 ? null : actual / planned * 100;
 }
 
 export function withActual(plan: Pick<StrengthDayPlan, 'actions' | 'actual'>): StrengthDayPlanAction[] {
@@ -71,6 +82,8 @@ export function StrengthDayPlanTable({ actions = [], entries, team = false, show
 }) {
   const scoped = entries ?? [{ date: '', athleteId: 0, athleteName: '', status: '', actions }];
   const sets = scoped.flatMap(entry => entry.actions.flatMap(action => action.sets));
+  const totalPlannedLoad = sets.reduce((sum, set) => sum + plannedLoad(set), 0);
+  const totalActualLoad = sumRecorded(sets.map(actualLoad));
   const scopeColumns = Number(showDate) + Number(team);
   const dates = new Map<string, StrengthPlanTableEntry[]>();
   const memberTones = new Map<number, number>();
@@ -94,7 +107,7 @@ export function StrengthDayPlanTable({ actions = [], entries, team = false, show
         <colgroup span={2} />
         <colgroup span={3} />
         <colgroup span={3} />
-        <colgroup />
+        <colgroup span={2} />
         <thead>
           <tr>
             {showDate && <th scope="col" rowSpan={2}>日期</th>}
@@ -104,6 +117,7 @@ export function StrengthDayPlanTable({ actions = [], entries, team = false, show
             <th scope="colgroup" colSpan={3}>计划</th>
             <th scope="colgroup" colSpan={3}>实际</th>
             <th scope="col" rowSpan={2}>组完成率</th>
+            <th scope="col" rowSpan={2}>实际负荷完成率</th>
           </tr>
           <tr>
             <th scope="col">次数</th>
@@ -131,7 +145,7 @@ export function StrengthDayPlanTable({ actions = [], entries, team = false, show
                   <small>{entry.status}</small>
                 </th>}
               </>;
-              if (!groups.length) return <tr key={entry.athleteId} data-tone={memberTone}>{scopeCells()}<td colSpan={9}>{showDate ? '无训练计划' : '暂无当日训练计划'}</td></tr>;
+              if (!groups.length) return <tr key={entry.athleteId} data-tone={memberTone}>{scopeCells()}<td colSpan={10}>{showDate ? '无训练计划' : '暂无当日训练计划'}</td></tr>;
               return groups.flatMap(({ id, name, sets }, actionIndex) => sets.map((set, index) => (
               <tr key={`${entry.athleteId}:${id}:${set.id}`} data-tone={memberTone}>
                 {actionIndex === 0 && index === 0 && scopeCells()}
@@ -140,12 +154,13 @@ export function StrengthDayPlanTable({ actions = [], entries, team = false, show
                 <th scope="row">第 {index + 1} 组</th>
                 <td>{display(set.plannedReps)}</td>
                 <td>{display(set.plannedWeightKg)}</td>
-                <td>{display(set.plannedReps * set.plannedWeightKg)}</td>
+                <td>{display(plannedLoad(set))}</td>
                 <td>{display(set.actualReps)}</td>
                 <td>{display(set.actualWeightKg)}</td>
                 <td>{display(actualLoad(set))}</td>
                 <td className={set.actualReps === null ? undefined : set.actualReps >= set.plannedReps
                   ? 'strength-rate-complete' : 'strength-rate-partial'}>{displayCompletion([set])}</td>
+                <td>{displayPercent(loadCompletion(actualLoad(set), plannedLoad(set)))}</td>
               </tr>
               )));
             })}
@@ -156,10 +171,11 @@ export function StrengthDayPlanTable({ actions = [], entries, team = false, show
             <tr>
               <th scope="row" colSpan={scopeColumns + 2}>合计</th>
               <td colSpan={2} />
-              <td>{display(sets.reduce((sum, set) => sum + set.plannedReps * set.plannedWeightKg, 0))}</td>
+              <td>{display(totalPlannedLoad)}</td>
               <td colSpan={2} />
-              <td>{display(sumRecorded(sets.map(actualLoad)))}</td>
+              <td>{display(totalActualLoad)}</td>
               <td>{displayCompletion(sets)}</td>
+              <td>{displayPercent(loadCompletion(totalActualLoad, totalPlannedLoad))}</td>
             </tr>
           </tfoot>
         )}
