@@ -5,7 +5,7 @@ import { readTeamTrainingWorkbook } from '../team-training/team-training-workboo
 import { recognizeImportSheet } from './import-sheet-recognition.ts';
 import { recognizeWorkbookHeaders } from './workbook-headers.ts';
 import { UNIFIED_IMPORT_HEADERS } from '../../shared/data-import-template.ts';
-import { BASIC_DOWNLOAD_SHEETS } from './basic-profile-workbook.ts';
+import { ATHLETE_PROFILE_SHEET, BASIC_DOWNLOAD_SHEETS, LEGACY_ATHLETE_PROFILE_HEADERS } from './basic-profile-workbook.ts';
 import { importTemplateFields, templateFieldHeader } from '../../shared/import-template-fields.ts';
 import { buildImportWorkbook } from './template-workbook.ts';
 import { buildCompactAthleteWorkbook } from './compact-athlete-workbook.ts';
@@ -57,6 +57,11 @@ it.each(UNIFIED_IMPORT_HEADERS)('统一%s完整模板改名重排列后仍识别
 
 it.each(BASIC_DOWNLOAD_SHEETS)('基础%s模板允许改名和重排列', (name, headers) => {
   expect(recognizeImportSheet([[...headers].reverse()], '任意名字')).toBe(name);
+});
+
+it('旧版含合并列的基础档案下载表改名后仍可识别', () => {
+  const headers = LEGACY_ATHLETE_PROFILE_HEADERS.filter(header => header !== '运动员编号' && header !== '身体测量日期');
+  expect(recognizeImportSheet([[...headers].reverse()], '赛季档案')).toBe(ATHLETE_PROFILE_SHEET);
 });
 
 it.each(UNIFIED_IMPORT_HEADERS.map(([name]) => name))('教练版%s的说明表头支持识别', name => {

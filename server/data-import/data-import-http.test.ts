@@ -659,7 +659,7 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
   try {
     const batch = await upload([[...ATHLETE_PROFILE_HEADERS], ...infos, row({
       运动员编号: 'ATL00701', 姓名: '虚构队员', 录入检查: '自动检查结果', 出生年月: '2000-08',
-      运动项目: '赛艇', 代表队伍: '虚构代表队', '小项／场上位置': '单人艇', 技术等级: '一级',
+      运动项目: '赛艇', 代表队伍: '虚构代表队', 具体小项: '单人艇', 技术等级: '一级',
       最好成绩: '7:22.50', 最好成绩对应赛事: '虚构赛事', 成绩日期: '2026-11-10',
       初始训练时间: 2018, 优势项: '起跑快，\n弯道技术好', 备战赛事: '虚构目标赛事', 当前训练限制: '避免最大强度划行', '身高（cm）': 176,
       '体重（kg）': 68.5, 身体测量日期: '2026-11-12',
@@ -689,7 +689,7 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
       姓名: '虚构队员', 出生年月: '2000-13', 初始训练时间: '2018-09', '身高（cm）': 176,
     })], ATHLETE_PROFILE_SHEET, 'HTTP甲队');
     expect(invalid.items.flatMap(item => item.messages).join(' ')).toMatch(/E2 出生年月/);
-    expect(invalid.items.flatMap(item => item.messages).join(' ')).toMatch(/R2 初始训练时间/);
+    expect(invalid.items.flatMap(item => item.messages).join(' ')).toMatch(/S2 初始训练时间/);
     expect((await request(`/batches/${invalid.id}/commit`, 'POST', {})).status).toBe(400);
   } finally {
     db.prepare("UPDATE athletes SET birth_date='' WHERE id=701").run();
@@ -2908,4 +2908,80 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
   expect(await localIdentity.json()).toMatchObject({ batch: { athleteCandidates: expect.arrayContaining([
     expect.objectContaining({ id: unresolved.id, matchedAthleteId: athlete, confirmed: true }),
   ]) } });
+});
+
+it('排球档案拆分小项和位置号位，旧表分流且新表可单独更新位置', async () => {
+  db.exec(`
+    INSERT INTO project_teams (id, project, name) VALUES (9910, 'VOLLEYBALL', '合成位置审查队');
+    INSERT INTO user_project_permissions (user_id, project, granted_by) VALUES (701, 'VOLLEYBALL', 701);
+    INSERT INTO user_team_permissions (user_id, project, team, granted_by) VALUES (701, 'VOLLEYBALL', '合成位置审查队', 701);
+    INSERT INTO athletes (id, name, project, team, team_id) VALUES
+      (9911, '合成旧档案', 'VOLLEYBALL', '合成位置审查队', 9910),
+      (9912, '合成分列样本', 'VOLLEYBALL', '合成位置审查队', 9910),
+      (9913, '合成旧表样本', 'VOLLEYBALL', '合成位置审查队', 9910);
+    INSERT INTO athlete_profiles (athlete_id, event_item, position) VALUES
+      (9911, '副攻', ''), (9912, '室内六人制', '');
+  `);
+  const scope = new URLSearchParams({ project: 'VOLLEYBALL', team: '合成位置审查队' });
+  const auth = { authorization: `Bearer ${token}` };
+  const workbook = async (path: string) => {
+    const response = await fetch(`${base}/current/api/data-import/${path}`, { headers: auth });
+    expect(response.status).toBe(200);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await response.arrayBuffer());
+    return book;
+  };
+  const submit = async (book: ExcelJS.Workbook, name: string) => {
+    const form = new FormData();
+    for (const [key, value] of scope) form.set(key, value);
+    form.set('file', new Blob([Buffer.from(await book.xlsx.writeBuffer())]), `${name}.xlsx`);
+    const response = await request('/analyze', 'POST', form);
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    const batch = response.body.batch!;
+    const committed = await request(`/batches/${batch.id}/commit`, 'POST', {});
+    expect(committed.status, JSON.stringify(committed.body)).toBe(200);
+  };
+  const selectProfile = (id: number) =>
+    db.prepare('SELECT event_item, position FROM athlete_profiles WHERE athlete_id=?').get(id);
+
+  const template = await workbook(`template?kind=profile&${scope}`);
+  const sheet = template.getWorksheet(ATHLETE_PROFILE_SHEET)!;
+  const headers = (sheet.getRow(1).values as ExcelJS.CellValue[]).map(String);
+  expect(headers).toContain('具体小项');
+  expect(headers).toContain('位置号位');
+  expect(headers).not.toContain('小项／场上位置');
+  expect(sheet.getCell('B4').formula).toContain('IF(AND(L4<>""');
+  expect(sheet.getCell('B4').formula).toContain('ISNUMBER(N4)');
+  expect(sheet.getCell('J4').numFmt).toBe('@');
+  const rowNumber = [4, 5, 6].find(row => sheet.getCell(row, 1).text === '合成分列样本')!;
+  sheet.getCell(rowNumber, headers.indexOf('位置号位')).value = '主攻';
+  await submit(template, '合成位置更新');
+  expect(selectProfile(9912)).toEqual({ event_item: '室内六人制', position: '主攻' });
+
+  const output = await workbook(`export?format=basic&${scope}`);
+  const exported = output.getWorksheet(ATHLETE_PROFILE_SHEET)!;
+  const oldRow = [4, 5, 6].find(row => exported.getCell(row, 1).text === '合成旧档案')!;
+  expect(exported.getCell(oldRow, headers.indexOf('具体小项')).text).toBe('');
+  expect(exported.getCell(oldRow, headers.indexOf('位置号位')).text).toBe('副攻');
+
+  const legacy = new ExcelJS.Workbook();
+  const legacySheet = legacy.addWorksheet(ATHLETE_PROFILE_SHEET);
+  legacySheet.addRow(['姓名', '小项／场上位置']);
+  legacySheet.addRow(['合成旧表样本', '副攻']);
+  await submit(legacy, '合成位置旧表');
+  expect(selectProfile(9913)).toEqual({ event_item: '', position: '副攻' });
+  expect(selectProfile(9911)).toEqual({ event_item: '副攻', position: '' });
+
+  const roster = await fetch(`${base}/api/athletes`, { headers: auth });
+  expect(roster.status).toBe(200);
+  expect(await roster.json()).toMatchObject({ athletes: expect.arrayContaining([
+    expect.objectContaining({ id: 9911, eventItem: '', athletePosition: '副攻' }),
+    expect.objectContaining({ id: 9912, eventItem: '室内六人制', athletePosition: '主攻' }),
+  ]) });
+  db.prepare("UPDATE athlete_profiles SET position='8号' WHERE athlete_id=9911").run();
+  const withExplicitPosition = await fetch(`${base}/api/athletes`, { headers: auth });
+  expect(await withExplicitPosition.json()).toMatchObject({ athletes: expect.arrayContaining([
+    expect.objectContaining({ id: 9911, eventItem: '', athletePosition: '8号' }),
+  ]) });
+
 });

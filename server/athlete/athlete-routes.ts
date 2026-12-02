@@ -1,3 +1,4 @@
+import { athleteProfilePosition } from '../../shared/athlete-profile-position.ts';
 import { AthleteReactivationError, reactivateAthlete } from '../core/athlete-reactivation.ts';
 import { formatAthleteNumber } from '../../shared/athlete-number.ts';
 import { assertAthleteProjectChangeAllowed, AthleteProjectChangeError } from '../core/athlete-project-change.ts';
@@ -788,17 +789,26 @@ export function registerAthleteRoutes(app: Express) {
     const coachRows = readCoachAthleteRelations(db, ids);
     const headCoachRows = readCoachAthleteRelations(db, ids, true);
     res.json({
-      athletes: athletes.map((athlete) => ({
-        ...athlete,
-        athleteNumber: formatAthleteNumber(athlete.id),
-        headCoaches: headCoachRows.filter((coach) => coach.athleteId === athlete.id)
-          .map((coach) => coach.displayName).join('、'),
-        coaches: coachRows.filter((coach) => coach.athleteId === athlete.id)
-          .map((coach) => coach.displayName).join('、'),
-        coachUsers: coachRows
-          .filter((coach) => coach.athleteId === athlete.id)
-          .map(({ id, displayName }) => ({ id, displayName })),
-      })),
+      athletes: athletes.map((athlete) => {
+        const { eventItem, position } = athleteProfilePosition(
+          athlete.project,
+          athlete.eventItem,
+          athlete.athletePosition
+        );
+        return {
+          ...athlete,
+          eventItem,
+          athletePosition: position,
+          athleteNumber: formatAthleteNumber(athlete.id),
+          headCoaches: headCoachRows.filter((coach) => coach.athleteId === athlete.id)
+            .map((coach) => coach.displayName).join('、'),
+          coaches: coachRows.filter((coach) => coach.athleteId === athlete.id)
+            .map((coach) => coach.displayName).join('、'),
+          coachUsers: coachRows
+            .filter((coach) => coach.athleteId === athlete.id)
+            .map(({ id, displayName }) => ({ id, displayName })),
+        };
+      }),
     });
   });
   app.put('/api/athletes/:id/position', requireAuth, (req, res) => {

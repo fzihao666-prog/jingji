@@ -4,7 +4,7 @@ import { DAILY_TRAINING_SHEET } from '../../shared/daily-training.ts';
 import { importTemplateFields, templateHeaderKey } from '../../shared/import-template-fields.ts';
 import {
   BASIC_DOWNLOAD_SHEETS, BASIC_PROFILE_SHEET, BASIC_PROFILE_HEADERS,
-  ATHLETE_PROFILE_SHEET, ATHLETE_PROFILE_HEADERS, BASIC_TEST_SHEET, BASIC_TEST_HEADERS,
+  ATHLETE_PROFILE_SHEET, ATHLETE_PROFILE_HEADERS, LEGACY_ATHLETE_PROFILE_HEADERS, BASIC_TEST_SHEET, BASIC_TEST_HEADERS,
   BASIC_SCREENING_SHEET, BASIC_SCREENING_HEADERS,
 } from './basic-profile-workbook.ts';
 import { recognizeWorkbookHeaders, workbookHeaderColumns, workbookHeaderKey, type WorkbookHeaderTemplate } from './workbook-headers.ts';
@@ -15,6 +15,8 @@ const templateDefinitions: WorkbookHeaderTemplate[] = [
   { name: DAILY_TRAINING_SHEET, headers: DAILY_TRAINING_HEADERS },
   { name: BASIC_PROFILE_SHEET, headers: BASIC_PROFILE_HEADERS },
   { name: ATHLETE_PROFILE_SHEET, headers: ATHLETE_PROFILE_HEADERS },
+  { name: ATHLETE_PROFILE_SHEET, headers: LEGACY_ATHLETE_PROFILE_HEADERS },
+  { name: ATHLETE_PROFILE_SHEET, headers: LEGACY_ATHLETE_PROFILE_HEADERS.filter(header => header !== '运动员编号' && header !== '身体测量日期') },
   { name: BASIC_TEST_SHEET, headers: BASIC_TEST_HEADERS },
   { name: BASIC_SCREENING_SHEET, headers: BASIC_SCREENING_HEADERS },
   { name: COMPACT_ATHLETE_SHEET, headers: COMPACT_ATHLETE_COLUMNS.map(compactAthleteHeader) },

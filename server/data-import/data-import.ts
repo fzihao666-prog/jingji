@@ -14,6 +14,7 @@ import {
   basicTestProjects, importedTestFieldCode, saveImportedTestField, type ImportedTestField, testTemplateCatalog, readTestTemplateDownload, testTemplateTeamId, TEST_TEMPLATE_SHEET, TEST_TEMPLATE_META, TEST_TEMPLATE_FORMAT,
   type TestTemplateDownload,
 } from './test-template-store.ts';
+import { isLegacyVolleyballPosition } from '../../shared/athlete-profile-position.ts';
 import { ATHLETE_PROFILE_HEADERS, ATHLETE_PROFILE_SHEET, BASIC_PROFILE_HEADERS, BASIC_PROFILE_SHEET, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET } from './basic-profile-workbook.ts';
 import { parseTrainingYears } from '../../shared/training-years.ts';
 import { saveSubmissionProvenance } from '../report/submission-provenance.ts';
@@ -1133,7 +1134,7 @@ function parseStandardSheet(
     }
   }
   if (basicProfile) {
-    const knownHeaders = new Set([...BASIC_PROFILE_HEADERS, ...ATHLETE_PROFILE_HEADERS, '编号', '所属队伍']
+    const knownHeaders = new Set([...BASIC_PROFILE_HEADERS, ...ATHLETE_PROFILE_HEADERS, '小项／场上位置', '位置/号位', '场上位置', '编号', '所属队伍']
       .filter(label => label !== '录入检查').map(normalizedText));
     if (athleteProfile) knownHeaders.delete(normalizedText('身体测量日期'));
     for (const label of header.columns.keys()) {
@@ -1333,6 +1334,8 @@ function parseStandardSheet(
       const trainingYears = parseTrainingYears(rawTrainingYears);
       const rawBestResultDate = standardValue(row, header.columns, '成绩日期');
       const rawStartSportDate = standardValue(row, header.columns, '开始运动日期');
+      const legacyEventOrPosition = standardText(row, header.columns, '小项／场上位置');
+      const legacyPosition = isLegacyVolleyballPosition(project, legacyEventOrPosition);
       if (gender && !['男', '女'].includes(gender)) messages.push('错误：性别只能填写男或女');
       const payload = {
         ...base.payload,
@@ -1350,10 +1353,12 @@ function parseStandardSheet(
         emergencyPhone: standardText(row, header.columns, '紧急电话'),
         education: standardText(row, header.columns, '学历'),
         technicalLevel: normalizeTechnicalLevel(standardValue(row, header.columns, '技术等级')),
-        position: standardText(row, header.columns, '位置号位'),
+        position: standardText(row, header.columns, '位置号位', '位置/号位', '场上位置') ||
+          (legacyPosition ? legacyEventOrPosition : ''),
         healthStatus: standardText(row, header.columns, '身体状态'),
         bestResult: standardText(row, header.columns, rawSheet === BASIC_PROFILE_SHEET ? '最好竞技成绩' : '最好成绩'),
-        eventItem: standardText(row, header.columns, '小项／场上位置', '具体小项'),
+        eventItem: standardText(row, header.columns, '具体小项') ||
+          (legacyPosition ? '' : legacyEventOrPosition),
         representativeUnit: standardText(row, header.columns, '代表队伍', '代表单位'),
         trainingYears: trainingYears !== null && Number.isFinite(trainingYears) ? trainingYears : text(rawTrainingYears),
         bestResultEvent: standardText(row, header.columns, '最好成绩对应赛事', '对应赛事'),
@@ -1378,7 +1383,7 @@ function parseStandardSheet(
       const hasProfileData = [payload.gender, payload.birthDate, payload.nativePlace,
         payload.education, payload.originUnit, payload.bestResult, payload.notes, payload.eventItem,
         payload.representativeUnit, payload.trainingYears, payload.bestResultEvent, payload.bestResultDate,
-        payload.technicalLevel, payload.startSportDate, payload.birthMonth, payload.currentEvent,
+        payload.technicalLevel, payload.position, payload.startSportDate, payload.birthMonth, payload.currentEvent,
         payload.trainingRestriction, payload.trainingStartYear, payload.specialties].some(isProvided);
       if (!basicProfile || !existingProfileName || hasProfileData ||
           (athleteCode && resolvePerson({ name: rawName, project, team: selectedTeam, athleteCode }, athletes).kind !== 'matched')) items.push(
