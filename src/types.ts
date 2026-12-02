@@ -129,62 +129,6 @@ export type Athlete = {
   coachUsers?: Array<{ id: number; displayName: string }>;
 };
 
-export type TrainingPlanWeekEntry = {
-  sets: string;
-  reps: string;
-  percentage: number | null;
-  actualCompleted: string;
-  arrangement?: string;
-};
-
-export type TrainingPlanLine = {
-  id: string;
-  weeks: Record<string, TrainingPlanWeekEntry>;
-};
-
-export type TrainingPlanExercise = {
-  id: string;
-  name: string;
-  maxWeight: number | null;
-  unitNote: string;
-  category?: StrengthTrainingCategory;
-  bodyPosition?: StrengthBodyPosition;
-  targetIntensity?: number | null;
-  estimatedMinutes?: number | null;
-  lines: TrainingPlanLine[];
-};
-
-export type TrainingPlanData = {
-  startDate: string;
-  endDate: string;
-  title: string;
-  scheduleLabel: string;
-  bodyWeight: number | null;
-  age: number | null;
-  exercises: TrainingPlanExercise[];
-  weekKeys?: string[];
-  weekLabels?: Record<string, string>;
-  sourceType?: 'ai_import' | 'ai_generated';
-  summary?: string;
-  durationWeeks?: number | null;
-  weeklyPlans?: Array<Record<string, unknown>>;
-  confidence?: number | null;
-  warnings?: string[];
-  unmappedContent?: string[];
-};
-
-export type TrainingPlan = {
-  id: number;
-  athleteId: number;
-  athleteName: string;
-  project: string;
-  team: string;
-  photoUrl: string;
-  data: TrainingPlanData;
-  updatedAt: string;
-  updatedBy: string;
-};
-
 export type StrengthResultSet = {
   id: number;
   exerciseName: string;

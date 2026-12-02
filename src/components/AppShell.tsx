@@ -39,22 +39,14 @@ export type SpecialPageKey =
   | 'special-rate'
   | 'special-heart'
   | 'special-power'
-  | 'special-records'
-  | 'special-schedule';
-export type StrengthPageKey =
-  | 'strength-overview'
-  | 'strength-plan'
-  | 'strength-records'
-  | 'strength-analysis'
-  | 'strength-assessment'
-  | 'strength-enode';
+  | 'special-records';
 export type DataCollectionPageKey =
   'bluetooth' | 'data-import' | 'data-management' | 'reports';
 export type PageKey =
   | 'overview'
-  | 'training-plans'
   | SpecialPageKey
-  | StrengthPageKey
+  | 'strength-overview'
+  | 'strength-enode'
   | 'physiology-biochemistry'
   | 'athletes'
   | 'personal'
@@ -79,7 +71,6 @@ const directNavItems: Array<{
   roles?: Role[];
 }> = [
   { key: 'overview', label: '训练总览', icon: ChartNoAxesCombined },
-  { key: 'training-plans', label: '训练计划', icon: ClipboardList },
   { key: 'physiology-biochemistry', label: '生理生化', icon: FlaskConical },
   { key: 'personal', label: '运动员档案', icon: UserRound },
 ];

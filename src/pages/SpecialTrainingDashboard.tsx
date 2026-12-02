@@ -34,7 +34,6 @@ type Props = {
   filters?: ReactNode;
   teamTraining?: { teamId: number | null; date?: string; focus: boolean; onImport?: () => void };
   teamId?: number | null;
-  onPlanOpen: () => void;
   showCustomTestTrend?: boolean;
   project: Project;
   from: string;
@@ -47,7 +46,7 @@ const empty = (title: string) => (
   <ContentState kind="empty" title={title} description="当前筛选范围内暂无有效数据。" />
 );
 
-export function SpecialTrainingDashboard({ project, from, to, teamId = null, filters, onPlanOpen, teamTraining: teamTrainingStats, showCustomTestTrend = false }: Props) {
+export function SpecialTrainingDashboard({ project, from, to, teamId = null, filters, teamTraining: teamTrainingStats, showCustomTestTrend = false }: Props) {
   const [result, setResult] = useState<{ key: string; payload?: Payload; error?: string } | null>(
     null
   );
@@ -110,18 +109,11 @@ export function SpecialTrainingDashboard({ project, from, to, teamId = null, fil
         className="overview-page-heading"
         title="专项训练"
         filters={filters}
-        filterActions={
-          <>
-            <button type="button" className="primary-button" onClick={onPlanOpen}>
-              训练计划
-            </button>
-            {selectedAthlete && (
-              <button type="button" className="secondary-button" onClick={() => setSelectedAthleteId(null)}>
-                当前运动员：{selectedAthlete.name} · 清除
-              </button>
-            )}
-          </>
-        }
+        filterActions={selectedAthlete && (
+          <button type="button" className="secondary-button" onClick={() => setSelectedAthleteId(null)}>
+            当前运动员：{selectedAthlete.name} · 清除
+          </button>
+        )}
       />
       {!current ? (
         <ContentState

@@ -1,12 +1,12 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, getToken, setToken } from './api';
+import { pageFromLocation } from './page-routing';
 import { trainingRecordScope } from './training-record-scope';
 import { finishPageLoadRecovery, recoverPageLoad } from './page-load-recovery';
 import {
   AppShell,
   type PageKey,
   type SpecialPageKey,
-  type StrengthPageKey,
 } from './components/AppShell';
 import { BrandLogo } from './components/BrandLogo';
 import { DateToolbar } from './components/DateToolbar';
@@ -44,16 +44,6 @@ const SpecialTrainingDashboard = lazy(() =>
 const SpecialTestsPage = lazy(() =>
   import('./pages/SpecialTestsPage').then((module) => ({ default: module.SpecialTestsPage }))
 );
-const StrengthTrainingAnalysisPage = lazy(() =>
-  import('./pages/StrengthTrainingAnalysisPage').then((module) => ({
-    default: module.StrengthTrainingAnalysisPage,
-  }))
-);
-const UnifiedTrainingPlansPage = lazy(() =>
-  import('./pages/UnifiedTrainingPlansPage').then((module) => ({
-    default: module.UnifiedTrainingPlansPage,
-  }))
-);
 const PersonalPage = lazy(() =>
   import('./pages/PersonalPage').then((module) => ({ default: module.PersonalPage }))
 );
@@ -89,48 +79,6 @@ const DataManagementPage = lazy(() =>
 
 
 const today = toIsoDate(new Date());
-const pageKeys: PageKey[] = [
-  'overview',
-  'training-plans',
-  'special-overview',
-  'special-volume',
-  'special-time',
-  'special-load',
-  'special-rate',
-  'special-heart',
-  'special-power',
-  'special-records',
-  'special-schedule',
-  'strength-overview',
-  'strength-plan',
-  'strength-records',
-  'strength-analysis',
-  'strength-assessment',
-  'strength-enode',
-  'physiology-biochemistry',
-  'athletes',
-  'personal',
-  'coaches',
-  'teams',
-  'regions',
-  'accounts',
-  'ai-management',
-  'bluetooth',
-  'data-import',
-  'data-management',
-  'reports',
-];
-
-function pageFromHash(): PageKey {
-  const key =
-    window.location.hash.replace(/^#\/?/, '').split('?')[0] ||
-    (window.location.pathname === '/training-plans' ? 'training-plans' : '');
-  if (key === 'team-training-stats') return 'special-overview';
-  if (key === 'data-import-history') return 'data-import';
-  if (key === 'special-schedule' || key === 'strength-plan') return 'training-plans';
-  return pageKeys.includes(key as PageKey) ? (key as PageKey) : 'overview';
-}
-
 function writePageHash(page: PageKey, query = '') {
   const nextHash = `#/${page}${query}`;
   if (window.location.hash !== nextHash) window.history.pushState(null, '', nextHash);
@@ -206,7 +154,7 @@ export default function App() {
     getToken() ? 'loading' : 'ready'
   );
   const [sessionAttempt, setSessionAttempt] = useState(0);
-  const [requestedPage, setPage] = useState<PageKey>(() => pageFromHash());
+  const [requestedPage, setPage] = useState<PageKey>(() => pageFromLocation(window.location));
   const canOpenSystemPages = Boolean(user && SYSTEM_MANAGEMENT_ROLES.includes(user.role));
   const restrictedPage =
     (requestedPage === 'ai-management' && user?.role !== 'DMD') ||
@@ -259,7 +207,7 @@ export default function App() {
         return;
       }
       acceptedHash.current = window.location.hash;
-      setPage(pageFromHash());
+      setPage(pageFromLocation(window.location));
       setRouteHash(window.location.hash);
     };
     window.addEventListener('hashchange', syncPageFromHash);
@@ -268,19 +216,6 @@ export default function App() {
 
   const changePage = (nextPage: PageKey, query?: string) => {
     if (nextPage !== page && importNavigationGuard.current && !importNavigationGuard.current()) return false;
-    if (nextPage === 'special-schedule' || nextPage === 'strength-plan') {
-      const kind = nextPage === 'special-schedule' ? 'special' : 'physical';
-      const source =
-        page.startsWith('special-') || page.startsWith('strength-')
-          ? page
-          : kind === 'special'
-            ? 'special-overview'
-            : 'strength-overview';
-      window.location.hash = `/training-plans?type=${kind}&source=${source}`;
-      acceptedHash.current = window.location.hash;
-      setPage('training-plans');
-      return true;
-    }
     setPage(nextPage);
     writePageHash(nextPage, query);
     acceptedHash.current = window.location.hash;
@@ -565,30 +500,6 @@ export default function App() {
         </div>
       )}
       <RouteErrorBoundary page={page}>
-        {page === 'training-plans' && (
-          <UnifiedTrainingPlansPage
-            key={routeHash}
-            user={user}
-            athletes={athletes}
-            project={project}
-            from={from}
-            to={to}
-            initialKind={
-              new URLSearchParams(routeHash.split('?')[1]).get('type') ||
-              (routeHash.includes('special-schedule')
-                ? 'special'
-                : routeHash.includes('strength-plan')
-                  ? 'physical'
-                  : '')
-            }
-            onBack={(() => {
-              const source = new URLSearchParams(routeHash.split('?')[1]).get('source');
-              return source && pageKeys.includes(source as PageKey) && source !== 'training-plans'
-                ? () => changePage(source as PageKey)
-                : undefined;
-            })()}
-          />
-        )}
         {page === 'overview' && <OverviewPage {...shared} user={user} filters={trainingFilters} />}
         {page === 'special-overview' && (
           <SpecialTrainingDashboard
@@ -597,7 +508,6 @@ export default function App() {
             teamId={teamId}
             from={from}
             to={to}
-            onPlanOpen={() => changePage('special-schedule')}
             showCustomTestTrend={user.role !== 'OBS'}
             teamTraining={canViewTrainingStats ? {
               teamId: importedTeamId ?? teamId,
@@ -612,7 +522,6 @@ export default function App() {
           <SpecialTestsPage
             filters={trainingFilters}
             {...shared}
-            onPlanOpen={() => changePage('special-schedule')}
             section={page as Exclude<SpecialPageKey, 'special-overview'>}
             onSectionChange={changePage}
           />
@@ -627,19 +536,15 @@ export default function App() {
             canEditDailyStatus={['SCC', 'REG', 'TD', 'DMD'].includes(user.role)}
           />
         )}
-        {page === 'strength-enode' && <EnodePage filters={trainingFilters} athletes={projectAthletes} athleteId={athleteId} project={project} from={from} to={to} onNavigate={changePage} />}
-        {page.startsWith('strength-') && page !== 'strength-overview' && page !== 'strength-enode' && (
-          <StrengthTrainingAnalysisPage
+        {page === 'strength-enode' && (
+          <EnodePage
             filters={trainingFilters}
-            onPlanOpen={() => changePage('strength-plan')}
-            section={page as Exclude<StrengthPageKey, 'strength-overview'>}
-            user={user}
             athletes={projectAthletes}
             athleteId={athleteId}
+            project={project}
             from={from}
             to={to}
-            onSectionChange={changePage}
-            onChanged={() => setRefreshKey((key) => key + 1)}
+            onBack={() => changePage('strength-overview')}
           />
         )}
         {page === 'physiology-biochemistry' && (
