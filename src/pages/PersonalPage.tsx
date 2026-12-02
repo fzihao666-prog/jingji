@@ -355,8 +355,13 @@ export function PersonalPage(props: Props) {
       />
 
       {canSwitchAthlete && (
-        <AthleteSelectorBar key={`${project}:${props.teamId ?? ''}`}
-          athletes={roster} selected={selectedAthlete} onChange={onAthleteChange} />
+        <AthleteSelectorBar
+          key={`${project}:${props.teamId ?? ''}`}
+          athletes={roster}
+          selected={selectedAthlete}
+          onChange={onAthleteChange}
+          onEdit={props.onEditProfile}
+        />
       )}
 
       {!selectedAthlete ? (
@@ -380,16 +385,6 @@ export function PersonalPage(props: Props) {
             to={to}
             age={ageAtDate(selectedAthlete.birthDate, to)}
             experience={trainingExperience(selectedAthlete.startSportDate, to)}
-            editAction={props.onEditProfile && (
-              <button
-                type="button"
-                className="primary-button"
-                aria-label="编辑运动员资料"
-                onClick={() => props.onEditProfile?.(selectedAthlete)}
-              >
-                编辑
-              </button>
-            )}
             overview={overview}
             previous={previousTraining}
             wellness={wellness}

@@ -73,17 +73,10 @@ function signed(value: number, digits = 1) {
   return `${value > 0 ? '+' : ''}${formatNumber(value, digits)}`;
 }
 
-function Card({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
     <AppCard variant="compact" className="profile-summary-card">
-      {action ? (
-        <header className="profile-module-heading">
-          <h3>{title}</h3>
-          {action}
-        </header>
-      ) : (
-        <h3>{title}</h3>
-      )}
+      <h3>{title}</h3>
       {children}
     </AppCard>
   );
@@ -139,7 +132,6 @@ export function AthleteProfileSnapshot({
   age,
   experience,
   positionEditor,
-  editAction,
   overview,
   previous,
   wellness,
@@ -153,7 +145,6 @@ export function AthleteProfileSnapshot({
   age: number | null;
   experience: string | null;
   positionEditor?: ReactNode;
-  editAction?: ReactNode;
   overview: ProfileResult<{ overview: OverviewPayload }>;
   previous: ProfileResult<{ records: TrainingRecord[] }>;
   wellness: ProfileResult<{ trends: WellnessTrend[] }>;
@@ -337,7 +328,7 @@ export function AthleteProfileSnapshot({
       </section>
 
       <div className="profile-card-grid">
-        <Card title="基础信息" action={editAction}>
+        <Card title="基础信息">
           <Rows
             rows={[
               {

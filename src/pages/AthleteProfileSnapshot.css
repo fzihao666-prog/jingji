@@ -37,7 +37,7 @@
 
 .profile-picker-search,
 .profile-picker > select,
-.profile-picker-navigation .secondary-button {
+.profile-picker-navigation :is(.secondary-button, .primary-button) {
   min-block-size: 36px;
 }
 
@@ -355,14 +355,6 @@
 
 .profile-module-heading > button {
   margin-inline-start: auto;
-}
-
-.profile-summary-card .profile-module-heading {
-  margin-block-end: 8px;
-}
-
-.profile-summary-card .profile-module-heading h3 {
-  margin: 0;
 }
 
 .profile-summary-rows {
