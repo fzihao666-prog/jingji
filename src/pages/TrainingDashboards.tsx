@@ -1,6 +1,6 @@
 import { latestStrengthMetricTests } from '../components/strength-test-samples';
 import { metricAppliesToProject } from '../../shared/import-metric-choice';
-import { StrengthSessionAnalysis, strengthSessionSummary } from '../components/StrengthSessionAnalysis';
+import { strengthSessionSummary } from '../components/StrengthSessionAnalysis';
 import { Activity, Check, ChevronDown, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
@@ -10,7 +10,6 @@ import {
   ComposedChart,
   Line,
   Legend,
-  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -204,102 +203,6 @@ function AbilityProfile({
   );
 }
 
-function MetricTrend({
-  tests,
-  metrics,
-  athleteId,
-}: {
-  tests: StrengthTest[];
-  metrics: CurrentMetric[];
-  athleteId: number | null;
-}) {
-  const [selected, setSelected] = useState<StrengthMetricKey | ''>('');
-  const metricKey = metrics.some((metric) => metric.key === selected) ? selected : metrics[0]?.key ?? STRENGTH_METRICS[0].key;
-  const definition = STRENGTH_METRICS.find((metric) => metric.key === metricKey);
-  const raw = [...tests]
-    .sort((a, b) => a.testDate.localeCompare(b.testDate))
-    .map((test) => {
-      const measured = test.metrics[metricKey as StrengthMetricKey];
-      return { date: test.testDate, value: typeof measured === 'number' && Number.isFinite(measured) ? measured : null };
-    });
-  const data = athleteId
-    ? raw
-    : [...new Set(raw.map((item) => item.date))].map((date) => {
-        const values = raw.filter((item) => item.date === date).flatMap((item) => item.value === null ? [] : [item.value]);
-        return { date, value: values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null };
-      });
-  const values = data.flatMap((item) => item.value === null ? [] : [item.value]);
-  const best = values.length ? Math.max(...values) : null;
-  const isPlaceholder = values.length === 0;
-  const chartData = data.length ? data : [{ date: '', value: null }];
-  return (
-    <div className="physical-trend">
-      <label>
-        指标
-        <select
-          value={metricKey}
-          onChange={(event) => setSelected(event.target.value as StrengthMetricKey)}
-        >
-          {(metrics.length ? metrics : STRENGTH_METRICS.slice(0, 1)).map((metric) => (
-            <option key={metric.key} value={metric.key}>
-              {metric.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {isPlaceholder && <p className="app-chart-example">暂无真实体能测试趋势</p>}
-      <div className="physical-chart-canvas">
-        {(
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={chartData} margin={{ top: 18, right: 18, left: -12, bottom: 0 }}>
-              <CartesianGrid stroke="var(--line)" strokeDasharray="3 6" vertical={false} />
-              <XAxis
-                dataKey="date"
-                tick={{ fontSize: 11, fill: 'var(--muted)' }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <YAxis
-                allowDataOverflow={isPlaceholder}
-                domain={isPlaceholder ? [0, 1] : undefined}
-                ticks={isPlaceholder ? [0, 0.25, 0.5, 0.75, 1] : undefined}
-                tick={{ fontSize: 11, fill: 'var(--muted)' }}
-                axisLine={false}
-                tickLine={false}
-                unit={definition?.unit}
-              />
-              <Tooltip contentStyle={strengthTooltipStyle}
-                labelFormatter={(label) => `${label}`}
-                formatter={(value) => [
-                  `${formatNumber(Number(value), 1)} ${definition?.unit || ''}`,
-                  definition?.label || '测试值',
-                ]}
-              />
-              {athleteId && best !== null && <ReferenceLine
-                y={best ?? undefined}
-                stroke="#f59e0b"
-                strokeDasharray="4 3"
-                label={{ value: 'PB', position: 'right', fontSize: 10, fill: '#b7791f' }}
-              />}
-              <Line
-                type="monotone"
-                dataKey="value"
-                name={definition?.label || '测试值'}
-                stroke="var(--teal)"
-                strokeWidth={3}
-                activeDot={{ r: 6, strokeWidth: 3 }}
-                dot={{ r: 3, fill: '#fff', strokeWidth: 2 }}
-                connectNulls={TREND_CONNECTS_NULLS}
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
-        )}
-      </div>
-      {isPlaceholder && <p className="app-chart-example-note">PB 仅根据真实测试显示。</p>}
-    </div>
-  );
-}
-
 function TrainingStructure({ entries, error }: { entries?: { actions: StrengthPlannedAction[] }[]; error: string }) {
   if (error) return <p role="alert">训练计划读取失败，暂无法统计训练结构。</p>;
   if (!entries) return <p role="status">正在读取训练计划…</p>;
@@ -482,6 +385,13 @@ export function StrengthTrainingDashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [factsRevision, setFactsRevision] = useState(0);
+  const [headerScrolled, setHeaderScrolled] = useState(false);
+  useEffect(() => {
+    const update = () => setHeaderScrolled(window.scrollY > 0);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => window.removeEventListener('scroll', update);
+  }, []);
   const periodSummary = useStrengthPeriodSummary({ project, teamId: teamId ?? null, athleteId, from, to, revision: factsRevision });
   const athleteKey = athletes.map((item) => item.id).join(',');
   useEffect(() => {
@@ -533,7 +443,7 @@ export function StrengthTrainingDashboard({
   return (
     <PageContainer className="professional-overview training-dashboard-page strength-dashboard-page">
       <PageHeader variant="dashboard" className="overview-page-heading" title="体能训练" />
-      <div className="strength-overview-fixed">
+      <div className={`strength-overview-fixed${headerScrolled ? ' is-scrolled' : ''}`}>
         <div className="app-page-header-filters strength-overview-filters">
           {renderFilters(
           <>
@@ -653,30 +563,20 @@ export function StrengthTrainingDashboard({
               <AbilityProfile metrics={displayMetrics} athleteId={athleteId} />
             </ChartCard>
             <ChartCard
-              title={athleteId ? '关键体能指标趋势' : '关键体能指标整体趋势'}
-              description={
-                athleteId ? '单指标展示，标记个人历史最佳值' : '单指标展示，按测试日期汇总团队均值'
-              }
-              className="dashboard-span-7"
-            >
-              <MetricTrend tests={selectedTests} metrics={displayMetrics} athleteId={athleteId} />
-            </ChartCard>
-            <ChartCard
               title="体能训练结构"
               description="按当前范围内各训练分类的计划组数统计"
-              className="dashboard-span-5"
+              className="dashboard-span-7"
             >
               <TrainingStructure entries={periodSummary.result?.entries} error={periodSummary.error} />
             </ChartCard>
             <ChartCard
               title="体能训练量趋势"
               description="柱状为总训练时长；折线为已有 SRPE 训练负荷"
-              className="dashboard-span-7"
+              className="dashboard-span-12"
             >
               <TrainingLoadTrend sessions={analysisSessions} />
             </ChartCard>
           </section>
-          <StrengthSessionAnalysis sessions={analysisSessions} />
           <PhysicalChampionModel project={project} from={from} to={to} teamId={teamId} />
           <PhysicalTestModule
             tests={periodTests}
