@@ -36,7 +36,7 @@
 
 ## 与网页端共用数据
 
-当前正式接口地址为 `https://www.jingjity.xin`（2026-10-19 核对，对应用户指定的服务器）。根域名 `jingjity.xin` 当时仍指向另一台服务器，不应混用；访问同一套数据的网页版也应使用带 `www` 的地址。微信公众平台需将 `https://www.jingjity.xin` 配置为 request、uploadFile、downloadFile 合法域名；不要以关闭域名校验代替正式配置。更换服务器地址后应退出并重新登录，避免沿用另一台服务器的会话缓存。此配置不会迁移或合并两台服务器的数据。
+正式接口地址以 `config.js` 的 `API_BASE_URL` 为准。当前代码配置为 `https://jingjity.xin`。微信公众平台的 request、uploadFile、downloadFile 合法域名需与发布配置一致。更换服务器地址后应退出并重新登录，避免沿用旧服务器的会话缓存。切换地址不会迁移或合并数据。
 
 ```text
 React 网页端 ─┐

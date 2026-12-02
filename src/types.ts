@@ -56,7 +56,6 @@ export type Athlete = {
   id: number;
   athleteNumber?: string;
   teamId?: number | null;
-  affiliatedTeams?: Array<{ id: number; name: string }>;
   name: string;
   project: string;
   team: string;
@@ -110,6 +109,7 @@ export type Athlete = {
   bestResult: string;
   eventItem?: string;
   representativeUnit?: string;
+  trainingStartYear?: number | null;
   trainingYears?: number | null;
   bestResultEvent?: string;
   bestResultDate?: string;
@@ -144,6 +144,7 @@ export type TrainingPlanLine = {
 };
 
 export type TrainingPlanExercise = {
+  exerciseCode?: string;
   id: string;
   name: string;
   maxWeight: number | null;
@@ -389,6 +390,8 @@ export type DataImportBatch = {
     receipt?: ImportStatistics;
     duplicateFile?: boolean;
     team?: string;
+    teamId?: number;
+    testTemplateId?: string;
   };
   counts: {
     newCount: number;
@@ -406,7 +409,7 @@ export type DataImportBatch = {
 export type DataImportBatchSummary = Omit<
   DataImportBatch,
   'revision' | 'sheetCount' | 'summary' | 'items' | 'counts' | 'athleteCandidates'
->;
+> & { importerName: string };
 
 export type InjuryStatus = 'healthy' | 'observation' | 'restricted' | 'rehab' | 'suspended';
 
@@ -956,6 +959,10 @@ export type OverviewAthleteProfile = {
   birthDate: string | null;
   startSportDate: string | null;
   age: number | null;
+  recordedAnthropometrics?: {
+    height: { date: string; value: number } | null;
+    weight: { date: string; value: number } | null;
+  };
   bodyMeasurementDate: string | null;
   heightCm: number | null;
   weightKg: number | null;

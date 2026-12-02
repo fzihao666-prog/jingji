@@ -4,7 +4,8 @@ export function createTeamWeeklyFixture() {
   const db = createReportFixture();
   db.exec(`ALTER TABLE metric_definitions ADD COLUMN domain TEXT DEFAULT 'project';
     ALTER TABLE daily_wellness ADD COLUMN fatigue_index REAL;
-    CREATE TABLE strength_result_sets(training_session_id INTEGER,exercise_name TEXT,actual_reps REAL,actual_weight_kg REAL,completed INTEGER DEFAULT 1,source TEXT DEFAULT 'manual');
+    CREATE TABLE exercise_definitions(exercise_code TEXT PRIMARY KEY,exercise_name TEXT);
+    CREATE TABLE strength_result_sets(exercise_code TEXT DEFAULT '',training_session_id INTEGER,exercise_name TEXT,actual_reps REAL,actual_weight_kg REAL,completed INTEGER DEFAULT 1,source TEXT DEFAULT 'manual');
     ALTER TABLE athletes ADD COLUMN name TEXT DEFAULT '示例队员';
     ALTER TABLE athletes ADD COLUMN team_id INTEGER DEFAULT 1;
     CREATE TABLE project_teams(id INTEGER PRIMARY KEY, project TEXT, name TEXT, active INTEGER);

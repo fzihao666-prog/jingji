@@ -76,6 +76,7 @@ it.each([
   '/api/athletes/1/aerobic-endurance',
   '/api/athletes/1/profile-comparison',
   '/api/athletes/1/radar-models',
+  '/api/athletes/1/ability-models',
   '/api/athletes/1/champion-model',
   '/api/physical-champion',
   '/api/special-champion-models',

@@ -143,7 +143,7 @@ try {
   const firstPreview = await previewWorkbook(token, athlete);
   if (firstPreview.total !== 2 || firstPreview.valid !== 2 || firstPreview.invalid !== 0)
     throw new Error(`首次预览错误：${JSON.stringify(firstPreview)}`);
-  const firstCommit = await jsonRequest(
+  const submit = () => jsonRequest(
     '/api/strength-training/import/commit',
     {
       method: 'POST',
@@ -155,9 +155,17 @@ try {
     },
     token
   );
+  const [firstCommit, concurrent] = await Promise.all([submit(),submit()]);
+  if (JSON.stringify(firstCommit) !== JSON.stringify(concurrent))
+    throw new Error('并发提交应只写入一次，并返回同一回执');
   if (firstCommit.imported !== 2 || firstCommit.sessions !== 1)
     throw new Error(`首次提交错误：${JSON.stringify(firstCommit)}`);
 
+  const retries = await Promise.all([1, 2].map(() => jsonRequest('/api/strength-training/import/commit', {
+    method: 'POST', body: JSON.stringify({token:firstPreview.token}),
+  }, token)));
+  if (!retries.every(receipt => JSON.stringify(receipt) === JSON.stringify(firstCommit)))
+    throw new Error('同批次重试应返回首次回执');
   const secondPreview = await previewWorkbook(token, athlete);
   if (secondPreview.duplicate !== 2)
     throw new Error(`重复检测错误：${JSON.stringify(secondPreview)}`);

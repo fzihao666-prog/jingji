@@ -1,3 +1,6 @@
+import { exerciseResolver, findStrengthSet } from '../core/exercise-catalog.ts';
+import { parseMeasurementNumber } from '../../shared/measurement-normalization.ts';
+import { normalizeStrengthQuantity } from './strength-quantities.ts';
 import { parseAthleteNumber } from '../../shared/athlete-number.ts';
 import { runAiJob } from '../core/ai-usage.ts';
 import { strengthReadScope } from './strength-read-scope.ts';
@@ -10,7 +13,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Express } from 'express';
 import { db } from '../core/db.ts';
-import { recognizeStrengthImport, type RecognizedStrengthRow } from './strength-import-ai.ts';
+import { recognizeStrengthImport } from './strength-import-ai.ts';
 import {
   inferStrengthBodyPosition,
   inferStrengthCategory,
@@ -24,7 +27,7 @@ import {
   type StrengthTrainingEnvironment,
 } from '../../shared/strength-training.ts';
 import { accessibleAthleteIds, hasAthleteAccess } from '../core/permissions.ts';
-import { cleanString, strengthImportNumber, isValidIsoDate } from '../core/utils.ts';
+import { cleanString, isValidIsoDate } from '../core/utils.ts';
 import { upload } from '../core/uploads.ts';
 import { requireAuth, requireRole } from '../core/auth.ts';
 import type { AuthUser, StrengthImportRow } from '../core/shared-server.ts';
@@ -60,9 +63,9 @@ export function strengthImportCandidates(user: AuthUser) {
   return db
     .prepare(
       `
-    SELECT id, name, project, team, gender, COALESCE(birth_date, '') AS birthDate
-    FROM athletes WHERE id IN (${placeholders}) AND active = 1
-    ORDER BY name, id
+    SELECT a.id, a.name, a.project, COALESCE(pt.name,a.team,'') AS team, a.gender, COALESCE(a.birth_date, '') AS birthDate
+    FROM athletes a LEFT JOIN project_teams pt ON pt.id=a.team_id WHERE a.id IN (${placeholders}) AND a.active = 1
+    ORDER BY a.name, a.id
   `
     )
     .all(...ids) as Array<{
@@ -111,13 +114,13 @@ export function strengthCellText(value: ExcelJS.CellValue) {
   return cleanString(value);
 }
 
-export function normalizedStrengthHeader(value: unknown) {
+function normalizedStrengthHeader(value: unknown) {
   return templateHeaderKey(cleanString(value))
     .toLowerCase()
     .replace(/[\s_()（）/\\-]/g, '');
 }
 
-export function strengthRecordValue(record: Record<string, unknown>, aliases: string[]) {
+function strengthRecordValue(record: Record<string, unknown>, aliases: string[]) {
   for (const alias of aliases) {
     const value = record[normalizedStrengthHeader(alias)];
     if (value !== undefined && cleanString(value) !== '') return value;
@@ -128,7 +131,8 @@ export function strengthRecordValue(record: Record<string, unknown>, aliases: st
 export function validateStrengthImportRow(
   source: Record<string, unknown>,
   rowNumber: number,
-  athletes: Array<{ id: number; name: string; project: string; team: string; gender: string }>
+  athletes: Array<{ id: number; name: string; project: string; team: string; gender: string }>,
+  resolveExercise = exerciseResolver(db)
 ): StrengthImportRow {
   const athleteName = cleanString(
     source.athleteName ?? strengthRecordValue(source, ['运动员', '运动员姓名', '姓名', 'athlete'])
@@ -140,7 +144,7 @@ export function validateStrengthImportRow(
   let matches = athleteNumber
     ? athletes.filter((athlete) => athlete.id === requestedAthleteId)
     : athletes.filter((athlete) => athlete.name === athleteName);
-  if (matches.length > 1 && team) matches = matches.filter((athlete) => athlete.team === team);
+  if (!athleteNumber && team) matches = matches.filter((athlete) => athlete.team === team);
   const matched = matches.length === 1 ? matches[0] : null;
   const trainingDate = strengthImportDate(
     source.trainingDate ?? strengthRecordValue(source, ['训练日期', '日期', 'date'])
@@ -154,6 +158,8 @@ export function validateStrengthImportRow(
     source.exerciseName ??
       strengthRecordValue(source, ['动作', '动作名称', '训练项目', '项目', 'exercise'])
   );
+  const exercise = resolveExercise(exerciseName);
+  const exerciseCode = exercise?.code ?? '';
   const categoryValue = cleanString(
     source.trainingCategory ??
       strengthRecordValue(source, ['训练类型', '体能类型', '训练分类', 'category'])
@@ -171,82 +177,56 @@ export function validateStrengthImportRow(
   ).toUpperCase();
   const trainingCategory = isStrengthTrainingCategory(categoryValue)
     ? categoryValue
-    : inferStrengthCategory(exerciseName);
+    : exercise?.category ?? inferStrengthCategory(exerciseName);
   const bodyPosition = isStrengthBodyPosition(bodyPositionValue)
     ? bodyPositionValue
-    : inferStrengthBodyPosition(exerciseName);
+    : exercise?.bodyPosition ?? inferStrengthBodyPosition(exerciseName);
   const trainingEnvironment = isStrengthTrainingEnvironment(environmentValue)
     ? environmentValue
     : '陆上';
   const intensityZone = intensityZoneValue;
-  const setIndex = Math.max(
-    1,
-    Math.round(
-      strengthImportNumber(
-        source.setIndex ?? strengthRecordValue(source, ['组次', '第几组', '组序号', 'set'])
-      ) || 1
-    )
-  );
-  const targetReps = strengthImportNumber(
-    source.targetReps ?? strengthRecordValue(source, ['计划次数', '目标次数', 'targetreps'])
-  );
-  const actualReps = strengthImportNumber(
-    source.actualReps ??
-      strengthRecordValue(source, ['实际次数', '完成次数', '次数', 'actualreps', 'reps'])
-  );
-  const plannedWeightKg = strengthImportNumber(
-    source.plannedWeightKg ??
-      strengthRecordValue(source, ['计划重量kg', '计划重量', '目标重量kg', 'plannedweightkg'])
-  );
-  const actualWeightKg = strengthImportNumber(
-    source.actualWeightKg ??
-      strengthRecordValue(source, ['实际重量kg', '实际重量', '重量kg', '重量', 'weightkg'])
-  );
-  const durationMin =
-    strengthImportNumber(
-      source.durationMin ??
-        strengthRecordValue(source, [
-          '训练时间min',
-          '训练时长min',
-          '训练时间',
-          '时长',
-          'durationmin',
-        ])
-    ) || 0;
-  const distanceKm =
-    strengthImportNumber(
-      source.distanceKm ??
-        strengthRecordValue(source, ['训练距离km', '训练距离', '距离km', 'distancekm'])
-    ) || 0;
-  const intensityPercent = strengthImportNumber(
-    source.intensityPercent ??
-      strengthRecordValue(source, ['强度%', '训练强度%', '强度百分比', 'intensitypercent'])
-  );
-  const rpe = strengthImportNumber(source.rpe ?? strengthRecordValue(source, ['rpe', '主观疲劳']));
+  const errors: string[] = [];
+  const readNumber = (field: string, label: string, aliases: string[]) => {
+    const raw = source[field] ?? strengthRecordValue(source, aliases);
+    const number = parseMeasurementNumber(raw);
+    if (cleanString(raw) && number === null) errors.push(`${label}“${cleanString(raw)}”不是有效数字`);
+    return number;
+  };
+  const setIndex = readNumber('setIndex', '组次', ['组次', '第几组', '组序号', 'set']) ?? 1;
+  if (!Number.isInteger(setIndex) || setIndex < 1) errors.push('组次须为正整数');
+  const targetReps = readNumber('targetReps', '计划次数', ['计划次数', '目标次数', 'targetreps']);
+  const actualReps = readNumber('actualReps', '实际次数', ['实际次数', '完成次数', '次数', 'actualreps', 'reps']);
+  const plannedWeight = normalizeStrengthQuantity([
+    { raw: source.plannedWeightKg ?? strengthRecordValue(source, ['计划重量kg', '计划重量', '目标重量kg', 'plannedweightkg']), unit: 'kg' },
+    { raw: strengthRecordValue(source, ['计划重量lb', '目标重量lb']), unit: 'lb' },
+  ], 'kg', '计划重量', errors);
+  const actualWeight = normalizeStrengthQuantity([
+    { raw: source.actualWeightKg ?? strengthRecordValue(source, ['实际重量kg', '实际重量', '重量kg', '重量', 'weightkg']), unit: 'kg' },
+    { raw: strengthRecordValue(source, ['实际重量lb', '重量lb', 'weightlb']), unit: 'lb' },
+    { raw: source.actualWeight, unit: cleanString(source.actualWeightUnit) },
+  ], 'kg', '实际重量', errors);
+  const duration = normalizeStrengthQuantity([
+    { raw: source.durationMin ?? strengthRecordValue(source, ['训练时间min', '训练时长min', '训练时间', '时长', 'durationmin']), unit: 'min' },
+    { raw: strengthRecordValue(source, ['训练时间s', '训练时长s', '训练时长秒']), unit: 's' },
+  ], 'min', '训练时长', errors);
+  const distance = normalizeStrengthQuantity([
+    { raw: source.distanceKm ?? strengthRecordValue(source, ['训练距离km', '训练距离', '距离km', 'distancekm']), unit: 'km' },
+    { raw: strengthRecordValue(source, ['训练距离m', '距离m', '训练距离米']), unit: 'm' },
+  ], 'km', '训练距离', errors);
+  const actualWeightKg = actualWeight.value;
+  const plannedWeightKg = plannedWeight.value;
+  const durationMin = duration.value ?? 0;
+  const distanceKm = distance.value ?? 0;
+  const intensityPercent = readNumber('intensityPercent', '强度%', ['强度%', '训练强度%', '强度百分比', 'intensitypercent']);
+  const rpe = readNumber('rpe', 'RPE', ['rpe', '主观疲劳']);
   const completed = strengthImportBoolean(
     source.completed ?? strengthRecordValue(source, ['是否完成', '完成状态', 'completed']),
     true
   );
   const note = cleanString(source.note ?? strengthRecordValue(source, ['备注', '说明', 'note']));
-  const confidence = strengthImportNumber(
-    source.confidence ?? strengthRecordValue(source, ['置信度', 'confidence'])
-  );
+  const confidence = readNumber('confidence', '置信度', ['置信度', 'confidence']);
   const originalText = cleanString(source.originalText) || JSON.stringify(source).slice(0, 1000);
-  const errors: string[] = [];
   const warnings: string[] = [];
-  if (source._templateVersion === IMPORT_TEMPLATE_VERSION) {
-    for (const [field, label, aliases] of [
-      ['setIndex', '组次', ['组次', '组序号']], ['targetReps', '计划次数', ['计划次数', '目标次数']],
-      ['actualReps', '实际次数', ['实际次数', '次数']], ['actualWeightKg', '实际重量kg', ['实际重量kg', '重量kg']],
-      ['plannedWeightKg', '计划重量kg', ['计划重量kg', '计划重量']], ['durationMin', '训练时间min', ['训练时间min', '训练时长min']],
-      ['distanceKm', '训练距离km', ['训练距离km']], ['intensityPercent', '强度%', ['强度%', '强度百分比']], ['rpe', 'RPE', ['RPE']],
-    ] as const) {
-      const raw = source[field] ?? strengthRecordValue(source, [...aliases]);
-      const value = strengthImportNumber(raw);
-      if (cleanString(raw) && value === null) errors.push(`${originalText} ${label}“${cleanString(raw)}”不是有效数字`);
-      if (field === 'setIndex' && value !== null && (!Number.isInteger(value) || value < 1)) errors.push('组次须为正整数');
-    }
-  }
   if (source._missingSetIndex) errors.push('同动作多组须填写不同组次，请修正文件后重新上传');
   if (!isValidIsoDate(trainingDate)) errors.push('训练日期须为真实有效的YYYY-MM-DD日期');
   if (athleteNumber && requestedAthleteId === null) errors.push('系统运动员编号无效');
@@ -289,11 +269,11 @@ export function validateStrengthImportRow(
     FROM strength_result_sets srs
     JOIN training_sessions ts ON ts.id = srs.training_session_id
     WHERE ts.athlete_id = ? AND ts.session_date = ? AND ts.content = ?
-      AND srs.exercise_name = ? AND srs.set_index = ?
+      AND (srs.exercise_name = ? OR (? <> '' AND srs.exercise_code = ?)) AND srs.set_index = ?
     LIMIT 1
   `
       )
-      .get(matched.id, trainingDate, sessionLabel, exerciseName, setIndex)
+      .get(matched.id, trainingDate, sessionLabel, exerciseName, exerciseCode, exerciseCode, setIndex)
   );
   if (duplicate) warnings.push('系统中存在相同场次、动作和组次');
   return {
@@ -308,10 +288,12 @@ export function validateStrengthImportRow(
     bodyPosition,
     trainingEnvironment,
     exerciseName,
+    exerciseCode,
     setIndex,
     targetReps,
     actualReps,
     actualWeightKg,
+    sourceQuantities: { actualWeight: actualWeight.source, plannedWeight: plannedWeight.source, duration: duration.source, distance: distance.source },
     plannedWeightKg,
     durationMin,
     distanceKm,
@@ -334,7 +316,8 @@ function validateStrengthImportBatch(
   athletes: Parameters<typeof validateStrengthImportRow>[2],
   simplified: boolean
 ): StrengthImportRow[] {
-  const rows = sources.map((source, index) => validateStrengthImportRow({ ...source, ...(simplified ? { _templateVersion: IMPORT_TEMPLATE_VERSION } : {}) }, Number(source.rowNumber || index + 1), athletes));
+  const resolveExercise = exerciseResolver(db);
+  const rows = sources.map((source, index) => validateStrengthImportRow({ ...source, ...(simplified ? { _templateVersion: IMPORT_TEMPLATE_VERSION } : {}) }, Number(source.rowNumber || index + 1), athletes, resolveExercise));
   if (simplified) {
     const groups = new Map<string, StrengthImportRow[]>();
     for (const row of rows) {
@@ -342,7 +325,7 @@ function validateStrengthImportBatch(
         row.athleteId ?? row.athleteName,
         row.trainingDate,
         row.sessionLabel,
-        row.exerciseName,
+        row.exerciseCode || row.exerciseName,
         row.setIndex,
       ]);
       const group = groups.get(key) || [];
@@ -482,7 +465,9 @@ export async function parseStrengthImportFile(
       athletes,
     });
     return {
-      records: recognized.rows as Array<RecognizedStrengthRow & Record<string, unknown>>,
+      records: recognized.rows.map(({ actualWeight, actualWeightUnit, ...row }) => ({
+        ...row, actualWeightKg: undefined, actualWeight, actualWeightUnit,
+      })),
       sourceType: file.mimetype === 'application/pdf' ? ('pdf' as const) : ('image' as const),
       modelUsed: recognized.modelUsed,
     };
@@ -675,37 +660,63 @@ export function registerStrengthTrainingRoutes(app: Express) {
     requireRole('SCC', 'REG', 'TD', 'DMD'),
     (req, res) => {
       const token = cleanString(req.body?.token);
+      const receiptRow = db.prepare(`SELECT summary_json FROM data_import_batches
+        WHERE id=? AND created_by=? AND status='committed' AND file_hash=?`)
+        .get(token, req.authUser!.id, `legacy-strength-import:${token}`);
+      if (receiptRow) {
+        const allowed = new Set(accessibleAthleteIds(req.authUser!));
+        const owners = db.prepare('SELECT DISTINCT athlete_id FROM data_import_items WHERE batch_id=?').all(token);
+        if (owners.some(row => !allowed.has(Number(row.athlete_id))))
+          return res.status(403).json({message:'无权查看该批次回执。'});
+        const receipt = JSON.parse(String(receiptRow.summary_json)).strengthReceipt;
+        if (receipt) return res.json(receipt);
+      }
       const cached = strengthImportCache.get(token);
       if (!cached || cached.ownerId !== req.authUser!.id || cached.expiresAt < Date.now()) {
-        strengthImportCache.delete(token);
+        if (cached && cached.expiresAt < Date.now()) strengthImportCache.delete(token);
         return res.status(410).json({ message: '导入预览已过期，请重新上传文件。' });
       }
       const policy = ['skip', 'update', 'new'].includes(cleanString(req.body?.conflictPolicy))
         ? (cleanString(req.body.conflictPolicy) as 'skip' | 'update' | 'new')
         : 'skip';
-      const athletes = strengthImportCandidates(req.authUser!);
-      const sourceRows = Array.isArray(req.body?.rows) ? req.body.rows : cached.originalRecords || cached.rows;
-      const rows = validateStrengthImportBatch(sourceRows, athletes, cached.templateVersion === IMPORT_TEMPLATE_VERSION);
-      const invalid = rows.filter((row) => row.errors.length);
-      if (invalid.length)
-        return res
-          .status(400)
-          .json({ message: `仍有${invalid.length}行未通过校验，请先修正红色字段。`, rows });
-
-      let imported = 0;
-      let updated = 0;
-      let skipped = 0;
-      const batchId = token;
-      const batchProject = db
-        .prepare('SELECT project FROM athletes WHERE id = ?')
-        .get(rows[0]?.athleteId) as { project: Project } | undefined;
-      if (!batchProject) return res.status(400).json({ message: '导入记录缺少有效运动员。' });
-      const sessionIds = new Set<number>();
-      const sessionMap = new Map<string, number>();
-      const source =
-        cached.sourceType === 'image' || cached.sourceType === 'pdf' ? 'ai_import' : 'file_import';
-      db.exec('BEGIN');
+      db.exec('BEGIN IMMEDIATE');
       try {
+        const athletes = strengthImportCandidates(req.authUser!);
+        const sourceRows = Array.isArray(req.body?.rows) ? req.body.rows : cached.originalRecords || cached.rows;
+        const rows = validateStrengthImportBatch(sourceRows, athletes, cached.templateVersion === IMPORT_TEMPLATE_VERSION);
+        // 校对端回传标准值；沿用服务端预览的原单位，仅在数值未被修改时保留原始测量。
+        const previewByRow = new Map(cached.rows.map(row => [row.rowNumber,row]));
+        for (const row of rows) {
+          const preview = previewByRow.get(row.rowNumber);
+          if (!preview || row.athleteId !== preview.athleteId || row.exerciseName !== preview.exerciseName) continue;
+          for (const [key, field] of [['actualWeight','actualWeightKg'],['plannedWeight','plannedWeightKg'],
+            ['duration','durationMin'],['distance','distanceKm']] as const) {
+            if (row[field] === preview[field]) row.sourceQuantities[key] = preview.sourceQuantities[key];
+          }
+        }
+        const invalid = rows.filter((row) => row.errors.length);
+        if (invalid.length) {
+          db.exec('ROLLBACK');
+          return res
+            .status(400)
+            .json({ message: `仍有${invalid.length}行未通过校验，请先修正红色字段。`, rows });
+        }
+
+        let imported = 0;
+        let updated = 0;
+        let skipped = 0;
+        const batchId = token;
+        const batchProject = db
+          .prepare('SELECT project FROM athletes WHERE id = ?')
+          .get(rows[0]?.athleteId) as { project: Project } | undefined;
+        if (!batchProject) {
+          db.exec('ROLLBACK');
+          return res.status(400).json({ message: '导入记录缺少有效运动员。' });
+        }
+        const sessionIds = new Set<number>();
+        const sessionMap = new Map<string, number>();
+        const source =
+          cached.sourceType === 'image' || cached.sourceType === 'pdf' ? 'ai_import' : 'file_import';
         db.prepare(
           `
         INSERT INTO data_import_batches
@@ -758,6 +769,7 @@ export function registerStrengthTrainingRoutes(app: Express) {
               note: row.note,
               confidence: row.confidence,
               originalText: row.originalText,
+              sourceQuantities: row.sourceQuantities,
             }),
             String(row.rowNumber),
             row.originalText,
@@ -817,11 +829,7 @@ export function registerStrengthTrainingRoutes(app: Express) {
             project_status='confirmed',project_source='authenticated_strength_import',activity_code='strength',
             training_category='physical',rules_version=? WHERE id=?`).run(projectCode, SPORT_RULES_VERSION, sessionId);
           sessionIds.add(sessionId);
-          const existingSet = db
-            .prepare(
-              'SELECT id FROM strength_result_sets WHERE training_session_id = ? AND exercise_name = ? AND set_index = ?'
-            )
-            .get(sessionId, row.exerciseName, row.setIndex) as { id: number } | undefined;
+          const existingSet = findStrengthSet(db, sessionId, row.exerciseName, row.setIndex, row.exerciseCode);
           if (existingSet && policy === 'skip') {
             completeImportItem.run(
               'skipped',
@@ -836,7 +844,7 @@ export function registerStrengthTrainingRoutes(app: Express) {
           if (existingSet) {
             db.prepare(
               `
-            UPDATE strength_result_sets SET target_reps = ?, actual_reps = ?, actual_weight_kg = ?, planned_weight_kg = ?,
+            UPDATE strength_result_sets SET exercise_code = COALESCE(NULLIF(?, ''), exercise_code), target_reps = ?, actual_reps = ?, actual_weight_kg = ?, planned_weight_kg = ?,
               training_category = ?, body_position = ?, training_environment = ?, duration_min = ?, distance_km = ?,
               intensity_percent = ?, intensity_zone = ?, rpe = ?, completed = ?,
               note = ?, source = ?, data_import_batch_id = ?, source_row = ?, original_text = ?, ai_confidence = ?,
@@ -844,6 +852,7 @@ export function registerStrengthTrainingRoutes(app: Express) {
             WHERE id = ?
           `
             ).run(
+              row.exerciseCode,
               row.targetReps,
               row.actualReps,
               row.actualWeightKg,
@@ -879,14 +888,15 @@ export function registerStrengthTrainingRoutes(app: Express) {
               .prepare(
                 `
             INSERT INTO strength_result_sets
-              (training_session_id, exercise_name, set_index, target_reps, actual_reps, actual_weight_kg, planned_weight_kg,
+              (training_session_id, exercise_code, exercise_name, set_index, target_reps, actual_reps, actual_weight_kg, planned_weight_kg,
                training_category, body_position, training_environment, duration_min, distance_km, intensity_percent,
                intensity_zone, rpe, completed, note, source, data_import_batch_id, source_row, original_text, ai_confidence, created_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `
               )
               .run(
                 sessionId,
+                row.exerciseCode,
                 row.exerciseName,
                 row.setIndex,
                 row.targetReps,
@@ -985,15 +995,12 @@ export function registerStrengthTrainingRoutes(app: Express) {
           null,
           JSON.stringify({ batchId, imported, updated, skipped, sourceType: cached.sourceType })
         );
+        const receipt = {message:`已保存${imported + updated}条体能训练结果。`, imported, updated, skipped, sessions:sessionIds.size};
+        db.prepare("UPDATE data_import_batches SET summary_json=json_set(summary_json,'$.strengthReceipt',json(?)) WHERE id=?")
+          .run(JSON.stringify(receipt), batchId);
         db.exec('COMMIT');
         strengthImportCache.delete(token);
-        res.json({
-          message: `已保存${imported + updated}条体能训练结果。`,
-          imported,
-          updated,
-          skipped,
-          sessions: sessionIds.size,
-        });
+        res.json(receipt);
       } catch (error) {
         db.exec('ROLLBACK');
         throw error;

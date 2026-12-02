@@ -1,3 +1,4 @@
+import { templateHeaderKey } from '../../shared/import-template-fields.ts';
 import ExcelJS from 'exceljs';
 import { formatAthleteNumber, parseAthleteNumber } from '../../shared/athlete-number.ts';
 import { readFileSync } from 'node:fs';
@@ -51,6 +52,8 @@ beforeAll(async () => {
   registerAthleteRoutes(app);
   const { registerAnalysisRoutes } = await import('../analysis/analysis-routes.ts');
   registerAnalysisRoutes(app);
+  const { registerPhysicalChampionRoutes } = await import('../analysis/physical-champion-routes.ts');
+  registerPhysicalChampionRoutes(app);
   const { registerStrengthTrainingRoutes } = await import('../strength/strength-training-routes.ts');
   registerStrengthTrainingRoutes(app);
   server = await new Promise<Server>(resolve => {
@@ -176,6 +179,57 @@ async function upload(rows: unknown[][], sheet = '身体测量', team?: string) 
   expect(response.body.batch).toBeDefined();
   return response.body.batch!;
 }
+
+it.each(['REG', 'TD', 'DMD'])('%s 可按队伍查看其他账号已入库批次，不能查看草稿、越权或执行写操作', async role => {
+  const id = 76001 + ['REG', 'TD', 'DMD'].indexOf(role);
+  db.prepare("INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,'test','合成管理者',?)").run(id, `batch-reader-${role}`, role);
+  db.prepare("INSERT INTO user_area_permissions(user_id,area_level,granted_by) VALUES(?,'national',?)").run(id, id);
+  db.prepare("INSERT INTO user_project_permissions(user_id,project,granted_by) VALUES(?,'ROWING',?)").run(id, id);
+  db.prepare("INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES(?,'ROWING','HTTP甲队',?)").run(id, id);
+  const { jwtSecret } = await import('../core/auth.ts');
+  const manager = jwt.sign({ id, sessionVersion: 1 }, jwtSecret);
+  const header = ['姓名', '测量日期', '身高cm'];
+  const committed = await upload([header, ['虚构队员', '2026-06-01', 180]], '身体测量', 'HTTP甲队');
+  expect((await request(`/batches/${committed.id}/commit`, 'POST', { conflictPolicy: 'update' })).status).toBe(200);
+  const draft = await upload([header, ['虚构队员', '2026-06-02', 181]], '身体测量', 'HTTP甲队');
+  const path = `/batches?${new URLSearchParams({ project: 'ROWING', team: 'HTTP甲队' })}`;
+  const listed = await request(path, 'GET', undefined, manager);
+  expect(listed.status).toBe(200);
+  const ids = (listed.body as { batches: Array<{ id: string }> }).batches.map(batch => batch.id);
+  expect(ids).toContain(committed.id);
+  expect(ids).not.toContain(draft.id);
+  const listedBatch = (listed.body as { batches: Array<{ id: string; importerName: string }> }).batches.find(batch => batch.id === committed.id);
+  expect(listedBatch?.importerName).toBe('虚构教练');
+  const detail = await request(`/batches/${committed.id}`, 'GET', undefined, manager);
+  expect(detail.status).toBe(200);
+  expect(detail.body.batch).toMatchObject({ id: committed.id, status: 'committed', itemCount: 1 });
+  expect(detail.body.batch!.items[0].committedEntityId).not.toBeNull();
+  expect((await request(`/batches/${draft.id}`, 'GET', undefined, manager)).status).toBe(404);
+  expect((await request(`/batches/${committed.id}`, 'GET', undefined, otherToken)).status).toBe(404);
+  for (const [suffix, method, body] of [
+    ['/commit', 'POST', {}], ['/items', 'PUT', { corrections: [] }], ['/athletes', 'PUT', { corrections: [] }],
+  ] as const) expect((await request(`/batches/${committed.id}${suffix}`, method, body, manager)).status).toBe(404);
+  const deletion = await request(`/batches/${committed.id}?project=ROWING`, 'DELETE', undefined, manager);
+  expect(deletion.status).toBe(400);
+  expect(deletion.body.message).toMatch(/无权/);
+  expect((await request(`/batches/${committed.id}`, 'GET', undefined, manager)).status).toBe(200);
+  expect((await request(`/batches?${new URLSearchParams({ project: 'ROWING', team: 'HTTP乙队' })}`, 'GET', undefined, manager)).status).toBe(403);
+  expect((await request('/batches?project=CANOE_SPRINT', 'GET', undefined, manager)).status).toBe(403);
+  db.prepare("INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES(?,'ROWING','HTTP乙队',?)").run(id, id);
+  db.prepare("INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES(701,'ROWING','HTTP乙队',701)").run();
+  let outsideTeam: DataImportPreview;
+  try {
+    outsideTeam = await upload([header, [`隔离合成队员${role}`, '2026-06-03', 182]], '身体测量', 'HTTP乙队');
+    expect((await request(`/batches/${outsideTeam.id}/athletes`, 'PUT', { corrections: [
+      { id: outsideTeam.athleteCandidates[0].id, matchedAthleteId: null, confirmed: true },
+    ] })).status).toBe(200);
+    expect((await request(`/batches/${outsideTeam.id}/commit`, 'POST', { conflictPolicy: 'update' })).status).toBe(200);
+  } finally { db.prepare("DELETE FROM user_team_permissions WHERE user_id=701 AND team='HTTP乙队'").run(); }
+  const filtered = await request(path, 'GET', undefined, manager);
+  expect((filtered.body as { batches: Array<{ id: string }> }).batches.map(batch => batch.id)).not.toContain(outsideTeam.id);
+  db.prepare('DELETE FROM user_project_permissions WHERE user_id=?').run(id);
+  expect((await request(`/batches/${committed.id}`, 'GET', undefined, manager)).status).toBe(403);
+});
 
 it('收回部分队伍权限后，历史列表只返回仍有权限的批次', async () => {
   const path = '/batches?project=ROWING';
@@ -608,9 +662,9 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
   try {
     const batch = await upload([[...ATHLETE_PROFILE_HEADERS], ...infos, row({
       运动员编号: 'ATL00701', 姓名: '虚构队员', 录入检查: '自动检查结果', 出生年月: '2000-08',
-      运动项目: '赛艇', 代表队伍: '虚构代表队', '小项／场上位置': '单人艇', 技术等级: '一级',
+      运动项目: '赛艇', 代表队伍: '虚构代表队', 具体小项: '单人艇', 技术等级: '一级',
       最好成绩: '7:22.50', 最好成绩对应赛事: '虚构赛事', 成绩日期: '2026-11-10',
-      备战赛事: '虚构目标赛事', 当前训练限制: '避免最大强度划行', '身高（cm）': 176,
+      初始训练时间: 2018, 优势项: '起跑快，\n弯道技术好', 备战赛事: '虚构目标赛事', 当前训练限制: '避免最大强度划行', '身高（cm）': 176,
       '体重（kg）': 68.5, 身体测量日期: '2026-11-12',
     })], ATHLETE_PROFILE_SHEET, 'HTTP甲队');
     expect(batch.items.map(item => item.itemType)).toEqual(['athlete_profile', 'body_measurement']);
@@ -618,16 +672,27 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
     expect(result.status, JSON.stringify(result.body)).toBe(200);
     expect(db.prepare('SELECT birth_date, team FROM athletes WHERE id=701').get())
       .toEqual({ birth_date: '2000-08-22', team: 'HTTP甲队' });
-    expect(db.prepare('SELECT event_item, representative_unit, best_result, best_result_event, current_event, notes FROM athlete_profiles WHERE athlete_id=701').get())
-      .toEqual({ event_item: '单人艇', representative_unit: '虚构代表队', best_result: '7:22.50',
+    expect(db.prepare('SELECT training_start_year, specialties, event_item, representative_unit, best_result, best_result_event, current_event, notes FROM athlete_profiles WHERE athlete_id=701').get())
+      .toEqual({ training_start_year: 2018, specialties: '起跑快，\n弯道技术好', event_item: '单人艇', representative_unit: '虚构代表队', best_result: '7:22.50',
         best_result_event: '虚构赛事', current_event: '虚构目标赛事', notes: '原备注\n出生年月：2000-08\n当前训练限制：避免最大强度划行' });
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
     expect(db.prepare('SELECT height_cm, weight_kg FROM athlete_body_measurements WHERE athlete_id=701 AND measurement_date=?').get(today))
       .toEqual({ height_cm: 176, weight_kg: 68.5 });
+    for (const [headers, values] of [
+      [['姓名', '初始训练时间'], ['虚构队员', '2019']],
+      [['姓名', '初始训练时间', '优势项', '备战赛事'], ['虚构队员', '', '', '虚构赛事乙']],
+      [['姓名', '备战赛事'], ['虚构队员', '虚构赛事丙']],
+    ]) {
+      const update = await upload([headers, values], ATHLETE_PROFILE_SHEET, 'HTTP甲队');
+      expect((await request(`/batches/${update.id}/commit`, 'POST', {})).status).toBe(200);
+      expect(db.prepare('SELECT training_start_year, specialties FROM athlete_profiles WHERE athlete_id=701').get())
+        .toEqual({ training_start_year: 2019, specialties: '起跑快，\n弯道技术好' });
+    }
     const invalid = await upload([[...ATHLETE_PROFILE_HEADERS], row({
-      姓名: '虚构队员', 出生年月: '2000-13', '身高（cm）': 176,
+      姓名: '虚构队员', 出生年月: '2000-13', 初始训练时间: '2018-09', '身高（cm）': 176,
     })], ATHLETE_PROFILE_SHEET, 'HTTP甲队');
     expect(invalid.items.flatMap(item => item.messages).join(' ')).toMatch(/E2 出生年月/);
+    expect(invalid.items.flatMap(item => item.messages).join(' ')).toMatch(/S2 初始训练时间/);
     expect((await request(`/batches/${invalid.id}/commit`, 'POST', {})).status).toBe(400);
   } finally {
     db.prepare("UPDATE athletes SET birth_date='' WHERE id=701").run();
@@ -707,12 +772,12 @@ it('基础数据 FMS 仅填写动作评分也能导入七项并计算总分', as
   expect(scores).toEqual({ count: 7, total: 14 });
 });
 
-it('正式入口关闭旧测试模板下载，基础数据模板可继续下载', async () => {
+it('正式入口提供队伍配置的测试模板，继续支持基础数据模板', async () => {
   const headers = { authorization: `Bearer ${token}` };
   const scope = new URLSearchParams({ project: 'ROWING', team: 'HTTP甲队' });
   for (const path of [`/template?kind=test&${scope}`, `/test-template/download?${scope}`]) {
     const response = await fetch(`${base}/current/api/data-import${path}`, { headers });
-    expect(response.status).toBe(410);
+    expect(response.status).toBe(path.startsWith('/test-template/') ? 200 : 410);
   }
   expect((await fetch(`${base}/current/api/data-import/template?kind=profile&${scope}`, { headers })).status).toBe(200);
 });
@@ -867,19 +932,23 @@ it('基础档案拒绝项目队伍冲突及没有真实测量日期的身高', a
   expect(db.prepare("SELECT id FROM athletes WHERE name='档案错误队伍'").get()).toBeUndefined();
 });
 
-it('基础档案兼容无编号旧表，未知编号须先人工确认', async () => {
+it('基础档案兼容无编号和未知编号，指向其他运动员的编号仍须确认', async () => {
   const legacy = await upload([profileHeaders, ['', '虚构队员', '', '', '', '旧表档案备注']], profileSheet, 'HTTP甲队');
   expect(legacy.athleteCandidates[0]).toMatchObject({ matchedAthleteId: 701, status: 'matched' });
   expect((await request(`/batches/${legacy.id}/commit`, 'POST', {})).status).toBe(200);
 
-  const batch = await upload([profileHeaders, ['999999', '虚构队员', '', '', '', '编号待核对']], profileSheet, 'HTTP甲队');
+  const unknown = await upload([profileHeaders, ['999999', '虚构队员', '', '', '', '编号回退']], profileSheet, 'HTTP甲队');
+  expect(unknown.athleteCandidates[0]).toMatchObject({ matchedAthleteId: 701, status: 'matched' });
+  const other = db.prepare("INSERT INTO athletes(name,project,team,team_id) SELECT '编号冲突合成队员',project,name,id FROM project_teams WHERE project='ROWING' AND name='HTTP甲队'").run();
+  const otherCode = String(other.lastInsertRowid);
+  const batch = await upload([profileHeaders, [otherCode, '虚构队员', '', '', '', '编号待核对']], profileSheet, 'HTTP甲队');
   const person = batch.athleteCandidates[0];
   expect(person).toMatchObject({ status: 'pending', matchedAthleteId: null, confirmed: false });
   const path = `/batches/${batch.id}`;
   const report = await fetch(`${base}/api/data-import${path}/errors`, { headers: { authorization: `Bearer ${token}` } });
   expect(report.status).toBe(200);
   const conflicts = XLSX.read(await report.arrayBuffer()).Sheets['运动员编号待确认'];
-  expect(JSON.stringify(XLSX.utils.sheet_to_json(conflicts, { header: 1 }))).toContain('999999');
+  expect(JSON.stringify(XLSX.utils.sheet_to_json(conflicts, { header: 1 }))).toContain(otherCode);
   expect((await request(`${path}/athletes`, 'PUT', { autoMatch: true })).body.batch?.athleteCandidates[0].confirmed).toBe(false);
   expect((await request(`${path}/commit`, 'POST', {})).status).toBe(400);
   expect((await request(`${path}/athletes`, 'PUT', {
@@ -1108,6 +1177,12 @@ it('动态模板实际回传按下载时的范围、指标单位和协议入库�
   const forCurrentTeam = await readTrend(trendQuery, token);
   expect(forCurrentTeam.status).toBe(200);
   expect(await forCurrentTeam.json()).toMatchObject({ points: [{ date: '2026-11-17', value: 87 }] });
+  const radar = await fetch(`${base}/api/athletes/${lifterId}/radar-models?from=2026-11-17&to=2026-11-20`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(await radar.json()).toMatchObject({ physical: { series: expect.arrayContaining([
+    expect.objectContaining({ label: '实测抓举', protocolVersion: '1', points: [{ date: '2026-11-17', value: 87 }] }),
+  ]) } });
   db.prepare(`UPDATE test_template_downloads SET team_id=? WHERE id=(
     SELECT json_extract(summary_json,'$.testTemplateId') FROM data_import_batches WHERE id=?
   )`).run(teamId, zero.body.batch!.id);
@@ -1537,7 +1612,7 @@ it('提交时自动关联预览后出现的同队唯一同名档案', async () =
   const batch = await upload([
     ['姓名', '日期', '时长分钟'], [name, '2026-11-22', 45],
   ], '训练课次', 'HTTP甲队');
-  expect(batch.athleteCandidates[0]).toMatchObject({ status: 'pending', matchedAthleteId: null, confirmed: true });
+  expect(batch.athleteCandidates[0]).toMatchObject({ status: 'pending', matchedAthleteId: null, confirmed: false });
 
   const athlete = db.prepare(`INSERT INTO athletes (name,project,team,team_id)
     SELECT ?,project,name,id FROM project_teams WHERE project='ROWING' AND name='HTTP甲队'`).run(name);
@@ -1578,7 +1653,7 @@ it('修正待建档姓名后可直接关联同队已有档案', async () => {
   expect((await request(`/batches/${batch.id}/commit`, 'POST', {})).status).toBe(200);
 });
 
-it('停用档案阻止重复建档，授权管理者重新打开草稿后可显式恢复', async () => {
+it('停用档案阻止重复建档，授权管理者重新打开草稿后自动关联恢复', async () => {
   const name = '停用草稿队员';
   const athlete = db.prepare(`INSERT INTO athletes (name,project,team,team_id,active)
     SELECT ?,project,name,id,0 FROM project_teams WHERE project='ROWING' AND name='HTTP甲队'`).run(name);
@@ -1596,12 +1671,8 @@ it('停用档案阻止重复建档，授权管理者重新打开草稿后可显�
     const refreshed = await request(`${path}/athletes`, 'PUT', { autoMatch: true });
     expect(refreshed.status).toBe(200);
     const [person] = refreshed.body.batch!.athleteCandidates;
-    expect(person).toMatchObject({ confirmed: false, matchedAthleteId: null, suggested: [{ id: athleteId }] });
+    expect(person).toMatchObject({ confirmed: true, matchedAthleteId: athleteId });
     expect(db.prepare('SELECT active FROM athletes WHERE id=?').get(athleteId)).toEqual({ active: 0 });
-    const confirmed = await request(`${path}/athletes`, 'PUT', {
-      corrections: [{ id: person.id, matchedAthleteId: athleteId, confirmed: true }],
-    });
-    expect(confirmed.status).toBe(200);
     const committed = await request(`${path}/commit`, 'POST', {});
     expect(committed.status, JSON.stringify(committed.body)).toBe(200);
     expect(committed.body).toMatchObject({ createdAthletes: 0, linkedAthletes: 1 });
@@ -1891,7 +1962,6 @@ it('每日训练可下载原模板，经统一导入后在授权项目和队伍�
   expect(details.status).toBe(200);
   expect(await details.json()).toMatchObject({ rows: expect.arrayContaining([
     { template: '每日训练', session: '虚构训练动作', field: '强度', unit: 'kg', value: 42.5 },
-    { template: '每日训练', session: '虚构训练动作', field: 'PRE', value: 7 },
   ].map(row => expect.objectContaining(row))) });
   const rosterResponse = await fetch(`${base}/api/daily-training?${query}`, { headers });
   expect(rosterResponse.status).toBe(200);
@@ -1904,8 +1974,13 @@ it('每日训练可下载原模板，经统一导入后在授权项目和队伍�
   expect(await recordsResponse.json()).toMatchObject({ rows: [
     expect.objectContaining({ projectName: '仅填写训练内容', durationMin: null, intensity: null, pre: null }),
     expect.objectContaining({ projectName: '虚构训练动作', date: '2025-11-26',
-      intensity: 42.5, intensityUnit: 'kg', repetitions: 8, sets: 4, durationMin: 15, pre: 7 }),
+      intensity: 42.5, intensityUnit: 'kg', repetitions: 8, sets: 4, durationMin: 15, rpe: 7, pre: null }),
   ] });
+  const overview = await fetch(`${base}/api/athletes/701/overview?project=ROWING&from=2025-11-26&to=2025-11-26`, { headers });
+  expect(overview.status).toBe(200);
+  expect(await overview.json()).toMatchObject({ overview: { records: expect.arrayContaining([
+    expect.objectContaining({ content: '虚构训练动作', durationMin: 15, rpe: 7, srpe: 105 }),
+  ]) } });
   const otherTeam = db.prepare("SELECT id FROM project_teams WHERE name='HTTP乙队'").get()?.id;
   query.set('teamId', String(otherTeam));
   expect((await fetch(`${base}/api/daily-training?${query}`, { headers })).status).toBe(403);
@@ -2114,4 +2189,819 @@ it('每日训练项目设置提供强度单位并保留每次导入使用的协�
   } finally {
     db.exec("UPDATE users SET role='SCC' WHERE id=701");
   }
+});
+
+it('动作维护限制角色，停用和更名保留原始编码', async () => {
+  const update = (name: string, create: boolean, auth: string, active = true) => fetch(base+'/api/data-management/exercises/P0_HTTP_TEST',{
+    method:'PUT', headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
+    body:JSON.stringify({name,category:'基础力量',bodyPosition:'上肢',parameters:['sets','reps','load'],unit:'kg',active,create}),
+  });
+  expect((await update('接口测试动作',true,token)).status).toBe(403);
+  db.exec("UPDATE users SET role='DMD' WHERE id=702");
+  try {
+    expect((await update('接口测试动作',true,otherToken)).status).toBe(200);
+    expect((await update('更名动作',true,otherToken)).status).toBe(409);
+    expect((await update('更名动作',false,otherToken,false)).status).toBe(200);
+    expect(db.prepare("SELECT exercise_name,active FROM exercise_definitions WHERE exercise_code='P0_HTTP_TEST'").get())
+      .toEqual({exercise_name:'更名动作',active:0});
+    expect(db.prepare("SELECT name FROM exercise_name_history WHERE exercise_code='P0_HTTP_TEST'").get()?.name).toBe('接口测试动作');
+  } finally { db.exec("UPDATE users SET role='SCC' WHERE id=702"); }
+});
+
+it('指标字典沿用管理权限，支持新增定义并保护已引用的标准单位', async () => {
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const url = `${base}/api/data-management/metrics/spec_fixture_metric`;
+  const body = { create: true, label: '虚构标准测试指标', unit: 'kg', domain: 'fitness',
+    direction: 'higher_better', active: true, projects: ['ROWING'], valueKind: 'number', maximum: 100 };
+  expect((await fetch(url, { method: 'PUT', headers, body: JSON.stringify(body) })).status).toBe(403);
+
+  db.prepare("INSERT INTO users (id,username,password_hash,display_name,role) VALUES (794,'spec-fixture-794','test','虚构管理者','TD')").run();
+  const { jwtSecret } = await import('../core/auth.ts');
+  const adminHeaders = { ...headers, Authorization: `Bearer ${jwt.sign({ id: 794, sessionVersion: 1 }, jwtSecret)}` };
+  const put = (code: string, input: object) => fetch(`${base}/api/data-management/metrics/${code}`, {
+    method: 'PUT', headers: adminHeaders, body: JSON.stringify(input),
+  });
+  expect((await put('spec_fixture_metric', body)).status).toBe(200);
+  expect((await put('spec_fixture_duplicate', body)).status).toBe(409);
+  const dictionary = await (await fetch(`${base}/api/data-management/metrics`, { headers })).json();
+  expect(dictionary).toMatchObject({ metrics: expect.arrayContaining([expect.objectContaining({ code: 'spec_fixture_metric',
+    projects: ['ROWING'], maximum: 100, valueKind: 'number' })]) });
+
+  db.prepare('INSERT INTO test_template_projects(project,codes_json) VALUES (?,?)').run('ATHLETICS', '["spec_fixture_metric"]');
+  try {
+    expect((await put('spec_fixture_metric', { ...body, create: false, unit: 'lb' })).status).toBe(409);
+  } finally {
+    db.prepare("DELETE FROM test_template_projects WHERE project='ATHLETICS'").run();
+  }
+  const saveAlias = await fetch(`${base}/api/data-management/metric-aliases`, {
+    method: 'PUT', headers: adminHeaders, body: JSON.stringify({ alias: '虚构外部读数', metricCode: 'spec_fixture_metric', project: 'ROWING' }),
+  });
+  expect(saveAlias.status).toBe(200);
+  const template = await fetch(`${base}/api/data-import/template?kind=test&project=ROWING&team=HTTP甲队`, { headers });
+  expect(template.status).toBe(200);
+  const file = new ExcelJS.Workbook();
+  await file.xlsx.load(await template.arrayBuffer());
+  const sheet = file.getWorksheet('其他测试')!;
+  // 沿用「其他测试」历史版支持的单位列，模拟外部 Excel 以磅填写。
+  sheet.getRow(3).getCell(sheet.getRow(3).cellCount + 1).value = '单位';
+  const columns = sheet.getRow(3).values as ExcelJS.CellValue[];
+  expect(file.getWorksheet('数据字典')?.getSheetValues().flat().join(' ')).toContain('虚构标准测试指标');
+  const addRow = (index: number, date: string, metric: string, value: number) => {
+    const values: Record<string, ExcelJS.CellValue> = { 系统运动员编号: formatAthleteNumber(701), 姓名: '虚构队员', 测试日期: date, 指标名称: metric, 数值: value, 单位: 'lb' };
+    for (const [column, label] of columns.entries()) if (typeof label === 'string' && templateHeaderKey(label) in values)
+      sheet.getRow(index).getCell(column).value = values[templateHeaderKey(label)];
+  };
+  addRow(4, '2025-02-01', '虚构外部读数', 100);
+  addRow(5, '2025-02-02', '虚构外部读数', 300);
+  addRow(6, '2025-02-03', '无法匹配的虚构外部读数', 30);
+  const form = new FormData();
+  form.set('project', 'ROWING');
+  form.set('team', 'HTTP甲队');
+  form.set('file', new Blob([await file.xlsx.writeBuffer()]), '指标字典定向测试.xlsx');
+  const analyzed = await request('/analyze', 'POST', form);
+  expect(analyzed.status, JSON.stringify(analyzed.body)).toBe(200);
+  const batch = analyzed.body.batch!;
+  const valid = batch.items.find(item => item.eventDate === '2025-02-01');
+  const warning = batch.items.find(item => item.eventDate === '2025-02-02');
+  const unknown = batch.items.find(item => item.eventDate === '2025-02-03')!;
+  expect(valid).toMatchObject({ athleteId: 701, metricCode: 'spec_fixture_metric', metricLabel: '虚构标准测试指标', unit: 'kg', valueNum: 45.359237,
+    payload: { sourceMetricName: '虚构外部读数', sourceMeasurement: { sourceUnit: 'lb', standardUnit: 'kg' } } });
+  expect(warning?.messages.join('')).toContain('超出建议复核范围');
+  expect(unknown.messages.join('')).toContain('未识别测试项目');
+  const scoped = `${base}/api/data-management/metrics?project=`;
+  expect((await fetch(`${scoped}CANOE_SPRINT`, { headers })).status).toBe(403);
+  const scopedResult = await (await fetch(`${scoped}ROWING`, { headers })).json();
+  expect(scopedResult).toMatchObject({ mappingIssues: expect.arrayContaining([expect.objectContaining({ field: '无法匹配的虚构外部读数' })]) });
+  const otherResult = await (await fetch(`${scoped}ROWING`, { headers: { Authorization: `Bearer ${otherToken}` } })).json();
+  expect(otherResult).toMatchObject({ mappingIssues: expect.not.arrayContaining([expect.objectContaining({ field: '无法匹配的虚构外部读数' })]) });
+  expect((await request(`/batches/${batch.id}/commit`, 'POST', {})).status).toBe(400);
+  expect((await request(`/batches/${batch.id}/items`, 'PUT', { corrections: [{ id: unknown.id, resolution: 'skip' }] })).status).toBe(200);
+  const committed = await request(`/batches/${batch.id}/commit`, 'POST', {});
+  expect(committed.status, JSON.stringify(committed.body)).toBe(200);
+  expect(db.prepare(`SELECT value_num AS value, unit FROM test_measurements WHERE metric_code='spec_fixture_metric' ORDER BY value_num LIMIT 1`).get())
+    .toMatchObject({ value: 45.359237, unit: 'kg' });
+  const references = await (await fetch(`${scoped}ROWING`, { headers })).json();
+  expect(references).toMatchObject({ references: { spec_fixture_metric: { measurements: 2 } } });
+  const standards = await fetch(`${base}/api/data-management/standards?project=ROWING`, { headers });
+  expect(standards.status).toBe(200);
+  expect(await standards.json()).toMatchObject({ evaluations: expect.arrayContaining([
+    expect.objectContaining({ type: '测功仪能力等级' }),
+  ]) });
+
+  expect((await put('spec_fixture_metric', { ...body, create: false, direction: 'lower_better' })).status).toBe(409);
+  expect((await put('spec_fixture_metric', { ...body, create: false, active: false })).status).toBe(200);
+});
+
+
+it('评价标准区分估算草案和正式用途，并沿用体能参考值的项目权限与修订保护', async () => {
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const url = `${base}/api/data-management/standards?project=ROWING`;
+  const reference = db.prepare(`SELECT id,revision,value_num AS value FROM radar_reference_values
+    WHERE project='ROWING' AND radar_kind='physical' AND review_status='draft' AND source_type='estimated' LIMIT 1`)
+    .get() as { id: number; revision: number; value: number };
+  const find = async () => {
+    const response = await fetch(url, { headers });
+    expect(response.status).toBe(200);
+    const result = await response.json() as { evaluations: import('../../shared/data-management.ts').EvaluationStandard[] };
+    return result.evaluations.find(item => item.key === `radar-${reference.id}`);
+  };
+  expect(await find()).toMatchObject({
+    type: '体能参考值', status: '仅供参考', review: '未审核草案',
+    editableValue: { id: reference.id, revision: reference.revision, value: reference.value },
+  });
+  const edit = (project: string) => fetch(`${base}/api/physical-champion/model-values`, {
+    method: 'PUT', headers,
+    body: JSON.stringify({ project, values: [{ id: reference.id, expectedRevision: reference.revision, value: reference.value + 1 }] }),
+  });
+  expect((await edit('CANOE_SPRINT')).status).toBe(403);
+  expect((await edit('ROWING')).status).toBe(200);
+  expect((await edit('ROWING')).status).toBe(409);
+  expect(await find()).toMatchObject({
+    status: '仅供参考', review: '未审核草案',
+    editableValue: { revision: reference.revision + 1, value: reference.value + 1 },
+  });
+  db.prepare(`UPDATE radar_reference_values SET review_status='reviewed',
+    source_type='public_reference',source_nature='official_research' WHERE id=?`).run(reference.id);
+  const official = await find();
+  expect(official).toMatchObject({ status: '可正式对标', review: '已审核' });
+  expect(official?.editableValue).toBeUndefined();
+
+  db.exec(`INSERT INTO users(id,username,password_hash,display_name,role) VALUES
+    (797,'reference-spec-admin','test','虚构管理员','DMD');
+    INSERT INTO user_area_permissions(user_id,area_level,granted_by) VALUES (797,'national',797);
+    INSERT INTO user_project_permissions(user_id,project,granted_by) VALUES (797,'*',797);
+    INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES (797,'*','*',797);`);
+  const { jwtSecret } = await import('../core/auth.ts');
+  const globalHeaders = { ...headers, Authorization: `Bearer ${jwt.sign({ id: 797, sessionVersion: 1 }, jwtSecret)}` };
+  const managed = await fetch(url, { headers: globalHeaders });
+  expect(managed.status).toBe(200);
+  const directory = await managed.json() as { canManagePhysical: boolean; evaluations: import('../../shared/data-management.ts').EvaluationStandard[] };
+  expect(directory.canManagePhysical).toBe(true);
+  const formal = directory.evaluations.find(item => item.key === `radar-${reference.id}`);
+  expect(formal?.versionEditor).toMatchObject({ id: reference.id, revision: reference.revision + 1 });
+  expect(formal?.disableTarget?.id).toBe(reference.id);
+
+});
+
+
+it('真实队伍模板支持独立左右侧、单侧缺测、原始试次和最佳值趋势', async () => {
+  const { jwtSecret } = await import('../core/auth.ts');
+  db.exec(`INSERT INTO users(id,username,password_hash,display_name,role) VALUES
+    (796,'measurement-spec-admin','test','虚构管理员','TD')`);
+  const adminHeaders = { authorization: `Bearer ${jwt.sign({ id: 796, sessionVersion: 1 }, jwtSecret)}`,
+    'content-type': 'application/json' };
+  const code = 'spec_grip_v2';
+  const definition = { create: true, label: '虚构左右握力', unit: 'kg', projects: ['ROWING'],
+    protocol: '专项虚构握力', measurementMode: 'left_right', trialMode: 'best', displayPrecision: 2, direction: 'higher_better' };
+  const created = await fetch(`${base}/api/data-management/metrics/${code}`, {
+    method: 'PUT', headers: adminHeaders, body: JSON.stringify(definition),
+  });
+  expect(created.status, await created.text()).toBe(200);
+  const scope = 'project=ROWING&team=HTTP甲队';
+  const path = `${base}/current/api/data-import/test-template`;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const config = await fetch(`${path}/config?${scope}`, {
+    method: 'PUT', headers, body: JSON.stringify({ action: 'team', codes: [code] }),
+  });
+  expect(config.status, await config.text()).toBe(200);
+  const downloaded = await fetch(`${path}/download?${scope}`, { headers });
+  expect(downloaded.status).toBe(200);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await downloaded.arrayBuffer());
+  const sheet = book.getWorksheet('运动员测试成绩')!;
+  expect(sheet.getColumn(1).hidden).toBe(true);
+  expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(['试次序号', '左侧虚构左右握力（kg）', '右侧虚构左右握力（kg）']));
+  const first = sheet.getRows(2, sheet.rowCount - 1)!.find(row => row.getCell(1).value === formatAthleteNumber(701))!;
+  first.getCell(4).value = '2026-08-15';
+  first.getCell(6).value = 42.123;
+  expect(sheet.getColumn(6).numFmt).toBe('0.00');
+  sheet.addRow([formatAthleteNumber(701), '虚构队员', 'HTTP甲队', '2026-08-16', 1, 44, 45]);
+  sheet.addRow([formatAthleteNumber(701), '虚构队员', 'HTTP甲队', '2026-08-16', 2, 48, 43]);
+  const form = new FormData();
+  form.set('project', 'ROWING');
+  form.set('team', 'HTTP甲队');
+  form.set('file', new Blob([await book.xlsx.writeBuffer()]), '左右握力定向测试.xlsx');
+  const preview = await request('/analyze', 'POST', form);
+  expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+  expect(preview.body.batch?.errorCount).toBe(0);
+  const committed = await request(`/batches/${preview.body.batch!.id}/commit`, 'POST', {});
+  expect(committed.status, JSON.stringify(committed.body)).toBe(200);
+  expect(db.prepare(`SELECT s.test_date AS date,s.attempt_order AS attempt,m.side,m.value_num AS value FROM test_measurements m
+    JOIN test_sessions s ON s.id=m.test_session_id WHERE m.metric_code=? ORDER BY date,attempt,m.side`).all(code)).toEqual([
+    { date: '2026-08-15', attempt: 1, side: 'left', value: 42.123 },
+    { date: '2026-08-16', attempt: 1, side: 'left', value: 44 },
+    { date: '2026-08-16', attempt: 1, side: 'right', value: 45 },
+    { date: '2026-08-16', attempt: 2, side: 'left', value: 48 },
+    { date: '2026-08-16', attempt: 2, side: 'right', value: 43 },
+  ]);
+  const teamId = db.prepare("SELECT id FROM project_teams WHERE name='HTTP甲队'").get()?.id;
+  const trendQuery = new URLSearchParams({ project: 'ROWING', teamId: String(teamId), from: '2026-08-15', to: '2026-08-16', metricCode: code });
+  const trendPath = `${base}/api/athletes/701/custom-test-trend`;
+  const response = await fetch(`${trendPath}?${trendQuery}`, { headers });
+  expect(response.status).toBe(200);
+  const trend = await response.json() as import('../../shared/custom-test-trend.ts').CustomTestTrend;
+  const right = trend.metrics.find(metric => metric.code === code && metric.side === 'right');
+  expect(trend.metrics.find(metric => metric.code === code && metric.side === 'left')).toMatchObject({ label: '虚构左右握力 · 左侧', trialMode: 'best' });
+  expect(right).toMatchObject({ label: '虚构左右握力 · 右侧', trialMode: 'best' });
+  trendQuery.set('seriesKey', right!.seriesKey!);
+  const selected = await fetch(`${trendPath}?${trendQuery}`, { headers });
+  expect(await selected.json()).toMatchObject({
+    points: [{ date: '2026-08-16', value: 45 }],
+    rawPoints: [{ date: '2026-08-16', value: 45, attempt: 1 }, { date: '2026-08-16', value: 43, attempt: 2 }],
+  });
+
+  const revisedCode = 'spec_grip_bilateral_v2';
+  const version = await fetch(`${base}/api/data-management/metrics/${revisedCode}`, {
+    method: 'PUT', headers: adminHeaders,
+    body: JSON.stringify({ ...definition, previousCode: code, measurementMode: 'bilateral', trialMode: 'average' }),
+  });
+  expect(version.status, await version.text()).toBe(200);
+  const previous = db.prepare('SELECT previous_code AS previous,version,measurement_mode AS mode FROM test_template_metric_details WHERE metric_code=?').get(revisedCode);
+  expect(previous).toEqual({ previous: code, version: 2, mode: 'bilateral' });
+  const fresh = await fetch(`${path}/download?${scope}`, {
+    method: 'POST', headers, body: JSON.stringify({ codes: [revisedCode], saveTeam: false }),
+  });
+  expect(fresh.status).toBe(200);
+  const revisedBook = new ExcelJS.Workbook();
+  await revisedBook.xlsx.load(await fresh.arrayBuffer());
+  const revisedSheet = revisedBook.getWorksheet('运动员测试成绩')!;
+  expect((revisedSheet.getRow(1).values as unknown[]).slice(5)).toEqual(['试次序号', '双侧虚构左右握力（kg）']);
+  revisedSheet.addRow([formatAthleteNumber(701), '虚构队员', 'HTTP甲队', '2026-08-16', 1, 6]);
+  revisedSheet.addRow([formatAthleteNumber(701), '虚构队员', 'HTTP甲队', '2026-08-16', 2, 10]);
+  const revisedForm = new FormData();
+  revisedForm.set('project', 'ROWING');
+  revisedForm.set('team', 'HTTP甲队');
+  revisedForm.set('file', new Blob([await revisedBook.xlsx.writeBuffer()]), '双侧独立测量定向测试.xlsx');
+  const revisedPreview = await request('/analyze', 'POST', revisedForm);
+  expect(revisedPreview.status, JSON.stringify(revisedPreview.body)).toBe(200);
+  const revisedCommit = await request(`/batches/${revisedPreview.body.batch!.id}/commit`, 'POST', {});
+  expect(revisedCommit.status, JSON.stringify(revisedCommit.body)).toBe(200);
+  trendQuery.delete('seriesKey');
+  trendQuery.set('metricCode', revisedCode);
+  const average = await fetch(`${trendPath}?${trendQuery}`, { headers });
+  expect(await average.json()).toMatchObject({
+    metrics: expect.arrayContaining([expect.objectContaining({ code: revisedCode, side: 'bilateral', trialMode: 'average' })]),
+    points: [{ date: '2026-08-16', value: 8 }],
+    rawPoints: [{ date: '2026-08-16', value: 6, attempt: 1 }, { date: '2026-08-16', value: 10, attempt: 2 }],
+  });
+
+});
+
+it('评价标准可在有数据的授权项目继续读取，空项目保持空目录', async () => {
+  const headers = { authorization: `Bearer ${token}` };
+  const get = (project: string) => fetch(`${base}/api/data-management/standards?project=${project}`, { headers });
+  const rowing = await get('ROWING');
+  expect(rowing.status).toBe(200);
+  expect(await rowing.json()).toMatchObject({ evaluations: expect.arrayContaining([
+    expect.objectContaining({ type: '体能参考值' }),
+  ]) });
+  expect((await get('ATHLETICS')).status).toBe(403);
+
+  db.exec(`
+    INSERT INTO project_teams(project,name) VALUES ('ATHLETICS','评价标准测试队');
+    INSERT INTO user_project_permissions(user_id,project,granted_by) VALUES (701,'ATHLETICS',701);
+    INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES (701,'ATHLETICS','评价标准测试队',701);
+  `);
+  const empty = await get('ATHLETICS');
+  expect(empty.status).toBe(200);
+  expect(await empty.json()).toMatchObject({ evaluations: [] });
+  const originalProject = await get('ROWING');
+  expect(await originalProject.json()).toMatchObject({ evaluations: expect.arrayContaining([
+    expect.objectContaining({ type: '体能参考值' }),
+  ]) });
+});
+
+it('教练在本队一次创建单项、左右侧及多指标测试，模板使用新配置并保留下载历史', async () => {
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const path = `${base}/current/api/data-import/test-template`;
+  const call = (suffix: string, team = 'HTTP甲队', method = 'GET', input?: unknown) =>
+    fetch(`${path}${suffix}?${new URLSearchParams({ project: 'ROWING', team })}`, {
+      method, headers, ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+    });
+  const field = (label: string, unit: string, measurementMode = 'single') => ({
+    definition: { label, unit, direction: 'higher_better', measurementMode, protocol: '', minimum: null, maximum: null },
+  });
+  const input = (name: string, fields: unknown[], aliases: string[] = []) => ({ name, category: 'fitness', active: true, aliases, fields });
+  const create = async (body: ReturnType<typeof input>) => {
+    const response = await call('/projects', 'HTTP甲队', 'POST', body);
+    expect(response.status, response.ok ? undefined : await response.clone().text()).toBe(201);
+    return (await response.json() as { project: import('../../shared/test-template.ts').TestProject }).project;
+  };
+  expect((await call('/projects', 'HTTP乙队', 'POST', input('无权创建', [field('次数', '次')]))).status).toBe(403);
+  expect((await call('/groups', 'HTTP甲队', 'POST', { name: '越权项目级配置', fields: [{ label: '次数', unit: '次' }] })).status).toBe(403);
+  expect((await call('/projects', 'HTTP甲队', 'POST', input('   ', [field('次数', '次')]))).status).toBe(400);
+  const before = await call('/projects').then(response => response.json());
+  expect(await call('/projects', 'HTTP甲队', 'POST', input('虚构失败回滚', [field('虚构回滚', '次'), { code: 'missing_metric' }])).then(response => response.status)).toBe(400);
+  expect(await call('/projects').then(response => response.json())).toEqual(before);
+  expect(db.prepare('SELECT 1 FROM metric_definitions WHERE label=?').get('虚构回滚')).toBeUndefined();
+
+  const pull = await create(input('虚构引体向上配置', [field('虚构完成次数', '次')]));
+  const grip = await create(input('虚构握力配置', [field('虚构握力', 'kg', 'left_right')]));
+  const power = await create(input('虚构30秒无氧功率', [
+    field('虚构峰值功率', 'W'), field('虚构平均功率', 'W'), field('虚构疲劳指数', '%'),
+  ]));
+  const standard = await create(input('虚构标准指标复用', [{ code: 'squat_kg' }], ['虚构标准别名']));
+  expect(standard.fields[0]).toMatchObject({ code: 'squat_kg', owned: false });
+  expect(standard.aliases).toEqual(['虚构标准别名']);
+  expect((await call(`/projects/${standard.id}`, 'HTTP甲队', 'PUT', input(standard.name, [{
+    code: 'squat_kg', definition: field('尝试修改标准', 'kg').definition,
+  }]))).status).toBe(403);
+
+  db.prepare("INSERT OR IGNORE INTO user_team_permissions (user_id,project,team,granted_by) VALUES (701,'ROWING','HTTP乙队',701)").run();
+  try {
+    const codes = [pull, grip, power].flatMap(project => project.fields.map(metric => metric.code));
+    const other = await call('', 'HTTP乙队').then(response => response.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
+    expect(other.catalog.some(metric => codes.includes(metric.code))).toBe(false);
+    expect(other.groups.some(group => group.name === grip.name)).toBe(false);
+    expect((await call(`/projects/${grip.id}`, 'HTTP乙队', 'PUT', input(grip.name, [field('虚构握力', 'kg')]))).status).toBe(404);
+    expect((await call('/config', 'HTTP乙队', 'PUT', { action: 'team', codes })).status).toBe(400);
+    expect((await call('/download', 'HTTP乙队', 'POST', { codes, saveTeam: false })).status).toBe(400);
+    const preview = await call('').then(response => response.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
+    expect(preview.groups).toEqual(expect.arrayContaining([pull, grip, power].map(project => ({
+      name: project.name, codes: project.fields.map(metric => metric.code), teamScoped: true,
+    }))));
+    const downloaded = await call('/download', 'HTTP甲队', 'POST', { codes, saveTeam: false });
+    expect(downloaded.status, downloaded.ok ? undefined : await downloaded.clone().text()).toBe(200);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await downloaded.arrayBuffer());
+    const sheet = book.getWorksheet('运动员测试成绩')!;
+    expect((sheet.getRow(1).values as unknown[]).slice(5)).toEqual([
+      '虚构完成次数（次）', '左侧虚构握力（kg）', '右侧虚构握力（kg）',
+      '虚构峰值功率（W）', '虚构平均功率（W）', '虚构疲劳指数（%）',
+    ]);
+
+    expect((await call('/config', 'HTTP甲队', 'PUT', { action: 'team', codes: [grip.fields[0].code] })).status).toBe(200);
+    const revised = await call(`/projects/${grip.id}`, 'HTTP甲队', 'PUT', input('虚构双侧握力配置', [{
+      ...field('虚构握力', 'kg', 'bilateral'), code: grip.fields[0].code,
+    }]));
+    expect(revised.status, revised.ok ? undefined : await revised.clone().text()).toBe(200);
+    const { project: version } = await revised.json() as { project: typeof grip };
+    expect(version.fields[0]).toMatchObject({ measurementMode: 'bilateral', protocolVersion: '2' });
+    expect(version.fields[0].code).not.toBe(grip.fields[0].code);
+    const versionedPreview = await call('').then(response => response.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
+    expect(versionedPreview.codes).toEqual([grip.fields[0].code]);
+    expect(versionedPreview.groups).toContainEqual({ name: version.name, codes: [version.fields[0].code], teamScoped: true });
+    const bilateral = await call('/download', 'HTTP甲队', 'POST', { codes: [version.fields[0].code], saveTeam: false });
+    expect(bilateral.status).toBe(200);
+    const bilateralBook = new ExcelJS.Workbook();
+    await bilateralBook.xlsx.load(await bilateral.arrayBuffer());
+    expect((bilateralBook.getWorksheet('运动员测试成绩')!.getRow(1).values as unknown[]).slice(5)).toEqual(['双侧虚构握力（kg）']);
+
+    expect((await call(`/projects/${grip.id}`, 'HTTP甲队', 'PATCH', { active: false })).status).toBe(200);
+    const disabled = await call('').then(response => response.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
+    expect(disabled.groups.some(group => group.name === version.name)).toBe(false);
+    expect(disabled.catalog.some(metric => [grip.fields[0].code, version.fields[0].code].includes(metric.code))).toBe(false);
+    expect(disabled.catalog.some(metric => metric.code === 'squat_kg')).toBe(true);
+
+    const row = sheet.getRows(2, sheet.rowCount - 1)!.find(candidate => candidate.getCell(1).value === formatAthleteNumber(701))!;
+    row.getCell(4).value = '2026-10-29';
+    [12, 41, 43, 780, 445, 36].forEach((value, index) => { row.getCell(index + 5).value = value; });
+    const form = new FormData();
+    form.set('project', 'ROWING');
+    form.set('team', 'HTTP甲队');
+    form.set('file', new Blob([await book.xlsx.writeBuffer()]), '虚构自定义测试.xlsx');
+    const imported = await request('/analyze', 'POST', form);
+    expect(imported.body.batch?.errorCount).toBe(0);
+    const committed = await request(`/batches/${imported.body.batch!.id}/commit`, 'POST', {});
+    expect(committed.status, JSON.stringify(committed.body)).toBe(200);
+    expect(db.prepare('SELECT side,value_num AS value FROM test_measurements WHERE metric_code=? ORDER BY side').all(grip.fields[0].code))
+      .toEqual([{ side: 'left', value: 41 }, { side: 'right', value: 43 }]);
+    const teamId = String(db.prepare('SELECT team_id FROM athletes WHERE id=701').get()?.team_id);
+    const query = new URLSearchParams({ project: 'ROWING', teamId, from: '2026-10-29', to: '2026-10-29' });
+    const trend = await fetch(`${base}/api/athletes/701/custom-test-trend?${query}`, { headers });
+    expect(trend.status).toBe(200);
+    expect(await trend.json()).toMatchObject({ metrics: expect.arrayContaining([
+      expect.objectContaining({ code: pull.fields[0].code, projectName: pull.name }),
+      expect.objectContaining({ code: grip.fields[0].code, projectName: grip.name, side: 'right' }),
+      ...power.fields.map(metric => expect.objectContaining({ code: metric.code, projectName: power.name })),
+    ]) });
+    expect((await call(`/projects/${grip.id}`, 'HTTP甲队', 'PATCH', { active: true })).status).toBe(200);
+    const enabled = await call('').then(response => response.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
+    expect(enabled.catalog).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: version.fields[0].code }),
+    ]));
+  } finally {
+    db.prepare("DELETE FROM user_team_permissions WHERE user_id=701 AND team='HTTP乙队'").run();
+  }
+});
+
+it('命名测试模板走通选列、下载、校对、入库和档案查询，并保留旧下载快照', async () => {
+  const project = 'ROWING';
+  const team = '命名模板虚构甲队';
+  const other = '命名模板虚构乙队';
+  for (const name of [team, other]) {
+    db.prepare('INSERT INTO project_teams(project,name) VALUES (?,?)').run(project, name);
+    db.prepare('INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES (701,?,?,701)').run(project, name);
+  }
+  const teamId = (db.prepare('SELECT id FROM project_teams WHERE name=?').get(team) as { id: number }).id;
+  const otherId = (db.prepare('SELECT id FROM project_teams WHERE name=?').get(other) as { id: number }).id;
+  const athlete = Number(db.prepare('INSERT INTO athletes(name,project,team,team_id) VALUES (?,?,?,?)')
+    .run('同名虚构运动员', project, team, teamId).lastInsertRowid);
+  const otherAthlete = Number(db.prepare('INSERT INTO athletes(name,project,team,team_id) VALUES (?,?,?,?)')
+    .run('同名虚构运动员', project, other, otherId).lastInsertRowid);
+  db.prepare('INSERT INTO athletes(name,project,team,team_id) VALUES (?,?,?,?)').run('仅预填的虚构队员', project, team, teamId);
+
+  const path = `${base}/current/api/data-import/test-template`;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const call = (suffix: string, method = 'GET', body?: unknown, scope = team, extra = {}) =>
+    fetch(`${path}${suffix}?${new URLSearchParams({ project, team: scope, ...extra })}`, {
+      method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const field = (label: string, unit: string, measurementMode = 'single') => ({
+    definition: { label, unit, measurementMode, direction: 'higher_better', protocol: '虚构协议', minimum: null, maximum: null },
+  });
+  const createProject = async (name: string, fields: unknown[]) => {
+    const response = await call('/projects', 'POST', { name, category: 'fitness', fields, active: true, aliases: [] });
+    expect(response.status, response.ok ? undefined : await response.clone().text()).toBe(201);
+    return (await response.json() as { project: import('../../shared/test-template.ts').TestProject }).project;
+  };
+  const grip = await createProject('闭环握力测试', [field('闭环握力', 'kg', 'left_right')]);
+  const power = await createProject('闭环无氧功率测试', [field('闭环峰值功率', 'W'), field('闭环平均功率', 'W'), field('闭环疲劳指数', '%')]);
+  const spaced = await createProject('闭环握力空格测试', [field('闭环握 力', 'kg', 'left_right')]);
+  const strengthA = await createProject('闭环力量早测', [{ code: 'squat_kg' }]);
+  const strengthB = await createProject('闭环力量晚测', [{ code: 'squat_kg' }]);
+  const combined = await createProject('闭环计时和双侧测试', [
+    { definition: { ...field('闭环往返计时', 's').definition, trialMode: 'best', direction: 'lower_better' } },
+    field('闭环双侧拉力', 'kg', 'bilateral'),
+  ]);
+  const preview = await call('').then(res => res.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
+  expect(preview.groups.map(group => group.name)).toEqual(expect.arrayContaining([grip.name, power.name]));
+  const [peak, mean, fatigue] = power.fields.map(metric => metric.code);
+  const gripCode = grip.fields[0].code;
+  const [time, bilateral] = combined.fields.map(metric => metric.code);
+  const codes = [gripCode, peak, mean, fatigue, spaced.fields[0].code, time, bilateral, 'fms_deep_squat', 'weight_kg'];
+  const projectId = (name: string) => preview.projectGroups.find(group => group.name === name)!.id!;
+  const fields = [
+    ...codes.map(code => ({ code })),
+    { code: 'squat_kg', projectId: projectId(strengthA.name) },
+    { code: 'squat_kg', projectId: projectId(strengthB.name) },
+  ];
+  const { resolveTestTemplateField, testTemplateSelectionKey } = await import('../../shared/test-template.ts');
+  const byCode = new Map(preview.catalog.map(metric => [metric.code, metric]));
+  const byGroup = new Map(preview.projectGroups.map(group => [group.id!, group]));
+  const keyFor = (selected: typeof fields) => testTemplateSelectionKey(selected.map(field => resolveTestTemplateField(field, byCode, byGroup)!));
+  const oldDefault = preview.fields;
+  expect((await call('/config', 'PUT', { action: 'team', fields: [{ code: 'squat_kg' }], expectedFields: oldDefault })).status).toBe(200);
+  expect((await call('/config', 'PUT', { action: 'team', fields: [{ code: gripCode }], expectedFields: oldDefault })).status).toBe(409);
+  expect((await call('/download', 'POST', { expected: keyFor(oldDefault) })).status).toBe(409);
+  expect((await call('/named', 'POST', { name: '虚构容量超限', fields: Array.from({ length: 101 }, () => ({ code: gripCode })) })).status).toBe(400);
+  const bodyProject = await createProject('闭环体重项目', [{ code: 'weight_kg' }]);
+  const bodyPreview = await call('').then(res => res.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
+  const bodyGroup = bodyPreview.projectGroups.find(group => group.name === bodyProject.name)!;
+  const bodyConflict = await call('/named', 'POST', {
+    name: '虚构归属重复', fields: [{ code: 'weight_kg' }, { code: 'weight_kg', projectId: bodyGroup.id }],
+  });
+  expect(bodyConflict.status).toBe(400);
+  expect(await bodyConflict.json()).toMatchObject({ message: expect.stringContaining('请仅保留一列') });
+  const empty = await call('/named', 'POST', { name: '虚构先保存名称', fields: [] });
+  expect(empty.status, empty.ok ? undefined : await empty.clone().text()).toBe(201);
+  const { template: draft } = await empty.json() as { template: { id: string; revision: number; codes: string[] } };
+  expect(draft.codes).toEqual([]);
+  expect((await call('/download', 'GET', undefined, team, { templateId: draft.id })).status).toBe(400);
+  expect((await call(`/named/${draft.id}`, 'PUT', { name: '虚构先保存名称', codes: [gripCode], revision: draft.revision })).status).toBe(200);
+  const saved = await call('/named', 'POST', { name: '虚构握力与无氧测评', fields });
+  expect(saved.status, saved.ok ? undefined : await saved.clone().text()).toBe(201);
+  const { template } = await saved.json() as { template: { id: string; name: string; revision: number; codes: string[] } };
+  const alsoSaved = await call('/named', 'POST', { name: '虚构握力复测', codes: [gripCode] });
+  expect(alsoSaved.status).toBe(201);
+  const { template: onlyGrip } = await alsoSaved.json() as { template: typeof template };
+  expect(await call('').then(res => res.json())).toMatchObject({ namedTemplates: expect.arrayContaining([template, onlyGrip]) });
+  const download = (selected = template, scope = team) =>
+    call('/download', 'GET', undefined, scope, { templateId: selected.id, revision: String(selected.revision) });
+  expect((await download(template, other)).status).toBe(404);
+  expect((await call(`/named/${template.id}`, 'PUT', { name: template.name, codes, revision: template.revision }, other)).status).toBe(404);
+  expect((await call('/named', 'POST', { name: template.name, fields })).status).toBe(409);
+  const versionQuery = { templateId: template.id, revision: String(template.revision) };
+  db.prepare('UPDATE metric_definitions SET label=? WHERE code=?').run('虚构握力改名', gripCode);
+  expect((await call('/download', 'POST', { expected: keyFor(fields) }, team, versionQuery)).status).toBe(409);
+  db.prepare('UPDATE metric_definitions SET label=? WHERE code=?').run('闭环握力', gripCode);
+  const downloaded = await call('/download', 'POST', { expected: keyFor(fields) }, team, versionQuery);
+  expect(downloaded.status, downloaded.ok ? undefined : await downloaded.clone().text()).toBe(200);
+  expect(decodeURIComponent(downloaded.headers.get('content-disposition') ?? '')).toContain(template.name);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await downloaded.arrayBuffer());
+  const sheet = book.getWorksheet('运动员测试成绩')!;
+  expect(book.worksheets.filter(sheet => sheet.state === 'visible')).toHaveLength(1);
+  expect((sheet.getRow(1).values as unknown[]).slice(1)).toEqual([
+    '运动员编号', '姓名', '所属队伍', '测试日期', '试次序号', '左侧闭环握力（kg） [1]', '右侧闭环握力（kg） [2]',
+    '闭环峰值功率（W）', '闭环平均功率（W）', '闭环疲劳指数（%）', '左侧闭环握 力（kg） [6]',
+    '右侧闭环握 力（kg） [7]', '闭环往返计时（s）', '双侧闭环双侧拉力（kg）',
+    'FMS 深蹲', '体重（kg）', '闭环力量早测 · 深蹲（kg）', '闭环力量晚测 · 深蹲（kg）',
+  ]);
+  const row = sheet.getRows(2, 2)!.find(candidate => candidate.getCell(1).value === formatAthleteNumber(athlete))!;
+  expect(row.getCell(2).text).toBe('同名虚构运动员');
+  expect(row.getCell(3).text).toBe(team);
+
+  const updated = await call(`/named/${template.id}`, 'PUT', {
+    name: template.name, revision: template.revision, codes: [mean, gripCode, 'weight_kg'],
+  });
+  expect(updated.status).toBe(200);
+  expect((await download()).status).toBe(409);
+  const { template: edited } = await updated.json() as { template: typeof template };
+  const revisedBook = new ExcelJS.Workbook();
+  const revised = await download(edited);
+  expect(revised.status).toBe(200);
+  await revisedBook.xlsx.load(await revised.arrayBuffer());
+  expect((revisedBook.getWorksheet('运动员测试成绩')!.getRow(1).values as unknown[]).slice(5)).toEqual([
+    '闭环平均功率（W）', '左侧闭环握力（kg）', '右侧闭环握力（kg）', '体重（kg）',
+  ]);
+
+  const retained = await download(onlyGrip);
+  expect(retained.status).toBe(200);
+  await retained.arrayBuffer();
+
+  const date = '2026-11-29';
+  // 空白指标不会覆盖已有的同日测量。
+  db.prepare(`INSERT INTO athlete_body_measurements (athlete_id,measurement_date,height_cm,source,quality,is_demo)
+    VALUES (?,?,188,'file_import','valid',0)`).run(athlete, date);
+  row.getCell(4).value = date;
+  row.getCell(6).value = 41;
+  row.getCell(7).value = 43;
+  row.getCell(8).value = '待校对';
+  row.getCell(10).value = 0;
+  row.getCell(11).value = 39;
+  row.getCell(13).value = '1:20.5';
+  row.getCell(14).value = 82;
+  row.getCell(15).value = 2;
+  row.getCell(16).value = 71.5;
+  row.getCell(17).value = 100;
+  row.getCell(18).value = 105;
+  sheet.getRow(4).values = [formatAthleteNumber(athlete), '同名虚构运动员', team, date, 2];
+  sheet.getRow(4).getCell(1).note = row.getCell(1).note;
+  sheet.getRow(4).getCell(13).value = '1:18.5';
+  // 移动完整的两列，导入依然按快照而非旧列位置匹配。
+  for (let index = 1; index <= 4; index++) {
+    const left = sheet.getRow(index).getCell(17);
+    const right = sheet.getRow(index).getCell(18);
+    [left.value, right.value] = [right.value, left.value];
+  }
+  // 删去整个未测列，保留其余列的快照映射。
+  sheet.spliceColumns(9, 1);
+  const currentPath = `${base}/current/api/data-import`;
+  const uploadTemplate = async () => {
+    const form = new FormData();
+    form.set('project', project);
+    form.set('team', team);
+    form.set('file', new Blob([await book.xlsx.writeBuffer()]), '命名模板虚构成绩.xlsx');
+    return { form, response: await fetch(`${currentPath}/analyze`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form,
+    }) };
+  };
+  sheet.getCell('F1').value = '左手握力别名（lb）';
+  const unknown = (await uploadTemplate()).response;
+  expect(unknown.status).toBe(400);
+  expect(await unknown.json()).toMatchObject({ message: expect.stringContaining('左手握力别名') });
+  const { saveMetricAlias } = await import('./metric-alias-store.ts');
+  saveMetricAlias(db, { alias: '左手握力别名', metricCode: gripCode, side: 'left', project, source: '运动员测试成绩', protocol: '虚构协议' });
+  sheet.getCell('F1').value = '左手握力别名（s）';
+  expect((await uploadTemplate()).response.status).toBe(400);
+  sheet.getCell('F1').value = '左手握力别名（lb）';
+  row.getCell(6).value = 100;
+  const { form, response: imported } = await uploadTemplate();
+  expect(imported.status, imported.ok ? undefined : await imported.clone().text()).toBe(200);
+  const { batch } = await imported.json() as { batch: DataImportPreview };
+  expect(batch.summary.unfilledRows).toBe(1);
+  expect(batch.items).toHaveLength(12);
+  expect(batch.items.every(item => item.athleteId === athlete)).toBe(true);
+  expect(batch.items.find(item => item.metricCode === gripCode && item.side === 'left')).toMatchObject({
+    valueNum: 45.359237,
+    payload: { sourceMeasurement: { sourceValue: '100', sourceUnit: 'lb', standardUnit: 'kg' } },
+  });
+  const error = batch.items.find(item => item.metricCode === peak)!;
+  expect(error.messages.join(' ')).toContain(`H${row.number}`);
+  const correction = await fetch(`${currentPath}/batches/${batch.id}/items`, {
+    method: 'PUT', headers, body: JSON.stringify({ expectedRevision: batch.revision, corrections: [{ id: error.id, valueNum: 782 }] }),
+  });
+  expect(correction.status, correction.ok ? undefined : await correction.clone().text()).toBe(200);
+  const { batch: corrected } = await correction.json() as { batch: DataImportPreview };
+  expect(corrected.errorCount).toBe(0);
+  const committed = await fetch(`${currentPath}/batches/${batch.id}/commit`, {
+    method: 'POST', headers, body: JSON.stringify({ expectedRevision: corrected.revision, conflictPolicy: 'update' }),
+  });
+  expect(committed.status, committed.ok ? undefined : await committed.clone().text()).toBe(200);
+  expect(db.prepare('SELECT weight_kg AS weight, height_cm AS height FROM athlete_body_measurements WHERE athlete_id=? AND measurement_date=?').get(athlete, date))
+    .toEqual({ weight: 71.5, height: 188 });
+  expect(db.prepare('SELECT 1 FROM test_sessions WHERE athlete_id=?').get(otherAthlete)).toBeUndefined();
+
+  const query = new URLSearchParams({ project, teamId: String(teamId), from: date, to: date });
+  const trendPath = `${base}/api/athletes/${athlete}/custom-test-trend`;
+  const result = await fetch(`${trendPath}?${query}`, { headers });
+  expect(result.status).toBe(200);
+  const trend = await result.json() as import('../../shared/custom-test-trend.ts').CustomTestTrend;
+  expect(trend.metrics.map(metric => metric.code)).not.toContain(mean);
+  expect(trend.metrics.map(metric => metric.code)).not.toContain('weight_kg');
+  for (const [code, side, value, name, unit] of [
+    [gripCode, 'left', 45.359237, grip.name, 'kg'], [gripCode, 'right', 43, grip.name, 'kg'],
+    [peak, undefined, 782, power.name, 'W'], [fatigue, undefined, 0, power.name, '%'],
+    [spaced.fields[0].code, 'left', 39, spaced.name, 'kg'],
+    [time, undefined, 78.5, combined.name, 's'], [bilateral, 'bilateral', 82, combined.name, 'kg'],
+  ] as const) {
+    const metric = trend.metrics.find(metric => metric.code === code && metric.side === side)!;
+    expect(metric).toMatchObject({ projectName: name, unit, protocol: '虚构协议' });
+    query.set('seriesKey', metric.seriesKey!);
+    expect(await fetch(`${trendPath}?${query}`, { headers }).then(response => response.json())).toMatchObject({
+      points: [{ date, value }],
+    });
+  }
+  for (const [name, value] of [[strengthA.name, 100], [strengthB.name, 105]] as const) {
+    const metric = trend.metrics.find(entry => entry.code === 'squat_kg' && entry.projectName === name)!;
+    expect(metric).toMatchObject({ unit: 'kg' });
+    query.set('seriesKey', metric.seriesKey!);
+    expect(await fetch(`${trendPath}?${query}`, { headers }).then(response => response.json())).toMatchObject({ points: [{ date, value }] });
+  }
+  expect(db.prepare(`SELECT count(DISTINCT s.context_key) AS count FROM test_sessions s
+    JOIN test_measurements m ON m.test_session_id=s.id WHERE s.athlete_id=? AND m.metric_code='squat_kg'`).get(athlete))
+    .toEqual({ count: 2 });
+  const radarPath = `${base}/api/athletes/${athlete}`;
+  const radarQuery = new URLSearchParams({ from: date, to: date, teamId: String(teamId) });
+  const profileRadar = await fetch(`${radarPath}/radar-models?from=${date}&to=${date}`, { headers });
+  expect(await profileRadar.json()).toMatchObject({ physical: {
+    series: expect.arrayContaining([
+      expect.objectContaining({ label: '闭环峰值功率', points: [{ date, value: 782 }] }),
+    ]),
+    dimensions: expect.arrayContaining([
+      expect.objectContaining({ key: 'relative_squat', currentValue: null }),
+    ]),
+  } });
+
+  const abilityPath = `${radarPath}/ability-models?${radarQuery}`;
+  const optionResponse = await fetch(abilityPath, { headers });
+  const options = (await optionResponse.json() as import('../../shared/ability-model.ts').AbilityModelsPayload).catalog;
+  expect(options).toEqual(expect.arrayContaining([
+    expect.objectContaining({ code: 'squat_kg', templateProjectId: projectId(strengthA.name) }),
+    expect.objectContaining({ code: 'squat_kg', templateProjectId: projectId(strengthB.name) }),
+    expect.objectContaining({ code: gripCode }),
+  ]));
+  const ability: import('../../shared/ability-model.ts').AbilityModelInput & { teamId: number } = {
+    teamId, name: '虚构能力模型', dimensions: [
+      { name: '力量', metrics: [{ code: 'squat_kg', projectId: projectId(strengthA.name), side: 'center', target: 200 }] },
+      { name: '握力', metrics: [{ code: gripCode, side: 'left', target: 50 }, { code: gripCode, side: 'right', target: 50 }] },
+      { name: '疲劳指数', metrics: [{ code: fatigue, side: 'center', target: 10 }] },
+    ],
+  };
+  const savedModel = await fetch(abilityPath, { method: 'PUT', headers, body: JSON.stringify(ability) });
+  expect(savedModel.status, savedModel.ok ? undefined : await savedModel.clone().text()).toBe(200);
+  const model = await savedModel.json() as import('../../shared/ability-model.ts').AbilityModel;
+  expect(await fetch(abilityPath, { headers }).then(res => res.json())).toMatchObject({
+    models: [model],
+    result: { dimensions: [
+      { score: 50, metrics: [{ value: 100 }] },
+      { score: 88.4, metrics: [{ value: 45.359237 }, { value: 43 }] },
+      { score: 0, metrics: [{ value: 0 }] },
+    ] },
+  });
+  ability.dimensions[0].metrics[0].projectId = projectId(strengthB.name);
+  ability.dimensions.push({ name: '缺测', metrics: [{ code: mean, side: 'center', target: 100 }] });
+  const editedModel = await fetch(abilityPath, { method: 'PUT', headers, body: JSON.stringify({
+    ...ability, id: model.id, revision: model.revision,
+  }) });
+  expect(editedModel.status).toBe(200);
+  expect(await fetch(abilityPath, { headers }).then(res => res.json())).toMatchObject({
+    result: { dimensions: expect.arrayContaining([
+      expect.objectContaining({ name: '力量', score: 52.5, metrics: [expect.objectContaining({ value: 105 })] }),
+      expect.objectContaining({ name: '缺测', score: null, metrics: [expect.objectContaining({ value: null })] }),
+    ]) },
+  });
+  const deniedModel = await fetch(abilityPath, { headers: { authorization: `Bearer ${otherToken}` } });
+  expect(deniedModel.status).toBe(403);
+
+  const renamed = await call(`/projects/${strengthA.id}`, 'PUT', {
+    name: '闭环力量早测改名', category: 'fitness', fields: [{ code: 'squat_kg' }], active: true, aliases: [],
+  });
+  expect(renamed.status).toBe(200);
+  const originalSeries = trend.metrics.find(metric => metric.projectName === strengthA.name)!;
+  query.set('seriesKey', originalSeries.seriesKey!);
+  expect(await fetch(`${trendPath}?${query}`, { headers }).then(res => res.json())).toMatchObject({
+    metrics: expect.arrayContaining([expect.objectContaining({ seriesKey: originalSeries.seriesKey, projectName: '闭环力量早测改名' })]),
+    points: [{ date, value: 100 }],
+  });
+
+  const repeated = await fetch(`${currentPath}/analyze`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form });
+  expect(repeated.status).toBe(200);
+  const { batch: retryBatch } = await repeated.json() as { batch: DataImportPreview };
+  expect(retryBatch).toMatchObject({ status: 'reviewing', errorCount: 1 });
+  expect(retryBatch.id).not.toBe(batch.id);
+  const retryPeak = retryBatch.items.find(item => item.metricCode === peak)!;
+  const retryRight = retryBatch.items.find(item => item.metricCode === gripCode && item.side === 'right')!;
+  const retryCorrected = await fetch(`${currentPath}/batches/${retryBatch.id}/items`, {
+    method: 'PUT', headers, body: JSON.stringify({
+      expectedRevision: retryBatch.revision,
+      corrections: [{ id: retryPeak.id, valueNum: 999, resolution: 'skip' }, { id: retryRight.id, valueNum: 43 }],
+    }),
+  });
+  expect(retryCorrected.status).toBe(200);
+  const { batch: retryDraft } = await retryCorrected.json() as { batch: DataImportPreview };
+  const retryCommit = await fetch(`${currentPath}/batches/${retryBatch.id}/commit`, {
+    method: 'POST', headers, body: JSON.stringify({ expectedRevision: retryDraft.revision, conflictPolicy: 'update' }),
+  });
+  expect(retryCommit.status, retryCommit.ok ? undefined : await retryCommit.clone().text()).toBe(200);
+  expect(await retryCommit.json()).toMatchObject({ receipt: { newCount: 0, updateCount: 0, excludedCount: 1 } });
+  expect(db.prepare(`SELECT m.value_num AS value FROM test_measurements m
+    JOIN test_sessions s ON s.id=m.test_session_id WHERE s.athlete_id=? AND m.metric_code=?`).all(athlete, peak))
+    .toEqual([{ value: 782 }]);
+  expect(db.prepare(`SELECT count(DISTINCT s.context_key) AS count FROM test_sessions s
+    JOIN test_measurements m ON m.test_session_id=s.id WHERE s.athlete_id=? AND m.metric_code='squat_kg'`).get(athlete))
+    .toEqual({ count: 2 });
+
+  row.getCell(1).value = formatAthleteNumber(otherAthlete);
+  const badIdentity = (await uploadTemplate()).response;
+  expect(badIdentity.status).toBe(200);
+  const { batch: identityDraft } = await badIdentity.json() as { batch: DataImportPreview };
+  const unresolved = identityDraft.athleteCandidates.find(person => person.status === 'pending')!;
+  expect(unresolved).toMatchObject({ matchedAthleteId: null, messages: [expect.stringContaining('系统运动员编号')] });
+  const correctIdentity = (matchedAthleteId: number) => fetch(`${currentPath}/batches/${identityDraft.id}/athletes`, {
+    method: 'PUT', headers, body: JSON.stringify({
+      expectedRevision: identityDraft.revision,
+      corrections: [{ id: unresolved.id, matchedAthleteId, confirmed: true }],
+    }),
+  });
+  expect((await correctIdentity(otherAthlete)).status).toBe(400);
+  const localIdentity = await correctIdentity(athlete);
+  expect(localIdentity.status).toBe(200);
+  expect(await localIdentity.json()).toMatchObject({ batch: { athleteCandidates: expect.arrayContaining([
+    expect.objectContaining({ id: unresolved.id, matchedAthleteId: athlete, confirmed: true }),
+  ]) } });
+});
+
+it.each([
+  { project: 'VOLLEYBALL', teamId: 9910, legacyPosition: '副攻', event: '室内六人制', position: '主攻' },
+  { project: 'FOOTBALL', teamId: 9920, legacyPosition: '守门员', event: '十一人制', position: '左边后卫' },
+  { project: 'ROWING', teamId: 9930, legacyPosition: '舵手', event: '男子八人单桨有舵手', position: '6号位' },
+  { project: 'SWIMMING', teamId: 9940, legacyPosition: '＃８', event: '100米自由泳', position: '2号' },
+])('$project 档案独立导入、导出和显示小项及位置号位', async ({ project, teamId, legacyPosition, event, position }) => {
+  const oldProfileId = teamId + 1;
+  const splitProfileId = teamId + 2;
+  const legacyImportId = teamId + 3;
+  db.exec(`
+    INSERT INTO project_teams (id, project, name) VALUES (${teamId}, '${project}', '合成位置审查队');
+    INSERT OR IGNORE INTO user_project_permissions (user_id, project, granted_by) VALUES (701, '${project}', 701);
+    INSERT INTO user_team_permissions (user_id, project, team, granted_by) VALUES (701, '${project}', '合成位置审查队', 701);
+    INSERT INTO athletes (id, name, project, team, team_id) VALUES
+      (${oldProfileId}, '合成旧档案', '${project}', '合成位置审查队', ${teamId}),
+      (${splitProfileId}, '合成分列样本', '${project}', '合成位置审查队', ${teamId}),
+      (${legacyImportId}, '合成旧表样本', '${project}', '合成位置审查队', ${teamId});
+  `);
+  db.prepare("INSERT INTO athlete_profiles (athlete_id, event_item) VALUES (?, ?), (?, ?)")
+    .run(oldProfileId, legacyPosition, splitProfileId, event);
+  const scope = new URLSearchParams({ project, team: '合成位置审查队' });
+  const auth = { authorization: `Bearer ${token}` };
+  const workbook = async (path: string) => {
+    const response = await fetch(`${base}/current/api/data-import/${path}`, { headers: auth });
+    expect(response.status).toBe(200);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await response.arrayBuffer());
+    return book;
+  };
+  const submit = async (book: ExcelJS.Workbook, name: string) => {
+    const form = new FormData();
+    for (const [key, value] of scope) form.set(key, value);
+    form.set('file', new Blob([Buffer.from(await book.xlsx.writeBuffer())]), `${name}.xlsx`);
+    const response = await request('/analyze', 'POST', form);
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    const batch = response.body.batch!;
+    const committed = await request(`/batches/${batch.id}/commit`, 'POST', {});
+    expect(committed.status, JSON.stringify(committed.body)).toBe(200);
+  };
+  const selectProfile = (id: number) =>
+    db.prepare('SELECT event_item, position FROM athlete_profiles WHERE athlete_id=?').get(id);
+
+  const template = await workbook(`template?kind=profile&${scope}`);
+  const sheet = template.getWorksheet(ATHLETE_PROFILE_SHEET)!;
+  const headers = (sheet.getRow(1).values as ExcelJS.CellValue[]).map(String);
+  expect(headers).toContain('具体小项');
+  expect(headers).toContain('位置号位');
+  expect(headers).not.toContain('小项／场上位置');
+  expect(sheet.getCell('B4').formula).toContain('IF(AND(L4<>""');
+  expect(sheet.getCell('B4').formula).toContain('ISNUMBER(N4)');
+  expect(sheet.getCell('J4').numFmt).toBe('@');
+  const rowNumber = [4, 5, 6].find(row => sheet.getCell(row, 1).text === '合成分列样本')!;
+  sheet.getCell(rowNumber, headers.indexOf('位置号位')).value = position;
+  await submit(template, '合成位置更新');
+  expect(selectProfile(splitProfileId)).toEqual({ event_item: event, position });
+
+  const output = await workbook(`export?format=basic&${scope}`);
+  const exported = output.getWorksheet(ATHLETE_PROFILE_SHEET)!;
+  const oldRow = [4, 5, 6].find(row => exported.getCell(row, 1).text === '合成旧档案')!;
+  expect(exported.getCell(oldRow, headers.indexOf('具体小项')).text).toBe('');
+  expect(exported.getCell(oldRow, headers.indexOf('位置号位')).text).toBe(legacyPosition);
+
+  const legacy = new ExcelJS.Workbook();
+  const legacySheet = legacy.addWorksheet(ATHLETE_PROFILE_SHEET);
+  legacySheet.addRow(['姓名', '小项／场上位置']);
+  legacySheet.addRow(['合成旧表样本', legacyPosition]);
+  await submit(legacy, '合成位置旧表');
+  expect(selectProfile(legacyImportId)).toEqual({ event_item: '', position: legacyPosition });
+  expect(selectProfile(oldProfileId)).toEqual({ event_item: legacyPosition, position: '' });
+
+  const roster = await fetch(`${base}/api/athletes`, { headers: auth });
+  expect(roster.status).toBe(200);
+  expect(await roster.json()).toMatchObject({ athletes: expect.arrayContaining([
+    expect.objectContaining({ id: oldProfileId, eventItem: '', athletePosition: legacyPosition }),
+    expect.objectContaining({ id: splitProfileId, eventItem: event, athletePosition: position }),
+  ]) });
+  db.prepare("UPDATE athlete_profiles SET position='8号' WHERE athlete_id=?").run(oldProfileId);
+  const withExplicitPosition = await fetch(`${base}/api/athletes`, { headers: auth });
+  expect(await withExplicitPosition.json()).toMatchObject({ athletes: expect.arrayContaining([
+    expect.objectContaining({ id: oldProfileId, eventItem: '', athletePosition: '8号' }),
+  ]) });
 });

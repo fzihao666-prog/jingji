@@ -161,7 +161,6 @@ function projectCatalog(user: AuthUser): ProjectNameCatalog {
     ['时长', '分钟'],
     ['距离', 'km'],
     ['RPE', ''],
-    ['PRE', ''],
     ['平均心率', '次/分'],
     ['最大心率', '次/分'],
     ['SRPE', ''],

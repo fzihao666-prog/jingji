@@ -6,8 +6,8 @@ export function TemplateProjectPicker({ groups, value, onChange, onAdd, onNew, n
   value: string;
   onChange: (value: string) => void;
   onAdd: () => void;
-  onNew: () => void;
-  newLabel: string;
+  onNew?: () => void;
+  newLabel?: string;
   newButton?: Ref<HTMLButtonElement>;
   disabled: boolean;
 }) {
@@ -24,9 +24,9 @@ export function TemplateProjectPicker({ groups, value, onChange, onAdd, onNew, n
         </select>
       </label>
       <button type="button" className="secondary-button" disabled={disabled || !value} onClick={onAdd}>加入 Excel</button>
-      <button ref={newButton} type="button" className="secondary-button" disabled={disabled} onClick={onNew}>
+      {onNew && <button ref={newButton} type="button" className="secondary-button" disabled={disabled} onClick={onNew}>
         <Plus size={16} aria-hidden />{newLabel}
-      </button>
+      </button>}
     </div>
   );
 }
