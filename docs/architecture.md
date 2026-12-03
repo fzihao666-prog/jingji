@@ -531,6 +531,8 @@ erDiagram
 
 网页身体成分编辑通过 `PATCH /api/athletes/:id/body-composition` 按运动员和测量日期更新 `athlete_body_measurements`，保留该日正式记录中未提交的指标。保存和 `UPSERT_BODY_COMPOSITION` 审计在同一事务中写入，`audit_logs.user_id` 取登录账号，`created_at` 由数据库生成，明细关联测量日期。
 
+网页档案生理生化模块通过 `/api/athletes/:id/biochemistry` 读写 `athlete_biochemistry_records` 与 `athlete_biochemistry_references`。两张表关联 `athletes.id`，其中参考范围按运动员和指标保存。读取时同时合并测试库中有效且单位一致的血尿素、血红蛋白、肌酸激酶结果，测试库结果保持原归属且仅供展示。手工档案记录只用于该模块。路由沿用运动员访问范围校验和观察员接口白名单。
+
 ## 10. 关键数据流
 
 ### 10.1 登录与会话

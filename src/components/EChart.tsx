@@ -5,6 +5,7 @@ import {
   GridComponent,
   TooltipComponent,
   LegendComponent,
+  MarkLineComponent,
   RadarComponent,
 } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
@@ -22,6 +23,7 @@ registerEChartsComponents([
   GridComponent,
   TooltipComponent,
   LegendComponent,
+  MarkLineComponent,
   RadarComponent,
   CanvasRenderer,
 ]);

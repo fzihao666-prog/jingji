@@ -6,7 +6,7 @@ export class AthleteProjectChangeError extends Error {}
 export function assertAthleteProjectChangeAllowed(db: DatabaseSync, athleteId: number, nextProject: string) {
   const athlete = db.prepare('SELECT project FROM athletes WHERE id=?').get(athleteId) as { project: string } | undefined;
   if (!athlete || normalizeProject(athlete.project) === normalizeProject(nextProject)) return;
-  const tables = ['training_sessions', 'test_sessions', 'daily_wellness', 'athlete_body_measurements', 'injury_records', 'competitive_assessments', 'competitive_states', 'training_reports'];
+  const tables = ['training_sessions', 'test_sessions', 'daily_wellness', 'athlete_body_measurements', 'athlete_biochemistry_records', 'athlete_biochemistry_references', 'injury_records', 'competitive_assessments', 'competitive_states', 'training_reports'];
   for (const table of tables) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
     if (columns.some(column => column.name === 'athlete_id') && db.prepare(`SELECT 1 FROM ${table} WHERE athlete_id=? LIMIT 1`).get(athleteId))

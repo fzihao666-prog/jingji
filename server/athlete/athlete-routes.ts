@@ -1,4 +1,5 @@
 import { athleteProfilePosition } from '../../shared/athlete-profile-position.ts';
+import { registerAthleteBiochemistryRoutes } from './athlete-biochemistry-routes.ts';
 import { bodyCompositionFields } from '../../shared/body-composition.ts';
 import { isOfficialBodyMeasurement } from '../core/body-measurement-quality.ts';
 import { AthleteReactivationError, reactivateAthlete } from '../core/athlete-reactivation.ts';
@@ -62,6 +63,7 @@ import {
 } from '../core/coach-team-responsibility.ts';
 
 export function registerAthleteRoutes(app: Express) {
+  registerAthleteBiochemistryRoutes(app);
   app.get('/api/admin/athletes/inactive', requireAuth, requireRole('REG', 'TD', 'DMD'), (req, res) => {
     const permissions = accountPermissions(req.authUser!.id);
     const athletes = db.prepare(`

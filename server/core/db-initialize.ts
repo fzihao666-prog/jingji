@@ -22,6 +22,7 @@ import { COACH_CATEGORIES, DEFAULT_COACH_CATEGORY } from '../../shared/coach-cat
 import { PROVINCES } from '../../shared/regions.ts';
 import { PROJECT_META, normalizeProject } from '../../shared/projects.ts';
 import { OVERVIEW_METRICS } from '../../shared/overview-metrics.ts';
+import { initializeAthleteBiochemistry } from './athlete-biochemistry-migration.ts';
 import { preserveLegacySpecialChampionModels } from './db-migrations.ts';
 import { backfillExercises } from './exercise-catalog.ts';
 import { initializeSystemData } from './db-system-data.ts';
@@ -5757,6 +5758,7 @@ export function initializeDatabase(
   updateSchema(migrateMetricAliases);
   migrateMultiSportFacts(db, databaseExistedBeforeStartup && databasePath !== ':memory:'
     ? join(dirname(databasePath), 'backups', `before-multi-sport-${randomUUID()}.db`) : undefined);
+  initializeAthleteBiochemistry(db);
   migrateNullableSrpe(db, databaseExistedBeforeStartup && databasePath !== ':memory:' ? join(dirname(databasePath), 'backups', `before-nullable-srpe-${randomUUID()}.db`) : undefined);
   db.exec('BEGIN IMMEDIATE');
   try {

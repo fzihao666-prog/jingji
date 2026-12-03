@@ -4,6 +4,8 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bodyCompositionFields } from '../../shared/body-composition.ts';
+import type { BiochemistryHistory } from '../../shared/athlete-biochemistry.ts';
+import { initializeAthleteBiochemistry } from '../core/athlete-biochemistry-migration.ts';
 import type { AuthUser } from '../core/shared-server.ts';
 
 const fixture = vi.hoisted(() => ({ db: null as DatabaseSync | null }));
@@ -48,6 +50,8 @@ beforeAll(async () => {
     CREATE TABLE athletes (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, project TEXT, team TEXT, team_id INTEGER,
       active INTEGER DEFAULT 1, gender TEXT, birth_date TEXT, region TEXT, city TEXT, county TEXT, profile_status TEXT, source TEXT);
     CREATE TABLE training_sessions (athlete_id INTEGER, session_date TEXT, is_demo INTEGER DEFAULT 0);
+    CREATE TABLE test_sessions (id INTEGER PRIMARY KEY, athlete_id INTEGER, test_date TEXT, quality TEXT, is_demo INTEGER);
+    CREATE TABLE test_measurements (test_session_id INTEGER, metric_code TEXT, value_num REAL, unit TEXT, quality TEXT, is_demo INTEGER, side TEXT);
     CREATE TABLE athlete_origins (athlete_id INTEGER PRIMARY KEY, province TEXT, city TEXT, county TEXT);
     CREATE TABLE athlete_body_measurements (
       id INTEGER PRIMARY KEY, athlete_id INTEGER, measurement_date TEXT,
@@ -63,6 +67,8 @@ beforeAll(async () => {
       camp_period TEXT, origin_place TEXT, origin_unit TEXT, origin_coach TEXT, specialties TEXT, notes TEXT,
       updated_at TEXT);
   `);
+  initializeAthleteBiochemistry(database);
+  initializeAthleteBiochemistry(database);
   const { registerAthleteRoutes } = await import('./athlete-routes.ts');
   secret = (await import('../core/auth.ts')).jwtSecret;
   accessibleAthleteIds = (await import('../core/permissions.ts')).accessibleAthleteIds;
@@ -82,6 +88,7 @@ beforeEach(() =>
   DELETE FROM user_team_permissions; DELETE FROM account_profiles; DELETE FROM audit_logs;
   DELETE FROM training_sessions; DELETE FROM project_teams; DELETE FROM athletes; DELETE FROM athlete_origins; DELETE FROM athlete_profiles;
   DELETE FROM athlete_body_measurements;
+  DELETE FROM test_measurements; DELETE FROM test_sessions;
   INSERT INTO users (id, username, display_name, role, athlete_id) VALUES
     (1,'manager','管理者','DMD',NULL),(2,'old','原队教练','SCC',NULL),
     (3,'new','新队教练','SCC',NULL),(4,'athlete','测试队员','ATL',101),(5,'regional','区域管理','REG',NULL);
@@ -131,6 +138,68 @@ function coach(id: number): AuthUser {
     sessionVersion: 0,
   };
 }
+
+describe('生理生化档案', () => {
+  const record = {
+    date: '2026-10-20', testosterone: null, cortisol: null, urea: 5, ck: null,
+    hemoglobin: null, note: '测试记录',
+  };
+  const reference = { metric: 'ck', lower: 1, upper: 3, unit: 'µkat/L', institution: '测试机构', population: '测试人群' };
+
+  function call(actor: number, method = 'GET', suffix = '', input?: object, athleteId = 101) {
+    return fetch(`${baseUrl}/api/athletes/${athleteId}/biochemistry${suffix}`, {
+      method,
+      headers: { Authorization: `Bearer ${jwt.sign({ id: actor, sessionVersion: 0 }, secret)}`, 'Content-Type': 'application/json' },
+      body: input ? JSON.stringify(input) : undefined,
+    });
+  }
+  async function history() {
+    const response = await call(4);
+    expect(response.status).toBe(200);
+    return await response.json() as BiochemistryHistory;
+  }
+
+  it('独立录入、保留同日记录、排序、编辑及删除，阻止越权读写', async () => {
+    database.exec(`INSERT INTO athletes SELECT 102,'另一测试队员','CANOE',team,team_id,active,gender,birth_date,region,city,county,profile_status,source FROM athletes WHERE id=101`);
+    expect((await call(4, 'POST', '', { ...record, urea: -1 })).status).toBe(400);
+    expect((await call(4, 'POST', '', { ...record, urea: null })).status).toBe(400);
+    expect((await call(4, 'POST', '', record)).status).toBe(201);
+    expect((await call(4, 'POST', '', { ...record, urea: 6 })).status).toBe(201);
+    expect((await call(4, 'POST', '', { ...record, date: '2026-10-19' })).status).toBe(201);
+    const { records } = await history();
+    expect(records.map(({ date, urea }) => [date, urea]))
+      .toEqual([['2026-10-20', 6], ['2026-10-20', 5], ['2026-10-19', 5]]);
+    const path = `/records/${records[0].id}`;
+    expect((await call(4, 'GET', '', undefined, 102)).status).toBe(403);
+    expect((await call(1, 'PUT', path, record, 102)).status).toBe(404);
+    expect((await call(1, 'DELETE', path, undefined, 102)).status).toBe(404);
+    expect((await call(4, 'PUT', path, { ...record, urea: 0 })).status).toBe(200);
+    expect((await history()).records[0].urea).toBe(0);
+    expect((await call(4, 'DELETE', path)).status).toBe(200);
+    expect((await history()).records).toHaveLength(2);
+    database.exec("INSERT INTO users (id, username, display_name, role) VALUES (6,'test-observer','测试观察员','OBS')");
+    expect((await call(6)).status).toBe(403);
+    expect((await call(6, 'POST', '', record)).status).toBe(403);
+  });
+
+  it('只返回同单位的有效测试库实测，并保存、校验和移除参考范围', async () => {
+    database.exec(`
+      INSERT INTO test_sessions VALUES (1,101,'2026-10-18','valid',0),(2,101,'2026-10-21','valid',1);
+      INSERT INTO test_measurements VALUES
+        (1,'hemoglobin_g_l',140,'g/L','valid',0,'center'),
+        (1,'creatine_kinase_u_l',5,'µkat/L','valid',0,'center'),
+        (2,'hemoglobin_g_l',150,'g/L','valid',0,'center');
+    `);
+    const { records } = await history();
+    expect(records).toEqual([expect.objectContaining({ id: -1, imported: true, hemoglobin: 140, ck: null })]);
+    expect((await call(4, 'DELETE', '/records/-1')).status).toBe(404);
+    expect((await call(4, 'PUT', '/references', { ...reference, lower: 4 })).status).toBe(400);
+    expect((await call(4, 'PUT', '/references', reference)).status).toBe(200);
+    expect((await history()).references).toEqual([reference]);
+    expect((await call(4, 'DELETE', '/references/ck')).status).toBe(200);
+    expect((await history()).references).toEqual([]);
+  });
+});
 
 describe('身体成分保存', () => {
   const measurementDate = '2026-10-22';

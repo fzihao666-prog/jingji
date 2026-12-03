@@ -28,6 +28,11 @@ const InjuryRecoveryModule = lazy(() =>
     default: module.InjuryRecoveryModule,
   }))
 );
+const AthleteBiochemistryModule = lazy(() =>
+  import('./AthleteBiochemistryModule').then((module) => ({
+    default: module.AthleteBiochemistryModule,
+  }))
+);
 const TrainingReport = lazy(() =>
   import('../components/TrainingReport').then((module) => ({ default: module.TrainingReport }))
 );
@@ -430,6 +435,16 @@ export function PersonalPage(props: Props) {
               </DeferredProfileContent>
             </div>
           </section>
+
+          {props.user.role !== 'OBS' && (
+            <DeferredProfileContent label="生理生化指标">
+              <AthleteBiochemistryModule
+                key={bodyCompositionEditorKey}
+                athleteId={selectedAthlete.id}
+                canEdit={canEditBodyComposition}
+              />
+            </DeferredProfileContent>
+          )}
 
           {props.user.role !== 'OBS' && (
             <div id="profile-injury-records" tabIndex={-1} role="region" aria-label="伤病与恢复">

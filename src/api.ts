@@ -1,3 +1,4 @@
+import type { BiochemistryHistory, BiochemistryInput, BiochemistryReference, ReferenceMetric } from '../shared/athlete-biochemistry';
 import type { AbilityModel, AbilityModelDraft, AbilityModelSync, AbilityModelsPayload, AbilityResult, AbilityTeamEditorData, AbilityTeamSummary } from '../shared/ability-model';
 import type { EvaluationStandard, ExerciseReferences, ImportMappingIssue, MetricDefinition, MetricReferences } from '../shared/data-management';
 import type { ExerciseDefinition } from '../shared/exercise-catalog';
@@ -202,6 +203,28 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
 }
 
 export const api = {
+  athleteBiochemistry(id: number, signal?: AbortSignal) {
+    return request<BiochemistryHistory>(`/api/athletes/${id}/biochemistry`, { signal });
+  },
+  saveAthleteBiochemistry(id: number, body: BiochemistryInput, recordId?: number) {
+    const path = `/api/athletes/${id}/biochemistry`;
+    return request<{ message: string }>(recordId === undefined ? path : `${path}/records/${recordId}`, {
+      method: recordId === undefined ? 'POST' : 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+  deleteAthleteBiochemistry(id: number, recordId: number) {
+    return request<{ message: string }>(`/api/athletes/${id}/biochemistry/records/${recordId}`, { method: 'DELETE' });
+  },
+  saveAthleteBiochemistryReference(id: number, body: BiochemistryReference) {
+    return request<{ message: string }>(`/api/athletes/${id}/biochemistry/references`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+  deleteAthleteBiochemistryReference(id: number, metric: ReferenceMetric) {
+    return request<{ message: string }>(`/api/athletes/${id}/biochemistry/references/${metric}`, { method: 'DELETE' });
+  },
   submissionReport(signal?: AbortSignal) {
     return request<SubmissionReport>('/api/reports/submissions', { signal, timeoutMs: 35_000 });
   },
