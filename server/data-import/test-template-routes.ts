@@ -14,16 +14,18 @@ import {
 import { isValidIsoDate } from '../core/date-utils.ts';
 import { randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
+import multer from 'multer';
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import { isProject, projectLabel } from '../../shared/projects.ts';
-import { requireAuth, requireRole } from '../core/auth.ts';
+import { consumeRateLimit, requireAuth, requireRole } from '../core/auth.ts';
 import { db } from '../core/db.ts';
 import { accessibleAthleteIds, accountPermissions } from '../core/permissions.ts';
 import { dataImportScope } from './data-import-access.ts';
 import { ImportRequestError } from './data-import-revision.ts';
 import { MetricDefinitionError } from './data-management-store.ts';
 import { saveTestProject, setTestProjectActive, testProjectDirectory, testProjectSchema } from './test-project-store.ts';
+import { importTestProjectLibrary } from './test-project-library.ts';
 import {
   createTestTemplateGroup, createTestTemplateMetric, groupNameKey, namedTestTemplates, testTemplateCatalog, testTemplateCodes, testTemplateGroups, testTemplateTeamId, TestTemplateInputError,
   TEST_TEMPLATE_SHEET, TEST_TEMPLATE_META, TEST_TEMPLATE_FORMAT,
@@ -39,6 +41,10 @@ const namedTemplateId = z.uuid();
 const namedInput = selectionInput.extend({ name: z.string().trim().min(1).max(80) });
 const revisionSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const expectedPreview = z.string().min(1).max(300_000);
+const libraryUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 },
+}).single('file');
 const namedDownloadQuery = scopeSchema.extend({
   templateId: namedTemplateId.optional(),
   revision: z.string().regex(/^[1-9]\d{0,15}$/).transform(Number).pipe(revisionSchema).optional(),
@@ -87,6 +93,33 @@ function scope(req: Request, selection: unknown = req.query) {
     grant => grant.team === '*' && (grant.project === '*' || grant.project === project),
   );
   return { project, team, teamId, canManageProject, user };
+}
+
+function sharedLibraryScope(req: Request) {
+  z.strictObject({}).parse(req.query);
+  const user = req.authUser!;
+  const grants = accountPermissions(user.id);
+  const canManageProject = user.role !== 'SCC' && grants.projects.includes('*') &&
+    grants.teams.some((grant) => grant.project === '*' && grant.team === '*');
+  return { project: '*' as const, user, teamId: null, canManageProject };
+}
+
+function projectLibraryScope(req: Request) {
+  // 保留旧版项目、队伍配置，统一指标库不传范围。
+  if (!Object.keys(req.query).length) return sharedLibraryScope(req);
+  if (req.query.team !== undefined) return scope(req);
+  const input = scopeSchema.omit({ team: true }).safeParse(req.query);
+  if (!input.success || !isProject(input.data.project))
+    throw new ImportRequestError('请选择有效的运动项目。', 400);
+  const { project } = input.data;
+  const user = req.authUser!;
+  const grants = accountPermissions(user.id);
+  if (!grants.projects.includes('*') && !grants.projects.includes(project))
+    throw new ImportRequestError('当前账号无权访问所选运动项目的测试项目库。', 403);
+  const canManageProject = user.role !== 'SCC' && grants.teams.some(
+    grant => grant.team === '*' && (grant.project === '*' || grant.project === project),
+  );
+  return { project, user, teamId: null, canManageProject };
 }
 
 function roster(s: ReturnType<typeof scope>) {
@@ -382,26 +415,49 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
   const projectId = z.string().min(1).max(100);
   app.get(projectPath, ...access, (req, res) => {
     try {
-      const s = scope(req);
+      const s = projectLibraryScope(req);
       res.setHeader('Cache-Control', 'no-store');
       res.json(testProjectDirectory(db, s));
     } catch (error) { errorResponse(res, error); }
   });
   app.post(projectPath, ...access, (req, res) => {
     try {
-      const s = scope(req);
+      const s = projectLibraryScope(req);
       res.status(201).json({ project: saveTestProject(db, s, testProjectSchema.parse(req.body)) });
+    } catch (error) { errorResponse(res, error); }
+  });
+  app.post(`${projectPath}/import`, ...access, (req, res) => {
+    try {
+      const s = sharedLibraryScope(req);
+      if (!s.canManageProject) throw new ImportRequestError('当前账号无权导入共享指标库。', 403);
+      if (consumeRateLimit(req, `test-project-library:${s.user.id}`, 10, 60_000))
+        throw new ImportRequestError('上传过于频繁，请稍后重试。', 429);
+      libraryUpload(req, res, (error) => {
+        if (error) {
+          res.status(error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE' ? 413 : 400)
+            .json({ message: '请上传一个不超过 5 MB 的 .xlsx 文件。' });
+          return;
+        }
+        try {
+          if (!req.file || !/\.xlsx$/i.test(req.file.originalname))
+            throw new ImportRequestError('请选择 .xlsx 指标库文件。', 400);
+          // 上传期间授权可能变化，写入前重新核对全局管理权限。
+          const current = sharedLibraryScope(req);
+          if (!current.canManageProject) throw new ImportRequestError('当前账号无权导入共享指标库。', 403);
+          res.status(201).json(importTestProjectLibrary(db, req.file.buffer));
+        } catch (cause) { errorResponse(res, cause); }
+      });
     } catch (error) { errorResponse(res, error); }
   });
   app.put(`${projectPath}/:id`, ...access, (req, res) => {
     try {
-      const s = scope(req);
+      const s = projectLibraryScope(req);
       res.json({ project: saveTestProject(db, s, testProjectSchema.parse(req.body), projectId.parse(req.params.id)) });
     } catch (error) { errorResponse(res, error); }
   });
   app.patch(`${projectPath}/:id`, ...access, (req, res) => {
     try {
-      const s = scope(req);
+      const s = projectLibraryScope(req);
       const { active } = z.strictObject({ active: z.boolean() }).parse(req.body);
       setTestProjectActive(db, s, projectId.parse(req.params.id), active);
       res.json({ active });
@@ -531,26 +587,30 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
     try {
       const { templateId, revision, ...selection } = namedDownloadQuery.parse(req.query);
       const s = scope(req, selection);
-      const requested = req.method === 'POST' ? z.union([
+      const requested: { expected?: string; fields?: TestTemplateField[]; codes?: string[]; saveTeam?: boolean } | undefined =
+        req.method === 'POST' ? z.union([
+        z.strictObject({ expected: expectedPreview, fields: fieldList.min(1).max(TEST_TEMPLATE_MAX_FIELDS) }),
         z.strictObject({ expected: expectedPreview }),
         z.strictObject({ codes: codesSchema, saveTeam: z.boolean() }),
       ]).parse(req.body) : undefined;
-      const legacy = requested && 'codes' in requested ? requested : undefined;
-      if (templateId && legacy) throw new ImportRequestError('请选择已保存的测试模板下载。', 400);
+      const selected = requested?.fields ?? requested?.codes?.map(code => ({ code }));
+      if (templateId && selected)
+        throw new ImportRequestError('请选择一份模板配置下载。', 400);
       function currentFields() {
+        if (selected) return { fields: selected, named: undefined };
         if (templateId) {
           const item = namedTemplate(s.teamId, templateId, revision);
           return { fields: item.fields ?? item.codes.map(code => ({ code })), named: item };
         }
         const catalog = testTemplateCatalog(db, s.project, undefined, s.teamId);
-        return { fields: legacy?.codes.map(code => ({ code })) ?? testTemplateCodes(db, s.project, s.teamId, catalog).fields };
+        return { fields: testTemplateCodes(db, s.project, s.teamId, catalog).fields };
       }
       const { fields, named } = currentFields();
       if (!fields.length) throw new ImportRequestError('请先加入并保存至少一个指标，再下载模板。', 400);
       const athletes = roster(s);
       const metrics = templateMetrics(s.project, fields, s.teamId, athletes.length);
       const previewKey = testTemplateSelectionKey(metrics);
-      if (requested && 'expected' in requested && requested.expected !== previewKey)
+      if (requested?.expected !== undefined && requested.expected !== previewKey)
         throw new ImportRequestError('预览内容已更新，请重新加载模板后再下载。', 409);
       const identityHeaders = testTemplateIdentityHeaders(metrics);
       const headers = testTemplateHeaders(metrics).slice(identityHeaders.length);
@@ -576,7 +636,9 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
       columns.forEach((column, index) => {
         const instructions = column.fmsInput?.startsWith('clearing') ? '填写阴性或阳性。阳性时该动作计0分。'
           : column.testType === 'FMS测试' ? '评分填 0、1、2 或 3，未测留空。'
-          : column.valueKind === 'time' ? '填写秒数或分:秒（例如 6:42.5）。' : '填写实际成绩，未测留空。';
+          : column.valueKind === 'time' ? '填写秒数或分:秒（例如 6:42.5）。'
+          : column.unit === '%' ? '可填写纯数字（如 50）或 Excel 百分比（如 50%）。'
+          : '填写实际成绩，未测留空。';
         const notes = [column.protocol, instructions];
         heading.getCell(identityHeaders.length + index + 1).note = notes.filter(Boolean).join('\n');
       });
@@ -601,7 +663,7 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
         throw new ImportRequestError('指标配置已更新，请刷新后重新下载。', 409);
       db.exec('BEGIN IMMEDIATE');
       try {
-        if (legacy?.saveTeam) saveTeamCodes(s.teamId, fields);
+        if (requested?.saveTeam) saveTeamCodes(s.teamId, fields);
         db.prepare('INSERT INTO test_template_downloads (id,project,team_id,team_name,columns_json) VALUES (?,?,?,?,?)')
           .run(id, s.project, s.teamId, s.team, JSON.stringify(columns));
         db.exec('COMMIT');

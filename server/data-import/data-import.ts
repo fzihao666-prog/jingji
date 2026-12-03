@@ -58,7 +58,7 @@ import {
 } from '../../shared/strength-training.ts';
 
 // 解析版本绑定项目规则；旧草稿须重解析，已入库回执仍保留。
-export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v41-data-foundation-' + SPORT_RULES_VERSION;
+export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v42-data-foundation-' + SPORT_RULES_VERSION;
 
 export type DataImportItemType =
   | 'athlete_profile'
@@ -961,12 +961,32 @@ function testTemplateColumnMapping(
   };
 }
 
+function formattedPercentage(cell: XLSX.CellObject | undefined): number | null | undefined {
+  if (cell?.t !== 'n' || typeof cell.v !== 'number' || typeof cell.z !== 'string' || !cell.z.includes('%'))
+    return undefined;
+  const marker = '\uE000';
+  // 给真正参与缩放的百分号加标记，区分引号、转义中的百分号及未生效的格式段。
+  const tagged = cell.z.replace(/"[^"]*"|[\\_*].|\[[^\]]*\]|%/g, token =>
+    token === '%' ? `%"${marker}"` : token
+  );
+  if (tagged === cell.z) return undefined;
+  if (cell.z.includes(marker)) return null;
+  try {
+    if (!XLSX.SSF.format(tagged, cell.v).includes(marker)) return undefined;
+  } catch {
+    return null;
+  }
+  const [digits, exponent = '0'] = String(cell.v).split('e');
+  return Number(`${digits}e${Number(exponent) + 2}`);
+}
+
 function parseTestTemplateSheet(
   matrix: Matrix,
   snapshot: TestTemplateDownload,
   team: string,
   athletes: ImportAthlete[],
   sheet: string,
+  worksheet: XLSX.WorkSheet,
 ) {
   const identityHeaders = testTemplateIdentityHeaders(snapshot.columns);
   const { positions, units } = testTemplateColumnMapping(matrix[0] ?? [], snapshot, identityHeaders, sheet);
@@ -1012,23 +1032,27 @@ function parseTestTemplateSheet(
         return;
       }
       const sourceUnit = units.get(columnIndex) ?? column.unit;
-      const value = column.valueKind === 'time' && convertMeasurementUnit(1, sourceUnit, 's') === 1
-        ? templateTimeValue(raw) : parseMeasurementNumber(raw);
+      const sourceAddress = cellAddress(rowIndex, columnIndex);
+      const cell = sourceUnit === '%' ? worksheet[sourceAddress] : undefined;
+      const percentage = formattedPercentage(cell);
+      const value = percentage !== undefined ? percentage
+        : column.valueKind === 'time' && convertMeasurementUnit(1, sourceUnit, 's') === 1
+          ? templateTimeValue(raw) : parseMeasurementNumber(raw);
+      const sourceValue = percentage != null && cell?.w ? cell.w : rawValue;
       const body = column.bodyField ? BODY_TEMPLATE_FIELDS.find(([, field]) => field === column.bodyField) : undefined;
       const unit = body?.[4] ?? column.unit;
       const valueNum = value === null ? null : convertMeasurementUnit(value, sourceUnit, unit);
-      const sourceAddress = cellAddress(rowIndex, columnIndex);
       items.push(itemBase({
         itemType: body ? 'body_measurement' : 'test_measurement', eventDate, rawAthleteName,
         sourceSheet: sheet, sourceAddress,
         testType: body ? '身体测量' : column.testType, metricCode: body ? 'body_composition' : column.code,
         metricLabel: column.label, unit, side: column.side ?? 'center',
-        valueNum: valueNum !== null && Number.isFinite(valueNum) ? valueNum : null, rawValue,
+        valueNum: valueNum !== null && Number.isFinite(valueNum) ? valueNum : null, rawValue: sourceValue,
         payload: {
           athleteCode, team, projectCode: snapshot.project, protocol: column.protocol,
           protocolVersion: column.protocolVersion, rawDate: text(date), dateAddress: cellAddress(rowIndex, positions[3]),
           sourceMetricName: text(matrix[0][columnIndex]),
-          sourceMeasurement: { sourceValue: rawValue, sourceUnit, standardUnit: unit },
+          sourceMeasurement: { sourceValue, sourceUnit, standardUnit: unit },
           testTemplateColumn: column, attemptOrder,
           ...(body ? { [body[1]]: valueNum } : {}),
           ...((column.templateProjectName || column.testProjectName) ? { rawTestProjectName: column.templateProjectName || column.testProjectName } : {}),
@@ -1146,6 +1170,7 @@ function parseStandardSheet(
   }
   const items: ParsedImportItem[] = [];
   const metricCatalog = sheet === '测试指标' ? testTemplateCatalog(db, project) : [];
+  const standaloneMetrics = metricCatalog.filter(metric => !metric.sharedProject);
   const basicProjects = basicTest ? basicTestProjects(db, project, metricCatalog) : [];
   const aliasRules = sheet === '测试指标' ? readMetricAliases(db) : [];
   const resolveExercise = sheet === '力量训练组次' ? exerciseResolver(db) : undefined;
@@ -1770,7 +1795,7 @@ function parseStandardSheet(
       const grouped = basicProjects.filter(entry => normalizedText(entry.projectName) === normalizedText(projectName));
       const options = grouped.length
         ? grouped.map(({ field, metric }) => ({ ...metric, label: field }))
-        : metricCatalog;
+        : standaloneMetrics;
       const lookupName = grouped.length ? field || (grouped.length === 1 ? grouped[0].field : '') : projectName;
       const sameProtocol = basicTest && protocol ? options.filter(metric => metric.protocol === protocol) : [];
       const sideText = standardText(row, header.columns, '侧别');
@@ -1784,9 +1809,14 @@ function parseStandardSheet(
         if (basicTest && !grouped.length && field && normalizedText(field) !== normalizedText(projectName))
           return { error: '错误：测试项目与指标未在系统中配对，请在「指标与标准」中新建项目与指标，或核对名称。' };
         if (!basicTest) {
-          const original = resolveImportMetricName(projectName, providedUnit, metricCatalog);
+          const original = resolveImportMetricName(projectName, providedUnit, standaloneMetrics);
           return resolvedProjectName !== projectName && original.error?.startsWith('错误：未识别测试项目')
-            ? resolveImportMetricName(resolvedProjectName, providedUnit, metricCatalog) : original;
+            ? resolveImportMetricName(resolvedProjectName, providedUnit, standaloneMetrics) : original;
+        }
+        // 基础表只填名称时，保留已有标准指标口径。填写指标或协议可选用共享项目。
+        if (!field && !protocol && grouped.length && grouped.every(entry => entry.shared)) {
+          const standard = resolveImportMetricName(projectName, providedUnit, standaloneMetrics);
+          if (standard.metric) return standard;
         }
         const preferred = resolveImportMetricName(lookupName, providedUnit, sameProtocol);
         return preferred.metric ? preferred : resolveImportMetricName(lookupName, providedUnit, options);
@@ -2988,7 +3018,7 @@ export function analyzeDataImport(input: {
     type: 'buffer',
     cellDates: true,
     cellFormula: true,
-    cellNF: false,
+    cellNF: true,
     cellStyles: false,
   });
   if (workbook.SheetNames.length > 100) throw new Error('工作表数量超过100张，已拒绝解析。');
@@ -3010,6 +3040,12 @@ export function analyzeDataImport(input: {
       if (cellCount > 1_000_000) throw new Error('工作簿单元格范围合计超过 100 万，已拒绝解析。');
     }
     ranges.set(name, range);
+    // 仅保留需要判别缩放的数值格式，避免 SheetJS 把继承日期样式的表头文本转成日期。
+    for (const [address, cell] of Object.entries(workbook.Sheets[name])) {
+      if (!address.startsWith('!') && (cell.t !== 'n' || typeof cell.z !== 'string' || !cell.z.includes('%'))) {
+        delete cell.z;
+      }
+    }
     matrices.set(name, matrixForSheet(workbook, name, range));
   }
   const sheetTypes = new Map(workbook.SheetNames.map(name => [name, recognizeImportSheet(matrices.get(name)!, name) ?? name]));
@@ -3108,7 +3144,7 @@ export function analyzeDataImport(input: {
       note = '同一课次的多行按现有课次规则归并';
     } else if (testTemplate && sheetName === testSheetName) {
       if (!range || range.s.r !== 0 || range.s.c !== 0) throw new Error('测试模板表头须从 A1 开始。');
-      const result = parseTestTemplateSheet(matrix, testTemplate, team, input.athletes, sheetName);
+      const result = parseTestTemplateSheet(matrix, testTemplate, team, input.athletes, sheetName, workbook.Sheets[sheetName]);
       parsed = result.items;
       unfilledRows += result.unfilledRows;
       type = '动态测试成绩';

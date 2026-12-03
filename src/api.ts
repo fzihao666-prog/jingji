@@ -8,7 +8,7 @@ import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttenda
 import type { StrengthActualSet, StrengthDayPlan } from '../shared/strength-day-plan';
 import type { CustomTestTrend } from '../shared/custom-test-trend';
 import type { ProjectCatalogSettings, ProjectNameCatalog, ProjectNameMapping } from '../shared/project-name-catalog';
-import type { TestTemplateField, NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestTemplatePreview } from '../shared/test-template';
+import type { TestTemplateField, NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestProjectLibraryImport, TestTemplatePreview } from '../shared/test-template';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
 import type { TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod, TeamTrainingBoard } from '../shared/team-training-stats';
 import type { AiManagementData, AiSettings } from '../shared/ai-management';
@@ -992,19 +992,14 @@ export const api = {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   },
-  async downloadTestTemplate(project: Project, team: string, expected: string, template?: NamedTestTemplate) {
+  async downloadTestTemplate(project: Project, team: string, fields: TestTemplateField[], expected: string) {
     const query = new URLSearchParams({ project, team });
-    if (template) {
-      query.set('templateId', template.id);
-      query.set('revision', String(template.revision));
-    }
     const blob = await request<Blob>(`/api/data-import/test-template/download?${query}`,
-      { method: 'POST', body: JSON.stringify({ expected }), responseType: 'xlsx', timeoutMs: 35_000 });
+      { method: 'POST', body: JSON.stringify({ fields, expected }), responseType: 'xlsx', timeoutMs: 35_000 });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    const name = template?.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || '测试成绩模板';
-    link.download = `竞迹${team}${name}.xlsx`;
+    link.download = `竞迹${team}测试成绩模板.xlsx`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -1019,18 +1014,24 @@ export const api = {
       `/api/data-import/test-template/named${resource}?${new URLSearchParams({ project, team })}`,
       { method: template ? 'PUT' : 'POST', timeoutMs: 15_000, body: JSON.stringify({ name, fields, ...(template ? { revision: template.revision } : {}) }) });
   },
-  testProjects(project: Project, team: string, signal?: AbortSignal) {
-    return request<TestProjectDirectory>(`/api/data-import/test-template/projects?${new URLSearchParams({ project, team })}`, { signal });
+  testProjects(signal?: AbortSignal) {
+    return request<TestProjectDirectory>('/api/data-import/test-template/projects', { signal });
   },
-  saveTestProject(project: Project, team: string, input: TestProjectInput, id?: string) {
+  importTestProjectLibrary(file: File) {
+    const body = new FormData();
+    body.set('file', file);
+    return request<TestProjectLibraryImport>(
+      '/api/data-import/test-template/projects/import', { method: 'POST', body });
+  },
+  saveTestProject(input: TestProjectInput, id?: string) {
     const resource = id ? `/${encodeURIComponent(id)}` : '';
     return request<{ project: TestProject }>(
-      `/api/data-import/test-template/projects${resource}?${new URLSearchParams({ project, team })}`,
+      `/api/data-import/test-template/projects${resource}`,
       { method: id ? 'PUT' : 'POST', body: JSON.stringify(input) });
   },
-  setTestProjectActive(project: Project, team: string, id: string, active: boolean) {
+  setTestProjectActive(id: string, active: boolean) {
     return request<{ active: boolean }>(
-      `/api/data-import/test-template/projects/${encodeURIComponent(id)}?${new URLSearchParams({ project, team })}`,
+      `/api/data-import/test-template/projects/${encodeURIComponent(id)}`,
       { method: 'PATCH', body: JSON.stringify({ active }) });
   },
   saveTestTemplateConfig(project: Project, team: string,

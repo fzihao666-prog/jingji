@@ -182,38 +182,42 @@ export function readTestMetricDefinitions(db: DatabaseSync, metricCode?: string,
       measurementMode: measurementMode ?? 'single',
       trialMode: trialMode ?? 'single',
       protocolVersion: version?.toString() ?? '',
-      testType: isFms ? 'FMS测试' : resolvedProtocol === '实测1RM' ? '力量素质测试' : compactProtocols.has(metric.code) ? '体能测试' : '专项测试',
+      testType: isFms ? 'FMS测试' : resolvedProtocol === '实测1RM' ? '力量素质测试'
+        : compactProtocols.has(metric.code) || (metric.groupKey?.startsWith('excel:') && metric.domain === 'fitness') ? '体能测试' : '专项测试',
     };
   });
 }
 
 export function testTemplateMetricFields(metric: ReturnType<typeof readTestMetricDefinitions>[number]): Omit<TestTemplateMetric, 'editable'> {
-  const { code, label, domain, unit, direction, projects, protocol, protocolVersion, valueKind,
+  const { code, label, domain, unit, direction, projects, protocol, protocolVersion, valueKind, groupKey,
     measurementMode, trialMode, displayPrecision, testType } = metric;
   return { code, label, domain, unit, direction, projects, protocol, protocolVersion, valueKind,
-    measurementMode, trialMode, displayPrecision, testType };
+    measurementMode, trialMode, displayPrecision, testType,
+    ...(groupKey?.startsWith('excel:') ? { libraryProject: true } : {}) };
 }
 
 export function testTemplateCatalog(db: DatabaseSync, project: string, metricCode?: string, teamId?: number): TestTemplateMetric[] {
   const owned = new Map(db.prepare(`
-    WITH RECURSIVE configured(groupKey,name,teamId,code) AS (
-      SELECT g.name_key,g.name,g.team_id,c.value
+    WITH RECURSIVE configured(groupKey,name,teamId,shared,code) AS (
+      SELECT g.name_key,g.name,g.team_id,g.project='*',c.value
       FROM test_template_groups g, json_each(g.codes_json) c
-      WHERE g.project=? AND g.active=1 AND (g.team_id IS NULL OR g.team_id=?) AND g.category<>''
+      WHERE g.project IN (?, '*') AND g.active=1 AND (g.team_id IS NULL OR g.team_id=?) AND g.category<>''
       UNION
-      SELECT c.groupKey,c.name,c.teamId,d.previous_code
+      SELECT c.groupKey,c.name,c.teamId,c.shared,d.previous_code
       FROM configured c JOIN test_template_metric_details d ON d.metric_code=c.code AND d.group_key=c.groupKey
       WHERE d.previous_code IS NOT NULL
     )
-    SELECT c.code,c.name,c.teamId FROM configured c
+    SELECT c.code,c.name,c.teamId,c.shared FROM configured c
     JOIN test_template_metric_details d ON d.metric_code=c.code AND d.group_key=c.groupKey
   `).all(project, teamId ?? null).map(row => [String(row.code), row]));
   return readTestMetricDefinitions(db, metricCode, true).flatMap(metric => {
     const group = owned.get(metric.code);
-    if (!metricAppliesToProject(metric, project) || (metric.groupKey && !group)) return [];
+    const applicable = project === '*' ? !metric.projects.length || metric.projects.includes('*') : metricAppliesToProject(metric, project);
+    if (!applicable || (metric.groupKey && !group)) return [];
     return [{
       ...testTemplateMetricFields(metric),
-      ...(group ? { testProjectName: String(group.name), teamScoped: group.teamId !== null } : {}),
+      ...(group ? { testProjectName: String(group.name), teamScoped: group.teamId !== null,
+        ...(group.shared ? { sharedProject: true } : {}) } : {}),
       editable: !group && metric.projects.length === 1 && normalizeProject(metric.projects[0]) === project,
     }];
   });
@@ -250,8 +254,8 @@ export function namedTestTemplates(db: DatabaseSync, teamId: number, id?: string
 
 export function testTemplateGroups(db: DatabaseSync, project: string, catalog: TestTemplateMetric[], teamId?: number, includeIds = false): TestTemplateGroup[] {
   const available = new Set(catalog.map(metric => metric.code));
-  const stored = db.prepare('SELECT name_key AS id,name,codes_json AS codes,team_id AS teamId FROM test_template_groups WHERE project=? AND active=1 AND (team_id IS NULL OR team_id=?) ORDER BY name')
-    .all(project, teamId ?? null) as Array<{ id: string; name: string; codes: string; teamId: number | null }>;
+  const stored = db.prepare("SELECT project,name_key AS id,name,codes_json AS codes,team_id AS teamId FROM test_template_groups WHERE project IN (?, '*') AND active=1 AND (team_id IS NULL OR team_id=?) ORDER BY name")
+    .all(project, teamId ?? null) as Array<{ project: string; id: string; name: string; codes: string; teamId: number | null }>;
   const usedNames = new Set(stored.map(row => row.name));
   const common = [
     { ...fmsGroup, id: 'system:fms' },
@@ -262,7 +266,8 @@ export function testTemplateGroups(db: DatabaseSync, project: string, catalog: T
     ...group, codes: group.id === 'system:fms' ? group.codes : group.codes.filter(code => available.has(code)), common: true,
   })).filter(group => group.codes.length);
   const groups = [...common, ...stored.map(row => ({ id: `stored:${row.id}`, name: row.name,
-    codes: JSON.parse(row.codes) as string[], ...(row.teamId === null ? {} : { teamScoped: true }) }))];
+    codes: JSON.parse(row.codes) as string[], ...(row.teamId === null ? {} : { teamScoped: true }),
+    ...(row.project === '*' ? { shared: true } : {}) }))];
   if (includeIds) return groups.map(group => ({ ...group, codes: group.codes.filter(code => available.has(code)) }))
     .filter(group => group.codes.length);
   return groups.filter(group => group.codes.every(code => available.has(code)))
@@ -271,11 +276,14 @@ export function testTemplateGroups(db: DatabaseSync, project: string, catalog: T
 
 export function basicTestProjects(db: DatabaseSync, project: string, catalog = testTemplateCatalog(db, project)) {
   const byCode = new Map(catalog.map(metric => [metric.code, metric]));
-  return testTemplateGroups(db, project, catalog).filter(group => !group.common)
+  const groups = testTemplateGroups(db, project, catalog).filter(group => !group.common);
+  const localNames = new Set(groups.filter(group => !group.shared).map(group => groupNameKey(group.name)));
+  return groups.filter(group => !group.shared || !localNames.has(groupNameKey(group.name)))
     .flatMap(group => group.codes.map(code => {
       const metric = byCode.get(code)!;
-      const field = metric.label.startsWith(group.name) ? metric.label.slice(group.name.length) : metric.label;
-      return { projectName: group.name, field, metric };
+      const field = !metric.libraryProject && metric.label.startsWith(group.name)
+        ? metric.label.slice(group.name.length) : metric.label;
+      return { projectName: group.name, field, metric, shared: Boolean(group.shared) };
     }));
 }
 

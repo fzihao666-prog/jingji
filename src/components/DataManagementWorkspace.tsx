@@ -195,9 +195,11 @@ export function ManagementDrawer({
   children,
   close,
   wide = false,
+  centered = false,
 }: {
   title: string;
   wide?: boolean;
+  centered?: boolean;
   children: ReactNode;
   close: () => void;
 }) {
@@ -223,7 +225,7 @@ export function ManagementDrawer({
   return (
     <dialog
       ref={ref}
-      className={`management-drawer${wide ? ' management-drawer-wide' : ''}`}
+      className={`management-drawer${wide ? ' management-drawer-wide' : ''}${centered ? ' management-drawer-centered' : ''}`}
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
@@ -234,7 +236,7 @@ export function ManagementDrawer({
         <h2 ref={heading} id={titleId} tabIndex={-1}>
           {title}
         </h2>
-        <button className="secondary-button" type="button" aria-label="关闭详情" onClick={dismiss}>
+        <button className="secondary-button" type="button" aria-label={centered ? '关闭弹窗' : '关闭详情'} onClick={dismiss}>
           <X size={16} aria-hidden="true" />
         </button>
       </header>

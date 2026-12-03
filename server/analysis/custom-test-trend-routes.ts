@@ -116,7 +116,7 @@ export function registerCustomTestTrendRoutes(app: Express) {
     const resolve = projectNameResolver(readProjectNameMappings(db));
     const configuredNames = new Map(db.prepare(`
       SELECT name_key AS id, name FROM test_template_groups
-      WHERE project=? AND (team_id IS NULL OR team_id=?)
+      WHERE project IN (?, '*') AND (team_id IS NULL OR team_id=?)
     `).all(project, teamId).map(row => [String(row.id), String(row.name)]));
     const groups = new Map<string, { metric: Metric; codes: Set<string>; sources: Set<string>; testType: string; direction: string; side: TestMeasurementSide }>();
     for (const { testType, original, context, owner, direction, side, trialMode, displayPrecision, ...row } of recorded) {

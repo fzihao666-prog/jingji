@@ -3,6 +3,7 @@ import { chmodSync, closeSync, existsSync, openSync, rmSync } from 'node:fs';
 import { configureDatabaseConnection } from './db-connection.ts';
 import { inspectIdentityRemoval } from './identity-removal.ts';
 import { initializeDatabase } from './db-initialize.ts';
+import { initializeBuiltInTestProjectLibrary } from '../data-import/test-project-library.ts';
 
 /** 先阻断敏感旧结构，再为既有重建流程生成一致性快照。 */
 export function initializeStartupDatabase(
@@ -35,5 +36,7 @@ export function initializeStartupDatabase(
     }
   }
   configureDatabaseConnection(db);
-  return initializeDatabase(db, options);
+  const initialized = initializeDatabase(db, options);
+  initializeBuiltInTestProjectLibrary(db);
+  return initialized;
 }

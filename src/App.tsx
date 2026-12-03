@@ -539,7 +539,7 @@ export default function App() {
           <ReportsPage key={`${project}:${teamId ?? ''}`} project={project} teamId={teamId} />
         )}
         {page === 'data-management' && user.role !== 'ATL' && (
-          <DataManagementPage key={project} user={user} project={project} projects={projects} teamId={teamId} onProjectChange={shared.onProjectChange} />
+          <DataManagementPage />
         )}
         {page === 'personal' && (
           <PersonalPage

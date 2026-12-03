@@ -39,6 +39,8 @@ export type TestTemplateMetric = TestTemplateMetricInput & {
   testType: string;
   editable: boolean;
   testProjectName?: string;
+  libraryProject?: boolean;
+  sharedProject?: boolean;
   teamScoped?: boolean;
   templateProjectId?: string;
   templateProjectName?: string;
@@ -63,6 +65,7 @@ export type TestProject = Omit<TestProjectInput, 'fields'> & {
   id: string;
   teamScoped: boolean;
   editable: boolean;
+  source?: TestProjectSource;
   fields: Array<TestTemplateMetric & {
     owned: boolean;
     active: boolean;
@@ -71,10 +74,31 @@ export type TestProject = Omit<TestProjectInput, 'fields'> & {
   }>;
 };
 
+export type TestProjectSource = {
+  code: string;
+  name: string;
+  ability: string;
+  applicability: string;
+  groups: string[];
+  equipment: string;
+  protocol: string;
+  reference: string;
+  verification: string;
+  metrics: Array<{ code: string; label: string; role: string; identifier: string; notes: string; direction: string }>;
+};
+
+export type TestProjectLibraryImport = {
+  tests: number;
+  metrics: number;
+  added: number;
+  existing: number;
+};
+
 export type TestProjectDirectory = {
   projects: TestProject[];
   metrics: TestTemplateMetric[];
   categories: string[];
+  canManageProject: boolean;
 };
 
 export type TestTemplateGroupInput = {
@@ -89,6 +113,7 @@ export type TestTemplateGroup = {
   codes: string[];
   common?: boolean;
   teamScoped?: boolean;
+  shared?: boolean;
 };
 
 export const TEST_TEMPLATE_MAX_FIELDS = 100;
@@ -178,17 +203,19 @@ export function testTemplateSelectionKey(metrics: readonly TestTemplateMetric[])
 }
 
 export function testTemplateInputColumns(metrics: readonly TestTemplateMetric[]) {
-
-  return metrics.flatMap<{ metric: TestTemplateMetric; metricIndex: number; fmsInput?: FmsInputKey; side?: TestMeasurementSide; label: string }>((metric, metricIndex) =>
-    metric.testType === 'FMS测试'
-      ? fmsInputFields(metric.code, `FMS ${metric.label}`).map(field => ({
+  return metrics.flatMap<{ metric: TestTemplateMetric; metricIndex: number; fmsInput?: FmsInputKey; side?: TestMeasurementSide; label: string }>((metric, metricIndex) => {
+    if (metric.testType === 'FMS测试')
+      return fmsInputFields(metric.code, `FMS ${metric.label}`).map(field => ({
         metric, metricIndex, fmsInput: field.key, label: field.header,
-      }))
-      : testMeasurementSides[metric.measurementMode ?? 'single'].map(side => ({
-        metric, metricIndex, side,
-        label: `${metric.templateProjectName && metric.templateProjectName !== metric.testProjectName ? `${metric.templateProjectName} · ` : ''}${testMeasurementSideLabels[side]}${metric.label}${metric.unit ? `（${metric.unit}）` : ''}`,
-      }))
-  );
+      }));
+    const group = metric.libraryProject ? metric.testProjectName
+      : metric.templateProjectName !== metric.testProjectName ? metric.templateProjectName : undefined;
+    const prefix = group ? `${group} · ` : '';
+    return testMeasurementSides[metric.measurementMode ?? 'single'].map(side => ({
+      metric, metricIndex, side,
+      label: `${prefix}${testMeasurementSideLabels[side]}${metric.label}${metric.unit ? `（${metric.unit}）` : ''}`,
+    }));
+  });
 }
 
 export function testTemplateIdentityHeaders(metrics: readonly { trialMode?: TestTrialMode }[]) {
