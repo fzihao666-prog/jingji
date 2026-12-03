@@ -693,7 +693,7 @@ function WeekPlanCard({
                 {item.date}
                 {item.period && ` · ${item.period}`}
               </h4>
-              <WeekPlanSessionDetails project={project} session={item} />
+              <WeekPlanSessionDetails session={item} />
             </div>
           ))}
         </details>
@@ -736,7 +736,6 @@ function WeekPlanCard({
       )}
       {cell && (
         <SpecialWeekPlanSlotDialog
-          project={project}
           title={cell.label}
           date={cell.date}
           period={cell.period}

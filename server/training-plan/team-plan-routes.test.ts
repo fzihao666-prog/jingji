@@ -235,7 +235,7 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   sheet.getCell('B1').value = '冬训计划';
   sheet.getCell('B9').value = '训练重点\n恢复';
   sheet.getCell('B11').value = '休息';
-  sheet.getCell('B12').value = '专项：技术\n节奏练习\n时长（分钟）：30';
+  sheet.getCell('B12').value = '技术\n节奏练习\n时长（分钟）：30\n强度：中等\n距离（公里）：5\n组数：3';
   sheet.getCell('C12').value = '未安排';
   const upload = async () => {
     const body = new FormData();
@@ -253,7 +253,7 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   expect(preview).toMatchObject({
     status: 200,
     input: { title: '冬训计划', startDate: '2026-12-07', endDate: '2026-12-13', data: {
-      focus: '训练重点\n恢复', sessions: [{ content: '技术\n节奏练习', durationMin: 30 }],
+      focus: '训练重点\n恢复', sessions: [{ content: '技术\n节奏练习\n距离（公里）：5\n组数：3', durationMin: 30, intensity: '中等', distanceKm: null, sets: null }],
       week: { slots: { '2026-12-07:早操': 'rest', '2026-12-08:morning': 'unscheduled' } },
     } },
   });

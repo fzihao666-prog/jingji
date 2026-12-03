@@ -50,12 +50,6 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
   return book;
 }
 
-const metrics = [
-  { label: '时长（分钟）', field: 'durationMin' },
-  { label: '距离（公里）', field: 'distanceKm' },
-  { label: '组数', field: 'sets' },
-  { label: '次数', field: 'reps' },
-] as const;
 const text = (value: unknown) => String(value ?? '').trim();
 
 export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
@@ -121,20 +115,31 @@ export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
         continue;
       }
       const session = newWeekSession(key, date, code);
-      const prefix = /^(专项|体能|恢复)[：:]\s*(?=\S)/u.exec(raw);
-      if (prefix)
-        session.category =
-          prefix[1] === '体能' ? 'physical' : prefix[1] === '恢复' ? 'recovery' : 'special';
-      const lines = (prefix ? raw.slice(prefix[0].length) : raw).split(/\r?\n/u);
-      const description = lines.filter((line) => {
-        const explicit = /^(.+?)[：:]\s*(\d+(?:\.\d+)?)\s*$/u.exec(line.trim());
-        const metric = metrics.find((item) => item.label === explicit?.[1]);
-        if (!metric || !explicit || Number(explicit[2]) > 100000 || session[metric.field] !== null)
+      let durationMin: number | null = null;
+      let intensity = '';
+      const description = raw
+        .split(/\r?\n/u)
+        .filter((line) => {
+          const value = line.trim();
+          const duration = /^(?:计划)?时长[（(]分钟[）)]\s*[：:]\s*(\d+(?:\.\d+)?)$/u.exec(value);
+          if (duration && durationMin === null && Number(duration[1]) <= 100000) {
+            durationMin = Number(duration[1]);
+            return false;
+          }
+          const level = /^强度[：:]\s*(.{1,200})$/u.exec(value);
+          if (level && !intensity) {
+            intensity = level[1];
+            return false;
+          }
           return true;
-        session[metric.field] = Number(explicit[2]);
-        return false;
-      });
-      session.content = description.join('\n').trim() || lines.join('\n');
+        })
+        .join('\n')
+        .trim();
+      session.content = description || raw;
+      if (description) {
+        session.durationMin = durationMin;
+        session.intensity = intensity;
+      }
       sessions.push(session);
     }
   }

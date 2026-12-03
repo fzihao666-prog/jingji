@@ -186,10 +186,6 @@
   grid-column: 1 / -1;
 }
 
-.week-plan-slot-form details > div {
-  margin-top: 8px;
-}
-
 .week-plan-slot-form .secondary-button {
   justify-self: start;
 }
@@ -202,8 +198,7 @@
   border-radius: 8px;
 }
 
-.week-plan-lesson p,
-.week-plan-lesson ul {
+.week-plan-lesson p {
   margin: 0;
 }
 

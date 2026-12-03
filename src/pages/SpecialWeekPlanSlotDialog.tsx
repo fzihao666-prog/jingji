@@ -1,11 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import {
-  ACTIVITY_LABELS,
-  activityMetricFields,
-  allowedIntensitySystems,
-  projectRules,
-} from '../../shared/sport-rules';
 import { INTENSITY_ZONE_SYSTEMS } from '../../shared/training-intensity';
 import type { TeamPlanSession } from '../../shared/team-plan';
 import {
@@ -16,17 +10,7 @@ import {
 } from '../../shared/team-plan-week';
 import { TemplatePreviewDialog } from '../components/TemplatePreviewDialog';
 
-const categories = { special: '专项', physical: '体能', recovery: '恢复' } as const;
-const commonMetrics = [
-  { field: 'durationMin', label: '时长（分钟）' },
-  { field: 'distanceKm', label: '距离（公里）' },
-  { field: 'sets', label: '组数' },
-  { field: 'reps', label: '次数' },
-  { field: 'load', label: '负荷' },
-] as const;
-
 type Props = {
-  project: string;
   title: string;
   date: string;
   period: PlanWeekPeriod;
@@ -36,55 +20,20 @@ type Props = {
   onSave?: (sessions: TeamPlanSession[], status?: PlanWeekSlot) => void;
 };
 
-export function WeekPlanSessionDetails({
-  project,
-  session,
-}: {
-  project: string;
-  session: TeamPlanSession;
-}) {
-  const metrics = commonMetrics.flatMap(({ field, label }) =>
-    session[field] === null ? [] : [`${label} ${session[field]}`]
-  );
-  for (const { key, label, unit } of activityMetricFields(project, session.activityCode ?? '')) {
-    if (key !== 'averagePowerW' && session[key] != null)
-      metrics.push(`${label} ${session[key]} ${unit}`);
-  }
-  const activity = projectRules(project)?.activities.find(
-    (value) => value === session.activityCode
-  );
+export function WeekPlanSessionDetails({ session }: { session: TeamPlanSession }) {
   const details = [
-    categories[session.category],
-    activity && activity !== 'unknown' ? ACTIVITY_LABELS[activity] : '',
+    session.durationMin === null ? '' : `计划 ${session.durationMin} 分钟`,
     session.intensity && `强度 ${session.intensity}`,
-    ...metrics,
-    session.interval && `间歇 ${session.interval}`,
   ].filter(Boolean);
   return (
     <article className="week-plan-lesson">
       <p className="week-plan-text">{session.content}</p>
-      <p className="week-plan-muted">{details.join(' · ')}</p>
-      {session.notes && (
-        <p className="week-plan-text">
-          <strong>备注</strong> {session.notes}
-        </p>
-      )}
-      {!!session.items?.length && (
-        <ul>
-          {session.items.map((item) => (
-            <li key={item.id} className="week-plan-text">
-              {item.title}
-              {item.description && ` · ${item.description}`}
-            </li>
-          ))}
-        </ul>
-      )}
+      {!!details.length && <p className="week-plan-muted">{details.join(' · ')}</p>}
     </article>
   );
 }
 
 export function SpecialWeekPlanSlotDialog({
-  project,
   title,
   date,
   period,
@@ -93,11 +42,14 @@ export function SpecialWeekPlanSlotDialog({
   onClose,
   onSave,
 }: Props) {
-  const [initial] = useState(sessions);
-  const [draft, setDraft] = useState(sessions);
-  const initialMode = sessions.length ? 'training' : (status ?? 'blank');
+  const initialMode = status ?? 'training';
+  const [initial] = useState(() =>
+    onSave && initialMode === 'training' && !sessions.length
+      ? [newWeekSession(crypto.randomUUID(), date, period)]
+      : sessions
+  );
+  const [draft, setDraft] = useState(initial);
   const [mode, setMode] = useState<'training' | 'blank' | PlanWeekSlot>(initialMode);
-  const projectActivities = projectRules(project)?.activities ?? [];
 
   function add() {
     setDraft((items) => [...items, newWeekSession(crypto.randomUUID(), date, period)]);
@@ -123,20 +75,13 @@ export function SpecialWeekPlanSlotDialog({
     >
       {!onSave ? (
         sessions.length ? (
-          sessions.map((session) => (
-            <WeekPlanSessionDetails key={session.id} project={project} session={session} />
-          ))
+          sessions.map((session) => <WeekPlanSessionDetails key={session.id} session={session} />)
         ) : (
           <p>{status ? planWeekSlotLabels[status] : '未填写'}</p>
         )
       ) : (
         <form
           className="week-plan-slot-form"
-          onInvalid={(event) => {
-            if (!(event.target instanceof HTMLElement)) return;
-            const section = event.target.closest('details');
-            if (section) section.open = true;
-          }}
           onSubmit={(event) => {
             event.preventDefault();
             if (mode === 'training' && !draft.length) return;
@@ -180,11 +125,9 @@ export function SpecialWeekPlanSlotDialog({
           </label>
           {mode === 'training' &&
             draft.map((item, index) => {
-              const activity = item.activityCode || 'unknown';
-              const systems = INTENSITY_ZONE_SYSTEMS.filter((system) =>
-                allowedIntensitySystems(project, activity).includes(system.code)
-              );
-              const zones = systems.find((system) => system.code === item.intensitySystem)?.zones;
+              const zones = INTENSITY_ZONE_SYSTEMS.find(
+                (system) => system.code === item.intensitySystem
+              )?.zones;
               return (
                 <fieldset key={item.id} className="week-plan-lesson">
                   <legend>训练项目 {index + 1}</legend>
@@ -201,149 +144,44 @@ export function SpecialWeekPlanSlotDialog({
                       }}
                     />
                   </label>
-                  <details>
-                    <summary>训练参数</summary>
-                    <div className="week-plan-fields">
-                      <label>
-                        训练类别
-                        <select
-                          value={item.category}
-                          onChange={(event) => {
-                            const category = event.target.value;
-                            if (
-                              category === 'special' ||
-                              category === 'physical' ||
-                              category === 'recovery'
-                            )
-                              update(item.id, { category });
-                          }}
-                        >
-                          {Object.entries(categories).map(([value, label]) => (
-                            <option key={value} value={value}>
-                              {label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        训练方式
-                        <select
-                          value={activity}
-                          onChange={(event) => {
-                            const activityCode = event.target.value;
-                            const compatible = activityMetricFields(project, activityCode);
-                            update(item.id, {
-                              activityCode,
-                              rulesVersion: undefined,
-                              intensitySystem: '',
-                              cadenceRpm: compatible.some((field) => field.key === 'cadenceRpm')
-                                ? item.cadenceRpm
-                                : undefined,
-                              strokeRateSpm: compatible.some(
-                                (field) => field.key === 'strokeRateSpm'
-                              )
-                                ? item.strokeRateSpm
-                                : undefined,
-                            });
-                          }}
-                        >
-                          {projectActivities.map((value) => (
-                            <option key={value} value={value}>
-                              {ACTIVITY_LABELS[value]}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      {!!systems.length && (
-                        <label>
-                          强度体系
-                          <select
-                            value={item.intensitySystem ?? ''}
-                            onChange={(event) =>
-                              update(item.id, {
-                                intensitySystem: event.target.value,
-                                intensity: '',
-                                rulesVersion: undefined,
-                              })
-                            }
-                          >
-                            <option value="">自定义</option>
-                            {systems.map((system) => (
-                              <option key={system.code} value={system.code}>
-                                {system.label}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
+                  <div className="week-plan-fields">
+                    <label>
+                      计划时长（分钟）
+                      <input
+                        type="number"
+                        min={0}
+                        max={100000}
+                        step="any"
+                        value={item.durationMin ?? ''}
+                        onChange={(event) =>
+                          update(item.id, {
+                            durationMin:
+                              event.target.value === '' ? null : event.target.valueAsNumber,
+                          })
+                        }
+                      />
+                    </label>
+                    <label>
+                      强度
                       {zones ? (
-                        <label>
-                          强度分区
-                          <select
-                            value={item.intensity}
-                            onChange={(event) => update(item.id, { intensity: event.target.value })}
-                          >
-                            <option value="">未填写</option>
-                            {zones.map((zone) => (
-                              <option key={zone}>{zone}</option>
-                            ))}
-                          </select>
-                        </label>
+                        <select
+                          value={item.intensity}
+                          onChange={(event) => update(item.id, { intensity: event.target.value })}
+                        >
+                          <option value="">未填写</option>
+                          {zones.map((zone) => (
+                            <option key={zone}>{zone}</option>
+                          ))}
+                        </select>
                       ) : (
-                        <label>
-                          强度
-                          <input
-                            maxLength={200}
-                            value={item.intensity}
-                            onChange={(event) => update(item.id, { intensity: event.target.value })}
-                          />
-                        </label>
-                      )}
-                      {[
-                        ...commonMetrics,
-                        ...activityMetricFields(project, activity).flatMap(
-                          ({ key, label, unit }) =>
-                            key === 'averagePowerW'
-                              ? []
-                              : [{ field: key, label: `${label}（${unit}）` }]
-                        ),
-                      ].map(({ field, label }) => (
-                        <label key={field}>
-                          {label}
-                          <input
-                            type="number"
-                            min={0}
-                            max={100000}
-                            step="any"
-                            value={item[field] ?? ''}
-                            onChange={(event) =>
-                              update(item.id, {
-                                [field]:
-                                  event.target.value === '' ? null : event.target.valueAsNumber,
-                              })
-                            }
-                          />
-                        </label>
-                      ))}
-                      <label>
-                        间歇
                         <input
                           maxLength={200}
-                          value={item.interval ?? ''}
-                          onChange={(event) => update(item.id, { interval: event.target.value })}
+                          value={item.intensity}
+                          onChange={(event) => update(item.id, { intensity: event.target.value })}
                         />
-                      </label>
-                    </div>
-                  </details>
-                  <label>
-                    备注
-                    <textarea
-                      rows={2}
-                      maxLength={4000}
-                      value={item.notes}
-                      onChange={(event) => update(item.id, { notes: event.target.value })}
-                    />
-                  </label>
+                      )}
+                    </label>
+                  </div>
                   <button
                     type="button"
                     className="secondary-button"
