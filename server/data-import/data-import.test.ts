@@ -40,5 +40,5 @@ it('历史批次列表恢复乱码文件名，并保留项目和账号筛选', (
     ]);
   vi.mocked(db.prepare).mockReturnValue({ iterate } as unknown as ReturnType<typeof db.prepare>);
   expect(listDataImportBatches('赛艇', 7, () => true)[0].filename).toBe(filename);
-  expect(iterate).toHaveBeenCalledWith('赛艇', 7);
+  expect(iterate).toHaveBeenCalledWith('赛艇', 7, 0, '', '', '');
 });

@@ -16,7 +16,8 @@ export type RecognizedStrengthRow = {
   setIndex?: number;
   targetReps?: number | null;
   actualReps?: number;
-  actualWeightKg?: number;
+  actualWeight?: number | null;
+  actualWeightUnit?: string;
   rpe?: number | null;
   completed?: boolean;
   note?: string;
@@ -48,12 +49,12 @@ export async function recognizeStrengthImport(input: {
 ${JSON.stringify(athleteDirectory)}
 
 只输出合法JSON，结构如下：
-{"rows":[{"trainingDate":"YYYY-MM-DD","athleteName":"姓名","team":"队伍","sessionLabel":"训练场次名称","exerciseName":"动作","setIndex":1,"targetReps":8,"actualReps":8,"actualWeightKg":60,"rpe":7.5,"completed":true,"note":"","confidence":0.95,"originalText":"原始行文字"}]}
+{"rows":[{"trainingDate":"YYYY-MM-DD","athleteName":"姓名","team":"队伍","sessionLabel":"训练场次名称","exerciseName":"动作","setIndex":1,"targetReps":8,"actualReps":8,"actualWeight":60,"actualWeightUnit":"kg","rpe":7.5,"completed":true,"note":"","confidence":0.95,"originalText":"原始行文字"}]}
 
 要求：
 1. 每个动作的每一组单独输出一行；如果原表写“4组×8次”，且没有逐组差异，请展开为4行。
 2. 不确定的字段使用null或空字符串，不要猜测姓名、日期、重量和次数。
-3. 重量统一为kg；磅需要换算为kg并在note说明。
+3. 照录原始重量和原始单位（如 lb、kg），不要换算。看不清单位时留空。
 4. confidence在0至1之间。
 5. 找不到日期或运动员姓名时仍保留该行，交给用户校对。`;
 

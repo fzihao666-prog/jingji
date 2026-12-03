@@ -1,0 +1,268 @@
+import type { DatabaseSync } from 'node:sqlite';
+import type {
+  AbilityMetricInput,
+  AbilityMetricOption,
+  AbilityMeasurement,
+  AbilityMetricStatus,
+  AbilityModelInput,
+  AbilityResult,
+} from '../../shared/ability-model.ts';
+import {
+  summarizeTestTrials,
+  testMeasurementSides,
+  testTemplateFieldKey,
+} from '../../shared/test-template.ts';
+import { matchingAbilityReference, readPhysicalReferences } from './physical-champion-service.ts';
+import {
+  readProfileRadarMeasurements,
+  type ProfileRadarMeasurement,
+} from './profile-radar-measurements.ts';
+
+export type AbilityAthlete = Parameters<typeof matchingAbilityReference>[1] & {
+  project: string;
+  teamId: number;
+  teamName: string;
+};
+
+const weightCodes = ['weight_kg', 'weightKg'];
+
+type Rule = {
+  code: string;
+  version: string;
+  score: number;
+  threshold: number;
+  comparison: 'gte' | 'lte';
+};
+
+function phaseMeasurement(
+  rows: ProfileRadarMeasurement[],
+  input: AbilityMetricInput,
+  metric: AbilityMeasurement,
+  phase: 'before' | 'after'
+) {
+  const trialMode = metric.trialMode ?? 'single';
+  const matching = rows.filter(
+    (row) =>
+      row.code === input.code &&
+      row.side === input.side &&
+      row.unit === metric.unit &&
+      row.testType === metric.testType &&
+      row.protocol === metric.protocol &&
+      (row.protocolVersion ?? '') === metric.protocolVersion &&
+      row.testContext === metric.testContext &&
+      (trialMode !== 'single' || row.attempt === 1)
+  );
+  const latest = matching[0];
+  if (!latest) return null;
+  const endpoint = phase === 'before' ? matching[matching.length - 1] : latest;
+  if (phase === 'before' && endpoint.testDate === latest.testDate) return null;
+
+  const date = endpoint.testDate;
+
+  const sameDay = matching.filter((row) => row.testDate === date);
+  const first = sameDay[0];
+  if (trialMode === 'best' || trialMode === 'average') {
+    const value = summarizeTestTrials(
+      sameDay.map((row) => row.value),
+      trialMode,
+      metric.direction
+    );
+    if (trialMode === 'best') return sameDay.find((row) => row.value === value) ?? first;
+    return { ...first, value };
+  }
+  return sameDay.reduce((result, row) => (row.attempt > result.attempt ? row : result), first);
+}
+
+function thresholdScore(rules: Rule[], measurement: ProfileRadarMeasurement) {
+  // 导入的力量评分表适用于实测 1RM 的单项公斤成绩，表中没有侧别或具名协议版本。
+  if (
+    measurement.testType !== '力量素质测试' ||
+    measurement.protocol !== '实测1RM' ||
+    measurement.protocolVersion ||
+    measurement.testContext ||
+    measurement.side !== 'center' ||
+    measurement.unit !== 'kg'
+  )
+    return null;
+  const matching = rules.filter((rule) => rule.code === measurement.code);
+  if (
+    new Set(matching.map((rule) => rule.version)).size !== 1 ||
+    matching.some((rule) => !Number.isFinite(rule.threshold) || rule.score < 0 || rule.score > 100)
+  )
+    return null;
+  return (
+    matching.find((rule) =>
+      rule.comparison === 'gte'
+        ? measurement.value >= rule.threshold
+        : measurement.value <= rule.threshold
+    ) ?? null
+  );
+}
+
+function ratioScore(direction: 'higher_better' | 'lower_better', value: number, target: number) {
+  if (
+    !Number.isFinite(target) ||
+    !Number.isFinite(value) ||
+    target <= 0 ||
+    value < 0 ||
+    (direction === 'lower_better' && value === 0)
+  )
+    return null;
+  const ratio = direction === 'lower_better' ? target / value : value / target;
+  return Math.min(1, ratio) * 100;
+}
+
+export function evaluateAbilityModel(
+  db: DatabaseSync,
+  athleteId: number,
+  athlete: AbilityAthlete,
+  from: string,
+  to: string,
+  model: AbilityModelInput,
+  catalog: Map<string, AbilityMetricOption>
+): AbilityResult {
+  const codes = new Set(model.dimensions.flatMap(({ metrics }) => metrics.map(({ code }) => code)));
+  const rows = readProfileRadarMeasurements(db, athleteId, athlete.project, from, to, {
+    codes: [...new Set([...codes, ...weightCodes])],
+    teamId: athlete.teamId,
+    teamName: athlete.teamName,
+  }).filter((row) => Number.isFinite(row.value) && row.measurementQuality === 'valid');
+  const references = readPhysicalReferences(db, athlete.project);
+  const rules = db
+    .prepare(
+      `
+    SELECT r.metric_code AS code, r.rule_version AS version, r.score,
+      r.threshold_value AS threshold, r.comparison
+    FROM metric_scoring_rules r
+    LEFT JOIN data_import_batches b ON b.id=r.source_batch_id
+    WHERE r.project=? AND r.gender=? AND r.active=1
+      AND (r.source_batch_id IS NULL OR (b.status='committed' AND b.project=r.project))
+    ORDER BY r.score DESC
+  `
+    )
+    .all(athlete.project, athlete.gender) as Rule[];
+  const evaluateDimensions = (phase: 'before' | 'after') =>
+    model.dimensions.map(({ name, metrics }) => {
+      const details = metrics.map((input) => {
+        const live = catalog.get(testTemplateFieldKey(input));
+        const metric =
+          input.measurement ??
+          (live && testMeasurementSides[live.measurementMode ?? 'single'].includes(input.side)
+            ? live.measurement
+            : undefined);
+        const measurement = metric ? phaseMeasurement(rows, input, metric, phase) : null;
+        const value = measurement?.value ?? null;
+        const weight =
+          measurement &&
+          metric?.trialMode !== 'average' &&
+          rows.find(
+            (row) =>
+              row.sessionId === measurement.sessionId &&
+              weightCodes.includes(row.code) &&
+              row.unit === 'kg' &&
+              row.value > 0
+          );
+        const standard =
+          input.basisMode !== 'team' &&
+          measurement &&
+          matchingAbilityReference(
+            references,
+            athlete,
+            {
+              ...measurement,
+              date: measurement.testDate,
+              protocolVersion: measurement.protocolVersion ?? '',
+            },
+            Boolean(weight)
+          );
+        const threshold =
+          input.basisMode !== 'team' && measurement && thresholdScore(rules, measurement);
+        let score: number | null = null;
+        let reference: number | null = null;
+        let basis: string | null = null;
+        let basisSource: 'system' | 'team' | null = null;
+        let referenceUnit = metric?.unit ?? '';
+        let evaluatedValue: number | null = null;
+        let method: AbilityResult['dimensions'][number]['metrics'][number]['method'] = null;
+        if (standard && metric?.allowsTarget && value !== null) {
+          const comparisonValue = standard.weightRelative && weight ? value / weight.value : value;
+          score = ratioScore(standard.direction, comparisonValue, standard.value);
+          if (score !== null) {
+            reference = standard.value;
+            referenceUnit = standard.unit;
+            evaluatedValue = standard.weightRelative ? comparisonValue : null;
+            basis = standard.sourceNote;
+            basisSource = 'system';
+            method = standard.direction;
+          }
+        }
+        if (score === null && threshold) {
+          score = threshold.score;
+          method = 'threshold';
+          reference = threshold.threshold;
+          basisSource = 'system';
+          basis = `评分阈值 · ${threshold.version}（${threshold.comparison === 'gte' ? '≥' : '≤'}）`;
+        }
+        if (
+          score === null &&
+          input.basisMode !== 'system' &&
+          metric?.allowsTarget &&
+          metric.direction !== 'neutral' &&
+          input.target !== null &&
+          value !== null
+        ) {
+          score = ratioScore(metric.direction, value, input.target);
+          if (score !== null) {
+            reference = input.target;
+            basis = input.basisMode === 'team' ? '队伍目标' : '自定义评价依据';
+            basisSource = 'team';
+            method = metric.direction;
+          }
+        }
+        const status: AbilityMetricStatus =
+          score !== null
+            ? 'scored'
+            : !metric
+              ? 'check_configuration'
+              : value === null
+                ? 'unmeasured'
+                : (input.target !== null && metric.allowsTarget) || standard
+                  ? 'unscorable'
+                  : 'no_reference';
+        return {
+          code: input.code,
+          projectId: input.projectId,
+          side: input.side,
+          target: input.target,
+          basisMode: input.basisMode,
+          label: metric?.label ?? input.code,
+          unit: metric?.unit ?? '',
+          protocol: metric
+            ? [metric.protocol, metric.protocolVersion && `v${metric.protocolVersion}`]
+                .filter(Boolean)
+                .join(' · ')
+            : '',
+          value,
+          date: measurement?.testDate ?? null,
+          score,
+          status,
+          basis,
+          basisSource,
+          reference,
+          referenceUnit,
+          evaluatedValue,
+          method,
+        };
+      });
+      const scores = details.flatMap((item) => (item.score === null ? [] : [item.score]));
+      const score =
+        scores.length === metrics.length
+          ? Math.round((scores.reduce((sum, value) => sum + value, 0) / scores.length) * 10) / 10
+          : null;
+      return { name, metrics: details, score, validCount: scores.length };
+    });
+  return {
+    dimensions: evaluateDimensions('after'),
+    beforeDimensions: evaluateDimensions('before'),
+  };
+}

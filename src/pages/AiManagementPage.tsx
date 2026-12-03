@@ -15,6 +15,7 @@ import {
   PageHeader,
   SectionHeader,
 } from '../components/PageLayout';
+import { AbilityManagementPanel } from '../components/AbilityManagementPanel';
 import './AiManagementPage.css';
 
 const yuan = new Intl.NumberFormat('zh-CN', {
@@ -31,7 +32,7 @@ const beijingTime = new Intl.DateTimeFormat('zh-CN', {
 });
 const emptySettings = { enabled: false, budgetYuan: 10 };
 
-export function AiManagementPage() {
+function AiManagementModule() {
   const [exporting, setExporting] = useState<'team' | 'basic' | null>(null);
   const [exportError, setExportError] = useState('');
   async function exportTeamData(kind: 'team' | 'basic') {
@@ -39,7 +40,8 @@ export function AiManagementPage() {
     setExportError('');
     try {
       const exporter = await import('../submission-report-excel');
-      if (kind === 'basic') await exporter.downloadBasicSubmissionExcel(await api.basicSubmissionReport());
+      if (kind === 'basic')
+        await exporter.downloadBasicSubmissionExcel(await api.basicSubmissionReport());
       else await exporter.downloadSubmissionExcel(await api.submissionReport());
     } catch (error) {
       setExportError(error instanceof Error ? error.message : 'Excel 导出失败，请重试。');
@@ -85,45 +87,46 @@ export function AiManagementPage() {
   }
 
   return (
-    <PageContainer className="ai-management">
-      <PageHeader
-        title="AI 管理"
-        supportingContent={<p>预算和用量按北京时间统计。</p>}
-        actions={
-          <>
-            <button
-              type="button"
-              className="primary-button"
-              disabled={Boolean(exporting)}
-              onClick={() => void exportTeamData('team')}
-            >
-              <Download size={16} aria-hidden="true" />
-              {exporting === 'team' ? '正在生成 Excel…' : '队伍数据检查Excel'}
-            </button>
-            <button type="button" className="secondary-button" disabled={Boolean(exporting)}
-              onClick={() => void exportTeamData('basic')}>
-              <Download size={16} aria-hidden="true" />
-              {exporting === 'basic' ? '正在生成 Excel…' : '基本信息检查'}
-            </button>
-            <button
-              className="secondary-button"
-              type="button"
-              disabled={loading || saving}
-              onClick={reload}
-            >
-              <RefreshCw size={16} aria-hidden="true" />
-              刷新
-            </button>
-          </>
-        }
-      />
+    <div className="parameter-ai-content">
+      <div className="test-template-actions">
+        <button
+          type="button"
+          className="primary-button"
+          disabled={Boolean(exporting)}
+          onClick={() => void exportTeamData('team')}
+        >
+          <Download size={16} aria-hidden="true" />
+          {exporting === 'team' ? '正在生成 Excel…' : '队伍数据检查Excel'}
+        </button>
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={Boolean(exporting)}
+          onClick={() => void exportTeamData('basic')}
+        >
+          <Download size={16} aria-hidden="true" />
+          {exporting === 'basic' ? '正在生成 Excel…' : '基本信息检查'}
+        </button>
+        <button
+          className="secondary-button"
+          type="button"
+          disabled={loading || saving}
+          onClick={reload}
+        >
+          <RefreshCw size={16} aria-hidden="true" />
+          刷新
+        </button>
+      </div>
       {exportError && <p role="alert">{exportError}</p>}
       <div role="status" className="ai-management-status">
         {loading ? <ContentState kind="loading" title="正在读取 AI 用量…" /> : notice}
       </div>
       {error && <ContentState kind="error" title="AI 管理操作失败" description={error} />}
       <AppCard variant="compact">
-        <SectionHeader title="今日用量" description={data?.today} />
+        <SectionHeader
+          title="今日用量"
+          description={data?.today ? `${data.today} · 北京时间` : undefined}
+        />
         {data && (
           <dl className="ai-management-summary">
             {[
@@ -343,6 +346,19 @@ export function AiManagementPage() {
           </div>
         )}
       </AppCard>
+    </div>
+  );
+}
+
+export function ParameterManagementPage() {
+  return (
+    <PageContainer className="ai-management">
+      <PageHeader title="参数管理" />
+      <details className="panel app-card app-card-compact parameter-ai-module">
+        <summary>AI 管理</summary>
+        <AiManagementModule />
+      </details>
+      <AbilityManagementPanel />
     </PageContainer>
   );
 }

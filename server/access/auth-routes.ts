@@ -14,13 +14,14 @@ import {
   requireRole,
 } from '../core/auth.ts';
 import {
-  accessibleAthleteIds,
+  accessibleTeams,
   accountPermissions,
   canManageAccount,
   initializeAccountScope,
   permissionsAllowProjectTeam,
   replaceAccountScope,
-  selectableProjects,
+  teamFilterProjects,
+  teamsWithAthleteCounts,
 } from '../core/permissions.ts';
 import { cleanString, userById, validatePersonName } from '../core/utils.ts';
 import { db } from '../core/db.ts';
@@ -48,15 +49,7 @@ export function registerAuthRoutes(
   passwords: Pick<typeof passwordPool, 'hash' | 'compare'> = passwordPool
 ) {
   app.get('/api/observer/teams', requireAuth, (req, res) => {
-    const permissions = accountPermissions(req.authUser!.id);
-    const teams = (
-      db
-        .prepare(
-          'SELECT id, project, name FROM project_teams WHERE active = 1 ORDER BY project, name'
-        )
-        .all() as Array<{ id: number; project: string; name: string }>
-    )
-      .filter((team) => permissionsAllowProjectTeam(permissions, team.project, team.name))
+    const teams = accessibleTeams(req.authUser!)
       .map((team) => ({ ...team, coaches: readTeamCoaches(db, team.project, team.name) }));
     res.json({ teams });
   });
@@ -67,25 +60,7 @@ export function registerAuthRoutes(
   });
 
   app.get('/api/teams', requireAuth, (req, res) => {
-    const permissions = accountPermissions(req.authUser!.id);
-    const athleteIds = accessibleAthleteIds(req.authUser!);
-    const scopedCounts = athleteIds.length ? (db.prepare(`SELECT team_id AS teamId, COUNT(*) AS count
-      FROM athletes WHERE active = 1 AND id IN (${athleteIds.map(() => '?').join(',')}) GROUP BY team_id`)
-      .all(...athleteIds) as Array<{ teamId: number; count: number }>)
-      : [];
-    const countByTeam = new Map(scopedCounts.map((row) => [row.teamId, row.count]));
-    const teams = (db
-      .prepare(
-        `
-      SELECT pt.id, pt.project, pt.name
-      FROM project_teams pt
-      WHERE pt.active = 1 ORDER BY pt.project, pt.name
-    `
-      )
-      .all() as Array<{ id: number; project: string; name: string }> )
-      .filter((team) => permissionsAllowProjectTeam(permissions, team.project, team.name))
-      .map((team) => ({ ...team, athleteCount: countByTeam.get(team.id) || 0 }));
-    res.json({ teams });
+    res.json({ teams: teamsWithAthleteCounts(req.authUser!) });
   });
 
   app.get(
@@ -95,38 +70,11 @@ export function registerAuthRoutes(
     (req, res) => {
       const currentUser = req.authUser!;
       const permissions = accountPermissions(currentUser.id);
-      const allTeams = db
-        .prepare(
-          `
-      SELECT pt.id, pt.project, pt.name
-      FROM project_teams pt
-      WHERE pt.active = 1 ORDER BY pt.project, pt.name
-    `
-        )
-        .all() as Array<{ id: number; project: string; name: string }>;
-      const athleteIds = accessibleAthleteIds(currentUser);
-      const visibleAthletes = athleteIds.length
-        ? (db
-            .prepare(
-              `
-      SELECT a.project, COALESCE(pt.name, '') AS team FROM athletes a LEFT JOIN project_teams pt ON pt.id = a.team_id WHERE a.id IN (${athleteIds.map(() => '?').join(',')}) AND a.active = 1
-    `
-            )
-            .all(...athleteIds) as Array<{ project: string; team: string }>)
-        : [];
-      const athleteCounts = new Map<string, number>();
-      for (const athlete of visibleAthletes) {
-        const key = `${athlete.project}\u0000${athlete.team}`;
-        athleteCounts.set(key, (athleteCounts.get(key) || 0) + 1);
-      }
-      const teams = allTeams
-        .filter((team) => permissionsAllowProjectTeam(permissions, team.project, team.name))
-        .map((team) => ({
-          ...team,
-          athleteCount: athleteCounts.get(`${team.project}\u0000${team.name}`) || 0,
-          canRename: currentUser.role === 'TD' || currentUser.role === 'DMD',
-          canDelete: currentUser.role !== 'SCC',
-        }));
+      const teams = teamsWithAthleteCounts(currentUser).map((team) => ({
+        ...team,
+        canRename: currentUser.role === 'TD' || currentUser.role === 'DMD',
+        canDelete: currentUser.role !== 'SCC',
+      }));
       const canCreateProjects =
         currentUser.role === 'SCC'
           ? []
@@ -226,10 +174,6 @@ export function registerAuthRoutes(
         if (existing) {
           db.prepare('UPDATE project_teams SET active = 1 WHERE id = ?').run(existing.id);
           db.prepare('UPDATE athletes SET team = ?, team_id = ? WHERE team_id = ?').run(name, existing.id, id);
-          db.prepare(`INSERT INTO athlete_team_affiliations (athlete_id, team_id)
-            SELECT l.athlete_id, ? FROM athlete_team_affiliations l JOIN athletes a ON a.id = l.athlete_id
-            WHERE l.team_id = ? AND a.team_id IS NOT ? ON CONFLICT DO NOTHING`).run(existing.id, id, existing.id);
-          db.prepare('DELETE FROM athlete_team_affiliations WHERE team_id = ?').run(id);
           db.prepare('UPDATE training_plans SET team_id = ? WHERE team_id = ?').run(existing.id, id);
           db.prepare('UPDATE project_teams SET active = 0 WHERE id = ?').run(id);
         } else {
@@ -624,7 +568,7 @@ export function registerAuthRoutes(
   });
 
   app.get('/api/preferences/current-project', requireAuth, (req, res) => {
-    const projects = selectableProjects(req.authUser!);
+    const projects = teamFilterProjects(req.authUser!);
     const row = db
       .prepare(
         `
@@ -646,7 +590,7 @@ export function registerAuthRoutes(
 
   app.put('/api/preferences/current-project', requireAuth, (req, res) => {
     const project = cleanString(req.body?.project);
-    const projects = selectableProjects(req.authUser!);
+    const projects = teamFilterProjects(req.authUser!);
     if (!isProject(project)) return res.status(400).json({ message: '项目参数无效。' });
     if (!projects.includes(project)) return res.status(403).json({ message: '无权选择该项目。' });
     db.prepare(

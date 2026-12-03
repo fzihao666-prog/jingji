@@ -1,4 +1,4 @@
-import { formatAthleteNumber } from '../../shared/athlete-number';
+import { TestTemplatePanel } from '../components/TestTemplatePanel';
 import { CollectionProgress } from '../components/CollectionProgress';
 import { TeamTrainingImport } from '../components/TeamTrainingImport';
 import { EnodeImport } from '../components/EnodeImport';
@@ -27,7 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { dataImportPersonKey, importPersonNeedsConfirmation, normalizeImportPersonName } from '../../shared/data-import-person';
+import { dataImportPersonKey, importPersonNeedsConfirmation, normalizeImportPersonName, UNMATCHED_IMPORT_PERSON } from '../../shared/data-import-person';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
 import type {
@@ -55,6 +55,7 @@ function ImportCountSummary({ counts }: { counts: ImportStatistics }) {
 
 type Props = {
   user: User;
+  initialTeamId?: number;
   project: Project;
   projects: Project[];
   onProjectChange: (project: Project) => void;
@@ -62,6 +63,7 @@ type Props = {
   onChanged: () => void;
   onViewEnode: () => void;
   onViewTeamTraining: (teamId: number, date: string | null) => void;
+  onViewTestResults: (athleteId: number, teamId: number, date: string) => void;
   onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
 };
 
@@ -123,7 +125,19 @@ function payloadNumber(payload: Record<string, unknown>, key: string): string {
   return value === null || value === undefined ? '' : String(value);
 }
 
-export function DataImportPage({ user, project, projects, onProjectChange, athletes, onChanged, onNavigationGuardChange, onViewEnode, onViewTeamTraining }: Props) {
+function SourceMeasurement({ value }: { value: unknown }) {
+  if (!value || typeof value !== 'object' || !('sourceUnit' in value) || !('standardUnit' in value)
+      || !('sourceValue' in value) || typeof value.sourceValue !== 'string'
+      || typeof value.sourceUnit !== 'string' || value.sourceUnit === value.standardUnit) return null;
+  return <small>原值 {value.sourceValue} {value.sourceUnit} → 标准单位 {String(value.standardUnit)}</small>;
+}
+
+function templateBodyField(item: DataImportItem) {
+  const column = item.payload.testTemplateColumn;
+  return column && typeof column === 'object' && 'bodyField' in column ? column.bodyField : undefined;
+}
+
+export function DataImportPage({ user, initialTeamId, project, projects, onProjectChange, athletes, onChanged, onNavigationGuardChange, onViewEnode, onViewTeamTraining, onViewTestResults }: Props) {
   const positionKey = `jingji:import-review:${user.id}:${project}`;
   const reviewRef = useRef<HTMLElement>(null);
   const reviewScrollRef = useRef<HTMLDivElement>(null);
@@ -139,6 +153,10 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [templateTeam, setTemplateTeam] = useState('');
+  const [testTemplateOpen, setTestTemplateOpen] = useState(false);
+  const testTemplateOpener = useRef<HTMLButtonElement>(null);
+  const historyScopeRef = useRef({ project, team: templateTeam });
+  historyScopeRef.current = { project, team: templateTeam };
   const [templateTeamsProject, setTemplateTeamsProject] = useState<Project | null>(null);
   const [teams, setTeams] = useState<ProjectTeam[]>([]);
   const [batch, setBatch] = useState<DataImportBatch | null>(null);
@@ -219,14 +237,20 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
     } finally { setBusy(current => current === 'cleanup' ? '' : current); }
   };
 
-  const refreshBatches = async () => {
+  const refreshBatches = useCallback(async () => {
     try {
-      const list = await api.dataImportBatches(project);
-      if (cleanupProjectRef.current === project) setBatches(list.batches);
+      const list = await api.dataImportBatches(project, templateTeam);
+      if (historyScopeRef.current.project === project && historyScopeRef.current.team === templateTeam) setBatches(list.batches);
     } catch (nextError) {
-      if (cleanupProjectRef.current === project) setError(nextError instanceof Error ? nextError.message : '导入记录加载失败。');
+      if (historyScopeRef.current.project === project && historyScopeRef.current.team === templateTeam) setError(nextError instanceof Error ? nextError.message : '导入记录加载失败。');
     }
-  };
+  }, [project, templateTeam]);
+
+  useEffect(() => {
+    if (templateTeamsProject !== project) return;
+    setBatches([]);
+    void refreshBatches();
+  }, [project, templateTeamsProject, refreshBatches]);
 
   useEffect(() => {
     let cancelled = false;
@@ -250,14 +274,14 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
     setPersonDialogOpen(false);
     setConfirmDialogOpen(false);
     setDuplicateDialogOpen(false);
-    void refreshBatches();
     void api
       .adminTeams()
       .then((list) => {
         if (cancelled) return;
         const available = list.teams.filter((team) => team.project === project);
         setTeams(available);
-        setTemplateTeam(available.length === 1 ? available[0].name : '');
+        const initialTeam = available.find((team) => team.id === initialTeamId);
+        setTemplateTeam(initialTeam?.name ?? (available.length === 1 ? available[0].name : ''));
         setTemplateTeamsProject(project);
       })
       .catch((nextError) => {
@@ -265,7 +289,7 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
       });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project]);
+  }, [project, initialTeamId]);
 
   const startReview = (next: DataImportBatch, confirmIfReady = false) => {
     setCleanupPreview(null);
@@ -273,7 +297,7 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
     const savedPosition = readImportReviewPosition(positionKey);
     const restoring = !confirmIfReady && savedPosition?.batchId === next.id ? savedPosition : null;
     setReviewGroupPage(restoring?.reviewGroupPage ?? 0);
-    setFilter(restoring?.filter ?? 'exception');
+    setFilter(restoring?.filter ?? (next.status === 'committed' ? 'all' : 'exception'));
     setQuery(restoring?.query ?? '');
     setBatch(next);
     setCorrections(new Map());
@@ -476,7 +500,7 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
 
   const needsIdentityChoice = (candidate: DataImportAthleteCandidate) =>
     teamSuggestions(candidate).length > 1 ||
-    candidate.messages.some(message => message.includes('系统运动员编号') || message.includes('档案已停用'));
+    candidate.messages.some(message => message === UNMATCHED_IMPORT_PERSON || message.includes('系统运动员编号') || message.includes('档案已停用'));
 
   const personBadge = (candidate: DataImportAthleteCandidate) => {
     if (candidate.excluded) return '已排除';
@@ -909,6 +933,11 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
     ? teams.find(team => team.name === templateTeam)
     : undefined;
 
+  const committedTeamId = batch?.summary.teamId;
+  const committedTest = batch?.status === 'committed' && batch.summary.testTemplateId
+    ? batch.items.find(item => item.athleteId && item.committedEntityType === 'test_measurement')
+    : undefined;
+
   return (
     <PageContainer className="data-import-page">
       <PageHeader
@@ -939,6 +968,14 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
       <section className="data-import-template-panel" aria-labelledby="data-import-template-title">
         <h2 id="data-import-template-title">模板下载</h2>
         <div className="data-import-hero-actions">
+          <button ref={testTemplateOpener} type="button" className="data-import-template" aria-haspopup="dialog"
+            disabled={Boolean(busy) || !selectedTeam} onClick={() => setTestTemplateOpen(true)}>
+            <FileSpreadsheet size={19} aria-hidden />
+            <div>
+              <strong>测试成绩模板</strong>
+              <span>选择测试项目，保存并下载 Excel</span>
+            </div>
+          </button>
           <button
             type="button"
             className="data-import-template"
@@ -972,11 +1009,19 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
             <Download size={16} aria-hidden />
             <div>
               <strong>每日训练模板</strong>
-              <span>训练内容、强度、次数、组数、时长与 PRE</span>
+              <span>训练内容、强度、次数、组数、时长与 RPE</span>
             </div>
           </button>
         </div>
       </section>
+      {selectedTeam && <TestTemplatePanel
+        open={testTemplateOpen} ownerId={user.id} teamId={selectedTeam.id}
+        key={`${user.id}:${project}:${selectedTeam.id}`} project={project} team={selectedTeam.name}
+        onClose={() => {
+          setTestTemplateOpen(false);
+          requestAnimationFrame(() => testTemplateOpener.current?.focus());
+        }}
+      />}
       {selectedTeam && <CollectionProgress key={`${project}:${selectedTeam.id}`} project={project} team={selectedTeam.name} lastCommit={batch?.status === 'committed' ? batch.id : undefined} />}
       <div className="data-import-grid">
         <div className="data-import-sources">
@@ -1052,7 +1097,7 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
             <Clock3 size={20} />
             <div>
               <strong>最近导入批次</strong>
-              <span>当前项目：{projectLabel(project)}</span>
+              <span>当前项目：{projectLabel(project)}{templateTeam ? ` · ${templateTeam}` : ''}</span>
             </div>
             <button type="button" disabled={Boolean(busy) || hasUnsavedChanges} title={hasUnsavedChanges ? '请先保存当前校对' : '预览过期草稿，不会立即删除'} onClick={() => void previewExpiredDrafts()}>清理过期草稿</button>
           </div>
@@ -1072,14 +1117,14 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
                   className={batch?.id === item.id ? 'active' : ''}
                   onClick={() => void loadBatch(item.id)}
                   disabled={Boolean(busy)}
-                  aria-label={`查看导入批次：${item.filename}`}
+                  aria-label={`查看导入批次：${item.filename}，导入人：${item.importerName || '未记录'}`}
                 >
                   <span className={`batch-state ${item.status}`}>
                     {STATUS_LABELS[item.status as DataImportBatch['status']] || item.status}
                   </span>
                   <strong title={item.filename}>{item.filename}</strong>
                   <small>
-                    {item.itemCount}条 · 错误{item.errorCount} ·{' '}
+                    导入人：{item.importerName || '未记录'} · {item.itemCount}条 · 错误{item.errorCount} ·{' '}
                     {new Date(item.createdAt).toLocaleString('zh-CN')}
                   </small>
                 </button>
@@ -1230,8 +1275,15 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
                 if (batch.status === 'reviewing' && unconfirmedPersons.length) setPersonDialogOpen(true);
               }}>
               <FileCheck2 size={16} aria-hidden="true" />
-              {batch.status === 'reviewing' ? '继续校对' : '查看记录'}
+              {batch.status === 'reviewing' ? '继续校对' : batch.summary.testTemplateId ? '查看导入成绩' : '查看记录'}
             </button>
+            {committedTest && committedTeamId && <button type="button" className="secondary-button"
+              onClick={() => {
+                if (committedTest.athleteId)
+                  onViewTestResults(committedTest.athleteId, committedTeamId, committedTest.eventDate);
+              }}>
+              查看{committedTest.athleteName || committedTest.rawAthleteName}的档案
+            </button>}
           </div>
 
           {showReview && (
@@ -1411,7 +1463,14 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
                             {metrics.map(metric => <option key={metric.code} value={metric.code}>{metric.label}{metric.unit ? `（${metric.unit}）` : ''}</option>)}
                           </select>
                         </label> : <strong>{item.exerciseName || item.metricLabel || '—'}</strong>}
+                        {typeof item.payload.sourceMetricName === 'string' && item.payload.sourceMetricName && (
+                          <small>Excel 原字段 · {item.payload.sourceMetricName}</small>
+                        )}
+                        {item.itemType === 'test_measurement' && !item.metricCode && <small>待匹配标准指标</small>}
                         {item.standardProjectName && <small>标准项目：{item.standardProjectName}</small>}
+                        {!item.standardProjectName && typeof item.payload.rawTestProjectName === 'string' && (
+                          <small>{item.payload.rawTestProjectName}</small>
+                        )}
                         {item.itemType === 'training_set' && importSessionChoices(item).length > 1 && <label>
                           <span>所属课次</span>
                           <select aria-label={`${item.exerciseName}所属课次`} disabled={Boolean(busy) || batch.status !== 'reviewing'}
@@ -1465,7 +1524,7 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
                         ) : item.itemType === 'body_measurement' &&
                           item.metricCode === 'body_composition' ? (
                           <div className="training-value-inputs body-measurement-inputs">
-                            {BODY_TEMPLATE_FIELDS.filter(([, field]) => field !== 'armSpanCm' && (item.payload[field] != null || ['heightCm', 'weightKg', 'bodyFatPct', 'skeletalMuscleKg'].includes(field))).map(([header, field]) => (
+                            {BODY_TEMPLATE_FIELDS.filter(([, field]) => templateBodyField(item) ? field === templateBodyField(item) : field !== 'armSpanCm' && (item.payload[field] != null || ['heightCm', 'weightKg', 'bodyFatPct', 'skeletalMuscleKg'].includes(field))).map(([header, field]) => (
                               <label key={field}>
                                 <span>{header}</span>
                                 <input
@@ -1553,6 +1612,7 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
                             <span>{item.unit}</span>
                           </div>
                         )}
+                        <SourceMeasurement value={item.payload.sourceMeasurement} />
                       </td>
                       <td>
                         {item.conflict?.exists ? (
@@ -1810,12 +1870,15 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
                   <tbody>
                     {batch.athleteCandidates.map(candidate => {
                       const pending = batch.status === 'reviewing' && candidate.status === 'pending' &&
-                        !candidate.excluded;
+                        (!candidate.excluded || athleteCorrections.has(candidate.id));
                       const draft = athleteCorrections.get(candidate.id);
                       const chooseTeam = !batch.summary.team && pending && (!candidate.team || draft?.team !== undefined);
                       const chooseAthlete = pending && candidate.team && needsIdentityChoice(candidate) &&
                         (!candidate.matchedAthleteId || draft?.matchedAthleteId !== undefined);
-                      const suggestions = chooseAthlete ? teamSuggestions(candidate) : [];
+                      const unmatched = candidate.messages.includes(UNMATCHED_IMPORT_PERSON);
+                      const suggestions = !chooseAthlete ? [] : unmatched
+                        ? athletes.filter(athlete => athlete.project === candidate.project && athlete.team === candidate.team)
+                        : teamSuggestions(candidate);
                       const badge = personBadge(candidate);
                       return (
                         <tr key={candidate.id}>
@@ -1832,17 +1895,22 @@ export function DataImportPage({ user, project, projects, onProjectChange, athle
                             {chooseAthlete && (
                               <div className="data-import-person-exception">
                                 <p className="data-import-person-hint">{candidate.messages[0] || '请确认对应的运动员档案。'}</p>
-                                <select aria-label={`${candidate.name}对应档案`} disabled={Boolean(busy)} value={candidate.matchedAthleteId ?? (candidate.confirmed ? 'new' : '')}
-                                  onChange={event => patchAthleteCandidate(candidate.id, {
-                                    matchedAthleteId: event.target.value === 'new' ? null : Number(event.target.value),
-                                    confirmed: true,
-                                  })}>
+                                <select aria-label={`${candidate.name}对应档案`} disabled={Boolean(busy)} value={candidate.excluded ? 'exclude' : candidate.matchedAthleteId ?? (candidate.confirmed ? 'new' : '')}
+                                  onChange={event => {
+                                    const value = event.target.value;
+                                    patchAthleteCandidate(candidate.id, {
+                                      matchedAthleteId: value === 'new' || value === 'exclude' ? null : Number(value),
+                                      excluded: value === 'exclude',
+                                      confirmed: value !== 'exclude',
+                                    });
+                                  }}>
                                   <option value="" disabled>选择对应档案</option>
-                                  {candidate.messages.some(message => message.includes('系统运动员编号')) && (
+                                  {(unmatched || candidate.messages.some(message => message.includes('系统运动员编号'))) && (
                                     <option value="new">新建运动员档案</option>
                                   )}
+                                  <option value="exclude">排除此人记录</option>
                                   {(suggestions.length ? suggestions : candidate.suggested).map(entry => (
-                                    <option key={entry.id} value={entry.id}>{entry.name} · {entry.team || '未分队'} · 编号 {formatAthleteNumber(entry.id)}</option>
+                                    <option key={entry.id} value={entry.id}>{[entry.name, entry.team, entry.gender, entry.birthDate].filter(Boolean).join(' · ')}</option>
                                   ))}
                                 </select>
                               </div>

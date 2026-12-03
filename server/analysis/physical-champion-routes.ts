@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { Express, Request } from 'express';
 import { db } from '../core/db.ts';
 import { requireAuth, requireRole } from '../core/auth.ts';
-import { accessibleAthleteIds, accountPermissions } from '../core/permissions.ts';
+import { accessibleAthleteIds, accessibleTeams, accountPermissions } from '../core/permissions.ts';
 import { buildPhysicalChampion } from './physical-champion-service.ts';
 
 const querySchema = z
@@ -42,9 +42,8 @@ export function registerPhysicalChampionRoutes(app: Express) {
     let athleteIds = accessibleAthleteIds(user);
     if (parsed.data.teamId) {
       const teamId = parsed.data.teamId;
-      const team = db
-        .prepare('SELECT id FROM project_teams WHERE id = ? AND project = ? AND active = 1')
-        .get(teamId, parsed.data.project);
+      if (!accessibleTeams(user, parsed.data.project).some((team) => team.id === teamId))
+        return res.status(403).json({ message: '无权查看该队伍。' });
       const members = athleteIds.length
         ? (db
             .prepare(
@@ -52,8 +51,6 @@ export function registerPhysicalChampionRoutes(app: Express) {
             )
             .all(...athleteIds, parsed.data.project, teamId) as Array<{ id: number }>)
         : [];
-      if (!team || !members.length)
-        return res.status(403).json({ message: '无权查看该队伍或该队伍当前没有可访问运动员。' });
       athleteIds = members.map((row) => row.id);
     }
     res.setHeader('Cache-Control', 'no-store');

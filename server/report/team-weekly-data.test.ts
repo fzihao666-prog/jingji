@@ -16,7 +16,7 @@ describe('两类周报事实快照', () => {
         UPDATE training_sessions SET duration_reported=1,duration_min=0,rpe=0 WHERE id=2;
         INSERT INTO metric_definitions VALUES('jump','跳跃','explosive');
         INSERT INTO test_measurements VALUES(9,1,'jump','cm','center',0,0,'manual','valid');
-        INSERT INTO strength_result_sets VALUES(1,'错误类型力量',10,20,1,'manual'),(2,'自重',10,0,1,'manual');`);
+        INSERT INTO strength_result_sets(training_session_id,exercise_name,actual_reps,actual_weight_kg,completed,source) VALUES(1,'错误类型力量',10,20,1,'manual'),(2,'自重',10,0,1,'manual');`);
       const special = readTeamWeeklyReport(db, query, [1, 3, 9]);
       const physical = readTeamWeeklyReport(db, { ...query, reportType: 'physical' }, [1, 3, 9]);
       expect(special.totals.participations).toBe(2);

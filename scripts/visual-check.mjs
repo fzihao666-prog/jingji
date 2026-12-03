@@ -106,7 +106,6 @@ await page.screenshot({
   fullPage: true,
 });
 
-await verifyAthleteRadarCards();
 await page.locator('.athlete-picker-trigger').click();
 const athleteOptions = page.locator('.athlete-picker-options button');
 if ((await athleteOptions.count()) > 1) await athleteOptions.nth(1).click();

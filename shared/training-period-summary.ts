@@ -1,15 +1,12 @@
 type PeriodRecord = {
   id: number;
   durationMin: number;
-  durationReported?: boolean;
-  distanceKm: number;
-  distanceReported?: boolean;
+  durationReported: boolean;
   srpe: number | null;
   rpe: number | null;
-  status: string;
 };
 
-/** 公共档案只汇总已填报事实，不选择任何项目的专业评价模型。 */
+/** 课次接口只返回实际训练事实，独立于同日恢复日报的状态。 */
 export function trainingPeriodSummary(records: PeriodRecord[]) {
   const sessions = new Map(records.map((row) => [row.id, row]));
   let totalDurationMin = 0;
