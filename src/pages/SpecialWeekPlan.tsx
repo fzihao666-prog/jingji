@@ -31,7 +31,6 @@ type Props = {
   onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
 };
 
-const statusLabels = { draft: '草稿', pending: '待发布', published: '已发布', archived: '已归档' };
 const chinaDate = () =>
   new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
 const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败，请重试。');
@@ -114,7 +113,6 @@ function WeekPlanCard({
   const planned = activePlan(loaded?.plans ?? []);
   const hasConflict = (loaded?.plans.length ?? 0) > 0 && !planned;
   const canEdit = !!loaded?.canEdit && !hasConflict && !loadError;
-  const isPending = planned?.status === 'pending';
   const displayed = edit?.input ?? planned;
   const weekInfo = displayed?.data.week ?? emptyPlanWeek();
   const coaching = loaded?.coachNames ?? [];
@@ -170,40 +168,30 @@ function WeekPlanCard({
   function saved(plan: TeamPlan) {
     setEdit(undefined);
     setStale(false);
-    setStatus(plan.status === 'published' ? '计划已发布。' : '草稿已保存。');
+    setStatus('计划已保存。');
     window.requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
     if (plan.startDate !== week) setWeek(plan.startDate);
     setResult(
       (previous) =>
         previous && {
           ...previous,
-          plans: [
-            plan,
-            ...previous.plans.filter(
-              (item) =>
-                item.id !== plan.id &&
-                (plan.status === 'draft'
-                  ? item.status === 'published'
-                  : item.rootId !== plan.rootId)
-            ),
-          ],
+          plans: [plan, ...previous.plans.filter((item) => item.rootId !== plan.rootId)],
         }
     );
     setReload((value) => value + 1);
   }
 
-  async function save(publish = false) {
+  async function save() {
     if (!edit || busy || stale || !form.current?.reportValidity()) return;
     if (!edit.input.title.trim()) {
       focusPoint.current?.setCustomValidity('请填写周计划名称。');
       focusPoint.current?.reportValidity();
       return;
     }
-    if (publish && !window.confirm('确认发布这份周训练计划吗？')) return;
     setBusy(true);
     setError('');
     try {
-      const { plan } = await api.saveTeamPlanWeek(teamId, edit.input, edit.base, publish);
+      const { plan } = await api.saveTeamPlanWeek(teamId, edit.input, edit.base);
       saved(plan);
     } catch (failure) {
       setError(message(failure));
@@ -213,22 +201,6 @@ function WeekPlanCard({
         /刷新/.test(failure.serverMessage)
       )
         setStale(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function transition(action: 'publish' | 'return') {
-    if (!planned || busy) return;
-    if (action === 'publish' && !window.confirm('确认发布这份周训练计划吗？')) return;
-    setBusy(true);
-    setError('');
-    try {
-      const { plan } = await api.transitionTeamPlanWeek(planned, action);
-      saved(plan);
-    } catch (failure) {
-      setError(message(failure));
-      if (failure instanceof ApiRequestError && failure.status === 409) retry();
     } finally {
       setBusy(false);
     }
@@ -260,8 +232,7 @@ function WeekPlanCard({
       )
         throw new Error('该周计划刚刚发生变化，请重新上传预览。');
       const base = activePlan(snapshot.plans);
-      if (snapshot.plans.length && (!base || base.status === 'pending'))
-        throw new Error('该周有多份计划或待发布计划，请先处理现有计划。');
+      if (snapshot.plans.length && !base) throw new Error('该周有多份计划，请先处理冲突。');
       if (
         base &&
         !window.confirm(
@@ -360,22 +331,12 @@ function WeekPlanCard({
       </button>
       <button
         type="button"
-        className={edit.imported ? 'primary-button' : 'secondary-button'}
+        className="primary-button"
         disabled={busy || stale}
         onClick={() => void save()}
       >
-        {edit.imported ? '确认保存草稿' : '保存草稿'}
+        保存
       </button>
-      {!edit.imported && (
-        <button
-          type="button"
-          className="primary-button"
-          disabled={busy || stale}
-          onClick={() => void save(true)}
-        >
-          发布计划
-        </button>
-      )}
     </div>
   ) : canEdit ? (
     <div className="week-plan-actions week-plan-header-actions">
@@ -408,31 +369,10 @@ function WeekPlanCard({
         <Upload size={16} aria-hidden />
         上传 Excel
       </button>
-      {isPending ? (
-        <>
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={busy}
-            onClick={() => void transition('return')}
-          >
-            退回草稿
-          </button>
-          <button
-            type="button"
-            className="primary-button"
-            disabled={busy}
-            onClick={() => void transition('publish')}
-          >
-            发布计划
-          </button>
-        </>
-      ) : (
-        <button type="button" className="primary-button" disabled={busy} onClick={begin}>
-          {planned ? <Pencil size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
-          {planned ? '编辑计划' : '新建计划'}
-        </button>
-      )}
+      <button type="button" className="primary-button" disabled={busy} onClick={begin}>
+        {planned ? <Pencil size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
+        {planned ? '编辑计划' : '新建计划'}
+      </button>
     </div>
   ) : null;
 
@@ -526,7 +466,7 @@ function WeekPlanCard({
             className="week-plan-status"
             data-published={!edit && planned?.status === 'published'}
           >
-            {edit ? '未保存' : planned && statusLabels[planned.status]}
+            {edit ? '未保存' : planned?.status === 'published' ? '已生效' : '尚未生效'}
           </span>
         )}
       </div>

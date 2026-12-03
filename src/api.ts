@@ -1178,15 +1178,10 @@ export const api = {
       `/api/team-plans/import?${teamPlanWeekQuery(query)}`, { method: 'POST', body }
     );
   },
-  saveTeamPlanWeek(teamId: number, input: TeamPlanInput, current?: TeamPlan, publishConfirmed = false) {
+  saveTeamPlanWeek(teamId: number, input: TeamPlanInput, current?: TeamPlan) {
     return request<{ plan: TeamPlan }>(current ? `/api/team-plans/${current.id}` : '/api/team-plans', {
       method: current ? 'PUT' : 'POST',
-      body: JSON.stringify({ ...input, teamId, revision: current?.revision, publishConfirmed }),
-    });
-  },
-  transitionTeamPlanWeek(plan: TeamPlan, action: 'publish' | 'return') {
-    return request<{ plan: TeamPlan }>(`/api/team-plans/${plan.id}/transition`, {
-      method: 'POST', body: JSON.stringify({ action, revision: plan.revision, confirmed: action === 'publish' }),
+      body: JSON.stringify({ ...input, teamId, revision: current?.revision, publishConfirmed: true }),
     });
   },
   async downloadSpecialTestTemplate() {

@@ -258,28 +258,27 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
     } },
   });
   expect((await call('?' + target, undefined, 'GET')).plans).toEqual([]);
-  const input = { ...preview.input, teamId: 1 };
+  const input = { ...preview.input, teamId: 1, publishConfirmed: true };
   const saves = await Promise.all([call('', input), call('', input)]);
   expect(saves.map(result => result.status).sort()).toEqual([200, 409]);
   const saved = saves.find(result => result.status === 200)!;
-  expect(saved.plan).toMatchObject({ status: 'draft', data: preview.input.data });
+  expect(saved.plan).toMatchObject({ status: 'published', data: preview.input.data });
   fixture.role = 'ATL';
-  expect((await call('?' + target, undefined, 'GET')).plans).toEqual([]);
+  expect((await call('?' + target, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([saved.plan.id]);
   expect((await call('', input)).status).toBe(403);
   fixture.role = 'SCC';
   expect((await upload()).conflicts).toEqual([{ id: saved.plan.id, revision: saved.plan.revision }]);
   expect((await call('/' + saved.plan.id, { ...input, revision: 999 }, 'PUT')).status).toBe(409);
-  const publish = await call('/' + saved.plan.id, { ...input, revision: saved.plan.revision, publishConfirmed: true }, 'PUT');
-  expect(publish.plan.status).toBe('published');
-  const revise = await call('/' + publish.plan.id, { ...input, title: '冬训调整', revision: publish.plan.revision }, 'PUT');
-  expect(revise.plan).toMatchObject({ status: 'draft', rootId: publish.plan.rootId, version: 2 });
-  const republish = await call('/' + revise.plan.id, { ...input, title: '冬训调整', revision: revise.plan.revision, publishConfirmed: true }, 'PUT');
-  expect(republish.plan.status).toBe('published');
-  expect((await call('?' + target, undefined, 'GET')).plans.map((plan) => plan.status)).toEqual(['published']);
-  expect((await call('', undefined, 'GET')).plans.find((plan) => plan.id === publish.plan.id)?.status).toBe('archived');
+  const update = { ...input, revision: saved.plan.revision };
+  expect((await call('/' + saved.plan.id, { ...update, title: ' ' }, 'PUT')).status).toBe(400);
+  expect((await call('?' + target, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([saved.plan.id]);
+  const revised = await call('/' + saved.plan.id, { ...update, title: '冬训调整' }, 'PUT');
+  expect(revised.plan).toMatchObject({ status: 'published', rootId: saved.plan.rootId, version: 2, title: '冬训调整' });
+  expect((await call('?' + target, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([revised.plan.id]);
+  expect((await call('', undefined, 'GET')).plans.find(plan => plan.id === saved.plan.id)?.status).toBe('archived');
 });
 
-it('专项周课表可与已发布的单日执行计划共存，发布校验失败时不留下计划', async () => {
+it('旧待发布的周计划可直接保存生效，空周和单日计划可以共存', async () => {
   fixture.role = 'SCC';
   fixture.ids = [1, 2];
   const startDate = '2026-12-14';
@@ -295,13 +294,16 @@ it('专项周课表可与已发布的单日执行计划共存，发布校验失�
     teamId: 1, title: '周计划', startDate, endDate: '2026-12-20', publishConfirmed: true,
     data: { sessions: [], overrides: [], week: { phase: '', phaseWeek: null, coach: '', location: '', slots: {} } },
   };
-  expect((await call('', input)).status).toBe(400);
   const target = '?week=2026-12-14&teamId=1&project=赛艇';
-  expect((await call(target, undefined, 'GET')).plans).toEqual([]);
-  const weekly = await call('', {
-    ...input,
-    data: { ...input.data, week: { ...input.data.week, slots: { '2026-12-14:morning': 'rest' } } },
-  });
+  const oldDraft = await call('', { ...input, publishConfirmed: false });
+  const oldPending = await call('/' + oldDraft.plan.id + '/transition', { revision: oldDraft.plan.revision, action: 'submit' });
+  expect(oldPending.plan.status).toBe('pending');
+  expect((await call('/' + oldPending.plan.id, {
+    ...input, revision: oldPending.plan.revision, publishConfirmed: false,
+  }, 'PUT')).status).toBe(409);
+  const weekly = await call('/' + oldPending.plan.id, {
+    ...input, revision: oldPending.plan.revision, title: '调整后的周计划',
+  }, 'PUT');
   expect(weekly.plan.status).toBe('published');
   expect((await call(target, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([weekly.plan.id]);
   expect((await call('', undefined, 'GET')).plans.find(plan => plan.id === single.plan.id)?.status).toBe('published');

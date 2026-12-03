@@ -80,8 +80,8 @@ export function registerTeamPlanRoutes(app: Express) {
     if (plan.data.overrides.some(item => !allowed.athletes.some(
       athlete => athlete.id === item.athleteId && athlete.teamId === plan.teamId
     ))) throw new Error('409:个人调整名单已变化，请退回草稿更新');
-    if (!plan.data.sessions.length && !Object.keys(plan.data.week?.slots ?? {}).length)
-      throw new Error(plan.data.week ? '400:请填写训练安排或明确标记休息、未安排' : '400:至少安排一节训练课');
+    if (!plan.data.week && !plan.data.sessions.length)
+      throw new Error('400:至少安排一节训练课');
     if (readTeamPlans(db, plan.teamId).some(other =>
       other.rootId !== plan.rootId && other.status === 'published' &&
       // 周课表和用于日常执行的计划可以共存，各自的发布周期仍然互斥。
@@ -253,7 +253,9 @@ export function registerTeamPlanRoutes(app: Express) {
           db.exec('COMMIT');
           return res.json({ plan: readTeamPlans(db).find((plan) => plan.id === id) });
         }
-        if (current.status !== 'draft' && !(current.status === 'published' && req.body?.data?.week))
+        const weeklySave = req.body?.data?.week &&
+          (current.status === 'published' || (current.status === 'pending' && publish));
+        if (current.status !== 'draft' && !weeklySave)
           throw new Error('409:只能编辑草稿，已发布计划请创建修订');
         existing = current;
       }
@@ -341,9 +343,12 @@ export function registerTeamPlanRoutes(app: Express) {
       if (publish) {
         const saved = readTeamPlans(db, teamId).find(plan => plan.id === savedId)!;
         preparePublication(saved, allowed);
-        // 复用同一状态和审计链路，确认发布与保存同事务完成。
-        setStatus(req, saved, 'submit', 'pending');
-        setStatus(req, { ...saved, revision: saved.revision + 1 }, 'publish', 'published');
+        // 兼容已提交的旧周计划，在本次保存事务内生效。
+        if (saved.status === 'draft') {
+          setStatus(req, saved, 'submit', 'pending');
+          saved.revision++;
+        }
+        setStatus(req, saved, 'publish', 'published');
       }
       db.exec('COMMIT');
       res.json({ plan: readTeamPlans(db).find((plan) => plan.id === savedId) });
