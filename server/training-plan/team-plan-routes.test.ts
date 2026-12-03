@@ -4,7 +4,6 @@ import { DatabaseSync } from 'node:sqlite';
 import express from 'express';
 import type { Server } from 'node:http';
 import type { TeamPlan, TeamPlanInput } from '../../shared/team-plan.ts';
-import { migrateHistoricalWeekPlans } from './historical-week-plan-migration.ts';
 import ExcelJS from 'exceljs';
 const fixture = vi.hoisted(() => ({ db: null as DatabaseSync | null, ids: [1, 2], role: 'SCC' }));
 vi.mock('../core/db.ts', () => ({
@@ -298,7 +297,7 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   sheet.getCell('F12').value = '误填到空隔列';
   expect((await upload()).status).toBe(400);
   sheet.getCell('F12').value = null;
-  const input = { ...preview.input, teamId: 1, publishConfirmed: true };
+  const input = { ...preview.input, teamId: 1 };
   const saves = await Promise.all([call('', input), call('', input)]);
   expect(saves.map(result => result.status).sort()).toEqual([200, 409]);
   const saved = saves.find(result => result.status === 200)!;
@@ -338,18 +337,15 @@ it('旧待发布的周计划可直接保存生效，空周和单日计划可以�
   expect(published.plan.status).toBe('published');
 
   const input = {
-    teamId: 1, title: '周计划', startDate, endDate: '2026-12-20', publishConfirmed: true,
+    teamId: 1, title: '周计划', startDate, endDate: '2026-12-20',
     data: { sessions: [], overrides: [], week: { phase: '', phaseWeek: null, coach: '', location: '', slots: {} } },
   };
   const target = '?week=2026-12-14&teamId=1&project=赛艇';
-  const oldDraft = await call('', { ...input, publishConfirmed: false });
-  const oldPending = await call('/' + oldDraft.plan.id + '/transition', { revision: oldDraft.plan.revision, action: 'submit' });
-  expect(oldPending.plan.status).toBe('pending');
-  expect((await call('/' + oldPending.plan.id, {
-    ...input, revision: oldPending.plan.revision, publishConfirmed: false,
-  }, 'PUT')).status).toBe(409);
-  const weekly = await call('/' + oldPending.plan.id, {
-    ...input, revision: oldPending.plan.revision, title: '调整后的周计划',
+  const saved = await call('', { ...input, publishConfirmed: false });
+  expect(saved.plan.status).toBe('published');
+  fixture.db!.prepare("UPDATE training_plans SET status='pending',published_at=NULL WHERE id=?").run(saved.plan.id);
+  const weekly = await call('/' + saved.plan.id, {
+    ...input, revision: saved.plan.revision, title: '调整后的周计划',
   }, 'PUT');
   expect(weekly.plan.status).toBe('published');
   expect((await call(target, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([weekly.plan.id]);
@@ -430,7 +426,7 @@ it('计划分析按所选队伍和日期查询最新发布版本，省略周外�
   });
   await call('', {
     teamId: 1, title: '第三周草稿', startDate: '2027-01-18', endDate: '2027-01-24',
-    data: { week, sessions: [session('draft', '2027-01-18')], overrides: [] },
+    data: { sessions: [session('draft', '2027-01-18')], overrides: [] },
   });
   const query = async (search = range) => {
     const response = await fetch(base + '/api/team-plans' + search);
@@ -472,36 +468,51 @@ it('管理员可以读取授权空队伍的计划分析，仍须有队员才能�
   }
 });
 
-it('迁入旧 Excel 后网页周表和分析共用正式安排，修改草稿后才切换版本', async () => {
+it('已存的历史周课表可直接使用，时段备注不会混入周重点', async () => {
   const db = fixture.db!;
-  db.exec('CREATE TABLE IF NOT EXISTS app_metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
   const oldPlan = db.prepare(`INSERT INTO training_plans (athlete_id,plan_date,start_date,end_date,title,plan_data,
-    created_by,updated_by,updated_at,model,team_id,status,published_at)
-    VALUES (1,?,'2027-02-08','2027-02-12','旧 Excel',?,1,1,CURRENT_TIMESTAMP,'team',1,?,?)`);
+    created_by,updated_by,updated_at,model,team_id,status,published_at,version,root_id)
+    VALUES (1,?,'2027-02-08','2027-02-14','旧 Excel',?,1,1,CURRENT_TIMESTAMP,'team',1,?,?,?,?)`);
+  let rootId: number | null = null;
   for (const [status, duration] of [['published', 30], ['draft', 50]] as const) {
-    const { lastInsertRowid } = oldPlan.run(`fixture-excel-${status}`, JSON.stringify({
-      sessions: [{ id: 'am', date: '2027-02-08', period: '上午', category: 'special', content: `专项技术\n时长：${duration}\nRPE：5` }],
+    const result: { lastInsertRowid: number | bigint } = oldPlan.run(status === 'published' ? 'week-import:100:2027-02-08' : 'fixture-revision', JSON.stringify({
+      focus: '改进技术动作\n2027-02-08 下午：休息\n2027-02-09 上午：调整\n2027-02-10 下午：加强技术训练',
+      week: { phase: '', phaseWeek: null, coach: '', location: '', slots: { '2027-02-08:afternoon': 'rest' } },
+      sessions: [{ id: 'am', date: '2027-02-08', period: 'morning', category: 'special', content: '专项技术', durationMin: duration, intensity: 'RPE 5' }],
       overrides: [],
-    }), status, status === 'published' ? '2027-02-07T09:00:00.000Z' : null);
-    db.prepare('UPDATE training_plans SET root_id=id WHERE id=?').run(lastInsertRowid);
-    db.prepare("INSERT INTO audit_logs VALUES (1,'TEAM_PLAN_IMPORT','training_plan',?,NULL)").run(lastInsertRowid);
+    }), status, status === 'published' ? '2027-02-07T09:00:00.000Z' : null, rootId ? 2 : 1, rootId);
+    if (rootId === null) {
+      rootId = Number(result.lastInsertRowid);
+      db.prepare('UPDATE training_plans SET root_id=id WHERE id=?').run(rootId);
+    }
   }
-  expect(migrateHistoricalWeekPlans(db)).toMatchObject({ published: 1, drafts: 1 });
-  const weekly = await call('?project=赛艇&teamId=1&week=2027-02-08', undefined, 'GET');
+  const week = '?project=赛艇&teamId=1&week=2027-02-08';
+  const weekly = await call(week, undefined, 'GET');
   expect(weekly.plans).toHaveLength(2);
   const official = weekly.plans.find(plan => plan.status === 'published')!;
   const draft = weekly.plans.find(plan => plan.status === 'draft')!;
   expect(official.data.sessions[0].durationMin).toBe(30);
   expect(draft.data.sessions[0].durationMin).toBe(50);
   expect(official.rootId).toBe(draft.rootId);
+  expect(official.data.focus).toBe('改进技术动作\n2027-02-10 下午：加强技术训练');
+  expect(draft.data.focus).toBe(official.data.focus);
+  expect(official.data.week?.slots).toEqual({ '2027-02-08:afternoon': 'rest' });
+  fixture.role = 'ATL';
+  try {
+    expect((await call(week, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([official.id]);
+  } finally {
+    fixture.role = 'SCC';
+  }
   const range = '?project=赛艇&teamId=1&from=2027-02-08&to=2027-02-14';
   expect(await call(range, undefined, 'GET')).toMatchObject({
     status: 200, sessions: [{ date: '2027-02-08', durationMin: 30, intensity: 'RPE 5' }],
   });
-  expect(await call('/' + draft.id, { ...draft, publishConfirmed: true }, 'PUT')).toMatchObject({
-    status: 200, plan: { status: 'published' },
-  });
+  db.prepare("UPDATE training_plans SET status='archived' WHERE id=?").run(official.id);
+  expect((await call(week, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([draft.id]);
   expect(await call(range, undefined, 'GET')).toMatchObject({
     status: 200, sessions: [{ date: '2027-02-08', durationMin: 50, intensity: 'RPE 5' }],
+  });
+  expect(await call('/' + draft.id, draft, 'PUT')).toMatchObject({
+    status: 200, plan: { status: 'published', publishedAt: expect.any(String) },
   });
 });

@@ -1192,7 +1192,7 @@ export const api = {
   saveTeamPlanWeek(teamId: number, input: TeamPlanInput, current?: TeamPlan) {
     return request<{ plan: TeamPlan }>(current ? `/api/team-plans/${current.id}` : '/api/team-plans', {
       method: current ? 'PUT' : 'POST',
-      body: JSON.stringify({ ...input, teamId, revision: current?.revision, publishConfirmed: true }),
+      body: JSON.stringify({ ...input, teamId, revision: current?.revision }),
     });
   },
   async downloadSpecialTestTemplate() {

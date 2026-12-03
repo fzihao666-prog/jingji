@@ -407,7 +407,7 @@ function WeekPlanCard({
       </button>
       <button type="button" className="primary-button" disabled={busy} onClick={begin}>
         {planned ? <Pencil size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
-        {editable && editable.status !== 'published' ? '编辑草稿' : planned ? '编辑计划' : '新建计划'}
+        {planned ? '编辑计划' : '新建计划'}
       </button>
     </div>
   ) : null;
@@ -497,12 +497,12 @@ function WeekPlanCard({
               : '编辑周计划'
             : displayed?.title || (loaded && !hasConflict ? '本周暂无计划' : '')}
         </h3>
-        {displayed && (
+        {((!edit && planned) || (edit && dirty)) && (
           <span
             className="week-plan-status"
-            data-published={!edit && planned?.status === 'published'}
+            data-published={!edit}
           >
-            {edit && dirty ? '未保存' : (edit?.base ?? planned)?.status === 'published' ? '已生效' : '尚未生效'}
+            {edit && dirty ? '未保存' : '已生效'}
           </span>
         )}
       </div>

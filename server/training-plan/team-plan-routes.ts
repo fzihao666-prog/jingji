@@ -22,6 +22,12 @@ const planUpload = multer({
 const editorRoles = ['SCC', 'REG', 'TD', 'DMD'] as const;
 const xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
+function weekPlanPriority(plan: TeamPlan) {
+  if (plan.status === 'published' && plan.publishedAt) return plan.data.week ? 3 : 2;
+  // 已存的展示周课表也可以直接使用。执行计划仍按原有发布状态筛选。
+  return (plan.status === 'draft' || plan.status === 'pending') && isScheduleOnlyTeamPlan(plan.data) ? 1 : 0;
+}
+
 export function registerTeamPlanRoutes(app: Express) {
   const positiveId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
   const transitionInput = z.object({
@@ -60,9 +66,10 @@ export function registerTeamPlanRoutes(app: Express) {
   function activeWeek(teamId: number, week: string) {
     const end = weekDate(week, 6);
     const plans = readTeamPlans(db, teamId).filter(plan =>
-      plan.startDate === week && plan.endDate === end && plan.status !== 'archived');
-    const schedules = plans.filter(plan => plan.data.week);
-    return schedules.length ? schedules : plans;
+      plan.startDate === week && plan.endDate === end && weekPlanPriority(plan) > 0);
+    const priority = Math.max(0, ...plans.map(weekPlanPriority));
+    const roots = new Set(plans.filter(plan => weekPlanPriority(plan) === priority).map(plan => plan.rootId));
+    return plans.filter(plan => roots.has(plan.rootId));
   }
   const weekQuery = z.string().refine(value => isValidIsoDate(value) && weekStart(value) === value);
   const weekScope = z.object({ week: weekQuery, teamId: z.coerce.number().pipe(positiveId), project: z.string().min(1).max(100) });
@@ -122,11 +129,12 @@ export function registerTeamPlanRoutes(app: Express) {
       // 周课表优先，同周期的旧整周执行计划保留为兼容来源；独立单日计划不重复计入。
       const plansByWeek = new Map<string, TeamPlan>();
       for (const plan of readTeamPlans(db, teamId, { from, to })) {
-        if (plan.project !== project || !isValidIsoDate(plan.startDate) || plan.startDate !== weekStart(plan.startDate) ||
+        const priority = weekPlanPriority(plan);
+        if (!priority || plan.project !== project || !isValidIsoDate(plan.startDate) || plan.startDate !== weekStart(plan.startDate) ||
             plan.endDate !== weekDate(plan.startDate, 6)) continue;
         const previous = plansByWeek.get(plan.startDate);
-        if (!previous || (!previous.data.week && plan.data.week) ||
-            (Boolean(previous.data.week) === Boolean(plan.data.week) &&
+        if (!previous || priority > weekPlanPriority(previous) ||
+            (priority === weekPlanPriority(previous) &&
               (plan.publishedAt ?? '') > (previous.publishedAt ?? ''))) plansByWeek.set(plan.startDate, plan);
       }
       const sessions = [...plansByWeek.values()]
@@ -164,14 +172,17 @@ export function registerTeamPlanRoutes(app: Express) {
     const week = req.query.week === undefined ? null : weekScope.safeParse(req.query);
     if (week && !week.success) return res.status(400).json({ message: '周计划筛选无效' });
     const weekTeam = week?.data;
-    const canReadPublishedWeek = !!weekTeam && user.role !== 'ATL' && accessibleTeams(user)
+    const canReadWeek = !!weekTeam && user.role !== 'ATL' && accessibleTeams(user)
       .some(team => team.id === weekTeam.teamId && team.project === weekTeam.project);
-    let plans = (week?.success ? activeWeek(week.data.teamId, week.data.week) : readTeamPlans(db)).filter((plan) =>
+    const weekPlans = weekTeam ? activeWeek(weekTeam.teamId, weekTeam.week) : undefined;
+    const visiblePriority = Math.max(0, ...(weekPlans ?? []).map(weekPlanPriority));
+    const isVisibleWeekPlan = (plan: TeamPlan) => visiblePriority > 0 && weekPlanPriority(plan) === visiblePriority;
+    let plans = (weekPlans ?? readTeamPlans(db)).filter((plan) =>
       user.role === 'ATL'
         ? historyIds.has(plan.id) ||
           allowed.athletes.some((athlete) => athlete.teamId === plan.teamId)
-        : allowed.teams.some((team) => team.id === plan.teamId) ||
-          (canReadPublishedWeek && plan.status === 'published' && plan.publishedAt !== null)
+        : (allowed.teams.some((team) => team.id === plan.teamId) && (!weekPlans || user.role !== 'OBS')) ||
+          (canReadWeek && isVisibleWeekPlan(plan))
     );
     if (target)
       plans = plans.filter((plan) =>
@@ -184,7 +195,8 @@ export function registerTeamPlanRoutes(app: Express) {
     if (user.role === 'ATL')
       plans = plans
         .filter(
-          (plan) => plan.publishedAt !== null && ['published', 'archived'].includes(plan.status)
+          (plan) => weekPlans ? isVisibleWeekPlan(plan) :
+            (plan.publishedAt !== null && ['published', 'archived'].includes(plan.status))
         )
         .map((plan) => ({
           ...plan,
@@ -245,7 +257,7 @@ export function registerTeamPlanRoutes(app: Express) {
     let existing = id ? readTeamPlans(db).find((plan) => plan.id === id) : undefined;
     if (id && !existing) return res.status(404).json({ message: '计划不存在' });
     const teamId = existing?.teamId || Number(req.body?.teamId);
-    const publish = req.body?.publishConfirmed === true;
+    const publish = req.body?.data?.week !== undefined || req.body?.publishConfirmed === true;
     if (!allowed.teams.some((team) => team.id === teamId))
       return res.status(403).json({ message: '无权维护整个队伍计划' });
     db.exec('BEGIN IMMEDIATE');
@@ -383,11 +395,6 @@ export function registerTeamPlanRoutes(app: Express) {
       if (publish) {
         const saved = readTeamPlans(db, teamId).find(plan => plan.id === savedId)!;
         preparePublication(saved, allowed);
-        // 兼容已提交的旧周计划，在本次保存事务内生效。
-        if (saved.status === 'draft') {
-          setStatus(req, saved, 'submit', 'pending');
-          saved.revision++;
-        }
         setStatus(req, saved, 'publish', 'published');
       }
       db.exec('COMMIT');

@@ -13,7 +13,6 @@ import { dirname, join } from 'node:path';
 import { migrateNullableInjuryPainScore } from './injury-pain-score-migration.ts';
 import { migrateMultiSportFacts } from './multi-sport-migration.ts';
 import { migrateTeamPlans } from './team-plan-migration.ts';
-import { migrateHistoricalWeekPlans } from '../training-plan/historical-week-plan-migration.ts';
 import { initializeTrainingReports } from '../report/report-service.ts';
 import { initializeTrainingPlanLinks } from './training-plan-links.ts';
 import { initializeTeamPlanChecks } from './team-plan-checks.ts';
@@ -5759,9 +5758,6 @@ export function initializeDatabase(
   migrateMultiSportFacts(db, databaseExistedBeforeStartup && databasePath !== ':memory:'
     ? join(dirname(databasePath), 'backups', `before-multi-sport-${randomUUID()}.db`) : undefined);
   migrateNullableSrpe(db, databaseExistedBeforeStartup && databasePath !== ':memory:' ? join(dirname(databasePath), 'backups', `before-nullable-srpe-${randomUUID()}.db`) : undefined);
-  const historicalWeeks = migrateHistoricalWeekPlans(db, databaseExistedBeforeStartup && databasePath !== ':memory:'
-    ? join(dirname(databasePath), 'backups', `before-historical-week-plans-${randomUUID()}.db`) : undefined);
-  if (historicalWeeks?.weeks || historicalWeeks?.invalid) console.info('历史队伍计划迁移完成', historicalWeeks);
   db.exec('BEGIN IMMEDIATE');
   try {
     if (!db.prepare("SELECT 1 FROM app_metadata WHERE key='project_metric_applicability_v1'").get()) {
