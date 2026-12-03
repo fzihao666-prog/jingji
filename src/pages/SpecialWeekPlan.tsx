@@ -47,7 +47,7 @@ export function SpecialWeekPlan(props: Props) {
     );
   }
   return (
-    <ChartCard title="专项周训练计划" className="special-week-plan">
+    <ChartCard title="训练计划" className="special-week-plan">
       <p className="week-plan-muted">选择队伍后查看周计划。</p>
     </ChartCard>
   );
@@ -376,7 +376,7 @@ function WeekPlanCard({
   ) : null;
 
   return (
-    <ChartCard title="专项周训练计划" className="special-week-plan" actions={actions}>
+    <ChartCard title="训练计划" className="special-week-plan" actions={actions}>
       <div className="week-plan-actions week-plan-toolbar">
         <button
           type="button"
