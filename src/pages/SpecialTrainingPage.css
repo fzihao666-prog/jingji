@@ -1704,7 +1704,7 @@
 
 .week-plan-chart-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
   gap: 12px;
 }
 
@@ -1728,9 +1728,9 @@
 }
 
 .special-dashboard-page .week-plan-chart .app-echart {
-  height: 192px;
+  height: 236px;
 }
 
 .week-plan-chart .app-content-state {
-  min-height: 192px;
+  min-height: 236px;
 }

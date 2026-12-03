@@ -57,3 +57,18 @@ it('旧文字强度、项目分区和无数据周没有推算出计划负荷', (
   expect(summarizeWeekPlan(monday, []).days).toHaveLength(7);
   expect(summarizeWeekPlan(monday, []).totals).toMatchObject({ durationMin: null, load: null });
 });
+
+it('分组柱按早操、上午、下午和晚上统计，保留未知时段与缺失值', () => {
+  const { days } = summarizeWeekPlan(monday, [
+    { ...newWeekSession('warmup', monday, '早操'), durationMin: 0, intensity: 'RPE 2' },
+    { ...newWeekSession('practice', monday, 'morning'), durationMin: 30, intensity: 'RPE 5' },
+    { ...newWeekSession('review', monday, 'evening'), period: '17:30', durationMin: 10 },
+  ]);
+  expect(days[0].periods).toEqual([
+    { code: '早操', label: '早操', durationMin: 0, load: 0 },
+    { code: 'morning', label: '上午', durationMin: 30, load: 150 },
+    { code: 'afternoon', label: '下午', durationMin: null, load: null },
+    { code: 'evening', label: '晚上', durationMin: null, load: null },
+    { code: 'other', label: '其他时段', durationMin: 10, load: null },
+  ]);
+});
