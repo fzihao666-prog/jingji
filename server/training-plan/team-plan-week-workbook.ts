@@ -54,7 +54,7 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
   headings.font = { bold: true };
   for (let column = 2; column <= header.length; column++) {
     headings.getCell(column).note =
-      '只填训练内容即可，每行一项。时长和 RPE 按需填写，例如在该项下一行写时长：30，单位为分钟。右侧有示例。';
+      '每行填一项训练内容。时长和 RPE 各自选填，在该训练下另起行写时长：30 或 RPE：5，时长单位为分钟。右侧有示例。';
   }
   for (const weekday of planWeekdays) sheet.addRow([weekday]).height = 52;
   sheet.getColumn(header.length + 1).width = 4;
@@ -67,8 +67,8 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
   exampleHeading.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F1F3' } };
   sheet.mergeCells(12, exampleContentColumn, 13, exampleContentColumn);
   const examples = [
-    { row: 11, label: '一项训练', content: '专项技术练习\n时长：30' },
-    { row: 12, label: '两项训练', content: '技术练习\n时长：30\n基础力量\n时长：20' },
+    { row: 11, label: '一项训练', content: '专项技术练习\n时长：30\nRPE：5' },
+    { row: 12, label: '两项训练', content: '技术练习\n时长：30\n基础力量\nRPE：6' },
     { row: 14, label: '休息', content: '休息' },
     { row: 15, label: '未安排', content: '把对应训练格留空' },
     { row: 16, label: '只填训练内容', content: '起动技术练习\n放松拉伸' },
@@ -94,7 +94,7 @@ function readTrainingLines(raw: string, date: string, period: PlanWeekPeriod, re
     const line = source.trim();
     if (!line) continue;
     const attribute =
-      /^((?:计划)?时长(?:[（(]分钟[）)])?|(?:计划\s*)?RPE|强度)[：:]\s*(.*)$/iu.exec(line);
+      /^((?:计划)?时长(?:[（(]分钟[）)])?|(?:计划\s*)?(?:RPE|PRE)|强度)[：:]\s*(.*)$/iu.exec(line);
     const session = sessions.at(-1);
     if (!attribute) {
       if (sessions.length === remaining)
@@ -120,7 +120,7 @@ function readTrainingLines(raw: string, date: string, period: PlanWeekPeriod, re
       }
     } else if (!session.intensity) {
       const intensity =
-        field === '强度' && !/^RPE\b/iu.test(value)
+        field === '强度' && !/^(?:RPE|PRE)\b/iu.test(value)
           ? value.length <= 200
             ? value
             : ''

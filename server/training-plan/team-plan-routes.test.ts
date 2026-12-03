@@ -236,14 +236,14 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
     .toEqual(['星期', '早操', '上午', '下午', '晚上']);
   expect(JSON.stringify(sheet.getCell('C10').note)).toContain('时长：30');
   expect(sheet.getCell('G10').value).toBe('填写示例（不导入）');
-  expect(sheet.getCell('H11').value).toBe('专项技术练习\n时长：30');
+  expect(sheet.getCell('H11').value).toBe('专项技术练习\n时长：30\nRPE：5');
   expect(sheet.getCell('H16').value).toBe('起动技术练习\n放松拉伸');
   expect([11, 12, 13, 14, 15, 16, 17].map(row => sheet.getCell(row, 1).value))
     .toEqual(['周一', '周二', '周三', '周四', '周五', '周六', '周日']);
   sheet.getCell('B1').value = '冬训计划';
   sheet.getCell('B9').value = '训练重点\n恢复';
   sheet.getCell('B11').value = '休息';
-  sheet.getCell('C11').value = '技术\n时长：20\nRPE：3\n节奏练习\n时长（分钟）：30\nRPE：5';
+  sheet.getCell('C11').value = '技术\n时长：20\nPRE：3\n节奏练习\n时长（分钟）：30\nRPE：5';
   sheet.getCell('D17').value = '未填写';
   sheet.getCell('E17').value = '训练复盘\nRPE：11';
   sheet.getCell('E14').value = '起动技术练习\n放松拉伸';

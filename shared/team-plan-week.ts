@@ -30,7 +30,7 @@ export const planWeekRpeOptions = [
 ] as const;
 
 export function parsePlanWeekRpe(value: string) {
-  const score = /^(?:RPE\s*)?(10|[1-9])$/iu.exec(value.trim())?.[1];
+  const score = /^(?:(?:RPE|PRE)\s*)?(10|[1-9])$/iu.exec(value.trim())?.[1];
   return score ? `RPE ${score}` : '';
 }
 
