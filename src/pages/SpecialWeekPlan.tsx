@@ -38,7 +38,6 @@ import {
   prepareWeekPlanImport,
   weekPlanHasChanges,
 } from './special-week-plan-editing';
-import { WeekPlanAnalytics } from './WeekPlanAnalytics';
 import './SpecialWeekPlan.css';
 
 type WeekResult = Awaited<ReturnType<typeof api.teamPlanWeek>>;
@@ -54,6 +53,7 @@ type Props = {
   teamId: number | null;
   teamName?: string;
   onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
+  onPlanSaved?: (plan: TeamPlan) => void;
 };
 
 const chinaDate = () =>
@@ -84,6 +84,7 @@ function WeekPlanCard({
   teamId,
   teamName,
   onNavigationGuardChange,
+  onPlanSaved,
 }: Props & { teamId: number }) {
   const currentWeek = weekStart(chinaDate());
   const [week, setWeek] = useState(currentWeek);
@@ -146,9 +147,6 @@ function WeekPlanCard({
 
   const loaded = result?.week === week ? result : undefined;
   const planned = activePlan(loaded?.plans ?? []);
-  const publishedPlan = activePlan(
-    loaded?.plans.filter((plan) => plan.status === 'published') ?? []
-  );
   const hasConflict = (loaded?.plans.length ?? 0) > 0 && !planned;
   const canEdit = !!loaded?.canEdit && !hasConflict && !loadError;
   const displayed = edit?.input ?? planned;
@@ -202,6 +200,7 @@ function WeekPlanCard({
   }
 
   function saved(plan: TeamPlan) {
+    onPlanSaved?.(plan);
     setEdit(undefined);
     setStale(false);
     window.requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
@@ -410,7 +409,7 @@ function WeekPlanCard({
     </div>
   ) : null;
 
-  const planCard = (
+  return (
     <ChartCard title="训练计划" className="special-week-plan" actions={actions}>
       <div className="week-plan-actions week-plan-toolbar">
         <button
@@ -844,11 +843,5 @@ function WeekPlanCard({
         />
       )}
     </ChartCard>
-  );
-  return (
-    <>
-      {planCard}
-      {loaded && !loadError && !hasConflict && <WeekPlanAnalytics plan={publishedPlan} />}
-    </>
   );
 }

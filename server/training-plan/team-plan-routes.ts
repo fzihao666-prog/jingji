@@ -63,6 +63,11 @@ export function registerTeamPlanRoutes(app: Express) {
   }
   const weekQuery = z.string().refine(value => isValidIsoDate(value) && weekStart(value) === value);
   const weekScope = z.object({ week: weekQuery, teamId: z.coerce.number().pipe(positiveId), project: z.string().min(1).max(100) });
+  const rangeScope = weekScope.omit({ week: true }).extend({
+    from: z.string().refine(isValidIsoDate),
+    to: z.string().refine(isValidIsoDate),
+  }).refine(({ from, to }) => from <= to);
+
   function createRevision(req: Request, current: TeamPlan) {
     const versions = readTeamPlans(db, current.teamId).filter(plan => plan.rootId === current.rootId);
     if (versions.some(plan => plan.status === 'draft' || plan.status === 'pending'))
@@ -105,6 +110,32 @@ export function registerTeamPlanRoutes(app: Express) {
       return res.status(403).json({ message: '账号尚未关联运动员' });
     const allowed = scope(req);
     const user = req.authUser!;
+    if (req.query.from !== undefined || req.query.to !== undefined) {
+      const parsed = rangeScope.safeParse(req.query);
+      if (!parsed.success) return res.status(400).json({ message: '计划分析周期或队伍无效。' });
+      const { project, teamId, from, to } = parsed.data;
+      const matches = (item: { project: string; id: number }) => item.project === project && item.id === teamId;
+      const canRead = user.role === 'ATL'
+        ? allowed.athletes.some(athlete => athlete.id === user.athleteId &&
+          matches({ id: athlete.teamId, project: athlete.project }))
+        : allowed.teams.some(matches);
+      if (!canRead) return res.status(403).json({ message: '无权查看所选队伍的计划分析。' });
+
+      // 周课表优先，同周期的旧整周执行计划保留为兼容来源；独立单日计划不重复计入。
+      const plansByWeek = new Map<string, TeamPlan>();
+      for (const plan of readTeamPlans(db, teamId, { from, to })) {
+        if (plan.project !== project || !isValidIsoDate(plan.startDate) || plan.startDate !== weekStart(plan.startDate) ||
+            plan.endDate !== weekDate(plan.startDate, 6)) continue;
+        const previous = plansByWeek.get(plan.startDate);
+        if (!previous || (!previous.data.week && plan.data.week)) plansByWeek.set(plan.startDate, plan);
+      }
+      const sessions = [...plansByWeek.values()]
+        .flatMap(plan => plan.data.sessions)
+        .filter(session => session.date >= from && session.date <= to)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map(({ date, period, durationMin, intensity }) => ({ date, period, durationMin, intensity }));
+      return res.json({ sessions });
+    }
     const requested =
       req.query.athleteId === undefined ? null : positiveId.safeParse(Number(req.query.athleteId));
     if (requested && !requested.success) return res.status(400).json({ message: '运动员 ID 无效' });

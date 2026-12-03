@@ -1,4 +1,5 @@
 import { SpecialWeekPlan } from './SpecialWeekPlan';
+import { WeekPlanAnalyticsPanel } from './WeekPlanAnalytics';
 import { specialWeeklyOption } from '../components/special-weekly-option';
 import './SpecialTrainingPage.css';
 import { Activity } from 'lucide-react';
@@ -46,6 +47,7 @@ export function SpecialTrainingDashboard({ project, from, to, teamId = null, tea
     null
   );
   const [retry, setRetry] = useState(0);
+  const [planRefresh, setPlanRefresh] = useState(0);
   const [athleteSelection, setAthleteSelection] = useState<{ project: Project; teamId: number | null; athleteId: number | null }>({ project, teamId, athleteId: null });
   const selectedAthleteId = athleteSelection.project === project && athleteSelection.teamId === teamId ? athleteSelection.athleteId : null;
   const setSelectedAthleteId = (athleteId: number | null) => setAthleteSelection({ project, teamId, athleteId });
@@ -111,7 +113,11 @@ export function SpecialTrainingDashboard({ project, from, to, teamId = null, tea
         )}
       />
       <SpecialWeekPlan project={project} teamId={teamId} teamName={teamName}
-        onNavigationGuardChange={onNavigationGuardChange} />
+        onNavigationGuardChange={onNavigationGuardChange} onPlanSaved={plan => {
+          if (plan.startDate <= to && plan.endDate >= from) setPlanRefresh(value => value + 1);
+        }} />
+      <WeekPlanAnalyticsPanel project={project} teamId={teamId} teamName={teamName}
+        from={from} to={to} refresh={planRefresh} />
       {!current ? (
         <ContentState
           kind="loading"

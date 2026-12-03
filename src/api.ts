@@ -1,4 +1,4 @@
-import type { TeamPlan, TeamPlanInput } from '../shared/team-plan';
+import type { TeamPlan, TeamPlanChartSession, TeamPlanInput } from '../shared/team-plan';
 import type { AbilityModel, AbilityModelDraft, AbilityModelSync, AbilityModelsPayload, AbilityResult, AbilityTeamEditorData, AbilityTeamSummary } from '../shared/ability-model';
 import type { EvaluationStandard, ExerciseReferences, ImportMappingIssue, MetricDefinition, MetricReferences } from '../shared/data-management';
 import type { ExerciseDefinition } from '../shared/exercise-catalog';
@@ -1166,6 +1166,10 @@ export const api = {
     return request<{ plans: TeamPlan[]; canEdit: boolean; coachNames: string[] }>(
       `/api/team-plans?${teamPlanWeekQuery(query)}`, { signal }
     );
+  },
+  teamPlanRange(query: { project: string; teamId: number; from: string; to: string }, signal?: AbortSignal) {
+    const params = new URLSearchParams({ ...query, teamId: String(query.teamId) });
+    return request<{ sessions: TeamPlanChartSession[] }>(`/api/team-plans?${params}`, { signal });
   },
   async downloadTeamPlanWeek(query: TeamPlanWeekQuery) {
     const blob = await request<Blob>(`/api/team-plans/template?${teamPlanWeekQuery(query)}`, { responseType: 'xlsx' });

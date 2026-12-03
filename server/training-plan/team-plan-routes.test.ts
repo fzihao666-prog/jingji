@@ -400,3 +400,47 @@ it('通过周表修订旧整周执行计划时，保留执行统计资格', asyn
   expect(execution.athletes[0]).toMatchObject({ plannedSessions: 1, completionRate: 1 });
   expect(execution.athletes[0].lessonExecution.map(lesson => lesson.planId)).toEqual([refreshed.plan.id]);
 });
+
+it('计划分析按所选队伍和日期查询最新发布版本，省略周外数据与草稿', async () => {
+  fixture.role = 'SCC';
+  fixture.ids = [1, 2];
+  const range = '?project=赛艇&teamId=1&from=2027-01-05&to=2027-01-13';
+  const week = { phase: '', phaseWeek: null, location: '', coach: '', slots: {} };
+  const session = (id: string, date: string) => ({
+    id, date, category: 'special', period: 'morning', content: '专项练习', intensity: 'RPE 5', durationMin: 30,
+  });
+  const firstWeek = {
+    teamId: 1, title: '第一周', startDate: '2027-01-04', endDate: '2027-01-10', publishConfirmed: true,
+    data: { week, sessions: [session('first-outside', '2027-01-04'), session('first-inside', '2027-01-07')], overrides: [] },
+  };
+  const original = await call('', {
+    ...firstWeek,
+    data: { ...firstWeek.data, sessions: [{ ...session('old', '2027-01-07'), durationMin: 50 }] },
+  });
+  const revised = await call('/' + original.plan.id, { ...firstWeek, revision: original.plan.revision }, 'PUT');
+  expect(revised.plan.status).toBe('published');
+  await call('', {
+    teamId: 1, title: '第二周', startDate: '2027-01-11', endDate: '2027-01-17', publishConfirmed: true,
+    data: { week, sessions: [session('second-inside', '2027-01-12'), session('second-outside', '2027-01-14')], overrides: [] },
+  });
+  await call('', {
+    teamId: 1, title: '第三周草稿', startDate: '2027-01-18', endDate: '2027-01-24',
+    data: { week, sessions: [session('draft', '2027-01-18')], overrides: [] },
+  });
+  const query = async (search = range) => {
+    const response = await fetch(base + '/api/team-plans' + search);
+    return { status: response.status, body: await response.json() };
+  };
+  const expected = [
+    { date: '2027-01-07', period: 'morning', durationMin: 30, intensity: 'RPE 5' },
+    { date: '2027-01-12', period: 'morning', durationMin: 30, intensity: 'RPE 5' },
+  ];
+  expect(await query()).toEqual({ status: 200, body: { sessions: expected } });
+  expect(await query(range.replace('01-13', '01-18'))).toEqual({
+    status: 200, body: { sessions: [
+      ...expected, { date: '2027-01-14', period: 'morning', durationMin: 30, intensity: 'RPE 5' },
+    ] },
+  });
+  expect((await query(range.replace('teamId=1', 'teamId=2'))).status).toBe(403);
+  expect((await query(range.replace('01-13', '01-04'))).status).toBe(400);
+});
