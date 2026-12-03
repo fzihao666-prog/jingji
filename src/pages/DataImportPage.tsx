@@ -90,7 +90,7 @@ type AthleteCorrection = {
   confirmed?: boolean;
 };
 
-type TemplateKind = 'profile' | 'training' | 'daily-training';
+type TemplateKind = 'profile' | 'daily-training';
 
 const ITEM_LABELS: Record<DataImportItem['itemType'], string> = {
   athlete_profile: '运动员档案',
@@ -986,18 +986,6 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
             <div>
               <strong>{busy === 'template' ? '正在准备模板…' : '基础数据模板'}</strong>
               <span>运动员档案、体能与专项测试、功能筛查</span>
-            </div>
-          </button>
-          <button
-            type="button"
-            className="data-import-template"
-            disabled={Boolean(busy) || templateTeamsProject !== project || !templateTeam}
-            onClick={() => downloadTemplate('training')}
-          >
-            <Download size={19} aria-hidden />
-            <div>
-              <strong>训练记录模板</strong>
-              <span>训练课次、力量组次和每日恢复</span>
             </div>
           </button>
           <button
