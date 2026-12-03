@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import * as XLSX from '@e965/xlsx';
+import { MAX_TEAM_PLAN_SESSIONS, type TeamPlanSession } from '../../shared/team-plan.ts';
 import { normalizeProject, projectLabel } from '../../shared/projects.ts';
 import {
   newWeekSession,
@@ -8,6 +9,7 @@ import {
   planWeekPeriods,
   planWeekSlotKey,
   weekDate,
+  type PlanWeekPeriod,
 } from '../../shared/team-plan-week.ts';
 import { isValidIsoDate } from '../core/date-utils.ts';
 import { teamPlanInput } from './team-plan-service.ts';
@@ -50,7 +52,7 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
   headings.font = { bold: true };
   for (let column = 2; column <= header.length; column++) {
     headings.getCell(column).note =
-      '可在训练内容下另起一行填写 RPE：5。1 很轻松，5–6 中等，10 最大用力。';
+      '单元格内每换一行填写一项训练。可在对应内容下一行填时长（分钟）：30 或 RPE：5。';
   }
   for (const weekday of planWeekdays) sheet.addRow([weekday]).height = 52;
   sheet.getColumn(1).font = { bold: true };
@@ -58,6 +60,61 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
 }
 
 const text = (value: unknown) => String(value ?? '').trim();
+
+function readTrainingLines(raw: string, date: string, period: PlanWeekPeriod, remaining: number) {
+  if (remaining === 0) throw new Error(`整周训练项目不能超过 ${MAX_TEAM_PLAN_SESSIONS} 项。`);
+  const sessions: TeamPlanSession[] = [];
+  const key = planWeekSlotKey(date, period);
+  let leadingText = '';
+  for (const [source] of raw.matchAll(/[^\r\n]+/gu)) {
+    const line = source.trim();
+    if (!line) continue;
+    const attribute = /^((?:计划)?时长[（(]分钟[）)]|(?:计划\s*)?RPE|强度)[：:]\s*(.*)$/iu.exec(
+      line
+    );
+    const session = sessions.at(-1);
+    if (!attribute) {
+      if (sessions.length === remaining)
+        throw new Error(`整周训练项目不能超过 ${MAX_TEAM_PLAN_SESSIONS} 项。`);
+      sessions.push({
+        ...newWeekSession(sessions.length ? `${key}:${sessions.length + 1}` : key, date, period),
+        content: leadingText ? `${leadingText}\n${line}` : line,
+      });
+      leadingText = '';
+      continue;
+    }
+    if (!session) {
+      leadingText = leadingText ? `${leadingText}\n${line}` : line;
+      if (leadingText.length > 4000) throw new Error('单项训练内容不能超过 4000 字。');
+      continue;
+    }
+    const [, field, value] = attribute;
+    if (field.includes('时长')) {
+      if (
+        session.durationMin === null &&
+        /^\d+(?:\.\d+)?$/u.test(value) &&
+        Number(value) <= 100000
+      ) {
+        session.durationMin = Number(value);
+        continue;
+      }
+    } else if (!session.intensity) {
+      const intensity =
+        field === '强度' && !/^RPE\b/iu.test(value)
+          ? value.length <= 200
+            ? value
+            : ''
+          : parsePlanWeekRpe(value);
+      if (intensity) {
+        session.intensity = intensity;
+        continue;
+      }
+    }
+    session.content += `\n${line}`;
+  }
+  if (!sessions.length) sessions.push({ ...newWeekSession(key, date, period), content: raw });
+  return sessions;
+}
 
 export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
   const book = readPlanWorkbook(buffer);
@@ -126,39 +183,9 @@ export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
         slots[key] = 'rest';
         continue;
       }
-      const session = newWeekSession(key, date, code);
-      let durationMin: number | null = null;
-      let intensity = '';
-      const description = raw
-        .split(/\r?\n/u)
-        .filter((line) => {
-          const value = line.trim();
-          const duration = /^(?:计划)?时长[（(]分钟[）)]\s*[：:]\s*(\d+(?:\.\d+)?)$/u.exec(value);
-          if (duration && durationMin === null && Number(duration[1]) <= 100000) {
-            durationMin = Number(duration[1]);
-            return false;
-          }
-          if (intensity) return true;
-          const rpe = /^(?:计划\s*)?RPE[：:]\s*(.+)$/iu.exec(value);
-          if (rpe) {
-            intensity = parsePlanWeekRpe(rpe[1]);
-            return !intensity;
-          }
-          const legacy = /^强度[：:]\s*(.{1,200})$/u.exec(value);
-          if (legacy) {
-            intensity = /^RPE\b/iu.test(legacy[1]) ? parsePlanWeekRpe(legacy[1]) : legacy[1];
-            return !intensity;
-          }
-          return true;
-        })
-        .join('\n')
-        .trim();
-      session.content = description || raw;
-      if (description) {
-        session.durationMin = durationMin;
-        session.intensity = intensity;
-      }
-      sessions.push(session);
+      sessions.push(
+        ...readTrainingLines(raw, date, code, MAX_TEAM_PLAN_SESSIONS - sessions.length)
+      );
     }
   }
   const parsed = teamPlanInput.safeParse({

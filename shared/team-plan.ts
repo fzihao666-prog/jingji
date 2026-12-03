@@ -1,5 +1,7 @@
 import type { TeamPlanWeek } from './team-plan-week.js';
 
+export const MAX_TEAM_PLAN_SESSIONS = 1000;
+
 export interface TeamPlanItem {
   exerciseCode?: string;
   id: string;

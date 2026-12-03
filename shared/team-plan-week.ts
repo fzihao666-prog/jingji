@@ -40,6 +40,12 @@ export interface TeamPlanWeek {
   location: string;
   coach: string;
   slots: Record<string, PlanWeekSlot>;
+  // 旧整周执行计划补充周表信息后仍参与执行统计。
+  countsTowardExecution?: true;
+}
+
+export function isScheduleOnlyTeamPlan(data: { week?: TeamPlanWeek }) {
+  return Boolean(data.week && !data.week.countsTowardExecution);
 }
 
 export function weekDate(date: string, offset: number) {

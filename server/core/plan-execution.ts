@@ -1,3 +1,4 @@
+import { isScheduleOnlyTeamPlan } from '../../shared/team-plan-week.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   readTeamPlansForAthlete,
@@ -469,7 +470,7 @@ export function readPlanExecution(
           publishedAt: plan.publishedAt || undefined,
           archivedAt: plan.archivedAt || undefined,
           targetSessions,
-          scheduleOnly: Boolean(plan.data.week),
+          scheduleOnly: isScheduleOnlyTeamPlan(plan.data),
         });
       }
     }
@@ -503,7 +504,9 @@ export function readPlanExecution(
       FROM training_plan_execution_links l JOIN training_sessions t ON t.id=l.training_session_id
       JOIN training_plans p ON p.id=l.plan_id
       WHERE t.athlete_id IN (${placeholders}) AND t.session_date BETWEEN ? AND ?
-        AND CASE WHEN json_valid(p.plan_data) THEN json_type(p.plan_data, '$.week') IS NULL ELSE 1 END`
+        AND CASE WHEN json_valid(p.plan_data) THEN
+          json_extract(p.plan_data, '$.week') IS NULL OR json_extract(p.plan_data, '$.week.countsTowardExecution') IS 1
+          ELSE 1 END`
       )
       .all(...ids, windowStart, today) as {
       planId: number;

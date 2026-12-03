@@ -308,3 +308,25 @@
 .week-plan-hover-preview .week-plan-lesson {
   margin: 0;
 }
+
+.week-plan-import-summary {
+  display: grid;
+  gap: 4px;
+  color: var(--ink);
+  font-size: var(--text-small);
+}
+
+.week-plan-import-change {
+  justify-self: start;
+  margin-top: 3px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--mist);
+  color: var(--ink);
+  font-size: var(--text-caption);
+}
+
+.week-plan-import-change[data-change='清空'] {
+  background: #faefe1;
+  color: #744814;
+}

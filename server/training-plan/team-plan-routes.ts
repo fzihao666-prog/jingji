@@ -9,7 +9,7 @@ import { readTeamPlans, teamPlanInput, validateTeamPlanContext } from './team-pl
 import { teamPlanScope } from './team-plan-scope.ts';
 import { readTeamCoaches } from '../core/coach-team-responsibility.ts';
 import { isValidIsoDate } from '../core/date-utils.ts';
-import { weekDate, weekStart } from '../../shared/team-plan-week.ts';
+import { isScheduleOnlyTeamPlan, weekDate, weekStart } from '../../shared/team-plan-week.ts';
 import { buildWeekPlanWorkbook, readWeekPlanWorkbook } from './team-plan-week-workbook.ts';
 import type { TeamPlan, TeamPlanData } from '../../shared/team-plan.ts';
 import { buildTeamPlanWorkbook, readTeamPlanWorkbook } from './team-plan-workbook.ts';
@@ -80,12 +80,12 @@ export function registerTeamPlanRoutes(app: Express) {
     if (plan.data.overrides.some(item => !allowed.athletes.some(
       athlete => athlete.id === item.athleteId && athlete.teamId === plan.teamId
     ))) throw new Error('409:个人调整名单已变化，请退回草稿更新');
-    if (!plan.data.week && !plan.data.sessions.length)
+    if (!isScheduleOnlyTeamPlan(plan.data) && !plan.data.sessions.length)
       throw new Error('400:至少安排一节训练课');
     if (readTeamPlans(db, plan.teamId).some(other =>
       other.rootId !== plan.rootId && other.status === 'published' &&
       // 周课表和用于日常执行的计划可以共存，各自的发布周期仍然互斥。
-      Boolean(other.data.week) === Boolean(plan.data.week) &&
+      isScheduleOnlyTeamPlan(other.data) === isScheduleOnlyTeamPlan(plan.data) &&
       other.startDate <= plan.endDate && other.endDate >= plan.startDate
     )) throw new Error('409:该队伍周期已有发布计划');
     db.prepare(
@@ -283,6 +283,10 @@ export function registerTeamPlanRoutes(app: Express) {
       const now = new Date().toISOString();
       const data: TeamPlanData = {
         ...parsed.data.data,
+        week: week && {
+          ...week,
+          countsTowardExecution: existing && !isScheduleOnlyTeamPlan(existing.data) ? true : undefined,
+        },
         overrides: parsed.data.data.overrides.map((item) => {
           if (
             !allowed.athletes.some(

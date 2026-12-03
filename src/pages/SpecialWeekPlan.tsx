@@ -33,10 +33,20 @@ import {
   type WeekPlanHover,
 } from './SpecialWeekPlanHoverPreview';
 import { SpecialWeekPlanSlotDialog, WeekPlanSessionDetails } from './SpecialWeekPlanSlotDialog';
+import {
+  getWeekPlanImportChanges,
+  prepareWeekPlanImport,
+  weekPlanHasChanges,
+} from './special-week-plan-editing';
 import './SpecialWeekPlan.css';
 
 type WeekResult = Awaited<ReturnType<typeof api.teamPlanWeek>>;
-type CurrentEdit = { input: TeamPlanInput; base?: TeamPlan; imported?: boolean };
+type CurrentEdit = {
+  input: TeamPlanInput;
+  original: TeamPlanInput;
+  base?: TeamPlan;
+  imported?: boolean;
+};
 type Cell = { date: string; label: string; period: PlanWeekPeriod };
 type Props = {
   project: Project;
@@ -111,23 +121,27 @@ function WeekPlanCard({
     return () => controller.abort();
   }, [project, teamId, week, reload]);
 
+  const dirty = !!edit && weekPlanHasChanges(edit.original, edit.input);
+  const importChanges = edit?.imported
+    ? getWeekPlanImportChanges(edit.original, edit.input)
+    : undefined;
   const allowNavigation = useCallback(
-    () => !busy && (!edit || window.confirm('周计划尚未保存，确定放弃修改吗？')),
-    [busy, edit]
+    () => !busy && (!dirty || window.confirm('周计划尚未保存，确定放弃修改吗？')),
+    [busy, dirty]
   );
   useEffect(() => {
     onNavigationGuardChange?.(allowNavigation);
     return () => onNavigationGuardChange?.(null);
   }, [onNavigationGuardChange, allowNavigation]);
   useEffect(() => {
-    if (!edit && !busy) return;
+    if (!dirty && !busy) return;
     function warn(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = '';
     }
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [edit, busy]);
+  }, [dirty, busy]);
 
   const loaded = result?.week === week ? result : undefined;
   const planned = activePlan(loaded?.plans ?? []);
@@ -166,17 +180,15 @@ function WeekPlanCard({
     closeHover();
     const defaultWeek = { ...emptyPlanWeek(), coach: coaching.length === 1 ? coaching[0] : '' };
     setError('');
-    setEdit({
-      base: planned,
-      input: {
-        title: planned?.title ?? '',
-        startDate: week,
-        endDate: end,
-        data: planned
-          ? { ...planned.data, week: planned.data.week ?? defaultWeek }
-          : { goal: '', focus: '', overrides: [], sessions: [], week: defaultWeek },
-      },
-    });
+    const input: TeamPlanInput = {
+      title: planned?.title ?? '',
+      startDate: week,
+      endDate: end,
+      data: planned
+        ? { ...planned.data, week: planned.data.week ?? defaultWeek }
+        : { goal: '', focus: '', overrides: [], sessions: [], week: defaultWeek },
+    };
+    setEdit({ base: planned, input, original: input });
   }
 
   function retry() {
@@ -201,7 +213,7 @@ function WeekPlanCard({
   }
 
   async function save() {
-    if (!edit || busy || stale || !form.current?.reportValidity()) return;
+    if (!edit || !dirty || busy || stale || !form.current?.reportValidity()) return;
     if (!edit.input.title.trim()) {
       focusPoint.current?.setCustomValidity('请填写周计划名称。');
       focusPoint.current?.reportValidity();
@@ -257,31 +269,23 @@ function WeekPlanCard({
         throw new Error('该周计划刚刚发生变化，请重新上传预览。');
       const base = activePlan(snapshot.plans);
       if (snapshot.plans.length && !base) throw new Error('该周有多份计划，请先处理冲突。');
-      if (
-        base &&
-        !window.confirm(
-          `${targetWeek} 所在周已有「${base.title}」。导入会替换周表内容及相关个人调整，保存前可核对修改。继续预览吗？`
-        )
-      )
-        return;
-      const retained = base?.data.sessions.filter((item) => !planWeekPeriod(item.period)) ?? [];
-      const retainedIds = new Set(retained.map((item) => item.id));
+      const original: TeamPlanInput = base
+        ? {
+            title: base.title,
+            startDate: base.startDate,
+            endDate: base.endDate,
+            data: base.data,
+          }
+        : {
+            title: '',
+            startDate: input.startDate,
+            endDate: input.endDate,
+            data: { goal: '', focus: '', sessions: [], overrides: [], week: emptyPlanWeek() },
+          };
       setResult({ ...snapshot, week: targetWeek });
       setWeek(targetWeek);
       setLoadError('');
-      setEdit({
-        base,
-        imported: true,
-        input: {
-          ...input,
-          data: {
-            ...input.data,
-            goal: base?.data.goal ?? input.data.goal,
-            sessions: [...retained, ...input.data.sessions],
-            overrides: base?.data.overrides.filter((item) => retainedIds.has(item.sessionId)) ?? [],
-          },
-        },
-      });
+      setEdit({ base, imported: true, original, input: prepareWeekPlanImport(input, original) });
     } catch (failure) {
       setError(message(failure));
     } finally {
@@ -373,7 +377,7 @@ function WeekPlanCard({
       <button
         type="button"
         className="primary-button"
-        disabled={busy || stale}
+        disabled={busy || stale || !dirty}
         onClick={() => void save()}
       >
         保存
@@ -492,7 +496,7 @@ function WeekPlanCard({
             className="week-plan-status"
             data-published={!edit && planned?.status === 'published'}
           >
-            {edit ? '未保存' : planned?.status === 'published' ? '已生效' : '尚未生效'}
+            {edit && dirty ? '未保存' : planned?.status === 'published' ? '已生效' : '尚未生效'}
           </span>
         )}
       </div>
@@ -642,6 +646,25 @@ function WeekPlanCard({
         )
       )}
 
+      {importChanges && (
+        <div className="week-plan-import-summary" role="status">
+          {dirty ? (
+            <>
+              {!!importChanges.metadata.length && (
+                <p>基本信息变更 · {importChanges.metadata.join('、')}</p>
+              )}
+              {!!Object.keys(importChanges.slots).length && (
+                <p>变更的时段已在周表中标出，保存后生效。</p>
+              )}
+              {!!importChanges.removedOverrides && (
+                <p>保存后将移除 {importChanges.removedOverrides} 项个人调整。</p>
+              )}
+            </>
+          ) : (
+            <p>导入内容与现有计划一致。</p>
+          )}
+        </div>
+      )}
       {(loaded || edit) && (
         <div className="week-plan-scroll" role="region" aria-label="周训练安排表" tabIndex={0}>
           <table>
@@ -665,7 +688,9 @@ function WeekPlanCard({
                       (item) => item.date === day.date && planWeekPeriod(item.period) === code
                     );
                     const summary = arranged.map((item) => item.content).join('\n');
-                    const slot = weekInfo.slots[planWeekSlotKey(day.date, code)];
+                    const slotKey = planWeekSlotKey(day.date, code);
+                    const slot = weekInfo.slots[slotKey];
+                    const change = importChanges?.slots[slotKey];
                     const text =
                       summary ||
                       (slot === 'rest' ? (
@@ -721,6 +746,11 @@ function WeekPlanCard({
                             }}
                           >
                             <span data-empty={!summary}>{text}</span>
+                            {change && (
+                              <small className="week-plan-import-change" data-change={change}>
+                                {change}
+                              </small>
+                            )}
                           </button>
                         ) : (
                           <span className="week-plan-empty-cell">{text}</span>

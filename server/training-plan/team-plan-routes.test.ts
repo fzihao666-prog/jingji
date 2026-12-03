@@ -240,7 +240,7 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   sheet.getCell('B1').value = '冬训计划';
   sheet.getCell('B9').value = '训练重点\n恢复';
   sheet.getCell('B11').value = '休息';
-  sheet.getCell('C11').value = '技术\n节奏练习\n时长（分钟）：30\nRPE：5\n距离（公里）：5\n组数：3';
+  sheet.getCell('C11').value = '技术\n时长（分钟）：20\nRPE：3\n节奏练习\n时长（分钟）：30\nRPE：5';
   sheet.getCell('D17').value = '未填写';
   sheet.getCell('E17').value = '训练复盘\nRPE：11';
   sheet.getCell('D12').value = '基础力量\n强度：中等';
@@ -261,7 +261,8 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
     status: 200,
     input: { title: '冬训计划', startDate: '2026-12-07', endDate: '2026-12-13', data: {
       focus: '训练重点\n恢复', sessions: [
-        { date: '2026-12-07', period: 'morning', content: '技术\n节奏练习\n距离（公里）：5\n组数：3', durationMin: 30, intensity: 'RPE 5', distanceKm: null, sets: null },
+        { date: '2026-12-07', period: 'morning', content: '技术', durationMin: 20, intensity: 'RPE 3', distanceKm: null, sets: null },
+        { date: '2026-12-07', period: 'morning', content: '节奏练习', durationMin: 30, intensity: 'RPE 5', distanceKm: null, sets: null },
         { date: '2026-12-08', period: 'afternoon', content: '基础力量', intensity: '中等' },
         { date: '2026-12-13', period: 'evening', content: '训练复盘\nRPE：11', intensity: '' },
       ],
@@ -339,4 +340,54 @@ it('旧待发布的周计划可直接保存生效，空周和单日计划可以�
   expect(weekly.plan.status).toBe('published');
   expect((await call(target, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([weekly.plan.id]);
   expect((await call('', undefined, 'GET')).plans.find(plan => plan.id === single.plan.id)?.status).toBe('published');
+});
+
+it('通过周表修订旧整周执行计划时，保留执行统计资格', async () => {
+  fixture.role = 'SCC';
+  fixture.ids = [1, 2];
+  const input = {
+    teamId: 1, title: '整周执行计划', startDate: '2026-12-21', endDate: '2026-12-27',
+    data: { sessions: [{ id: 'execution', date: '2026-12-21', period: 'morning', category: 'physical', content: '基础力量' }], overrides: [] },
+  };
+  const original = await call('', input);
+  const submitted = await call('/' + original.plan.id + '/transition', { revision: original.plan.revision, action: 'submit' });
+  const published = await call('/' + original.plan.id + '/transition', { revision: submitted.plan.revision, action: 'publish', confirmed: true });
+  expect(published.plan.status).toBe('published');
+
+  const week = { phase: '', phaseWeek: null, location: '', coach: '', slots: {} };
+  const revised = await call('/' + published.plan.id, {
+    ...input, title: '修订后的执行计划', revision: published.plan.revision, publishConfirmed: true,
+    data: { ...input.data, week },
+  }, 'PUT');
+  expect(revised.plan).toMatchObject({ rootId: original.plan.id, status: 'published', data: { week: { countsTowardExecution: true } } });
+
+  const refreshed = await call('/' + revised.plan.id, {
+    ...input, revision: revised.plan.revision, publishConfirmed: true, data: { ...input.data, week },
+  }, 'PUT');
+  expect(refreshed.plan.data.week?.countsTowardExecution).toBe(true);
+  const database = fixture.db!;
+  database.exec(`
+    ALTER TABLE athletes ADD COLUMN team TEXT;
+    CREATE TABLE training_sessions (
+      id INTEGER, athlete_id INTEGER, session_date TEXT, session_order INTEGER,
+      duration_min REAL, distance_km REAL, duration_reported INTEGER, distance_reported INTEGER,
+      rpe REAL, training_type TEXT, structure_type TEXT, content TEXT, srpe REAL,
+      source TEXT, quality TEXT, is_demo INTEGER
+    );
+    CREATE TABLE training_plan_execution_links (
+      training_session_id INTEGER, plan_id INTEGER, session_id TEXT, target_json TEXT
+    );
+    INSERT INTO training_sessions VALUES
+      (1, 1, '2026-12-21', 1, 45, 0, 1, 0, 4, '体能训练', '', '基础力量', 180, 'manual', 'valid', 0);
+  `);
+  database.prepare('UPDATE training_plans SET published_at=? WHERE id=?')
+    .run('2026-12-20T08:00:00.000Z', refreshed.plan.id);
+  database.prepare('INSERT INTO training_plan_execution_links VALUES (?,?,?,?)')
+    .run(1, refreshed.plan.id, 'execution', JSON.stringify(refreshed.plan.data.sessions[0]));
+  const { readPlanExecution } = await import('../core/plan-execution.ts');
+  const execution = readPlanExecution(database, {
+    athleteIds: [1], project: '赛艇', now: new Date('2026-12-22T02:00:00.000Z'),
+  });
+  expect(execution.athletes[0]).toMatchObject({ plannedSessions: 1, completionRate: 1 });
+  expect(execution.athletes[0].lessonExecution.map(lesson => lesson.planId)).toEqual([refreshed.plan.id]);
 });

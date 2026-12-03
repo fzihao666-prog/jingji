@@ -127,7 +127,7 @@ export function SpecialWeekPlanSlotDialog({
                 !planWeekRpeOptions.some((option) => option.value === item.intensity);
               return (
                 <fieldset key={item.id} className="week-plan-lesson">
-                  <legend>训练项目 {index + 1}</legend>
+                  {draft.length > 1 && <legend>训练项目 {index + 1}</legend>}
                   <label>
                     训练内容
                     <textarea
