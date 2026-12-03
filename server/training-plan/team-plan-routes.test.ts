@@ -232,14 +232,19 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   expect(book.worksheets).toHaveLength(1);
   expect(book.getWorksheet(1)?.getCell('B8').value).toBe('教练甲');
   const sheet = book.getWorksheet(1)!;
+  expect(['A10', 'B10', 'C10', 'D10', 'E10'].map(cell => sheet.getCell(cell).value))
+    .toEqual(['星期', '早操', '上午', '下午', '晚上']);
+  expect([11, 12, 13, 14, 15, 16, 17].map(row => sheet.getCell(row, 1).value))
+    .toEqual(['周一', '周二', '周三', '周四', '周五', '周六', '周日']);
   sheet.getCell('B1').value = '冬训计划';
   sheet.getCell('B9').value = '训练重点\n恢复';
   sheet.getCell('B11').value = '休息';
-  sheet.getCell('B12').value = '技术\n节奏练习\n时长（分钟）：30\n强度：中等\n距离（公里）：5\n组数：3';
+  sheet.getCell('C11').value = '技术\n节奏练习\n时长（分钟）：30\n强度：中等\n距离（公里）：5\n组数：3';
   sheet.getCell('C12').value = '未安排';
-  const upload = async () => {
+  sheet.getCell('E17').value = '训练复盘';
+  const upload = async (workbook = book) => {
     const body = new FormData();
-    body.append('file', new Blob([new Uint8Array(await book.xlsx.writeBuffer())]), '周计划.xlsx');
+    body.append('file', new Blob([new Uint8Array(await workbook.xlsx.writeBuffer())]), '周计划.xlsx');
     const response = await fetch(base + '/api/team-plans/import?' + target, { method: 'POST', body });
     return { status: response.status, ...(await response.json() as { input: TeamPlanInput; conflicts: Array<{ id: number; revision: number }> }) };
   };
@@ -253,11 +258,28 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   expect(preview).toMatchObject({
     status: 200,
     input: { title: '冬训计划', startDate: '2026-12-07', endDate: '2026-12-13', data: {
-      focus: '训练重点\n恢复', sessions: [{ content: '技术\n节奏练习\n距离（公里）：5\n组数：3', durationMin: 30, intensity: '中等', distanceKm: null, sets: null }],
+      focus: '训练重点\n恢复', sessions: [
+        { date: '2026-12-07', period: 'morning', content: '技术\n节奏练习\n距离（公里）：5\n组数：3', durationMin: 30, intensity: '中等', distanceKm: null, sets: null },
+        { date: '2026-12-13', period: 'evening', content: '训练复盘' },
+      ],
       week: { slots: { '2026-12-07:早操': 'rest', '2026-12-08:morning': 'unscheduled' } },
     } },
   });
   expect((await call('?' + target, undefined, 'GET')).plans).toEqual([]);
+  const legacy = new ExcelJS.Workbook();
+  const legacySheet = legacy.addWorksheet('专项周训练计划');
+  for (let row = 1; row <= 9; row++) legacySheet.getRow(row).values = sheet.getRow(row).values;
+  legacySheet.addRows([
+    ['时段', '周一', '周二', '周三', '周四', '周五', '周六', '周日'],
+    ['早操', '休息'],
+    ['上午', sheet.getCell('C11').value, '未安排'],
+    ['下午'],
+    ['晚上', '', '', '', '', '', '', '训练复盘'],
+  ]);
+  expect(await upload(legacy)).toEqual(preview);
+  sheet.getCell('A17').value = '周六';
+  expect((await upload()).status).toBe(400);
+  sheet.getCell('A17').value = '周日';
   const input = { ...preview.input, teamId: 1, publishConfirmed: true };
   const saves = await Promise.all([call('', input), call('', input)]);
   expect(saves.map(result => result.status).sort()).toEqual([200, 409]);

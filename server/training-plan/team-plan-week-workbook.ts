@@ -24,7 +24,9 @@ const metadata = [
   '教练',
   '本周重点',
 ];
-const header = ['时段', ...planWeekdays];
+const periodLabels = planWeekPeriods.map(({ label }) => label);
+const header = ['星期', ...periodLabels];
+const legacyHeader = ['时段', ...planWeekdays];
 type PlanTeam = { project: string; name: string };
 
 export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') {
@@ -33,7 +35,7 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
     views: [{ state: 'frozen', ySplit: 10, xSplit: 1 }],
   });
   sheet.columns = header.map((_, index) => ({
-    width: index === 0 ? 18 : 24,
+    width: index === 0 ? 18 : 35,
     style: { numFmt: '@', alignment: { wrapText: true, vertical: 'top' } },
   }));
   sheet.addRows(
@@ -42,10 +44,10 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
       ['', week, projectLabel(team.project), team.name, '', '', '', coach][index] ?? '',
     ])
   );
-  for (const row of [1, 9]) sheet.mergeCells(row, 2, row, 8);
+  for (const row of [1, 9]) sheet.mergeCells(row, 2, row, header.length);
   sheet.getRow(9).height = 34;
   sheet.addRow(header).font = { bold: true };
-  for (const { label } of planWeekPeriods) sheet.addRow([label]).height = 52;
+  for (const weekday of planWeekdays) sheet.addRow([weekday]).height = 52;
   sheet.getColumn(1).font = { bold: true };
   return book;
 }
@@ -72,8 +74,12 @@ export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
     header: 1,
     raw: true,
     blankrows: true,
-    range: 'A1:H14',
+    range: 'A1:H17',
   });
+  // 通过表头判断布局，兼容已下载的「时段纵向」模板。
+  const daysInRows = text(headings[0]) === header[0];
+  const columns = daysInRows ? header : legacyHeader;
+  const rows = daysInRows ? planWeekdays : periodLabels;
   if (
     metadata.some(
       (label, index) =>
@@ -81,12 +87,13 @@ export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
           [name, firstDay, project, teamName, phase, phaseWeek, location, coach, focus][index]?.[0]
         ) !== label
     ) ||
-    header.some((label, index) => text(headings[index]) !== label) ||
-    planWeekPeriods.some(({ label }, index) => text(matrix[index]?.[0]) !== label)
+    columns.some((label, index) => text(headings[index]) !== label) ||
+    rows.some((label, index) => text(matrix[index]?.[0]) !== label)
   )
     throw new Error('模板字段或课表表头有修改，请使用最新模板。');
   const range = XLSX.utils.decode_range(sheet['!fullref'] ?? sheet['!ref'] ?? 'A1');
-  if (range.e.r > 13 || range.e.c > 7) throw new Error('模板区域外有额外单元格，请核对填写位置。');
+  if (range.e.r >= metadata.length + 1 + rows.length || range.e.c >= columns.length)
+    throw new Error('模板区域外有额外单元格，请核对填写位置。');
   if (
     (project[1] &&
       (!normalizeProject(project[1]) ||
@@ -104,9 +111,9 @@ export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
     throw new Error('请填写有效的周一日期。');
   const sessions = [];
   const slots: Record<string, PlanWeekSlot> = {};
-  for (const [row, { code }] of planWeekPeriods.entries()) {
-    for (let day = 0; day < 7; day++) {
-      const raw = text(matrix[row][day + 1]);
+  for (const [period, { code }] of planWeekPeriods.entries()) {
+    for (const day of planWeekdays.keys()) {
+      const raw = text(daysInRows ? matrix[day][period + 1] : matrix[period][day + 1]);
       if (!raw || raw === '未填写') continue;
       const date = weekDate(startDate, day);
       const key = planWeekSlotKey(date, code);
