@@ -234,16 +234,18 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   const sheet = book.getWorksheet(1)!;
   expect(['A10', 'B10', 'C10', 'D10', 'E10'].map(cell => sheet.getCell(cell).value))
     .toEqual(['星期', '早操', '上午', '下午', '晚上']);
-  expect(JSON.stringify(sheet.getCell('C10').note)).toContain('RPE：5');
+  expect(JSON.stringify(sheet.getCell('C10').note)).toContain('时长：30');
+  expect(sheet.getCell('G10').value).toBe('填写示例（不导入）');
+  expect(sheet.getCell('H11').value).toBe('专项技术练习\n时长：30');
   expect([11, 12, 13, 14, 15, 16, 17].map(row => sheet.getCell(row, 1).value))
     .toEqual(['周一', '周二', '周三', '周四', '周五', '周六', '周日']);
   sheet.getCell('B1').value = '冬训计划';
   sheet.getCell('B9').value = '训练重点\n恢复';
   sheet.getCell('B11').value = '休息';
-  sheet.getCell('C11').value = '技术\n时长（分钟）：20\nRPE：3\n节奏练习\n时长（分钟）：30\nRPE：5';
+  sheet.getCell('C11').value = '技术\n时长：20\nRPE：3\n节奏练习\n时长（分钟）：30\nRPE：5';
   sheet.getCell('D17').value = '未填写';
   sheet.getCell('E17').value = '训练复盘\nRPE：11';
-  sheet.getCell('D12').value = '基础力量\n强度：中等';
+  sheet.getCell('D12').value = '基础力量\n时长:30.5 分钟\n强度：中等';
   const upload = async (workbook = book) => {
     const body = new FormData();
     body.append('file', new Blob([new Uint8Array(await workbook.xlsx.writeBuffer())]), '周计划.xlsx');
@@ -263,7 +265,7 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
       focus: '训练重点\n恢复', sessions: [
         { date: '2026-12-07', period: 'morning', content: '技术', durationMin: 20, intensity: 'RPE 3', distanceKm: null, sets: null },
         { date: '2026-12-07', period: 'morning', content: '节奏练习', durationMin: 30, intensity: 'RPE 5', distanceKm: null, sets: null },
-        { date: '2026-12-08', period: 'afternoon', content: '基础力量', intensity: '中等' },
+        { date: '2026-12-08', period: 'afternoon', content: '基础力量', durationMin: 30.5, intensity: '中等' },
         { date: '2026-12-13', period: 'evening', content: '训练复盘\nRPE：11', intensity: '' },
       ],
       week: { slots: { '2026-12-07:早操': 'rest' } },
@@ -284,6 +286,9 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   sheet.getCell('A17').value = '周六';
   expect((await upload()).status).toBe(400);
   sheet.getCell('A17').value = '周日';
+  sheet.getCell('F12').value = '误填到空隔列';
+  expect((await upload()).status).toBe(400);
+  sheet.getCell('F12').value = null;
   const input = { ...preview.input, teamId: 1, publishConfirmed: true };
   const saves = await Promise.all([call('', input), call('', input)]);
   expect(saves.map(result => result.status).sort()).toEqual([200, 409]);

@@ -29,6 +29,8 @@ const metadata = [
 const periodLabels = planWeekPeriods.map(({ label }) => label);
 const header = ['星期', ...periodLabels];
 const legacyHeader = ['时段', ...planWeekdays];
+const exampleLabelColumn = 7;
+const exampleContentColumn = 8;
 type PlanTeam = { project: string; name: string };
 
 export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') {
@@ -52,9 +54,30 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
   headings.font = { bold: true };
   for (let column = 2; column <= header.length; column++) {
     headings.getCell(column).note =
-      '单元格内每换一行填写一项训练。可在对应内容下一行填时长（分钟）：30 或 RPE：5。';
+      '单元格内每换一行填写一项训练。时长写在对应内容下一行，例如时长：30，单位为分钟。右侧有填写示例。';
   }
   for (const weekday of planWeekdays) sheet.addRow([weekday]).height = 52;
+  sheet.getColumn(header.length + 1).width = 4;
+  sheet.getColumn(exampleLabelColumn).width = 18;
+  sheet.getColumn(exampleContentColumn).width = 36;
+  sheet.mergeCells(10, exampleLabelColumn, 10, exampleContentColumn);
+  const exampleHeading = sheet.getCell(10, exampleLabelColumn);
+  exampleHeading.value = '填写示例（不导入）';
+  exampleHeading.font = { bold: true };
+  exampleHeading.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F1F3' } };
+  sheet.mergeCells(12, exampleContentColumn, 13, exampleContentColumn);
+  const examples = [
+    { row: 11, label: '一项训练', content: '专项技术练习\n时长：30' },
+    { row: 12, label: '两项训练', content: '技术练习\n时长：30\n基础力量\n时长：20' },
+    { row: 14, label: '休息', content: '休息' },
+    { row: 15, label: '未安排', content: '把对应训练格留空' },
+  ];
+  for (const { row, label, content } of examples) {
+    sheet.getCell(row, exampleLabelColumn).value = label;
+    const cell = sheet.getCell(row, exampleContentColumn);
+    cell.value = content;
+    cell.alignment = { wrapText: true, vertical: 'top' };
+  }
   sheet.getColumn(1).font = { bold: true };
   return book;
 }
@@ -69,9 +92,8 @@ function readTrainingLines(raw: string, date: string, period: PlanWeekPeriod, re
   for (const [source] of raw.matchAll(/[^\r\n]+/gu)) {
     const line = source.trim();
     if (!line) continue;
-    const attribute = /^((?:计划)?时长[（(]分钟[）)]|(?:计划\s*)?RPE|强度)[：:]\s*(.*)$/iu.exec(
-      line
-    );
+    const attribute =
+      /^((?:计划)?时长(?:[（(]分钟[）)])?|(?:计划\s*)?RPE|强度)[：:]\s*(.*)$/iu.exec(line);
     const session = sessions.at(-1);
     if (!attribute) {
       if (sessions.length === remaining)
@@ -90,12 +112,9 @@ function readTrainingLines(raw: string, date: string, period: PlanWeekPeriod, re
     }
     const [, field, value] = attribute;
     if (field.includes('时长')) {
-      if (
-        session.durationMin === null &&
-        /^\d+(?:\.\d+)?$/u.test(value) &&
-        Number(value) <= 100000
-      ) {
-        session.durationMin = Number(value);
+      const minutes = /^(\d+(?:\.\d+)?)\s*(?:分钟)?$/u.exec(value);
+      if (session.durationMin === null && minutes && Number(minutes[1]) <= 100000) {
+        session.durationMin = Number(minutes[1]);
         continue;
       }
     } else if (!session.intensity) {
@@ -154,7 +173,28 @@ export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
   )
     throw new Error('模板字段或课表表头有修改，请使用最新模板。');
   const range = XLSX.utils.decode_range(sheet['!fullref'] ?? sheet['!ref'] ?? 'A1');
-  if (range.e.r >= metadata.length + 1 + rows.length || range.e.c >= columns.length)
+  // 星期纵向模板的 F 列是间隔，G、H 列是示例区。
+  const maxColumns = daysInRows ? exampleContentColumn : columns.length;
+  const hasSeparatorContent =
+    daysInRows &&
+    [
+      name,
+      firstDay,
+      project,
+      teamName,
+      phase,
+      phaseWeek,
+      location,
+      coach,
+      focus,
+      headings,
+      ...matrix,
+    ].some((row) => text(row[header.length]));
+  if (
+    range.e.r >= metadata.length + 1 + rows.length ||
+    range.e.c >= maxColumns ||
+    hasSeparatorContent
+  )
     throw new Error('模板区域外有额外单元格，请核对填写位置。');
   if (
     (project[1] &&
