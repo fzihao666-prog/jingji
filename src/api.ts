@@ -482,9 +482,9 @@ export const api = {
       body: JSON.stringify({ athletePosition }),
     });
   },
-  async saveBodyComposition(id: number, input: Record<string, unknown>) {
+  async saveBodyComposition(id: number, input: Partial<BodyCompositionRecord> & { measurementDate: string }) {
     return request<{ message: string }>(`/api/athletes/${id}/body-composition`, {
-      method: 'PUT',
+      method: 'PATCH',
       body: JSON.stringify(input),
     });
   },
@@ -877,14 +877,27 @@ export const api = {
     if (modelId) params.set('modelId', modelId);
     return request<AbilityModelsPayload>(`/api/athletes/${athleteId}/ability-models?${params}`, { signal });
   },
-  previewAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft) {
+  saveAbilityScores(athleteId: number, from: string, to: string, modelId: string | null,
+    input: { teamId: number; modelKey: string; date: string; scores: number[] }) {
+    const query = new URLSearchParams({ from, to });
+    if (modelId) query.set('modelId', modelId);
+    return request<{ message: string }>(`/api/athletes/${athleteId}/ability-models/scores?${query}`, {
+      method: 'PUT', body: JSON.stringify(input),
+    });
+  },
+  previewAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft, signal?: AbortSignal) {
     return request<AbilityResult>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
-      method: 'POST', body: JSON.stringify({ ...draft, teamId }),
+      method: 'POST', body: JSON.stringify({ ...draft, teamId }), signal,
     });
   },
   saveAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft) {
     return request<AbilityModel>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
       method: 'PUT', body: JSON.stringify({ ...draft, teamId }),
+    });
+  },
+  deleteAbilityModel(athleteId: number, teamId: number, from: string, to: string, id: string, revision: number) {
+    return request<{ message: string }>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
+      method: 'DELETE', body: JSON.stringify({ teamId, id, revision }),
     });
   },
   customTestTrend(athleteId: number, query: {

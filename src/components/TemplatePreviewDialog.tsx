@@ -1,28 +1,56 @@
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import './TestTemplatePanel.css';
 
-export function TemplatePreviewDialog({ title, busy, onClose, preview, children, closeLabel = '关闭预览' }: {
+function wrapDialogFocus(event: KeyboardEvent<HTMLDialogElement>) {
+  if (event.key !== 'Tab' || event.defaultPrevented) return;
+  const stops = Array.from(
+    event.currentTarget.querySelectorAll<HTMLElement>(
+      'button, input, select, textarea, a[href], summary, [tabindex]'
+    )
+  ).filter((element) =>
+    element.tabIndex >= 0 &&
+    !element.matches(':disabled') &&
+    !element.closest('[inert]') &&
+    element.getClientRects().length > 0 &&
+    getComputedStyle(element).visibility === 'visible'
+  );
+  const first = stops[0];
+  const last = stops.at(-1);
+  if (!first || !last) return;
+  const active = document.activeElement;
+  if (event.shiftKey ? active === first || !stops.includes(active as HTMLElement) : active === last) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
+
+export function TemplatePreviewDialog({ title, busy, onClose, preview, children, className, closeLabel = '关闭预览' }: {
   title: string;
   busy: boolean;
   onClose: () => void;
   preview?: ReactNode;
   closeLabel?: string;
+  className?: string;
   children: ReactNode;
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const modal = dialog.current;
+    const trigger = document.activeElement;
     modal?.showModal();
     heading.current?.focus();
-    return () => modal?.close();
+    return () => {
+      modal?.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
   }, []);
 
   return (
-    <dialog ref={dialog} className="template-preview-dialog" aria-labelledby={titleId} onCancel={event => {
+    <dialog ref={dialog} className={className ? `template-preview-dialog ${className}` : 'template-preview-dialog'} aria-labelledby={titleId} onKeyDown={wrapDialogFocus} onCancel={event => {
       event.preventDefault();
       if (!busy) onClose();
     }}>

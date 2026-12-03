@@ -517,7 +517,7 @@ export default function App() {
             initialTeamId={Number(trainingQuery.get('teamId')) || undefined}
             onViewEnode={() => changePage('strength-enode')}
             onViewTestResults={(id, resultTeamId, date) => {
-              if (!changePage('personal', '?testResults=1')) return;
+              if (!changePage('personal')) return;
               setTeamSelection({ project, id: resultTeamId });
               setAthleteId(id);
               if (date < from) setFrom(date);
@@ -544,7 +544,6 @@ export default function App() {
         {page === 'personal' && (
           <PersonalPage
             refreshKey={refreshKey}
-            focusImportedTests={trainingQuery.get('testResults') === '1'}
             onEditProfile={user.role === 'ATL' || user.role === 'OBS' ? undefined : (athlete) => {
               changePage('athletes', `?editAthleteId=${athlete.id}`);
             }}

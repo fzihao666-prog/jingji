@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bodyCompositionFields } from '../../shared/body-composition.ts';
 import type { AuthUser } from '../core/shared-server.ts';
 
 const fixture = vi.hoisted(() => ({ db: null as DatabaseSync | null }));
@@ -41,12 +42,20 @@ beforeAll(async () => {
     CREATE TABLE user_project_permissions (user_id INTEGER, project TEXT, granted_by INTEGER);
     CREATE TABLE user_team_permissions (user_id INTEGER, project TEXT, team TEXT, granted_by INTEGER);
     CREATE TABLE account_profiles (user_id INTEGER PRIMARY KEY, parent_user_id INTEGER, account_code TEXT, updated_at TEXT);
-    CREATE TABLE audit_logs (user_id INTEGER, action TEXT, entity_type TEXT, entity_id INTEGER, detail TEXT);
+    CREATE TABLE audit_logs (user_id INTEGER, action TEXT, entity_type TEXT, entity_id INTEGER, detail TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE project_teams (id INTEGER PRIMARY KEY, project TEXT, name TEXT, active INTEGER);
     CREATE TABLE athletes (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, project TEXT, team TEXT, team_id INTEGER,
       active INTEGER DEFAULT 1, gender TEXT, birth_date TEXT, region TEXT, city TEXT, county TEXT, profile_status TEXT, source TEXT);
     CREATE TABLE training_sessions (athlete_id INTEGER, session_date TEXT, is_demo INTEGER DEFAULT 0);
     CREATE TABLE athlete_origins (athlete_id INTEGER PRIMARY KEY, province TEXT, city TEXT, county TEXT);
+    CREATE TABLE athlete_body_measurements (
+      id INTEGER PRIMARY KEY, athlete_id INTEGER, measurement_date TEXT,
+      ${bodyCompositionFields.map(([, column]) => `${column} REAL`).join(', ')},
+      note TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'manual',
+      quality TEXT NOT NULL DEFAULT 'valid', is_demo INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (athlete_id, measurement_date)
+    );
     CREATE TABLE athlete_profiles (athlete_id INTEGER PRIMARY KEY, ethnicity TEXT, phone TEXT,
       blood_type TEXT, emergency_contact TEXT, emergency_phone TEXT, education TEXT, technical_level TEXT,
       position TEXT, health_status TEXT, best_result TEXT, native_place TEXT, home_address TEXT,
@@ -72,6 +81,7 @@ beforeEach(() =>
   DELETE FROM users; DELETE FROM user_area_permissions; DELETE FROM user_project_permissions;
   DELETE FROM user_team_permissions; DELETE FROM account_profiles; DELETE FROM audit_logs;
   DELETE FROM training_sessions; DELETE FROM project_teams; DELETE FROM athletes; DELETE FROM athlete_origins; DELETE FROM athlete_profiles;
+  DELETE FROM athlete_body_measurements;
   INSERT INTO users (id, username, display_name, role, athlete_id) VALUES
     (1,'manager','管理者','DMD',NULL),(2,'old','原队教练','SCC',NULL),
     (3,'new','新队教练','SCC',NULL),(4,'athlete','测试队员','ATL',101),(5,'regional','区域管理','REG',NULL);
@@ -121,6 +131,65 @@ function coach(id: number): AuthUser {
     sessionVersion: 0,
   };
 }
+
+describe('身体成分保存', () => {
+  const measurementDate = '2026-10-22';
+
+  function save(actor: number, values: Record<string, unknown>, method = 'PATCH') {
+    return fetch(`${baseUrl}/api/athletes/101/body-composition`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${jwt.sign({ id: actor, sessionVersion: 0 }, secret, { expiresIn: '5m' })}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ measurementDate, ...values }),
+    });
+  }
+
+  it('补录和同日更正保留其他实测，按登录账号记录操作时间', async () => {
+    expect((await save(2, { weightKg: 71, bodyFatPct: 18, note: '实测' })).status).toBe(200);
+    database.prepare("UPDATE athlete_body_measurements SET source = 'import', quality = 'partial'").run();
+    expect((await save(4, { weightKg: 72 })).status).toBe(200);
+    expect(database.prepare('SELECT weight_kg, body_fat_pct, note, source, quality FROM athlete_body_measurements').all())
+      .toEqual([{ weight_kg: 72, body_fat_pct: 18, note: '实测', source: 'import', quality: 'partial' }]);
+    expect(database.prepare('SELECT user_id, entity_id, action, detail, created_at FROM audit_logs ORDER BY rowid').all())
+      .toEqual([2, 4].map((user_id) => ({
+        user_id, entity_id: 101, action: 'UPSERT_BODY_COMPOSITION',
+        detail: JSON.stringify({ measurementDate }),
+        created_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
+      })));
+  });
+
+  it('拒绝越权和非法字段，保留已有记录', async () => {
+    expect((await save(3, { weightKg: 72 })).status).toBe(403);
+    expect((await save(2, { weightKg: 72, userId: 1 })).status).toBe(400);
+    expect((await save(2, { weightKg: '72' })).status).toBe(400);
+    database.prepare(
+      "INSERT INTO athlete_body_measurements (athlete_id, measurement_date, weight_kg, quality) VALUES (101, ?, 71, 'outlier')"
+    ).run(measurementDate);
+    expect((await save(2, { weightKg: 72 })).status).toBe(409);
+    expect(database.prepare('SELECT weight_kg, quality FROM athlete_body_measurements').all())
+      .toEqual([{ weight_kg: 71, quality: 'outlier' }]);
+    expect(database.prepare('SELECT * FROM audit_logs').all()).toEqual([]);
+  });
+
+  it('审计写入失败时回滚测量记录，小程序 PUT 仍可重试保存', async () => {
+    database.exec(`
+      CREATE TRIGGER reject_body_audit BEFORE INSERT ON audit_logs
+      WHEN NEW.action = 'UPSERT_BODY_COMPOSITION'
+      BEGIN SELECT RAISE(ABORT, '测试审计写入失败'); END;
+    `);
+    try {
+      expect((await save(4, { weightKg: 72 })).status).toBe(500);
+      expect(database.prepare('SELECT * FROM athlete_body_measurements').all()).toEqual([]);
+    } finally {
+      database.exec('DROP TRIGGER reject_body_audit');
+    }
+    expect((await save(4, { weightKg: 72 }, 'PUT')).status).toBe(200);
+    expect(database.prepare('SELECT weight_kg FROM athlete_body_measurements').get())
+      .toEqual({ weight_kg: 72 });
+  });
+});
 describe('运动员转队真实 PUT 路由', () => {
   it('转队原子重算父级与账号范围，新旧队教练可见性立即变化', async () => {
     expect(accessibleAthleteIds(coach(2))).toEqual([101]);

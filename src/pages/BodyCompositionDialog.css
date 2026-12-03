@@ -1,0 +1,104 @@
+.body-composition-profile-card .personal-analysis-card-heading {
+  flex-wrap: wrap;
+}
+
+.body-composition-profile-card .personal-analysis-card-heading .primary-button svg {
+  color: inherit;
+}
+
+.body-composition-profile-card .primary-button[aria-disabled='true'] {
+  cursor: wait;
+}
+
+.body-composition-dialog {
+  width: min(740px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.body-composition-dialog::backdrop {
+  background: rgb(14 55 68 / 40%);
+}
+
+.body-composition-dialog form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 34px);
+}
+
+.body-composition-dialog :is(header, footer, fieldset) {
+  padding: 16px 20px;
+}
+
+.body-composition-dialog header {
+  border-bottom: 1px solid var(--line);
+}
+
+.body-composition-dialog h2 {
+  margin: 0;
+  font-size: var(--text-heading-large);
+}
+
+.body-composition-dialog header p {
+  margin: 4px 0 0;
+  font-size: var(--text-caption);
+}
+
+.body-composition-dialog-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(172px, 100%), 1fr));
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  overflow: auto;
+  border: 0;
+}
+
+.body-composition-dialog-fields label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.body-composition-dialog-fields :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+}
+
+.body-composition-dialog-fields :is(input, textarea):focus-visible {
+  outline: 2px solid var(--river);
+  outline-offset: 2px;
+}
+
+.body-composition-dialog-note {
+  grid-column: 1 / -1;
+}
+
+.body-composition-dialog footer {
+  border-top: 1px solid var(--line);
+}
+
+.body-composition-dialog footer p {
+  margin: 0;
+}
+
+.body-composition-dialog footer p:not(:empty) {
+  margin-bottom: 8px;
+}
+
+.body-composition-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
