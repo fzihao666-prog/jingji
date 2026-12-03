@@ -1,5 +1,4 @@
 import { SpecialWeekPlan } from './SpecialWeekPlan';
-import { CustomTrainingDetailsCard } from '../components/CustomTrainingDetailsCard';
 import { specialWeeklyOption } from '../components/special-weekly-option';
 import './SpecialTrainingPage.css';
 import { Activity } from 'lucide-react';
@@ -36,7 +35,6 @@ type Props = {
   teamId?: number | null;
   teamName?: string;
   onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
-  showCustomTrainingDetails?: boolean;
   project: Project;
   from: string;
   to: string;
@@ -48,7 +46,7 @@ const empty = (title: string) => (
   <ContentState kind="empty" title={title} description="当前筛选范围内暂无有效数据。" />
 );
 
-export function SpecialTrainingDashboard({ project, from, to, teamId = null, teamName, onNavigationGuardChange, filters, teamTraining: teamTrainingStats, showCustomTrainingDetails = false }: Props) {
+export function SpecialTrainingDashboard({ project, from, to, teamId = null, teamName, onNavigationGuardChange, filters, teamTraining: teamTrainingStats }: Props) {
   const [result, setResult] = useState<{ key: string; payload?: Payload; error?: string } | null>(
     null
   );
@@ -252,10 +250,6 @@ export function SpecialTrainingDashboard({ project, from, to, teamId = null, tea
             </ChartCard>
           </>
         )
-      )}
-      {showCustomTrainingDetails && teamId !== null && selectedAthleteId !== null && (
-        <CustomTrainingDetailsCard key={`${project}:${teamId}:${selectedAthleteId}`} project={project}
-          teamId={teamId} athleteId={selectedAthleteId} from={from} to={to} />
       )}
       {teamTrainingStats && (
         <Suspense fallback={<ContentState kind="loading" title="正在打开队伍训练统计" />}>

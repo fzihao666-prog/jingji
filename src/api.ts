@@ -955,12 +955,6 @@ export const api = {
       body: JSON.stringify({ project, date, version, sets }),
     });
   },
-  customTrainingDetails(athleteId: number, project: Project, teamId: number, from: string, to: string, signal?: AbortSignal) {
-    const params = new URLSearchParams({ project, teamId: String(teamId), from, to });
-    return request<{ rows: Array<{ date: string; session: string; sessionOrder: number; template: string;
-      detailOrder: number; field: string; unit: string; value: number | null; text: string | null }>;
-      truncated: boolean }>(`/api/athletes/${athleteId}/custom-training-details?${params}`, { signal });
-  },
   trainingRecordTemplates(project: Project, team: string, signal?: AbortSignal) {
     return request<{ templates: TrainingRecordTemplate[]; commonNames: string[]; names: string[]; columns?: string[]; athleteCount: number }>(
       `/api/data-import/training-template?${new URLSearchParams({ project, team })}`, { signal });
