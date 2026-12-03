@@ -240,7 +240,7 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   sheet.getCell('B9').value = '训练重点\n恢复';
   sheet.getCell('B11').value = '休息';
   sheet.getCell('C11').value = '技术\n节奏练习\n时长（分钟）：30\n强度：中等\n距离（公里）：5\n组数：3';
-  sheet.getCell('C12').value = '未安排';
+  sheet.getCell('D17').value = '未填写';
   sheet.getCell('E17').value = '训练复盘';
   const upload = async (workbook = book) => {
     const body = new FormData();
@@ -262,7 +262,7 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
         { date: '2026-12-07', period: 'morning', content: '技术\n节奏练习\n距离（公里）：5\n组数：3', durationMin: 30, intensity: '中等', distanceKm: null, sets: null },
         { date: '2026-12-13', period: 'evening', content: '训练复盘' },
       ],
-      week: { slots: { '2026-12-07:早操': 'rest', '2026-12-08:morning': 'unscheduled' } },
+      week: { slots: { '2026-12-07:早操': 'rest' } },
     } },
   });
   expect((await call('?' + target, undefined, 'GET')).plans).toEqual([]);
@@ -294,8 +294,15 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   const update = { ...input, revision: saved.plan.revision };
   expect((await call('/' + saved.plan.id, { ...update, title: ' ' }, 'PUT')).status).toBe(400);
   expect((await call('?' + target, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([saved.plan.id]);
-  const revised = await call('/' + saved.plan.id, { ...update, title: '冬训调整' }, 'PUT');
+  const revised = await call('/' + saved.plan.id, {
+    ...update, title: '冬训调整',
+    data: { ...input.data, week: {
+      ...input.data.week,
+      slots: { ...input.data.week?.slots, '2026-12-07:morning': 'unscheduled' },
+    } },
+  }, 'PUT');
   expect(revised.plan).toMatchObject({ status: 'published', rootId: saved.plan.rootId, version: 2, title: '冬训调整' });
+  expect(revised.plan.data.week?.slots).toEqual({ '2026-12-07:早操': 'rest' });
   expect((await call('?' + target, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([revised.plan.id]);
   expect((await call('', undefined, 'GET')).plans.find(plan => plan.id === saved.plan.id)?.status).toBe('archived');
 });

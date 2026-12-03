@@ -9,8 +9,12 @@ export const planWeekPeriods = [
 ] as const;
 
 export type PlanWeekPeriod = (typeof planWeekPeriods)[number]['code'];
-export const planWeekSlotLabels = { rest: '休息', unscheduled: '未安排' } as const;
-export type PlanWeekSlot = keyof typeof planWeekSlotLabels;
+// unscheduled 兼容旧计划，新增的空时段以缺省值表示。
+export type PlanWeekSlot = 'rest' | 'unscheduled';
+
+export function planWeekSlotLabel(status?: PlanWeekSlot) {
+  return status === 'rest' ? '休息' : '未安排';
+}
 
 export interface TeamPlanWeek {
   phase: string;

@@ -9,11 +9,10 @@ import {
   planWeekPeriod,
   planWeekPeriods,
   planWeekSlotKey,
-  planWeekSlotLabels,
+  planWeekSlotLabel,
   weekDate,
   weekStart,
   type PlanWeekPeriod,
-  type PlanWeekSlot,
 } from '../../shared/team-plan-week';
 import { ApiRequestError, api } from '../api';
 import { ChartCard } from '../components/PageLayout';
@@ -265,7 +264,7 @@ function WeekPlanCard({
     }
   }
 
-  function applySlot(next: TeamPlanSession[], slot?: PlanWeekSlot) {
+  function applySlot(next: TeamPlanSession[], slot?: 'rest') {
     if (!edit || !cell) return;
     const key = planWeekSlotKey(cell.date, cell.period);
     const slots = { ...weekInfo.slots };
@@ -640,7 +639,7 @@ function WeekPlanCard({
                     );
                     const summary = arranged.map((item) => item.content).join('\n');
                     const slot = weekInfo.slots[planWeekSlotKey(day.date, code)];
-                    const text = summary || (slot ? planWeekSlotLabels[slot] : '未填写');
+                    const text = summary || planWeekSlotLabel(slot);
                     return (
                       <td key={day.date}>
                         {edit || arranged.length > 0 ? (

@@ -8,7 +8,6 @@ import {
   planWeekSlotKey,
   weekDate,
 } from '../../shared/team-plan-week.ts';
-import type { PlanWeekSlot } from '../../shared/team-plan-week.ts';
 import { isValidIsoDate } from '../core/date-utils.ts';
 import { teamPlanInput } from './team-plan-service.ts';
 import { readPlanWorkbook, planWorkbookDate } from './team-plan-workbook.ts';
@@ -110,15 +109,15 @@ export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
   if (!isValidIsoDate(startDate) || new Date(startDate).getUTCDay() !== 1)
     throw new Error('请填写有效的周一日期。');
   const sessions = [];
-  const slots: Record<string, PlanWeekSlot> = {};
+  const slots: Record<string, 'rest'> = {};
   for (const [period, { code }] of planWeekPeriods.entries()) {
     for (const day of planWeekdays.keys()) {
       const raw = text(daysInRows ? matrix[day][period + 1] : matrix[period][day + 1]);
-      if (!raw || raw === '未填写') continue;
+      if (!raw || raw === '未填写' || raw === '未安排') continue;
       const date = weekDate(startDate, day);
       const key = planWeekSlotKey(date, code);
-      if (raw === '休息' || raw === '未安排') {
-        slots[key] = raw === '休息' ? 'rest' : 'unscheduled';
+      if (raw === '休息') {
+        slots[key] = 'rest';
         continue;
       }
       const session = newWeekSession(key, date, code);

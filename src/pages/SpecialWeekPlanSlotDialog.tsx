@@ -4,7 +4,7 @@ import { INTENSITY_ZONE_SYSTEMS } from '../../shared/training-intensity';
 import type { TeamPlanSession } from '../../shared/team-plan';
 import {
   newWeekSession,
-  planWeekSlotLabels,
+  planWeekSlotLabel,
   type PlanWeekPeriod,
   type PlanWeekSlot,
 } from '../../shared/team-plan-week';
@@ -17,7 +17,7 @@ type Props = {
   sessions: TeamPlanSession[];
   status?: PlanWeekSlot;
   onClose: () => void;
-  onSave?: (sessions: TeamPlanSession[], status?: PlanWeekSlot) => void;
+  onSave?: (sessions: TeamPlanSession[], status?: 'rest') => void;
 };
 
 export function WeekPlanSessionDetails({ session }: { session: TeamPlanSession }) {
@@ -42,14 +42,14 @@ export function SpecialWeekPlanSlotDialog({
   onClose,
   onSave,
 }: Props) {
-  const initialMode = status ?? 'training';
+  const initialMode = status === 'rest' ? 'rest' : 'training';
   const [initial] = useState(() =>
     onSave && initialMode === 'training' && !sessions.length
       ? [newWeekSession(crypto.randomUUID(), date, period)]
       : sessions
   );
   const [draft, setDraft] = useState(initial);
-  const [mode, setMode] = useState<'training' | 'blank' | PlanWeekSlot>(initialMode);
+  const [mode, setMode] = useState<'training' | 'blank' | 'rest'>(initialMode);
 
   function add() {
     setDraft((items) => [...items, newWeekSession(crypto.randomUUID(), date, period)]);
@@ -77,7 +77,7 @@ export function SpecialWeekPlanSlotDialog({
         sessions.length ? (
           sessions.map((session) => <WeekPlanSessionDetails key={session.id} session={session} />)
         ) : (
-          <p>{status ? planWeekSlotLabels[status] : '未填写'}</p>
+          <p>{planWeekSlotLabel(status)}</p>
         )
       ) : (
         <form
@@ -95,10 +95,7 @@ export function SpecialWeekPlanSlotDialog({
               }
               return;
             }
-            onSave(
-              mode === 'training' ? draft : [],
-              mode === 'rest' || mode === 'unscheduled' ? mode : undefined
-            );
+            onSave(mode === 'training' ? draft : [], mode === 'rest' ? mode : undefined);
           }}
         >
           <label>
@@ -108,19 +105,12 @@ export function SpecialWeekPlanSlotDialog({
               onChange={(event) => {
                 const value = event.target.value;
                 if (value === 'training' && !draft.length) add();
-                if (
-                  value === 'training' ||
-                  value === 'blank' ||
-                  value === 'rest' ||
-                  value === 'unscheduled'
-                )
-                  setMode(value);
+                if (value === 'training' || value === 'blank' || value === 'rest') setMode(value);
               }}
             >
-              <option value="blank">未填写</option>
+              <option value="blank">未安排</option>
               <option value="training">有训练</option>
               <option value="rest">休息</option>
-              <option value="unscheduled">未安排</option>
             </select>
           </label>
           {mode === 'training' &&

@@ -81,7 +81,8 @@ export const teamPlanInput = z
           phaseWeek: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable(),
           location: z.string().trim().max(200),
           coach: z.string().trim().max(100),
-          slots: z.record(z.string().max(30), z.enum(['rest', 'unscheduled'])),
+          slots: z.record(z.string().max(30), z.enum(['rest', 'unscheduled']))
+            .transform(slots => Object.fromEntries(Object.entries(slots).filter(([, status]) => status === 'rest'))),
         }).optional(),
         sessions: z.array(session).max(1000),
         overrides: z
