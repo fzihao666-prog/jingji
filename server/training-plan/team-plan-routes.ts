@@ -59,8 +59,10 @@ export function registerTeamPlanRoutes(app: Express) {
   }
   function activeWeek(teamId: number, week: string) {
     const end = weekDate(week, 6);
-    return readTeamPlans(db, teamId).filter(plan =>
+    const plans = readTeamPlans(db, teamId).filter(plan =>
       plan.startDate === week && plan.endDate === end && plan.status !== 'archived');
+    const schedules = plans.filter(plan => plan.data.week);
+    return schedules.length ? schedules : plans;
   }
   const weekQuery = z.string().refine(value => isValidIsoDate(value) && weekStart(value) === value);
   const weekScope = z.object({ week: weekQuery, teamId: z.coerce.number().pipe(positiveId), project: z.string().min(1).max(100) });
@@ -123,7 +125,9 @@ export function registerTeamPlanRoutes(app: Express) {
         if (plan.project !== project || !isValidIsoDate(plan.startDate) || plan.startDate !== weekStart(plan.startDate) ||
             plan.endDate !== weekDate(plan.startDate, 6)) continue;
         const previous = plansByWeek.get(plan.startDate);
-        if (!previous || (!previous.data.week && plan.data.week)) plansByWeek.set(plan.startDate, plan);
+        if (!previous || (!previous.data.week && plan.data.week) ||
+            (Boolean(previous.data.week) === Boolean(plan.data.week) &&
+              (plan.publishedAt ?? '') > (previous.publishedAt ?? ''))) plansByWeek.set(plan.startDate, plan);
       }
       const sessions = [...plansByWeek.values()]
         .flatMap(plan => plan.data.sessions)
@@ -159,11 +163,15 @@ export function registerTeamPlanRoutes(app: Express) {
         : new Set<number>();
     const week = req.query.week === undefined ? null : weekScope.safeParse(req.query);
     if (week && !week.success) return res.status(400).json({ message: '周计划筛选无效' });
+    const weekTeam = week?.data;
+    const canReadPublishedWeek = !!weekTeam && user.role !== 'ATL' && accessibleTeams(user)
+      .some(team => team.id === weekTeam.teamId && team.project === weekTeam.project);
     let plans = (week?.success ? activeWeek(week.data.teamId, week.data.week) : readTeamPlans(db)).filter((plan) =>
       user.role === 'ATL'
         ? historyIds.has(plan.id) ||
           allowed.athletes.some((athlete) => athlete.teamId === plan.teamId)
-        : allowed.teams.some((team) => team.id === plan.teamId)
+        : allowed.teams.some((team) => team.id === plan.teamId) ||
+          (canReadPublishedWeek && plan.status === 'published' && plan.publishedAt !== null)
     );
     if (target)
       plans = plans.filter((plan) =>

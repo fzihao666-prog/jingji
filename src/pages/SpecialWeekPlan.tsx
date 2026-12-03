@@ -60,10 +60,11 @@ const chinaDate = () =>
   new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
 const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败，请重试。');
 
-function activePlan(plans: TeamPlan[]) {
+function activePlan(plans: TeamPlan[], editing = false) {
   const rootIds = new Set(plans.map((plan) => plan.rootId));
   if (rootIds.size !== 1) return undefined;
-  return [...plans].sort((a, b) => b.version - a.version)[0];
+  const ordered = [...plans].sort((a, b) => b.version - a.version);
+  return ordered.find(plan => editing ? plan.status === 'draft' || plan.status === 'pending' : plan.status === 'published') ?? ordered[0];
 }
 
 export function SpecialWeekPlan(props: Props) {
@@ -124,6 +125,7 @@ function WeekPlanCard({
   }, [project, teamId, week, reload]);
 
   const dirty = !!edit && weekPlanHasChanges(edit.original, edit.input);
+  const canSave = dirty || (!!edit?.base && edit.base.status !== 'published');
   const importChanges = edit?.imported
     ? getWeekPlanImportChanges(edit.original, edit.input)
     : undefined;
@@ -147,6 +149,7 @@ function WeekPlanCard({
 
   const loaded = result?.week === week ? result : undefined;
   const planned = activePlan(loaded?.plans ?? []);
+  const editable = activePlan(loaded?.plans ?? [], true);
   const hasConflict = (loaded?.plans.length ?? 0) > 0 && !planned;
   const canEdit = !!loaded?.canEdit && !hasConflict && !loadError;
   const displayed = edit?.input ?? planned;
@@ -183,14 +186,14 @@ function WeekPlanCard({
     const defaultWeek = { ...emptyPlanWeek(), coach: coaching.length === 1 ? coaching[0] : '' };
     setError('');
     const input: TeamPlanInput = {
-      title: planned?.title ?? '',
+      title: editable?.title ?? '',
       startDate: week,
       endDate: end,
-      data: planned
-        ? { ...planned.data, week: planned.data.week ?? defaultWeek }
+      data: editable
+        ? { ...editable.data, week: editable.data.week ?? defaultWeek }
         : { goal: '', focus: '', overrides: [], sessions: [], week: defaultWeek },
     };
-    setEdit({ base: planned, input, original: input });
+    setEdit({ base: editable, input, original: input });
   }
 
   function retry() {
@@ -216,7 +219,7 @@ function WeekPlanCard({
   }
 
   async function save() {
-    if (!edit || !dirty || busy || stale || !form.current?.reportValidity()) return;
+    if (!edit || !canSave || busy || stale || !form.current?.reportValidity()) return;
     if (!edit.input.title.trim()) {
       focusPoint.current?.setCustomValidity('请填写周计划名称。');
       focusPoint.current?.reportValidity();
@@ -270,7 +273,7 @@ function WeekPlanCard({
         )
       )
         throw new Error('该周计划刚刚发生变化，请重新上传预览。');
-      const base = activePlan(snapshot.plans);
+      const base = activePlan(snapshot.plans, true);
       if (snapshot.plans.length && !base) throw new Error('该周有多份计划，请先处理冲突。');
       const original: TeamPlanInput = base
         ? {
@@ -380,7 +383,7 @@ function WeekPlanCard({
       <button
         type="button"
         className="primary-button"
-        disabled={busy || stale || !dirty}
+        disabled={busy || stale || !canSave}
         onClick={() => void save()}
       >
         保存
@@ -404,7 +407,7 @@ function WeekPlanCard({
       </button>
       <button type="button" className="primary-button" disabled={busy} onClick={begin}>
         {planned ? <Pencil size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
-        {planned ? '编辑计划' : '新建计划'}
+        {editable && editable.status !== 'published' ? '编辑草稿' : planned ? '编辑计划' : '新建计划'}
       </button>
     </div>
   ) : null;
@@ -499,7 +502,7 @@ function WeekPlanCard({
             className="week-plan-status"
             data-published={!edit && planned?.status === 'published'}
           >
-            {edit && dirty ? '未保存' : planned?.status === 'published' ? '已生效' : '尚未生效'}
+            {edit && dirty ? '未保存' : (edit?.base ?? planned)?.status === 'published' ? '已生效' : '尚未生效'}
           </span>
         )}
       </div>

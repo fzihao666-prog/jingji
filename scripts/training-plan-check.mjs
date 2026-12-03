@@ -8,6 +8,7 @@ const result = spawnSync(
     'run',
     'server/training-plan/team-plan.test.ts',
     'server/training-plan/team-plan-routes.test.ts',
+    'server/training-plan/historical-week-plan-migration.test.ts',
     'server/training-plan/legacy-plan-retirement.test.ts',
     'server/training-plan/training-plan-catalog.test.ts',
     'server/__tests__/training-plan-links.test.ts',

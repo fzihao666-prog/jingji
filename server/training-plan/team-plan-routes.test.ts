@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import express from 'express';
 import type { Server } from 'node:http';
 import type { TeamPlan, TeamPlanInput } from '../../shared/team-plan.ts';
+import { migrateHistoricalWeekPlans } from './historical-week-plan-migration.ts';
 import ExcelJS from 'exceljs';
 const fixture = vi.hoisted(() => ({ db: null as DatabaseSync | null, ids: [1, 2], role: 'SCC' }));
 vi.mock('../core/db.ts', () => ({
@@ -469,4 +470,38 @@ it('管理员可以读取授权空队伍的计划分析，仍须有队员才能�
   } finally {
     fixture.role = 'SCC';
   }
+});
+
+it('迁入旧 Excel 后网页周表和分析共用正式安排，修改草稿后才切换版本', async () => {
+  const db = fixture.db!;
+  db.exec('CREATE TABLE IF NOT EXISTS app_metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  const oldPlan = db.prepare(`INSERT INTO training_plans (athlete_id,plan_date,start_date,end_date,title,plan_data,
+    created_by,updated_by,updated_at,model,team_id,status,published_at)
+    VALUES (1,?,'2027-02-08','2027-02-12','旧 Excel',?,1,1,CURRENT_TIMESTAMP,'team',1,?,?)`);
+  for (const [status, duration] of [['published', 30], ['draft', 50]] as const) {
+    const { lastInsertRowid } = oldPlan.run(`fixture-excel-${status}`, JSON.stringify({
+      sessions: [{ id: 'am', date: '2027-02-08', period: '上午', category: 'special', content: `专项技术\n时长：${duration}\nRPE：5` }],
+      overrides: [],
+    }), status, status === 'published' ? '2027-02-07T09:00:00.000Z' : null);
+    db.prepare('UPDATE training_plans SET root_id=id WHERE id=?').run(lastInsertRowid);
+    db.prepare("INSERT INTO audit_logs VALUES (1,'TEAM_PLAN_IMPORT','training_plan',?,NULL)").run(lastInsertRowid);
+  }
+  expect(migrateHistoricalWeekPlans(db)).toMatchObject({ published: 1, drafts: 1 });
+  const weekly = await call('?project=赛艇&teamId=1&week=2027-02-08', undefined, 'GET');
+  expect(weekly.plans).toHaveLength(2);
+  const official = weekly.plans.find(plan => plan.status === 'published')!;
+  const draft = weekly.plans.find(plan => plan.status === 'draft')!;
+  expect(official.data.sessions[0].durationMin).toBe(30);
+  expect(draft.data.sessions[0].durationMin).toBe(50);
+  expect(official.rootId).toBe(draft.rootId);
+  const range = '?project=赛艇&teamId=1&from=2027-02-08&to=2027-02-14';
+  expect(await call(range, undefined, 'GET')).toMatchObject({
+    status: 200, sessions: [{ date: '2027-02-08', durationMin: 30, intensity: 'RPE 5' }],
+  });
+  expect(await call('/' + draft.id, { ...draft, publishConfirmed: true }, 'PUT')).toMatchObject({
+    status: 200, plan: { status: 'published' },
+  });
+  expect(await call(range, undefined, 'GET')).toMatchObject({
+    status: 200, sessions: [{ date: '2027-02-08', durationMin: 50, intensity: 'RPE 5' }],
+  });
 });
