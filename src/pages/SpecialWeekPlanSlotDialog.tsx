@@ -117,7 +117,7 @@ export function SpecialWeekPlanSlotDialog({
           {mode === 'training' && (
             <p id={intensityHelpId} className="week-plan-muted">
               RPE 是预计的主观用力程度。想象运动员做完这项训练会觉得多吃力：1 很轻松，5–6 中等，10
-              最大用力。拿不准可留空。
+              最大用力。
             </p>
           )}
           {mode === 'training' &&
@@ -170,7 +170,7 @@ export function SpecialWeekPlanSlotDialog({
                           })
                         }
                       >
-                        <option value="">不填</option>
+                        <option value="">请选择强度</option>
                         {hasLegacyIntensity && (
                           <option value={item.intensity} disabled>
                             原记录 · {item.intensity}
