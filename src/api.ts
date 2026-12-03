@@ -475,9 +475,9 @@ export const api = {
       body: JSON.stringify({ athletePosition }),
     });
   },
-  async saveBodyComposition(id: number, input: Record<string, unknown>) {
+  async saveBodyComposition(id: number, input: Partial<BodyCompositionRecord> & { measurementDate: string }) {
     return request<{ message: string }>(`/api/athletes/${id}/body-composition`, {
-      method: 'PUT',
+      method: 'PATCH',
       body: JSON.stringify(input),
     });
   },

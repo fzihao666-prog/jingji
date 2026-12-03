@@ -1,4 +1,5 @@
 import { selectProfilePhysiologyRecords } from '../../shared/profile-physiology.ts';
+import { isOfficialBodyMeasurement } from '../core/body-measurement-quality.ts';
 import {
   aggregateSpecialTraining,
   buildSpecialTestComparison,
@@ -1173,13 +1174,7 @@ export function buildOverviewPayload(input: {
     );
     const state = stateHistory[0];
     const officialMeasurements = input.individual
-      ? bodyHistory.filter(
-          (row) =>
-            !row.isDemo &&
-            (row.quality === 'valid' || row.quality === 'partial') &&
-            row.source.trim() &&
-            !/demo|seed|estimated|synthetic|simulation/i.test(row.source)
-        )
+      ? bodyHistory.filter(isOfficialBodyMeasurement)
       : [];
     const latestMeasured = (key: 'heightCm' | 'weightKg') => {
       for (const row of officialMeasurements) {

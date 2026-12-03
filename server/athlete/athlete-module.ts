@@ -267,33 +267,6 @@ export function selfAthleteProfileValidationMessage(error: z.ZodError) {
   return labels[field] ? `${labels[field]}格式无效。` : '个人资料格式无效。';
 }
 
-export const bodyCompositionFields = [
-  ['heightCm', 'height_cm', 80, 260],
-  ['weightKg', 'weight_kg', 20, 220],
-  ['bodyFatPct', 'body_fat_pct', 3, 60],
-  ['skeletalMuscleKg', 'skeletal_muscle_kg', 5, 90],
-  ['muscleMassKg', 'muscle_mass_kg', 10, 120],
-  ['upperLimbMuscleKg', 'upper_limb_muscle_kg', 1, 30],
-  ['lowerLimbMuscleKg', 'lower_limb_muscle_kg', 3, 60],
-  ['trunkMuscleKg', 'trunk_muscle_kg', 3, 60],
-  ['subcutaneousFatMm', 'subcutaneous_fat_mm', 1, 80],
-  ['tricepsSkinfoldMm', 'triceps_skinfold_mm', 1, 80],
-  ['abdominalSkinfoldMm', 'abdominal_skinfold_mm', 1, 100],
-  ['thighSkinfoldMm', 'thigh_skinfold_mm', 1, 100],
-  ['calfSkinfoldMm', 'calf_skinfold_mm', 1, 80],
-  ['visceralFatLevel', 'visceral_fat_level', 1, 30],
-  ['basalMetabolismKcal', 'basal_metabolism_kcal', 600, 4000],
-  ['totalBodyWaterKg', 'total_body_water_kg', 10, 90],
-  ['ecwTbwRatio', 'ecw_tbw_ratio', 0.3, 0.5],
-  ['phaseAngleDeg', 'phase_angle_deg', 2, 15],
-  ['visceralFatAreaCm2', 'visceral_fat_area_cm2', 5, 300],
-  ['leftArmLeanKg', 'left_arm_lean_kg', 0.5, 20],
-  ['rightArmLeanKg', 'right_arm_lean_kg', 0.5, 20],
-  ['trunkLeanKg', 'trunk_lean_kg', 5, 60],
-  ['leftLegLeanKg', 'left_leg_lean_kg', 2, 35],
-  ['rightLegLeanKg', 'right_leg_lean_kg', 2, 35],
-] as const;
-
 export const injuryStatuses = new Set([
   'healthy',
   'observation',

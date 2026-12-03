@@ -1,5 +1,5 @@
 import type { EChartsOption } from 'echarts';
-import { Save } from 'lucide-react';
+import { Pencil, Save } from 'lucide-react';
 import {
   lazy,
   Suspense,
@@ -21,6 +21,7 @@ import { formatNumber } from '../utils';
 import { previousProfilePeriod, type ProfileResult } from './athlete-profile-snapshot';
 import { AthleteProfileSnapshot } from './AthleteProfileSnapshot';
 import { AthleteSelectorBar } from './AthleteSelectorBar';
+import { BodyCompositionDialog } from './BodyCompositionDialog';
 import './ProfilePhysiology.css';
 
 const CustomTestTrendCard = lazy(() =>
@@ -248,6 +249,10 @@ export function PersonalPage(props: Props) {
   )?.bodyCompositionHistory;
   const bodyCompositionLoading = overview.status === 'loading';
   const bodyCompositionError = overview.status === 'error';
+  const [bodyCompositionEditor, setBodyCompositionEditor] = useState<string | null>(null);
+  const bodyCompositionEditorKey = `${selectedId}:${project}`;
+  const canEditBodyComposition = props.user.role !== 'OBS' &&
+    (props.user.role !== 'ATL' || selectedId === props.user.athleteId);
   const testScope = `${selectedId}:${project}:${from}:${to}`;
 
   useEffect(() => {
@@ -453,7 +458,30 @@ export function PersonalPage(props: Props) {
                       <p>身体组成、肌肉量与节段分布</p>
                     </span>
                   </div>
+                  {canEditBodyComposition && (
+                    <button
+                      type="button"
+                      className="primary-button"
+                      aria-disabled={bodyCompositionLoading}
+                      onClick={() => {
+                        if (!bodyCompositionLoading) setBodyCompositionEditor(bodyCompositionEditorKey);
+                      }}
+                    >
+                      <Pencil size={16} aria-hidden="true" />
+                      修改档案
+                    </button>
+                  )}
                 </header>
+                {canEditBodyComposition && bodyCompositionEditor === bodyCompositionEditorKey && (
+                  <BodyCompositionDialog
+                    key={bodyCompositionEditorKey}
+                    athlete={selectedAthlete}
+                    history={bodyCompositionHistory ?? []}
+                    defaultDate={to}
+                    onClose={() => setBodyCompositionEditor(null)}
+                    onSaved={props.onChanged}
+                  />
+                )}
                 <section aria-busy={bodyCompositionLoading} aria-label="身体成分">
                   <p className="visually-hidden" aria-live="polite">
                     {bodyCompositionStatus}

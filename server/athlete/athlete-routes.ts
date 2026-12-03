@@ -1,14 +1,18 @@
 import { athleteProfilePosition } from '../../shared/athlete-profile-position.ts';
+import { bodyCompositionFields } from '../../shared/body-composition.ts';
+import { isOfficialBodyMeasurement } from '../core/body-measurement-quality.ts';
 import { AthleteReactivationError, reactivateAthlete } from '../core/athlete-reactivation.ts';
 import { formatAthleteNumber } from '../../shared/athlete-number.ts';
 import { assertAthleteProjectChangeAllowed, AthleteProjectChangeError } from '../core/athlete-project-change.ts';
 import { normalizeTechnicalLevel, validTechnicalLevel } from '../../shared/athlete-technical-level.ts';
 import bcrypt from 'bcryptjs';
-import type { Express } from 'express';
+import type { Express, RequestHandler } from 'express';
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { clearRateLimit, consumeRateLimit, requireAuth, requireRole } from '../core/auth.ts';
+import { logger } from '../core/logger.ts';
 import {
   accountPermissions,
   accountCodeFor,
@@ -42,7 +46,6 @@ import {
   athleteProfileComplete,
   athleteScopeError,
   athleteTrainingStatuses,
-  bodyCompositionFields,
   injuryRecordById,
   injuryStatuses,
   injurySides,
@@ -877,101 +880,107 @@ export function registerAthleteRoutes(app: Express) {
       .all(athleteId);
     res.json({ history });
   });
-  app.put('/api/athletes/:id/body-composition', requireAuth, (req, res) => {
+  const bodyCompositionColumns = bodyCompositionFields.map(([, column]) => column);
+  type StoredBodyMeasurement = Record<(typeof bodyCompositionColumns)[number], number | null> & {
+    note: string;
+    source: string;
+    quality: string;
+    isDemo: number;
+  };
+  const patchBodyCompositionSchema = z.strictObject({
+    ...Object.fromEntries(
+      bodyCompositionFields.map(([key, , min, max]) => [
+        key,
+        z.number().min(min).max(max).nullable().optional(),
+      ])
+    ),
+    measurementDate: z.string().length(10).refine(isValidIsoDate),
+    note: z.string().max(300).optional(),
+  });
+  const saveBodyComposition: RequestHandler = (req, res) => {
     const user = req.authUser!;
     const athleteId = Number(req.params.id);
-    if (!athleteId || !hasAthleteAccess(user, athleteId)) {
-      return res.status(403).json({ message: '无权维护该运动员的身体成分数据。' });
-    }
-    if (user.role === 'ATL' && user.athleteId !== athleteId) {
-      return res.status(403).json({ message: '运动员只能填写本人的身体成分数据。' });
-    }
-    const athlete = db
-      .prepare('SELECT id FROM athletes WHERE id = ? AND active = 1')
-      .get(athleteId);
-    if (!athlete) return res.status(404).json({ message: '运动员不存在。' });
-    const measurementDate = parseDate(req.body?.measurementDate);
-    if (!measurementDate || !isValidIsoDate(measurementDate))
-      return res.status(400).json({ message: '测量日期格式无效。' });
-
-    const values: Record<string, number | null> = {};
-    for (const [inputKey, , min, max] of bodyCompositionFields) {
-      const value = numberOrNull(req.body?.[inputKey]);
-      if (value !== null && (value < min || value > max)) {
-        return res.status(400).json({ message: `${inputKey}超出合理范围。` });
+    const patch = req.method === 'PATCH';
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      if (!Number.isSafeInteger(athleteId) || athleteId < 1 || !hasAthleteAccess(user, athleteId)) {
+        return res.status(403).json({ message: '无权维护该运动员的身体成分数据。' });
       }
-      values[inputKey] = value;
+      const athlete = db.prepare('SELECT id FROM athletes WHERE id = ? AND active = 1').get(athleteId);
+      if (!athlete) return res.status(404).json({ message: '运动员不存在。' });
+
+      let body: Record<string, unknown> = req.body ?? {};
+      if (patch) {
+        const parsed = patchBodyCompositionSchema.safeParse(body);
+        if (!parsed.success) {
+          const key = parsed.error.issues[0]?.path[0];
+          const field = bodyCompositionFields.find(([fieldKey]) => fieldKey === key);
+          const message = field
+            ? `${field[4]}请输入 ${field[2]}–${field[3]} 之间的数值。`
+            : '请检查测量日期、备注及身体成分字段。';
+          return res.status(400).json({ message });
+        }
+        if (Object.keys(parsed.data).length === 1) {
+          return res.status(400).json({ message: '请修改至少一项身体成分指标或备注。' });
+        }
+        body = parsed.data;
+      }
+      const measurementDate = parseDate(body.measurementDate);
+      if (!measurementDate || !isValidIsoDate(measurementDate))
+        return res.status(400).json({ message: '测量日期格式无效。' });
+
+      const existing = patch
+        ? (db.prepare(`
+            SELECT ${bodyCompositionColumns.join(', ')}, note, source, quality, is_demo AS isDemo
+            FROM athlete_body_measurements WHERE athlete_id = ? AND measurement_date = ?
+          `).get(athleteId, measurementDate) as StoredBodyMeasurement | undefined)
+        : undefined;
+      if (existing && !isOfficialBodyMeasurement(existing)) {
+        return res.status(409).json({ message: '该日期已有未计入档案的测量记录，请核对原记录。' });
+      }
+      const values = bodyCompositionFields.map(([key, column]) =>
+        patch && !Object.hasOwn(body, key) ? existing?.[column] ?? null : numberOrNull(body[key])
+      );
+      if (!patch) {
+        const invalid = bodyCompositionFields.find(([, , min, max], index) => {
+          const value = values[index];
+          return value !== null && (value < min || value > max);
+        });
+        if (invalid) return res.status(400).json({ message: `${invalid[0]}超出合理范围。` });
+      }
+      if (values.every((value) => value === null)) {
+        return res.status(400).json({ message: '请至少填写一项身体成分指标。' });
+      }
+      const note =
+        patch && !Object.hasOwn(body, 'note')
+          ? existing?.note ?? ''
+          : cleanString(body.note).slice(0, 300);
+      db.prepare(`
+        INSERT INTO athlete_body_measurements (
+          athlete_id, measurement_date, ${bodyCompositionColumns.join(', ')}, note, source, quality
+        ) VALUES (?, ?, ${bodyCompositionColumns.map(() => '?').join(', ')}, ?, ?, ?)
+        ON CONFLICT(athlete_id, measurement_date) DO UPDATE SET
+          ${bodyCompositionColumns.map((column) => `${column} = excluded.${column}`).join(', ')},
+          note = excluded.note, source = excluded.source, quality = excluded.quality
+      `).run(
+        athleteId, measurementDate, ...values, note, existing?.source ?? 'manual', existing?.quality ?? 'valid'
+      );
+      db.prepare(
+        'INSERT INTO audit_logs (user_id, action, entity_type, entity_id, detail) VALUES (?, ?, ?, ?, ?)'
+      ).run(user.id, 'UPSERT_BODY_COMPOSITION', 'athlete', athleteId, JSON.stringify({ measurementDate }));
+      db.exec('COMMIT');
+      res.json({ message: '身体成分数据已保存。' });
+    } catch {
+      logger.error('body composition save failed');
+      res.status(500).json({ message: '身体成分保存失败，请重试。' });
+    } finally {
+      if (db.isTransaction) db.exec('ROLLBACK');
     }
-    if (Object.values(values).every((value) => value === null)) {
-      return res.status(400).json({ message: '请至少填写一项身体成分指标。' });
-    }
-    const note = cleanString(req.body?.note).slice(0, 300);
-    db.prepare(
-      `
-    INSERT INTO athlete_body_measurements (
-      athlete_id, measurement_date, height_cm, weight_kg, body_fat_pct,
-      skeletal_muscle_kg, muscle_mass_kg, upper_limb_muscle_kg, lower_limb_muscle_kg,
-      trunk_muscle_kg, subcutaneous_fat_mm, triceps_skinfold_mm, abdominal_skinfold_mm,
-      thigh_skinfold_mm, calf_skinfold_mm, visceral_fat_level, basal_metabolism_kcal,
-      total_body_water_kg, ecw_tbw_ratio, phase_angle_deg, visceral_fat_area_cm2,
-      left_arm_lean_kg, right_arm_lean_kg, trunk_lean_kg, left_leg_lean_kg, right_leg_lean_kg,
-      note, source, quality
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', 'valid')
-    ON CONFLICT(athlete_id, measurement_date) DO UPDATE SET
-      height_cm = excluded.height_cm, weight_kg = excluded.weight_kg, body_fat_pct = excluded.body_fat_pct,
-      skeletal_muscle_kg = excluded.skeletal_muscle_kg, muscle_mass_kg = excluded.muscle_mass_kg,
-      upper_limb_muscle_kg = excluded.upper_limb_muscle_kg, lower_limb_muscle_kg = excluded.lower_limb_muscle_kg,
-      trunk_muscle_kg = excluded.trunk_muscle_kg, subcutaneous_fat_mm = excluded.subcutaneous_fat_mm,
-      triceps_skinfold_mm = excluded.triceps_skinfold_mm, abdominal_skinfold_mm = excluded.abdominal_skinfold_mm,
-      thigh_skinfold_mm = excluded.thigh_skinfold_mm, calf_skinfold_mm = excluded.calf_skinfold_mm,
-      visceral_fat_level = excluded.visceral_fat_level, basal_metabolism_kcal = excluded.basal_metabolism_kcal,
-      total_body_water_kg = excluded.total_body_water_kg, ecw_tbw_ratio = excluded.ecw_tbw_ratio,
-      phase_angle_deg = excluded.phase_angle_deg, visceral_fat_area_cm2 = excluded.visceral_fat_area_cm2,
-      left_arm_lean_kg = excluded.left_arm_lean_kg, right_arm_lean_kg = excluded.right_arm_lean_kg,
-      trunk_lean_kg = excluded.trunk_lean_kg, left_leg_lean_kg = excluded.left_leg_lean_kg,
-      right_leg_lean_kg = excluded.right_leg_lean_kg,
-      note = excluded.note, source = 'manual', quality = 'valid'
-  `
-    ).run(
-      athleteId,
-      measurementDate,
-      values.heightCm,
-      values.weightKg,
-      values.bodyFatPct,
-      values.skeletalMuscleKg,
-      values.muscleMassKg,
-      values.upperLimbMuscleKg,
-      values.lowerLimbMuscleKg,
-      values.trunkMuscleKg,
-      values.subcutaneousFatMm,
-      values.tricepsSkinfoldMm,
-      values.abdominalSkinfoldMm,
-      values.thighSkinfoldMm,
-      values.calfSkinfoldMm,
-      values.visceralFatLevel,
-      values.basalMetabolismKcal,
-      values.totalBodyWaterKg,
-      values.ecwTbwRatio,
-      values.phaseAngleDeg,
-      values.visceralFatAreaCm2,
-      values.leftArmLeanKg,
-      values.rightArmLeanKg,
-      values.trunkLeanKg,
-      values.leftLegLeanKg,
-      values.rightLegLeanKg,
-      note
-    );
-    db.prepare(
-      'INSERT INTO audit_logs (user_id, action, entity_type, entity_id, detail) VALUES (?, ?, ?, ?, ?)'
-    ).run(
-      user.id,
-      'UPSERT_BODY_COMPOSITION',
-      'athlete',
-      athleteId,
-      JSON.stringify({ measurementDate })
-    );
-    res.json({ message: '身体成分数据已保存。' });
-  });
+  };
+  app
+    .route('/api/athletes/:id/body-composition')
+    .put(requireAuth, saveBodyComposition)
+    .patch(requireAuth, saveBodyComposition);
   app.get('/api/athletes/:id/photo', requireAuth, (req, res) => {
     const user = req.authUser!;
     const athleteId = Number(req.params.id);

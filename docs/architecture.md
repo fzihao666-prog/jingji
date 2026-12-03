@@ -529,6 +529,8 @@ erDiagram
 
 账号权限、训练计划、AI 生成、结果导入、专项导入、伤病反馈等关键操作写入 `audit_logs`。审计详情用于责任追踪，不应存储密码、JWT、AI 密钥或完整身份证号等秘密信息。
 
+网页身体成分编辑通过 `PATCH /api/athletes/:id/body-composition` 按运动员和测量日期更新 `athlete_body_measurements`，保留该日正式记录中未提交的指标。保存和 `UPSERT_BODY_COMPOSITION` 审计在同一事务中写入，`audit_logs.user_id` 取登录账号，`created_at` 由数据库生成，明细关联测量日期。
+
 ## 10. 关键数据流
 
 ### 10.1 登录与会话
