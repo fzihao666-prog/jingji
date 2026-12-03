@@ -1428,7 +1428,7 @@
 }
 
 .special-dashboard-page .training-dashboard-metrics {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 }
 
 .special-dashboard-page .app-card.training-dashboard-metric {
@@ -1695,4 +1695,42 @@
   margin-top: 4px;
   font-size: var(--text-caption);
   color: var(--muted);
+}
+
+.week-plan-analytics {
+  display: grid;
+  gap: 12px;
+}
+
+.week-plan-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 12px;
+}
+
+.week-plan-chart {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  align-content: start;
+}
+
+.week-plan-chart h3 {
+  margin: 0;
+  font-size: var(--text-subheading);
+}
+
+.week-plan-chart p,
+.week-plan-analytics-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.special-dashboard-page .week-plan-chart .app-echart {
+  height: 192px;
+}
+
+.week-plan-chart .app-content-state {
+  min-height: 192px;
 }

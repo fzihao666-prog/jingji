@@ -38,6 +38,7 @@ import {
   prepareWeekPlanImport,
   weekPlanHasChanges,
 } from './special-week-plan-editing';
+import { WeekPlanAnalytics } from './WeekPlanAnalytics';
 import './SpecialWeekPlan.css';
 
 type WeekResult = Awaited<ReturnType<typeof api.teamPlanWeek>>;
@@ -145,6 +146,9 @@ function WeekPlanCard({
 
   const loaded = result?.week === week ? result : undefined;
   const planned = activePlan(loaded?.plans ?? []);
+  const publishedPlan = activePlan(
+    loaded?.plans.filter((plan) => plan.status === 'published') ?? []
+  );
   const hasConflict = (loaded?.plans.length ?? 0) > 0 && !planned;
   const canEdit = !!loaded?.canEdit && !hasConflict && !loadError;
   const displayed = edit?.input ?? planned;
@@ -406,7 +410,7 @@ function WeekPlanCard({
     </div>
   ) : null;
 
-  return (
+  const planCard = (
     <ChartCard title="训练计划" className="special-week-plan" actions={actions}>
       <div className="week-plan-actions week-plan-toolbar">
         <button
@@ -840,5 +844,11 @@ function WeekPlanCard({
         />
       )}
     </ChartCard>
+  );
+  return (
+    <>
+      {planCard}
+      {loaded && !loadError && !hasConflict && <WeekPlanAnalytics plan={publishedPlan} />}
+    </>
   );
 }

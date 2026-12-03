@@ -28,14 +28,27 @@ export function specialWeeklyOption(
   for (let week = startOfWeek(from); week <= to; week = addDays(week, 7)) {
     rows.push(recordedWeeks.get(week) ?? { week, durationMin: null, distanceKm: null });
   }
+  const hasDistance = rows.some(row => row.distanceKm !== null);
+  const showDuration = !hasDistance || rows.some(row => row.durationMin !== null);
   return {
     animation: false,
-    legend: { data: ['训练时长', '训练距离'], top: 0 },
+    legend: { top: 0 },
     tooltip: { ...specialTooltip, trigger: 'axis' },
-    grid: { top: 50, bottom: 40, left: 60, right: 60 },
+    grid: { top: 50, bottom: 40, left: 60, right: hasDistance && showDuration ? 60 : 24 },
     xAxis: { type: 'category', data: rows.map(row => `${row.week.slice(5)}周`) },
-    yAxis: [{ type: 'value', name: 'min', min: 0 }, { type: 'value', name: 'km', min: 0 }],
-    series: [{ name: '训练时长', type: 'bar', data: rows.map(row => row.durationMin), barMaxWidth: 28, itemStyle: { borderRadius: [5, 5, 0, 0], opacity: 0.85 } },
-      { name: '训练距离', type: 'line', yAxisIndex: 1, data: rows.map(row => row.distanceKm), connectNulls: true, lineStyle: { width: 3 }, symbolSize: 7 }],
+    yAxis: [
+      ...(showDuration ? [{ type: 'value' as const, name: 'min', min: 0 }] : []),
+      ...(hasDistance ? [{ type: 'value' as const, name: 'km', min: 0 }] : []),
+    ],
+    series: [
+      ...(showDuration ? [{
+        name: '训练时长', type: 'bar' as const, data: rows.map(row => row.durationMin),
+        barMaxWidth: 28, itemStyle: { borderRadius: [5, 5, 0, 0], opacity: 0.85 },
+      }] : []),
+      ...(hasDistance ? [{
+        name: '训练距离', type: 'line' as const, yAxisIndex: showDuration ? 1 : 0,
+        data: rows.map(row => row.distanceKm), connectNulls: true, lineStyle: { width: 3 }, symbolSize: 7,
+      }] : []),
+    ],
   };
 }
