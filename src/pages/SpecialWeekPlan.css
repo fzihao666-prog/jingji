@@ -278,3 +278,7 @@
 .week-plan-header-actions {
   justify-content: flex-end;
 }
+
+.template-preview-dialog:has(.week-plan-template-actions) {
+  width: min(420px, calc(100% - 24px));
+}

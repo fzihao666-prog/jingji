@@ -1,4 +1,12 @@
-import { ChevronLeft, ChevronRight, Download, Pencil, Plus, Upload } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileSpreadsheet,
+  Pencil,
+  Plus,
+  Upload,
+} from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { projectLabel } from '../../shared/projects';
 import type { TeamPlan, TeamPlanInput, TeamPlanSession } from '../../shared/team-plan';
@@ -16,6 +24,7 @@ import {
 } from '../../shared/team-plan-week';
 import { ApiRequestError, api } from '../api';
 import { ChartCard } from '../components/PageLayout';
+import { TemplatePreviewDialog } from '../components/TemplatePreviewDialog';
 import type { Project } from '../types';
 import { SpecialWeekPlanSlotDialog, WeekPlanSessionDetails } from './SpecialWeekPlanSlotDialog';
 import './SpecialWeekPlan.css';
@@ -66,9 +75,11 @@ function WeekPlanCard({
   const [reload, setReload] = useState(0);
   const [edit, setEdit] = useState<CurrentEdit>();
   const [cell, setCell] = useState<Cell>();
+  const [templateOpen, setTemplateOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
+  const templateButton = useRef<HTMLButtonElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const focusPoint = useRef<HTMLInputElement>(null);
@@ -199,6 +210,11 @@ function WeekPlanCard({
     } finally {
       setBusy(false);
     }
+  }
+
+  function closeTemplate() {
+    setTemplateOpen(false);
+    window.requestAnimationFrame(() => templateButton.current?.focus());
   }
 
   async function download() {
@@ -335,33 +351,15 @@ function WeekPlanCard({
   ) : canEdit ? (
     <div className="week-plan-actions week-plan-header-actions">
       <button
+        ref={templateButton}
         type="button"
         className="secondary-button"
+        aria-haspopup="dialog"
         disabled={busy}
-        onClick={() => void download()}
+        onClick={() => setTemplateOpen(true)}
       >
-        <Download size={16} aria-hidden />
-        下载模板
-      </button>
-      <input
-        hidden
-        ref={fileInput}
-        type="file"
-        accept=".xlsx"
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = '';
-          if (file) void preview(file);
-        }}
-      />
-      <button
-        type="button"
-        className="secondary-button"
-        disabled={busy}
-        onClick={() => fileInput.current?.click()}
-      >
-        <Upload size={16} aria-hidden />
-        上传 Excel
+        <FileSpreadsheet size={16} aria-hidden />
+        模板
       </button>
       <button type="button" className="primary-button" disabled={busy} onClick={begin}>
         {planned ? <Pencil size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
@@ -692,6 +690,50 @@ function WeekPlanCard({
             </div>
           ))}
         </details>
+      )}
+      {templateOpen && (
+        <TemplatePreviewDialog
+          title="训练计划模板"
+          busy={false}
+          closeLabel="关闭"
+          onClose={closeTemplate}
+        >
+          <div className="week-plan-actions week-plan-template-actions">
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => {
+                closeTemplate();
+                void download();
+              }}
+            >
+              <Download size={16} aria-hidden />
+              下载模板
+            </button>
+            <input
+              hidden
+              ref={fileInput}
+              type="file"
+              accept=".xlsx"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                setTemplateOpen(false);
+                void preview(file).finally(() => {
+                  window.requestAnimationFrame(() => templateButton.current?.focus());
+                });
+              }}
+            />
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => fileInput.current?.click()}
+            >
+              <Upload size={16} aria-hidden />
+              上传 Excel
+            </button>
+          </div>
+        </TemplatePreviewDialog>
       )}
       {cell && (
         <SpecialWeekPlanSlotDialog
