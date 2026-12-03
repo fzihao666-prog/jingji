@@ -631,7 +631,7 @@ function WeekPlanCard({
             </thead>
             <tbody>
               {planWeekPeriods.map(({ code, label }) => (
-                <tr key={code}>
+                <tr key={code} data-period={code}>
                   <th scope="row">{label}</th>
                   {days.map((day) => {
                     const arranged = sessions.filter(
@@ -650,7 +650,11 @@ function WeekPlanCard({
                         </>
                       ));
                     return (
-                      <td key={day.date}>
+                      <td
+                        key={day.date}
+                        data-scheduled={!!summary}
+                        data-rest={!summary && slot === 'rest'}
+                      >
                         {edit || arranged.length > 0 ? (
                           <button
                             type="button"
@@ -668,9 +672,7 @@ function WeekPlanCard({
                             <span data-empty={!summary}>{text}</span>
                           </button>
                         ) : (
-                          <span className="week-plan-empty-cell" data-rest={slot === 'rest'}>
-                            {text}
-                          </span>
+                          <span className="week-plan-empty-cell">{text}</span>
                         )}
                       </td>
                     );
