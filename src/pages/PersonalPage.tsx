@@ -61,7 +61,6 @@ type PeriodScope = {
   from: string;
   to: string;
   project: Project;
-  previous: { from: string; to: string };
 };
 
 function useProfileData<Scope, Data>(
@@ -90,8 +89,6 @@ function useProfileData<Scope, Data>(
 
 const loadOverview = ({ id, from, to, project }: PeriodScope) =>
   api.personalOverview(id, from, to, project);
-const loadPreviousTraining = ({ id, project, previous }: PeriodScope) =>
-  api.records(previous.from, previous.to, id, project);
 
 function ageAtDate(birthDate: string | null, date: string) {
   if (!birthDate) return null;
@@ -107,23 +104,6 @@ function ageAtDate(birthDate: string | null, date: string) {
   return age >= 0 ? age : null;
 }
 
-function trainingExperience(startDate: string, date: string) {
-  const start = new Date(`${startDate}T12:00:00`);
-  const target = new Date(`${date}T12:00:00`);
-  if (
-    !startDate ||
-    !Number.isFinite(start.getTime()) ||
-    !Number.isFinite(target.getTime()) ||
-    start > target
-  )
-    return null;
-  let months =
-    (target.getFullYear() - start.getFullYear()) * 12 + target.getMonth() - start.getMonth();
-  if (target.getDate() < start.getDate()) months -= 1;
-  const years = Math.floor(Math.max(months, 0) / 12);
-  const remainingMonths = Math.max(months, 0) % 12;
-  return remainingMonths ? `${years}年${remainingMonths}个月` : `${years}年`;
-}
 
 export function PersonalPage(props: Props) {
   const [reportAthleteId, setReportAthleteId] = useState<number | null>(null);
@@ -151,19 +131,13 @@ export function PersonalPage(props: Props) {
   const [injuryRevision, setInjuryRevision] = useState(0);
   const { from, to, project, refreshKey } = props;
   const periodScope = useMemo(() => {
-    const previous = previousProfilePeriod(from, to);
-    return selectedId && previous ? { id: selectedId, from, to, project, previous } : null;
+    return selectedId && previousProfilePeriod(from, to) ? { id: selectedId, from, to, project } : null;
   }, [selectedId, from, to, project]);
   const overviewScope = useMemo(
     () => (periodScope ? { ...periodScope, refreshKey, injuryRevision } : null),
     [periodScope, refreshKey, injuryRevision]
   );
-  const trainingScope = useMemo(
-    () => (periodScope ? { ...periodScope, refreshKey } : null),
-    [periodScope, refreshKey]
-  );
   const overview = useProfileData(overviewScope, loadOverview);
-  const previousTraining = useProfileData(trainingScope, loadPreviousTraining);
   const profileMeasurements = overview.data?.overview.measurements ?? [];
   const bodyCompositionHistory = overview.data?.overview.profiles.find(
     (profile) => profile.athleteId === selectedId
@@ -303,12 +277,8 @@ export function PersonalPage(props: Props) {
             key={selectedAthlete.id}
             athlete={selectedAthlete}
             observer={props.user.role === 'OBS'}
-            from={from}
-            to={to}
             age={ageAtDate(selectedAthlete.birthDate, to)}
-            experience={trainingExperience(selectedAthlete.startSportDate, to)}
             overview={overview}
-            previous={previousTraining}
             positionEditor={
               canEditOwnPosition && (
                 <form className="profile-position-editor" onSubmit={savePosition}>
