@@ -237,6 +237,7 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   expect(JSON.stringify(sheet.getCell('C10').note)).toContain('时长：30');
   expect(sheet.getCell('G10').value).toBe('填写示例（不导入）');
   expect(sheet.getCell('H11').value).toBe('专项技术练习\n时长：30');
+  expect(sheet.getCell('H16').value).toBe('起动技术练习\n放松拉伸');
   expect([11, 12, 13, 14, 15, 16, 17].map(row => sheet.getCell(row, 1).value))
     .toEqual(['周一', '周二', '周三', '周四', '周五', '周六', '周日']);
   sheet.getCell('B1').value = '冬训计划';
@@ -245,6 +246,7 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   sheet.getCell('C11').value = '技术\n时长：20\nRPE：3\n节奏练习\n时长（分钟）：30\nRPE：5';
   sheet.getCell('D17').value = '未填写';
   sheet.getCell('E17').value = '训练复盘\nRPE：11';
+  sheet.getCell('E14').value = '起动技术练习\n放松拉伸';
   sheet.getCell('D12').value = '基础力量\n时长:30.5 分钟\n强度：中等';
   const upload = async (workbook = book) => {
     const body = new FormData();
@@ -266,6 +268,8 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
         { date: '2026-12-07', period: 'morning', content: '技术', durationMin: 20, intensity: 'RPE 3', distanceKm: null, sets: null },
         { date: '2026-12-07', period: 'morning', content: '节奏练习', durationMin: 30, intensity: 'RPE 5', distanceKm: null, sets: null },
         { date: '2026-12-08', period: 'afternoon', content: '基础力量', durationMin: 30.5, intensity: '中等' },
+        { date: '2026-12-10', period: 'evening', content: '起动技术练习', durationMin: null, intensity: '' },
+        { date: '2026-12-10', period: 'evening', content: '放松拉伸', durationMin: null, intensity: '' },
         { date: '2026-12-13', period: 'evening', content: '训练复盘\nRPE：11', intensity: '' },
       ],
       week: { slots: { '2026-12-07:早操': 'rest' } },
@@ -280,7 +284,7 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
     ['早操', '休息'],
     ['上午', sheet.getCell('C11').value, '未安排'],
     ['下午', '', sheet.getCell('D12').value],
-    ['晚上', '', '', '', '', '', '', sheet.getCell('E17').value],
+    ['晚上', '', '', '', sheet.getCell('E14').value, '', '', sheet.getCell('E17').value],
   ]);
   expect(await upload(legacy)).toEqual(preview);
   sheet.getCell('A17').value = '周六';

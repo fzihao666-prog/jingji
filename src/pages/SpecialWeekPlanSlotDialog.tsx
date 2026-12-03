@@ -22,7 +22,7 @@ type Props = {
 
 export function WeekPlanSessionDetails({ session }: { session: TeamPlanSession }) {
   const details = [
-    session.durationMin === null ? '' : `计划 ${session.durationMin} 分钟`,
+    typeof session.durationMin === 'number' && `计划 ${session.durationMin} 分钟`,
     session.intensity && `计划强度 ${session.intensity}`,
   ].filter(Boolean);
   return (
@@ -143,7 +143,7 @@ export function SpecialWeekPlanSlotDialog({
                   </label>
                   <div className="week-plan-fields">
                     <label>
-                      计划时长（分钟）
+                      计划时长（分钟，选填）
                       <input
                         type="number"
                         min={0}
@@ -159,7 +159,7 @@ export function SpecialWeekPlanSlotDialog({
                       />
                     </label>
                     <label>
-                      计划强度（RPE 1–10）
+                      计划强度（RPE 1–10，选填）
                       <select
                         aria-describedby={intensityHelpId}
                         value={item.intensity}

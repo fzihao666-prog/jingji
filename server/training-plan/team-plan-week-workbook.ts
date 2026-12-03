@@ -54,7 +54,7 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
   headings.font = { bold: true };
   for (let column = 2; column <= header.length; column++) {
     headings.getCell(column).note =
-      '单元格内每换一行填写一项训练。时长写在对应内容下一行，例如时长：30，单位为分钟。右侧有填写示例。';
+      '只填训练内容即可，每行一项。时长和 RPE 按需填写，例如在该项下一行写时长：30，单位为分钟。右侧有示例。';
   }
   for (const weekday of planWeekdays) sheet.addRow([weekday]).height = 52;
   sheet.getColumn(header.length + 1).width = 4;
@@ -71,6 +71,7 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
     { row: 12, label: '两项训练', content: '技术练习\n时长：30\n基础力量\n时长：20' },
     { row: 14, label: '休息', content: '休息' },
     { row: 15, label: '未安排', content: '把对应训练格留空' },
+    { row: 16, label: '只填训练内容', content: '起动技术练习\n放松拉伸' },
   ];
   for (const { row, label, content } of examples) {
     sheet.getCell(row, exampleLabelColumn).value = label;
