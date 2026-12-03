@@ -639,7 +639,16 @@ function WeekPlanCard({
                     );
                     const summary = arranged.map((item) => item.content).join('\n');
                     const slot = weekInfo.slots[planWeekSlotKey(day.date, code)];
-                    const text = summary || planWeekSlotLabel(slot);
+                    const text =
+                      summary ||
+                      (slot === 'rest' ? (
+                        planWeekSlotLabel(slot)
+                      ) : (
+                        <>
+                          <span aria-hidden="true">—</span>
+                          <span className="visually-hidden">{planWeekSlotLabel(slot)}</span>
+                        </>
+                      ));
                     return (
                       <td key={day.date}>
                         {edit || arranged.length > 0 ? (
