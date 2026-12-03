@@ -26,6 +26,12 @@ import { ApiRequestError, api } from '../api';
 import { ChartCard } from '../components/PageLayout';
 import { TemplatePreviewDialog } from '../components/TemplatePreviewDialog';
 import type { Project } from '../types';
+import {
+  pointsAtPreview,
+  SpecialWeekPlanHoverPreview,
+  weekPlanPreviewPosition,
+  type WeekPlanHover,
+} from './SpecialWeekPlanHoverPreview';
 import { SpecialWeekPlanSlotDialog, WeekPlanSessionDetails } from './SpecialWeekPlanSlotDialog';
 import './SpecialWeekPlan.css';
 
@@ -75,6 +81,11 @@ function WeekPlanCard({
   const [reload, setReload] = useState(0);
   const [edit, setEdit] = useState<CurrentEdit>();
   const [cell, setCell] = useState<Cell>();
+  const [hover, setHover] = useState<WeekPlanHover>();
+  const hoverPanel = useRef<HTMLDivElement>(null);
+  const closeHover = useCallback((anchor?: HTMLButtonElement) => {
+    setHover((current) => (!anchor || current?.anchor === anchor ? undefined : current));
+  }, []);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -142,6 +153,7 @@ function WeekPlanCard({
 
   function selectWeek(next: string) {
     if (next === week || !allowNavigation()) return;
+    closeHover();
     setWeek(next);
     setEdit(undefined);
     setCell(undefined);
@@ -151,6 +163,7 @@ function WeekPlanCard({
   }
 
   function begin() {
+    closeHover();
     const defaultWeek = { ...emptyPlanWeek(), coach: coaching.length === 1 ? coaching[0] : '' };
     setError('');
     setEdit({
@@ -194,6 +207,7 @@ function WeekPlanCard({
       focusPoint.current?.reportValidity();
       return;
     }
+    closeHover();
     setBusy(true);
     setError('');
     try {
@@ -373,7 +387,10 @@ function WeekPlanCard({
         className="secondary-button"
         aria-haspopup="dialog"
         disabled={busy}
-        onClick={() => setTemplateOpen(true)}
+        onClick={() => {
+          closeHover();
+          setTemplateOpen(true);
+        }}
       >
         <FileSpreadsheet size={16} aria-hidden />
         模板
@@ -670,7 +687,31 @@ function WeekPlanCard({
                             type="button"
                             className="week-plan-cell"
                             disabled={busy}
+                            onPointerEnter={(event) => {
+                              if (
+                                event.pointerType !== 'mouse' ||
+                                pointsAtPreview(hoverPanel.current, event.nativeEvent)
+                              )
+                                return;
+                              if (!arranged.length || busy || cell) {
+                                closeHover();
+                                return;
+                              }
+                              const anchor = event.currentTarget;
+                              const { clientWidth, clientHeight } = document.documentElement;
+                              setHover({
+                                anchor,
+                                sessions: arranged,
+                                label: `${day.label} ${label} · ${day.date}`,
+                                position: weekPlanPreviewPosition(
+                                  anchor.getBoundingClientRect(),
+                                  clientWidth,
+                                  clientHeight
+                                ),
+                              });
+                            }}
                             onClick={(event) => {
+                              closeHover();
                               cellTrigger.current = event.currentTarget;
                               setCell({
                                 date: day.date,
@@ -751,6 +792,9 @@ function WeekPlanCard({
             </button>
           </div>
         </TemplatePreviewDialog>
+      )}
+      {hover && !cell && (
+        <SpecialWeekPlanHoverPreview hover={hover} panel={hoverPanel} onClose={closeHover} />
       )}
       {cell && (
         <SpecialWeekPlanSlotDialog
