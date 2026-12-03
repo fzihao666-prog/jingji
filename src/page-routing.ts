@@ -26,6 +26,10 @@ const pageKeys: PageKey[] = [
   'reports',
 ];
 
+export function pageNeedsProject(page: PageKey): boolean {
+  return !['athletes', 'coaches', 'teams', 'regions', 'accounts', 'ai-management', 'bluetooth'].includes(page);
+}
+
 export function pageFromLocation({ hash, pathname, search }: Pick<Location, 'hash' | 'pathname' | 'search'>): PageKey {
   const [hashKey, hashQuery] = hash.replace(/^#\/?/, '').split('?');
   const key = hashKey || (pathname === '/training-plans' ? 'training-plans' : '');

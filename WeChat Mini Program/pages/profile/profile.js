@@ -59,7 +59,7 @@ function trainingExperience(startDate, asOfDate) {
 
 function profileView(athlete, injuryRecords, overview, benchmark, period) {
   const age = ageAt(athlete.birthDate, period.to);
-  const eventItem = athlete.eventItem?.trim() || athlete.currentEvent?.trim();
+  const eventItem = athlete.eventItem?.trim();
   const sport = [athlete.project && projectLabel(athlete.project), eventItem].filter(Boolean).join(' · ');
   const cells = [
     ['项目', sport || '--'],

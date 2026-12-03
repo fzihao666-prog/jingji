@@ -1,0 +1,351 @@
+.data-management-page {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.management-result-count,
+.management-muted,
+.management-table small {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.management-nav,
+.management-actions,
+.management-toolbar,
+.management-filters,
+.management-template-team {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.management-nav {
+  gap: 6px;
+  border-block-end: 1px solid var(--line);
+}
+
+.management-nav button {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 12px;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.management-nav button[aria-current='true'] {
+  border-block-end-color: var(--action-fill);
+  color: var(--action-fill);
+  font-weight: 700;
+}
+
+.management-nav button:hover,
+.management-table tbody tr:hover {
+  background: var(--mist);
+}
+
+.management-workspace {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.management-toolbar {
+  justify-content: space-between;
+  padding: 14px 16px 0;
+}
+
+.management-toolbar h2,
+.management-drawer h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.management-filters {
+  align-items: end;
+  padding: 12px 16px;
+}
+
+.management-filters label,
+.management-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.management-search {
+  flex: 1 1 15rem;
+  max-width: 27rem;
+}
+
+.management-search > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.management-filters :is(.management-search input, select),
+.management-form :is(input:not([type='checkbox']), select, textarea),
+.management-template-team select {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+}
+
+.management-filters .management-search input {
+  width: 100%;
+  border-color: transparent;
+}
+
+.management-table-scroll {
+  overflow: auto;
+}
+
+.management-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--ink);
+  font-size: 0.86rem;
+  text-align: start;
+}
+
+.management-table :is(th, td) {
+  padding: 9px 12px;
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+}
+
+.management-table thead th {
+  border-block-start: 1px solid var(--line);
+  color: var(--muted);
+  background: var(--mist);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.management-table tbody th {
+  min-width: 8rem;
+  font-weight: 600;
+}
+
+.management-table td {
+  min-width: 3.25rem;
+}
+
+.management-table small {
+  display: block;
+  max-width: 16rem;
+  margin-block-start: 2px;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+}
+
+.management-status {
+  display: inline-block;
+  padding: 3px 7px;
+  border-radius: 6px;
+  color: var(--muted);
+  background: var(--mist);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.management-status[data-tone='positive'] {
+  color: var(--action-hover);
+  background: color-mix(in srgb, var(--mint) 25%, var(--paper));
+}
+
+.management-status[data-tone='caution'] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--amber) 24%, var(--paper));
+}
+
+.management-result-count,
+.management-notice {
+  margin: 0;
+  padding: 10px 16px;
+}
+
+.management-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.management-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  box-sizing: border-box;
+  width: min(100%, 630px);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.management-drawer::backdrop {
+  background: rgb(6 31 43 / 45%);
+}
+
+.management-drawer > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-block-end: 1px solid var(--line);
+}
+
+.management-drawer-content {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding: 18px 20px;
+}
+
+.management-details h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+
+.management-details dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 0;
+  border-block-start: 1px solid var(--line);
+}
+
+.management-details dl div {
+  display: grid;
+  grid-template-columns: minmax(6rem, 27%) minmax(0, 1fr);
+  gap: 8px;
+  font-size: 0.88rem;
+}
+
+.management-details dt {
+  color: var(--muted);
+}
+
+.management-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.management-details ul {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin: 0;
+  padding-inline-start: 16px;
+}
+
+.management-form fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 0 4px;
+  border: 0;
+}
+
+.management-form legend {
+  font-weight: 650;
+}
+
+.management-form .management-checks {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.management-checks label {
+  display: inline-flex;
+  align-items: center;
+}
+
+.management-form p {
+  margin: 0;
+}
+
+.management-error {
+  margin-block-start: 8px;
+  color: var(--ink-deep);
+  font-weight: 600;
+}
+
+.management-table-scroll:focus-visible,
+.management-nav button:focus-visible,
+.management-drawer :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--action-fill);
+  outline-offset: -2px;
+}
+
+.management-drawer-wide {
+  width: min(100%, 920px);
+}
+
+.management-form-actions {
+  position: sticky;
+  z-index: 1;
+  inset-block-end: 0;
+  padding-block: 10px;
+  border-block-start: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.management-record-name {
+  padding: 0;
+  border: 0;
+  color: var(--action-hover);
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.management-record-name:hover {
+  text-decoration: underline;
+}
+
+.management-table-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-end: 12px;
+}
+
+.management-advanced summary,
+.management-form details summary {
+  padding-block: 8px;
+  color: var(--action-hover);
+  cursor: pointer;
+}

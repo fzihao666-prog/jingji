@@ -49,13 +49,6 @@
   margin-top: 24px;
 }
 
-.personal-profile-section-heading span {
-  color: var(--teal, #168a89);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-bold);
-  letter-spacing: 0.12em;
-}
-
 .personal-profile-section-heading h2 {
   margin: 4px 0;
   font-size: var(--text-section);
@@ -70,6 +63,10 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+.personal-wellness-grid > .personal-wellness-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .personal-wellness-card > header {

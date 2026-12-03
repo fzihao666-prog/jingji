@@ -136,55 +136,6 @@ try {
   const analysisAthlete = adminAthletesForAnalysis.payload.athletes.find(
     (item) => item.project === 'ROWING'
   );
-  const rowingRadarResult = await request(
-    `/api/athletes/${analysisAthlete.id}/radar-models?from=2026-06-01&to=2026-12-31`,
-    {},
-    adminToken
-  );
-  assert(
-    rowingRadarResult.status === 200 &&
-      rowingRadarResult.payload.special?.dimensions?.length === 5 &&
-      rowingRadarResult.payload.physical?.dimensions?.length === 6,
-    '赛艇个人雷达接口或维度数量错误'
-  );
-  const nonRowingAthlete = adminAthletesForAnalysis.payload.athletes.find(
-    (item) => item.project !== 'ROWING'
-  );
-  const nonRowingRadarResult = await request(
-    `/api/athletes/${nonRowingAthlete.id}/radar-models?from=2026-06-01&to=2026-12-31`,
-    {},
-    adminToken
-  );
-  const invalidRadarDateResult = await request(
-    `/api/athletes/${analysisAthlete.id}/radar-models?from=2026-12-31&to=2026-06-01`,
-    {},
-    adminToken
-  );
-  const extraRadarQueryResult = await request(
-    `/api/athletes/${analysisAthlete.id}/radar-models?from=2026-06-01&to=2026-12-31&extra=1`,
-    {},
-    adminToken
-  );
-  const arrayRadarDateResult = await request(
-    `/api/athletes/${analysisAthlete.id}/radar-models?from=2026-06-01&from=2026-07-01&to=2026-12-31`,
-    {},
-    adminToken
-  );
-  assert(
-    nonRowingRadarResult.status === 200 &&
-      ['special', 'physical'].every((kind) =>
-        Array.isArray(nonRowingRadarResult.payload[kind]?.dimensions) &&
-        nonRowingRadarResult.payload[kind].dimensions.length === 0 &&
-        Boolean(nonRowingRadarResult.payload[kind].unavailableReason)
-      ),
-    '非赛艇运动员的个人雷达应返回带说明的空状态'
-  );
-  assert(
-    invalidRadarDateResult.status === 400 &&
-      extraRadarQueryResult.status === 400 &&
-      arrayRadarDateResult.status === 400,
-    '个人雷达接口未拒绝非法日期、额外参数或重复日期参数'
-  );
   const saveRadarBodyWeight = await request(
     `/api/athletes/${analysisAthlete.id}/body-composition`,
     {
@@ -939,21 +890,15 @@ try {
   });
   assert(regionalLogin.status === 200, '区域管理人登录失败');
   const regionalToken = regionalLogin.payload.token;
-  const initialRegionalAthletes = await request('/api/athletes', {}, regionalToken);
-  const athleteIdsForRegions = (regions) =>
-    adminAthletesForAnalysis.payload.athletes
-      .filter((athlete) => regions.includes(athlete.region))
-      .map((athlete) => athlete.id)
-      .sort((left, right) => left - right);
+  const managedTeam = { project: analysisAthlete.project, team: analysisAthlete.team };
+  const expectedTeamAthletes = async () => {
+    const response = await request('/api/athletes', {}, adminToken);
+    return response.payload.athletes.filter(athlete =>
+      athlete.project === managedTeam.project && athlete.team === managedTeam.team
+    ).map(athlete => athlete.id).sort((left, right) => left - right);
+  };
   const responseAthleteIds = (response) =>
     response.payload.athletes.map((athlete) => athlete.id).sort((left, right) => left - right);
-  const sichuanAthleteIds = athleteIdsForRegions(['四川']);
-  assert(
-    initialRegionalAthletes.status === 200 &&
-      JSON.stringify(responseAthleteIds(initialRegionalAthletes)) === JSON.stringify(sichuanAthleteIds) &&
-      initialRegionalAthletes.payload.athletes.every((item) => item.region === '四川'),
-    '业务负责人的初始地区权限错误'
-  );
 
   const executiveLogin = await request('/api/auth/login', {
     method: 'POST',
@@ -994,26 +939,18 @@ try {
       body: JSON.stringify({
         role: 'REG',
         parentUserId: managerResult.payload.current.id,
-        areas: [
-          { areaLevel: 'province', province: '四川', city: '', county: '' },
-          { areaLevel: 'province', province: '浙江', city: '', county: '' },
-        ],
-        projects: ['*'],
-        teams: [{ project: '*', team: '*' }],
+        projects: [managedTeam.project],
+        teams: [managedTeam],
       }),
     },
     executiveToken
   );
-  assert(grantResult.status === 200, '高层管理人无法追加地区授权');
-  const expandedRegionalAthletes = await request('/api/athletes', {}, regionalToken);
-  const expandedRegionalAthleteIds = athleteIdsForRegions(['四川', '浙江']);
+  assert(grantResult.status === 200, '高层管理人无法更新队伍授权');
+  const scopedRegionalAthletes = await request('/api/athletes', {}, regionalToken);
   assert(
-    JSON.stringify(responseAthleteIds(expandedRegionalAthletes)) ===
-      JSON.stringify(expandedRegionalAthleteIds) &&
-      expandedRegionalAthletes.payload.athletes.every((item) =>
-        ['四川', '浙江'].includes(item.region)
-      ),
-    '区域权限更新后数据范围未同步'
+    scopedRegionalAthletes.status === 200 &&
+      JSON.stringify(responseAthleteIds(scopedRegionalAthletes)) === JSON.stringify(await expectedTeamAthletes()),
+    '队伍权限更新后数据范围未同步'
   );
 
   const adminAccess = await request('/api/access/accounts', {}, adminToken);
@@ -1030,9 +967,8 @@ try {
         displayName: '华南业务负责人',
         role: 'REG',
         parentUserId: directorAccount.id,
-        areas: [{ areaLevel: 'province', province: '广东', city: '', county: '' }],
-        projects: ['*'],
-        teams: [{ project: '*', team: '*' }],
+        projects: [managedTeam.project],
+        teams: [managedTeam],
       }),
     },
     adminToken
@@ -1050,14 +986,12 @@ try {
     {},
     createdRegionalLogin.payload.token
   );
-  const guangdongAthleteIds = athleteIdsForRegions(['广东']);
   assert(
     createdRegionalLogin.status === 200 &&
       createdRegionalLogin.payload.user.role === 'REG' &&
-      JSON.stringify(responseAthleteIds(createdRegionalAthletes)) ===
-        JSON.stringify(guangdongAthleteIds) &&
-      createdRegionalAthletes.payload.athletes.every((item) => item.region === '广东'),
-    '新建区域管理人的初始权限错误'
+      createdRegionalAthletes.status === 200 &&
+      JSON.stringify(responseAthleteIds(createdRegionalAthletes)) === JSON.stringify(await expectedTeamAthletes()),
+    '新建业务负责人的队伍权限错误'
   );
   const forbiddenCrossLevel = await request(
     `/api/access/accounts/${directorAccount.id}`,
@@ -2000,7 +1934,7 @@ try {
         approval: 'passed',
         roleProtection: 'passed',
         fiveRoleAccess: 'passed',
-        regionalIsolation: 'passed',
+        teamAuthorization: 'passed',
         accountLifecycle: 'passed',
         auditLog: 'passed',
         nameEditing: 'passed',

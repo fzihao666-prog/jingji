@@ -1,7 +1,6 @@
 import type { ImportStatistics } from '../shared/import-statistics';
 import type { ProfilePhysiologyRecord } from '../shared/profile-physiology';
 import type { AreaLevel, Role } from '../shared/access';
-import type { RadarDirection } from '../shared/athlete-radar-model';
 import type { ChampionModelStandardType } from '../shared/champion-model';
 import type { Project } from '../shared/projects';
 import type { StrengthMetricValues } from '../shared/strength-model';
@@ -56,7 +55,6 @@ export type Athlete = {
   id: number;
   athleteNumber?: string;
   teamId?: number | null;
-  affiliatedTeams?: Array<{ id: number; name: string }>;
   name: string;
   project: string;
   team: string;
@@ -110,6 +108,7 @@ export type Athlete = {
   bestResult: string;
   eventItem?: string;
   representativeUnit?: string;
+  trainingStartYear?: number | null;
   trainingYears?: number | null;
   bestResultEvent?: string;
   bestResultDate?: string;
@@ -128,6 +127,63 @@ export type Athlete = {
   notes: string;
   createdAt: string;
   coachUsers?: Array<{ id: number; displayName: string }>;
+};
+
+export type TrainingPlanWeekEntry = {
+  sets: string;
+  reps: string;
+  percentage: number | null;
+  actualCompleted: string;
+  arrangement?: string;
+};
+
+export type TrainingPlanLine = {
+  id: string;
+  weeks: Record<string, TrainingPlanWeekEntry>;
+};
+
+export type TrainingPlanExercise = {
+  exerciseCode?: string;
+  id: string;
+  name: string;
+  maxWeight: number | null;
+  unitNote: string;
+  category?: StrengthTrainingCategory;
+  bodyPosition?: StrengthBodyPosition;
+  targetIntensity?: number | null;
+  estimatedMinutes?: number | null;
+  lines: TrainingPlanLine[];
+};
+
+export type TrainingPlanData = {
+  startDate: string;
+  endDate: string;
+  title: string;
+  scheduleLabel: string;
+  bodyWeight: number | null;
+  age: number | null;
+  exercises: TrainingPlanExercise[];
+  weekKeys?: string[];
+  weekLabels?: Record<string, string>;
+  sourceType?: 'ai_import' | 'ai_generated';
+  summary?: string;
+  durationWeeks?: number | null;
+  weeklyPlans?: Array<Record<string, unknown>>;
+  confidence?: number | null;
+  warnings?: string[];
+  unmappedContent?: string[];
+};
+
+export type TrainingPlan = {
+  id: number;
+  athleteId: number;
+  athleteName: string;
+  project: string;
+  team: string;
+  photoUrl: string;
+  data: TrainingPlanData;
+  updatedAt: string;
+  updatedBy: string;
 };
 
 export type StrengthResultSet = {
@@ -334,6 +390,8 @@ export type DataImportBatch = {
     receipt?: ImportStatistics;
     duplicateFile?: boolean;
     team?: string;
+    teamId?: number;
+    testTemplateId?: string;
   };
   counts: {
     newCount: number;
@@ -351,7 +409,7 @@ export type DataImportBatch = {
 export type DataImportBatchSummary = Omit<
   DataImportBatch,
   'revision' | 'sheetCount' | 'summary' | 'items' | 'counts' | 'athleteCandidates'
->;
+> & { importerName: string };
 
 export type InjuryStatus = 'healthy' | 'observation' | 'restricted' | 'rehab' | 'suspended';
 
@@ -580,48 +638,6 @@ export type OverviewMeasurement = {
   source: string;
   sampleCount: number;
   isDemo: boolean;
-};
-
-export type AthleteRadarReferenceSource = {
-  name: string;
-  url: string;
-  year: number;
-  protocol: string;
-};
-
-export type AthleteRadarDimension = {
-  key: string;
-  label: string;
-  unit: string;
-  direction: RadarDirection;
-  currentValue: number | null;
-  referenceValue: number | null;
-  achievedPercent: number | null;
-  signedDifference: number | null;
-  status: 'ready' | 'measurement_pending' | 'reference_pending';
-};
-
-export type AthleteTestSeries = {
-  key: string;
-  label: string;
-  unit: string;
-  testType: string;
-  protocol: string;
-  protocolVersion: string | null;
-  testContext: string;
-  side: string;
-  points: Array<{ date: string; value: number }>;
-};
-
-export type AthleteRadarModel = {
-  kind: 'special' | 'physical';
-  dimensions: AthleteRadarDimension[];
-  series?: AthleteTestSeries[];
-};
-
-export type AthleteRadarModelsPayload = {
-  special: AthleteRadarModel;
-  physical: AthleteRadarModel;
 };
 
 export type ChampionBenchmarkRow = {
@@ -901,6 +917,10 @@ export type OverviewAthleteProfile = {
   birthDate: string | null;
   startSportDate: string | null;
   age: number | null;
+  recordedAnthropometrics?: {
+    height: { date: string; value: number } | null;
+    weight: { date: string; value: number } | null;
+  };
   bodyMeasurementDate: string | null;
   heightCm: number | null;
   weightKg: number | null;

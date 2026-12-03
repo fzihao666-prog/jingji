@@ -2,11 +2,12 @@ import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import './TestTemplatePanel.css';
 
-export function TemplatePreviewDialog({ title, busy, onClose, preview, children }: {
+export function TemplatePreviewDialog({ title, busy, onClose, preview, children, closeLabel = '关闭预览' }: {
   title: string;
   busy: boolean;
   onClose: () => void;
   preview?: ReactNode;
+  closeLabel?: string;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -27,7 +28,7 @@ export function TemplatePreviewDialog({ title, busy, onClose, preview, children 
     }}>
       <header className="template-preview-heading">
         <h2 ref={heading} tabIndex={-1} id={titleId}>{title}</h2>
-        <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>关闭预览</button>
+        <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>{closeLabel}</button>
       </header>
       {preview && <div className="template-preview-pinned">{preview}</div>}
       <div className="template-preview-body test-template-panel">{children}</div>

@@ -2,12 +2,12 @@ const api = require('../../services/api');
 const importer = require('../../services/data-import');
 const { sportRules = {} } = require('../../data/register-data');
 const { projectOptions } = require('../../utils/project-label');
-const { PAGE_SIZE, reviewPeople, reviewIssues, issuePreview, sourceFields } = require('./review');
+const { PAGE_SIZE, needsRosterChoice, reviewPeople, reviewIssues, issuePreview, sourceFields } = require('./review');
 
 const MiB = 1024 * 1024;
 const templates = [
   { id: 'profile', label: '队员资料' }, { id: 'training', label: '训练记录' },
-  { id: 'test', label: '测试成绩' },
+  { id: 'daily-training', label: '每日训练' },
   { id: 'team', label: '队伍训练统计' }
 ];
 
@@ -102,10 +102,11 @@ Page({
     return this.run('读取项目和队伍', async () => {
       const [scope, { teams }] = await Promise.all([api.currentProject(), importer.teams()]);
       if (this._closed) return;
-      const projects = projectOptions(scope.projects);
+      const teamProjects = new Set(teams.map((team) => team.project));
+      const projects = projectOptions(scope.projects.filter((project) => teamProjects.has(project)));
       const current = getApp().globalData.currentProject;
       const project = scope.projects.includes(current) ? current : scope.project;
-      if (!projects.length) throw new Error('当前账号没有可导入的项目。');
+      if (!projects.length) throw new Error('当前账号暂无可导入数据的队伍。');
       this._teams = teams;
       this.setData({ projects });
       this.setProject(Math.max(0, projects.findIndex(({ code }) => code === project)));
@@ -163,6 +164,9 @@ Page({
         batch.athleteCandidates.some(person => person.status === 'pending' && !person.excluded && !person.matchedAthleteId && person.team)) {
         ({ batch } = await importer.refreshPeople(batch));
       }
+      this._roster = batch.athleteCandidates.some(needsRosterChoice)
+        ? ((await api.athletes()).athletes || []).filter(athlete => athlete.project === batch.project && athlete.team === team.name)
+        : [];
       if (this._closed) return;
       this.setData({ 'receipts.excel': '' });
       this.renderExcel(batch, true);
@@ -172,7 +176,7 @@ Page({
   renderExcel(batch, reset = false) {
     if (this._closed) return;
     this._batch = batch;
-    this._people = reviewPeople(batch);
+    this._people = reviewPeople(batch, this._roster || []);
     this._issues = reviewIssues(batch);
     if (reset) this._peoplePage = this._issuesPage = 0;
     this._peoplePage = Math.min(this._peoplePage, Math.max(0, Math.ceil(this._people.length / PAGE_SIZE) - 1));
@@ -214,9 +218,12 @@ Page({
     const { id, kind } = event.currentTarget.dataset;
     const index = Number(event.detail.value);
     const person = this._people.find((entry) => entry.id === Number(id));
+    if (!person) return;
+    const choice = person.candidates[index];
+    if (kind !== 'team' && !choice) return;
     const patch = kind === 'team'
       ? { team: this.data.teams[index].name, matchedAthleteId: null, confirmed: false }
-      : { matchedAthleteId: person.candidates[index].id, confirmed: true };
+      : { matchedAthleteId: choice.id, confirmed: !choice.excluded, excluded: !!choice.excluded };
     return this.run('保存人员', async () => {
       const { batch } = await importer.updatePeople(this._batch, [{ id: person.id, ...patch }]);
       this.renderExcel(batch);

@@ -11,11 +11,6 @@
   background: #fff;
 }
 
-.archive-profile-module .strength-module-title > svg {
-  border-radius: 3px;
-  background: #b60000;
-}
-
 .archive-import-notice {
   margin: 14px 18px 0;
   padding: 10px 13px;
@@ -567,50 +562,6 @@
 }
 
 /* 个人档案：按身份、字段、图形标注与数值明细建立阅读层级。 */
-.personal-page .personal-identity-copy > span,
-.personal-page .personal-identity-copy p {
-  font-size: var(--text-caption);
-  line-height: var(--leading-relaxed);
-  overflow-wrap: anywhere;
-}
-
-.personal-page .personal-dossier-group dl {
-  gap: 18px 24px;
-}
-
-.personal-page .personal-dossier-group dl > div {
-  padding-left: 12px;
-}
-
-.personal-page .personal-dossier-group dt {
-  color: #c7e3df;
-  font-size: var(--text-caption);
-  line-height: var(--leading-body);
-}
-
-.personal-page .personal-dossier-group dd {
-  margin-top: 6px;
-  font-size: var(--text-small);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-relaxed);
-  white-space: pre-line;
-}
-
-.personal-page .personal-header-metrics span {
-  font-size: var(--text-caption);
-  line-height: var(--leading-body);
-  white-space: normal;
-}
-
-.personal-page .personal-header-metrics strong {
-  font-size: clamp(var(--text-section), 2.2vw, var(--text-number));
-  line-height: var(--leading-tight);
-}
-
-.personal-page .personal-header-metrics strong small {
-  font-size: var(--text-caption);
-}
-
 .personal-page .personal-analysis-card-heading {
   padding: 20px 22px 16px;
   gap: 16px;
@@ -685,62 +636,6 @@
   font-size: var(--text-caption);
 }
 
-.personal-page .athlete-radar-comparison {
-  grid-template-columns: minmax(0, 1.1fr) minmax(300px, 1fr);
-  gap: 24px;
-}
-
-.personal-page .athlete-radar-summary {
-  margin: 0 0 14px;
-  font-size: var(--text-small);
-  line-height: var(--leading-relaxed);
-}
-
-.personal-page .athlete-radar-details {
-  gap: 0;
-}
-
-.personal-page .athlete-radar-details > div {
-  padding: 14px 0;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-}
-
-.personal-page .athlete-radar-details dt {
-  flex-wrap: wrap;
-}
-
-.personal-page .athlete-radar-details dt strong {
-  font-size: var(--text-small);
-  line-height: var(--leading-body);
-}
-
-.personal-page .athlete-radar-details dt span {
-  flex-shrink: 1;
-  line-height: var(--leading-body);
-}
-
-.personal-page .athlete-radar-details dd {
-  margin-top: 10px;
-  gap: 10px;
-}
-
-.personal-page .athlete-radar-details dd small {
-  font-size: var(--text-caption);
-  line-height: var(--leading-body);
-}
-
-.personal-page .athlete-radar-details dd strong {
-  font-size: var(--text-small);
-  line-height: var(--leading-body);
-}
-
-.personal-page .athlete-radar-comparison.is-incomplete {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 .personal-page .profile-training-status-metrics > div {
   gap: 16px;
   background: var(--paper);
@@ -771,42 +666,9 @@
   letter-spacing: normal;
 }
 
-@media (width <= 1100px) {
-  .personal-page .personal-dossier-identity {
-    flex-wrap: wrap;
-  }
-
-  .personal-page .personal-header-metrics {
-    width: 100%;
-    min-width: 0;
-    padding-top: 16px;
-    border-top: 1px solid var(--dossier-divider);
-    border-left: 0;
-  }
-
-  .personal-page .athlete-radar-comparison {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @media (width <= 720px) {
-  .personal-page .personal-dossier-group dl {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-  }
-
   .personal-page .personal-analysis-card-heading {
     padding: 16px;
-  }
-
-  .personal-page .athlete-radar-comparison {
-    padding: 12px 16px 18px;
-    gap: 16px;
-  }
-
-  .personal-page .athlete-radar-details dd {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
   }
 
   .personal-page .body-composition-label {

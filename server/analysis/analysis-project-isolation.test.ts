@@ -1,3 +1,4 @@
+import { abilityMeasurementKey, type AbilityModel, type AbilityModelsPayload, type AbilityResult } from '../../shared/ability-model.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { Server } from 'node:http';
 import express from 'express';
@@ -25,8 +26,11 @@ beforeEach(async () => {
     INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES(9001,'*','*',9001);
     INSERT INTO athletes(id,name,project,gender,birth_date) VALUES(9001,'合成转项运动员','ROWING','男','2000-01-01');`);
   const { registerAnalysisRoutes } = await import('./analysis-routes.ts');
+  const { registerSpecialTrainingRoutes } = await import('../special/special-training-routes.ts');
   const app = express();
+  app.use(express.json());
   registerAnalysisRoutes(app);
+  registerSpecialTrainingRoutes(app);
   server = await new Promise<Server>((resolve) => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
   });
@@ -81,6 +85,17 @@ it('专项汇总只评价当前项目已确认事实，其他项目及待核实�
     baseline
   );
 });
+it.each([
+  'from=2026-01-31&to=2026-01-01',
+  'from=2026-01-01&to=2026-01-31&extra=1',
+  'from=2026-01-01&from=2026-01-02&to=2026-01-31',
+])('个人雷达拒绝无法确定查询周期的参数（%s）', async (query) => {
+  const response = await fetch(`${baseUrl}/api/athletes/9001/radar-models?${query}`, {
+    headers: { Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}` },
+  });
+  expect(response.status).toBe(400);
+});
+
 it('旧雷达只读取当前项目已确认测量，转项前测试和待核实记录不覆盖当前值', async () => {
   test('2026-01-01', 'ROWING', 'confirmed', 40);
   const path = `/api/athletes/9001/radar-models?${range}`;
@@ -348,5 +363,427 @@ it('测功仪参考要求登录并按观察员队伍所属项目授权', async (
   expect(await allowed.json()).toMatchObject({ project: 'ROWING', gender: 'MALE', testType: '2000M' });
   expect((await fetch(baseUrl + '/api/special-champion-models/ergometer?project=CANOE_SPRINT', { headers })).status).toBe(403);
   db.prepare('DELETE FROM user_team_permissions WHERE user_id=9001').run();
+  expect((await fetch(baseUrl + path, { headers })).status).toBe(403);
+});
+
+it('档案保留部分信息缺失的导入实测值，但不用于正式雷达对比', async () => {
+  test('2026-01-02', 'ROWING', 'confirmed', 42);
+  db.exec("UPDATE test_sessions SET quality='partial',source='file_import' WHERE athlete_id=9001; UPDATE test_measurements SET quality='partial',source='file_import' WHERE test_session_id IN (SELECT id FROM test_sessions WHERE athlete_id=9001)");
+  const result = await read(`/api/athletes/9001/radar-models?${range}`);
+  expect(result).toMatchObject({ physical: {
+    series: [expect.objectContaining({ points: [{ date: '2026-01-02', value: 42 }] })],
+    dimensions: expect.arrayContaining([expect.objectContaining({ key: 'vertical_jump', currentValue: null })]),
+  } });
+});
+
+it('自定义测试名称按指标领域归类，身体与FMS仍由各自模块展示', async () => {
+  db.exec(`
+    INSERT INTO metric_definitions(code,label,domain,unit,direction,frequency) VALUES
+      ('profile_custom_fitness','自定义跳跃','fitness','cm','neutral','phase'),
+      ('profile_custom_special','自定义专项','project','s','neutral','phase');
+  `);
+  for (const [code, type, value] of [
+    ['profile_custom_fitness','弹跳评估',50], ['profile_custom_special','水上计时',60],
+    ['vertical_jump_cm','身体测量',999], ['vertical_jump_cm','FMS测试',888],
+  ] as const) {
+    const session = db.prepare(`INSERT INTO test_sessions(athlete_id,test_date,test_type,project_code,project_status)
+      VALUES(9001,'2026-01-02',?,'ROWING','confirmed')`).run(type);
+    db.prepare('INSERT INTO test_measurements(test_session_id,metric_code,value_num,unit) VALUES(?,?,?,?)')
+      .run(session.lastInsertRowid, code, value, code === 'profile_custom_special' ? 's' : 'cm');
+  }
+  const result = await read(`/api/athletes/9001/radar-models?${range}`);
+  expect(result).toMatchObject({
+    physical: { series: [expect.objectContaining({ label: '自定义跳跃', points: [{ date: '2026-01-02', value: 50 }] })] },
+    special: { series: [expect.objectContaining({ label: '自定义专项', points: [{ date: '2026-01-02', value: 60 }] })] },
+  });
+});
+
+it('训练队伍筛选保留授权的空队伍，跨项目及未授权队伍仍被拒绝', async () => {
+  db.exec(`
+    INSERT INTO project_teams(id,project,name) VALUES
+      (9901,'ROWING','授权空队'),(9902,'ROWING','其他队'),(9903,'CANOE_SPRINT','同名队');
+    UPDATE user_team_permissions SET project='ROWING',team='授权空队' WHERE user_id=9001;
+  `);
+  expect(await read('/api/overview/teams?project=ROWING')).toEqual({
+    teams: [{ id: 9901, project: 'ROWING', name: '授权空队', athleteCount: 0 }],
+  });
+  expect(await read(`/api/records?project=ROWING&teamId=9901&${range}`)).toEqual({ records: [] });
+  expect(await read(`/api/overview?project=ROWING&teamId=9901&${range}`)).toHaveProperty('overview');
+  await read(`/api/physical-champion?project=ROWING&teamId=9901&${range}`);
+  await read(`/api/special-training/overview?project=ROWING&teamId=9901&${range}`);
+  expect(await read(`/api/special-tests?project=ROWING&teamId=9901&${range}`)).toEqual({ events: [] });
+  const headers = { Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}` };
+  for (const teamId of [9902, 9903]) {
+    const response = await fetch(`${baseUrl}/api/overview?project=ROWING&teamId=${teamId}&${range}`, { headers });
+    expect(response.status).toBe(403);
+  }
+});
+
+it('队伍能力模型复用测试事实，支持预览、保存、重排和按运动员重算', async () => {
+  db.exec(`
+    INSERT INTO project_teams(id,project,name) VALUES(9901,'ROWING','合成甲队'),(9902,'ROWING','合成乙队');
+    UPDATE athletes SET team_id=9901 WHERE id=9001;
+    INSERT INTO athletes(id,name,project,gender,team_id) VALUES(9002,'合成甲队运动员','ROWING','男',9901),
+      (9003,'合成乙队运动员','ROWING','男',9902);
+    INSERT INTO metric_definitions(code,label,domain,unit,direction,frequency)
+      VALUES('ability_test_kg','力量测试','strength','kg','higher_better','phase'),
+        ('ability_test_sec','耐力测试','endurance','s','lower_better','phase'),
+        ('ability_test_neutral','中性指标','strength','次','neutral','phase');
+    INSERT INTO test_template_metric_details(metric_code,value_kind,protocol,version,measurement_mode)
+      VALUES('ability_test_kg','number','标准动作',1,'left_right'),
+        ('ability_test_sec','time','标准计时',1,'single'),
+        ('ability_test_neutral','number','标准动作',1,'single');
+    INSERT INTO test_sessions(id,athlete_id,test_date,test_type,protocol,protocol_version,project_code,project_status)
+      VALUES(9101,9001,'2026-01-10','专项测试','标准动作','1','ROWING','confirmed'),
+        (9102,9001,'2026-01-11','专项测试','标准计时','1','ROWING','confirmed'),
+        (9103,9001,'2026-01-15','专项测试','标准动作','2','ROWING','confirmed'),
+        (9104,9001,'2026-02-01','专项测试','标准动作','1','ROWING','confirmed'),
+        (9105,9002,'2026-01-10','专项测试','标准动作','1','ROWING','confirmed'),
+        (9106,9001,'2026-01-05','专项测试','标准动作','1','ROWING','confirmed'),
+        (9107,9001,'2026-01-07','专项测试','标准动作','1','ROWING','confirmed');
+    INSERT INTO test_measurements(test_session_id,metric_code,unit,side,value_num)
+      VALUES(9101,'ability_test_kg','kg','left',80),(9101,'ability_test_kg','kg','right',120),
+        (9101,'ability_test_neutral','次','center',5),
+        (9102,'ability_test_sec','s','center',10),(9103,'ability_test_kg','kg','left',200),
+        (9104,'ability_test_kg','kg','left',200),(9105,'ability_test_kg','kg','left',30),
+        (9106,'ability_test_kg','kg','left',0),(9106,'ability_test_kg','kg','right',60),
+        (9107,'ability_test_kg','kg','left',70);
+  `);
+  const path = (id: number) => `/api/athletes/${id}/ability-models?${range}`;
+  const headers = { Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}`,
+    'Content-Type': 'application/json' };
+  const request = (id: number, method: string, body: unknown) => fetch(baseUrl + path(id), {
+    method, headers, body: JSON.stringify({ ...body as object, teamId: id === 9003 ? 9902 : 9901 }),
+  });
+  const left = { code: 'ability_test_kg', side: 'left', target: 100 };
+  const right = { ...left, side: 'right' };
+  const speed = { code: 'ability_test_sec', side: 'center', target: 5 };
+  const noStandard = { code: 'ability_test_neutral', side: 'center', target: null };
+  const dimensions = [
+    { name: '最大力量', metrics: [left, right] },
+    { name: '爆发力', metrics: [right] },
+    { name: '力量耐力', metrics: [left, speed] },
+  ];
+  const draft = { name: '阶段能力', dimensions };
+  const preview = await request(9001, 'POST', draft);
+  expect(preview.status).toBe(200);
+  const previewResult = await preview.json() as AbilityResult;
+  expect(previewResult).toMatchObject({ beforeDimensions: [
+    { score: 30, metrics: [{ date: '2026-01-05', value: 0, score: 0 }, { score: 60 }] },
+    { score: 60 },
+    { score: null, validCount: 1, metrics: [{ score: 0 }, { date: null, score: null }] },
+  ] });
+  expect(previewResult.dimensions).toMatchObject([
+    { score: 90, metrics: [{ value: 80, score: 80 }, { value: 120, score: 100 }] },
+    { score: 100 },
+    { score: 65, validCount: 2 },
+  ]);
+  const create = await request(9001, 'PUT', draft);
+  expect(create.status).toBe(200);
+  const { id, revision } = await create.json() as AbilityModel;
+  const updated = { ...draft, id, revision, dimensions: [
+    { name: '力量耐力', metrics: [speed] }, dimensions[0], dimensions[1],
+    { name: '核心稳定', metrics: [noStandard] },
+  ] };
+  expect((await request(9003, 'PUT', updated)).status).toBe(404);
+  expect((await request(9001, 'PUT', updated)).status).toBe(200);
+  expect((await request(9001, 'PUT', updated)).status).toBe(409);
+  expect((await read(path(9001)) as AbilityModelsPayload).result).toMatchObject({
+    dimensions: [
+      { name: '力量耐力', score: 50 }, { score: 90 }, { score: 100 },
+      { score: null, validCount: 0, metrics: [{ value: 5, score: null }] },
+    ],
+    beforeDimensions: [
+      { name: '力量耐力', score: null }, { score: 30 }, { score: 60 }, { score: null },
+    ],
+  });
+  expect((await read(path(9002)) as AbilityModelsPayload).result?.dimensions[1]).toMatchObject({
+    score: null, validCount: 1, metrics: [{ value: 30, score: 30 }, { value: null, score: null }],
+  });
+  expect((await read(path(9003)) as AbilityModelsPayload).models).toEqual([]);
+  const another = await request(9001, 'PUT', { ...draft, name: '另一套模型' });
+  expect(another.status).toBe(200);
+  const second = await another.json() as AbilityModel;
+  expect(await read(`${path(9001)}&modelId=${second.id}`)).toMatchObject({
+    selectedId: second.id, result: { dimensions: draft.dimensions.map(({ name }) => ({ name })) },
+  });
+  expect((await fetch(baseUrl + `${path(9003)}&modelId=${id}`, { headers })).status).toBe(404);
+  db.exec(`
+    UPDATE users SET role='SCC' WHERE id=9001;
+    UPDATE user_team_permissions SET team='合成甲队', project='ROWING' WHERE user_id=9001;
+  `);
+  expect((await request(9001, 'POST', draft)).status).toBe(200);
+  const invalidTarget = {
+    ...draft,
+    dimensions: [{ name: '中性测试', metrics: [{ ...noStandard, target: 10, basisMode: 'team' }] }, ...dimensions.slice(1)],
+  };
+  expect((await request(9001, 'POST', invalidTarget)).status).toBe(400);
+  expect((await request(9003, 'PUT', draft)).status).toBe(403);
+  db.exec("UPDATE users SET role='OBS' WHERE id=9001");
+  expect((await read(path(9001)) as AbilityModelsPayload)).toMatchObject({ canEdit: false, catalog: [] });
+  expect((await request(9001, 'PUT', draft)).status).toBe(403);
+  expect((await fetch(baseUrl + path(9003), { headers })).status).toBe(403);
+  db.exec("UPDATE users SET role='ATL', athlete_id=9001 WHERE id=9001");
+  expect((await request(9001, 'PUT', draft)).status).toBe(403);
+  expect((await request(9003, 'PUT', draft)).status).toBe(403);
+  expect((await read(path(9001)) as AbilityModelsPayload).canEdit).toBe(false);
+});
+
+it('能力模型保存的协议口径可延续，显式换版和旧模型编辑保留数据边界', async () => {
+  db.exec(`
+    INSERT INTO project_teams(id,project,name) VALUES(9901,'ROWING','合成甲队'),(9902,'ROWING','合成乙队');
+    UPDATE athletes SET team_id=9901 WHERE id=9001;
+    INSERT INTO metric_definitions(code,label,domain,unit,direction,frequency)
+      VALUES('ability_version','版本指标','strength','kg','higher_better','phase'),
+        ('ability_inactive','旧指标','strength','kg','higher_better','phase');
+    INSERT INTO test_template_metric_details(metric_code,value_kind,protocol,version)
+      VALUES('ability_version','number','版本协议',1);
+    INSERT INTO test_sessions(id,athlete_id,test_date,test_type,protocol,protocol_version,project_code,project_status)
+      VALUES(9101,9001,'2026-01-10','专项测试','版本协议','1','ROWING','confirmed'),
+        (9102,9001,'2026-01-12','专项测试','版本协议','2','ROWING','confirmed');
+    INSERT INTO test_measurements(test_session_id,metric_code,unit,value_num)
+      VALUES(9101,'ability_version','kg',60),(9102,'ability_version','kg',90);
+  `);
+  const legacyId = 'e4bc820c-e460-4d50-875a-e85de7326300';
+  const metric = { code: 'ability_version', side: 'center', target: 100 };
+  const legacyMetric = { ...metric, code: 'ability_inactive' };
+  const dimensions = (input: unknown) => ['力量', '专项', '训练'].map((name) => ({ name, metrics: [input] }));
+  const state = { name: '队伍模型', teamId: 9901, dimensions: dimensions(metric) };
+  const legacy = { ...state, id: legacyId, revision: 1, dimensions: dimensions(legacyMetric) };
+  db.prepare("INSERT INTO athlete_ability_models(id,team_id,name,dimensions_json) VALUES (?,9901,'旧模型',?)")
+    .run(legacyId, JSON.stringify(legacy.dimensions));
+  const path = `/api/athletes/9001/ability-models?${range}`;
+  const headers = { Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}`, 'Content-Type': 'application/json' };
+  const submit = (method: string, body: unknown) => fetch(baseUrl + path, { method, headers, body: JSON.stringify(body) });
+  const created = await submit('PUT', state);
+  expect(created.status).toBe(200);
+  const model = await created.json() as AbilityModel;
+  expect(model.dimensions[0].metrics[0].measurement?.protocolVersion).toBe('1');
+
+  db.exec("UPDATE test_template_metric_details SET version=2 WHERE metric_code='ability_version'; UPDATE metric_definitions SET active=0 WHERE code='ability_inactive'");
+  const getModel = (id: string) => read(`${path}&modelId=${id}`) as Promise<AbilityModelsPayload>;
+  expect((await getModel(legacyId)).result?.dimensions[0].metrics[0].status).toBe('check_configuration');
+  expect(db.prepare('SELECT revision FROM athlete_ability_models WHERE id=?').get(legacyId)?.revision).toBe(1);
+  const renamedLegacy = await submit('PUT', { ...legacy, name: '保留旧配置', dimensions: [...legacy.dimensions].reverse() });
+  expect(renamedLegacy.status).toBe(200);
+  expect((await renamedLegacy.json() as AbilityModel).dimensions[0].metrics[0]).toEqual(legacyMetric);
+  expect((await submit('PUT', { ...state, id: legacyId, revision: 2 })).status).toBe(200);
+
+  const current = await getModel(model.id);
+  expect(current.result?.dimensions[0].metrics[0].value).toBe(60);
+  const live = current.catalog.find((option) => option.code === metric.code);
+  expect(live?.measurement.protocolVersion).toBe('2');
+  if (!live) throw new Error('新版测试目录缺失');
+  const edit = { ...state, id: model.id, revision: model.revision };
+  expect((await submit('PUT', { ...edit, dimensions: dimensions({ ...metric, savedMeasurementKey: '伪造口径' }) })).status).toBe(400);
+  const upgraded = { ...edit, dimensions: dimensions({ ...metric, catalogMeasurementKey: abilityMeasurementKey(live.measurement) }) };
+  const preview = await submit('POST', upgraded);
+  expect(preview.status).toBe(200);
+  expect((await preview.json() as AbilityResult).dimensions[0].metrics[0].value).toBe(90);
+  expect((await getModel(model.id)).result?.dimensions[0].metrics[0].value).toBe(60);
+  expect((await submit('PUT', upgraded)).status).toBe(200);
+  const conflict = await submit('PUT', upgraded);
+  expect(conflict.status).toBe(409);
+  expect(await conflict.json()).toMatchObject({ code: 'ABILITY_REVISION_CONFLICT' });
+  expect((await getModel(model.id)).result?.dimensions[0].metrics[0].value).toBe(90);
+  db.exec("UPDATE metric_definitions SET active=0 WHERE code='ability_version'");
+  expect((await getModel(model.id)).result?.dimensions[0].metrics[0].value).toBe(90);
+  expect((await submit('PUT', { ...edit, revision: 2, name: '只改名' })).status).toBe(200);
+  db.exec('UPDATE athletes SET team_id=9902 WHERE id=9001');
+  expect((await submit('PUT', { ...edit, revision: 3 })).status).toBe(409);
+});
+
+it('能力评价优先使用协议与人群匹配的参考，并排除其他队伍导入的成绩', async () => {
+  db.exec(`
+    INSERT INTO project_teams(id,project,name) VALUES(9901,'ROWING','合成甲队'),(9902,'ROWING','合成乙队');
+    UPDATE athletes SET team_id=9901 WHERE id=9001;
+    INSERT INTO athlete_profiles(athlete_id,event_item,current_event) VALUES(9001,'M1x','冬季联赛');
+    INSERT INTO metric_definitions(code,label,domain,unit,direction,frequency)
+      VALUES('ability_reference_kg','参考力量','strength','kg','higher_better','phase'),
+        ('ability_signed','有符号成绩','endurance','cm','higher_better','phase'),
+        ('ability_zero','测量结果','endurance','次','higher_better','phase');
+    INSERT INTO test_template_metric_details(metric_code,value_kind,protocol,version,trial_mode)
+      VALUES('ability_reference_kg','number','模型参考协议',1,'average');
+    INSERT INTO radar_reference_sources(id,project,name,url,source_year,protocol,verified_at)
+      VALUES(9991,'ROWING','合成适用参考','https://example.com',2025,'模型参考协议','2025-01-01');
+    INSERT INTO radar_reference_values(source_id,project,radar_kind,metric_key,gender,applicability,
+      value_num,unit,protocol,protocol_version,direction,source_type,review_status,source_nature,effective_from,
+      dimension_version,measurement_codes,measurement_unit,event_group)
+      VALUES(9991,'ROWING','physical','ability_reference','男','成年组',100,'kg','模型参考协议','1',
+        'higher_better','public_reference','reviewed','official_research','2025-01-01','v1','["ability_reference_kg"]','kg','M1x');
+    INSERT INTO test_sessions(id,athlete_id,test_date,test_type,protocol,protocol_version,attempt_order,project_code,project_status)
+      VALUES(9101,9001,'2026-01-10','专项测试','模型参考协议','1',1,'ROWING','confirmed'),
+        (9102,9001,'2026-01-10','专项测试','模型参考协议','1',2,'ROWING','confirmed'),
+        (9103,9001,'2026-01-11','专项测试','模型参考协议','1',1,'ROWING','confirmed'),
+        (9104,9001,'2026-01-12','专项测试','','',1,'ROWING','confirmed'),
+        (9105,9001,'2026-01-12','力量素质测试','实测1RM','',1,'ROWING','confirmed');
+    INSERT INTO metric_scoring_rules(project,gender,metric_code,score,threshold_value,rule_version)
+      VALUES('ROWING','男','squat_kg',70,80,'合成评分'),
+        ('ROWING','男','squat_kg',90,100,'合成评分');
+    INSERT INTO data_import_batches(id,file_hash,source_filename,project,parser_version,status,summary_json,created_by)
+      VALUES('ability_other_team','ability_hash','合成录入','ROWING','test','committed','{"teamId":9902}',9001);
+    INSERT INTO test_measurements(test_session_id,metric_code,unit,value_num,source,data_import_batch_id)
+      VALUES(9101,'ability_reference_kg','kg',60,'manual',NULL),(9102,'ability_reference_kg','kg',80,'manual',NULL),
+        (9103,'ability_reference_kg','kg',99,'file_import','ability_other_team'),
+        (9104,'ability_signed','cm',-2,'manual',NULL),(9104,'ability_zero','次',0,'manual',NULL),
+        (9105,'squat_kg','kg',95,'manual',NULL);
+  `);
+  const payload = {
+    name: '参考与目标', teamId: 9901, dimensions: [
+      { name: '参考力量', metrics: [{ code: 'ability_reference_kg', side: 'center', target: 50 }] },
+      { name: '有符号成绩', metrics: [{ code: 'ability_signed', side: 'center', target: 10 }] },
+      { name: '真实零值', metrics: [{ code: 'ability_zero', side: 'center', target: 10 }] },
+      { name: '力量阈值', metrics: [{ code: 'squat_kg', side: 'center', target: null }] },
+    ],
+  };
+  const preview = async (dateQuery: string, input: unknown = payload) => {
+    const response = await fetch(`${baseUrl}/api/athletes/9001/ability-models?${dateQuery}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(input),
+    });
+    expect(response.status).toBe(200);
+    return await response.json() as AbilityResult;
+  };
+  expect((await preview(range)).dimensions).toMatchObject([
+    { score: 70, metrics: [{ date: '2026-01-10', value: 70, reference: 100, basis: '合成适用参考' }] },
+    { score: null, metrics: [{ value: -2, score: null, basis: null }] },
+    { score: 0, metrics: [{ value: 0, reference: 10, basis: '自定义评价依据' }] },
+    { score: 70, metrics: [{ value: 95, reference: 80, method: 'threshold' }] },
+  ]);
+  db.exec("UPDATE athlete_profiles SET current_event='春季联赛' WHERE athlete_id=9001");
+  expect((await preview(range)).dimensions[0].score).toBe(70);
+  for (const event of ['M2x', '']) {
+    db.prepare('UPDATE athlete_profiles SET event_item=? WHERE athlete_id=9001').run(event);
+    expect((await preview(range)).dimensions[0].score).toBe(100);
+  }
+  db.exec("UPDATE athlete_profiles SET event_item='M1x' WHERE athlete_id=9001");
+  const [reference, ...others] = payload.dimensions;
+  const withBasis = (basisMode: string, target: number | null) => ({
+    ...payload, dimensions: [{ ...reference, metrics: [{ ...reference.metrics[0], basisMode, target }] }, ...others],
+  });
+  expect((await preview(range, withBasis('team', 50))).dimensions[0]).toMatchObject({
+    score: 100, metrics: [{ value: 70, reference: 50, basis: '队伍目标', status: 'scored' }],
+  });
+  db.exec("UPDATE radar_reference_values SET review_status='draft' WHERE source_id=9991");
+  expect((await preview(range)).dimensions[0]).toMatchObject({
+    score: 100, metrics: [{ value: 70, reference: 50, basis: '自定义评价依据' }],
+  });
+  expect((await preview(range, withBasis('system', null))).dimensions[0]).toMatchObject({
+    score: null, metrics: [{ value: 70, status: 'no_reference' }],
+  });
+  expect((await preview('from=2026-01-11&to=2026-01-31')).dimensions[0]).toMatchObject({
+    score: null, metrics: [{ value: null, date: null }],
+  });
+});
+
+it('档案快照只显示截止日已有的有效身高和体重，分别保留测量日期', async () => {
+  db.exec(`INSERT INTO athlete_body_measurements(athlete_id, measurement_date, height_cm, weight_kg, quality, is_demo) VALUES
+    (9001,'2026-01-03',185,NULL,'valid',0),
+    (9001,'2026-01-05',NULL,77,'valid',0),
+    (9001,'2026-01-08',190,82,'estimated',0),
+    (9001,'2026-01-09',195,85,'valid',1),
+    (9001,'2026-02-01',198,88,'valid',0)`);
+  expect(await read(`/api/athletes/9001/overview?project=ROWING&${range}`)).toMatchObject({
+    overview: { profiles: [{
+      recordedAnthropometrics: {
+        height: { date: '2026-01-03', value: 185 },
+        weight: { date: '2026-01-05', value: 77 },
+      },
+      bodyCompositionHistory: [
+        { measurementDate: '2026-01-05', weightKg: 77 },
+        { measurementDate: '2026-01-03', heightCm: 185 },
+      ],
+    }] },
+  });
+});
+
+it('无队伍的运动员仍可查看自己的实测恢复记录，不生成队均', async () => {
+  db.exec(`INSERT INTO daily_wellness(athlete_id, wellness_date, sleep_hours) VALUES (9001,'2026-01-03',8)`);
+  const result = await read(`/api/athletes/9001/wellness-trends?project=ROWING&${range}`);
+  expect(result).toMatchObject({ trends: expect.arrayContaining([
+    expect.objectContaining({ key: 'sleepHours', points: [
+      expect.objectContaining({ date: '2026-01-03', personalValue: 8, teamMean: null }),
+    ] }),
+  ]) });
+});
+
+it('个人档案的伤病摘要跳过截止日之后的记录和模拟记录', async () => {
+  db.exec(`INSERT INTO injury_records(athlete_id, record_type, injury_name, body_part, status, onset_date, note, created_by) VALUES
+    (9001,'formal','已记录伤病','肩部','rehab','2026-01-10','',9001),
+    (9001,'formal','模拟记录','膝部','suspended','2026-01-20','模拟数据',9001),
+    (9001,'formal','后续伤病','腕部','restricted','2026-02-03','',9001)`);
+  expect(await read(`/api/athletes/9001/overview?project=ROWING&${range}`)).toMatchObject({
+    overview: { injuries: [{ injuryName: '已记录伤病', status: 'rehab' }] },
+  });
+});
+
+it('参数管理可配置空队伍并原子同步模型，拒绝并发冲突和未授权队伍', async () => {
+  db.exec(`
+    INSERT INTO project_teams(id,project,name) VALUES
+      (9911,'ROWING','同步源队'),(9912,'ROWING','同步目标甲队'),(9913,'ROWING','同步目标乙队'),
+      (9914,'CANOE_SPRINT','其他项目队');
+  `);
+  const path = '/api/admin/ability-models';
+  const headers = {
+    Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}`,
+    'Content-Type': 'application/json',
+  };
+  const put = (url: string, body: unknown) => fetch(baseUrl + url, {
+    method: 'PUT', headers, body: JSON.stringify(body),
+  });
+  expect(await read(path)).toEqual(expect.arrayContaining([
+    { id: 9911, project: 'ROWING', name: '同步源队', models: [] },
+    { id: 9912, project: 'ROWING', name: '同步目标甲队', models: [] },
+  ]));
+  const draft = {
+    name: '阶段模型',
+    dimensions: ['力量', '爆发力', '力量耐力'].map(name => ({
+      name, metrics: [{ code: 'squat_kg', side: 'center', target: 100, basisMode: 'team' }],
+    })),
+  };
+  const created = await put(`${path}/9911`, draft);
+  expect(created.status).toBe(200);
+  const source = await created.json() as AbilityModel;
+  const sync = { sourceTeamId: 9911, sourceId: source.id, sourceRevision: source.revision };
+  const bulk = (targets: unknown[]) => put(`${path}/sync`, { ...sync, targets });
+  expect((await bulk([{ teamId: 9912 }, { teamId: 9914 }])).status).toBe(400);
+  expect(await read(`${path}/9912`)).toMatchObject({ models: [] });
+  expect((await bulk([{ teamId: 9912 }, { teamId: 9913 }])).status).toBe(200);
+  const { models: [target] } = await read(`${path}/9912`) as { models: AbilityModel[] };
+  expect(target).toMatchObject({ name: source.name, dimensions: source.dimensions, revision: 1 });
+
+  expect((await bulk([
+    { teamId: 9912, id: target.id, revision: target.revision },
+    { teamId: 9913, id: target.id, revision: target.revision },
+  ])).status).toBe(409);
+  expect(await read(`${path}/9912`)).toMatchObject({ models: [{ revision: 1 }] });
+  const renamed = await put(`${path}/9912`, { ...draft, id: target.id, revision: 1, name: '目标队名称' });
+  expect(renamed.status).toBe(200);
+  const changed = await put(`${path}/9911`, {
+    ...draft, id: source.id, revision: 1,
+    dimensions: draft.dimensions.map(({ name }) => ({
+      name, metrics: [{ code: 'squat_kg', side: 'center', target: 120, basisMode: 'team' }],
+    })),
+  });
+  expect(changed.status).toBe(200);
+  expect((await bulk([{ teamId: 9912, id: target.id, revision: 2 }])).status).toBe(409);
+  sync.sourceRevision = 2;
+  expect((await bulk([{ teamId: 9912, id: target.id, revision: 2 }])).status).toBe(200);
+  expect(await read(`${path}/9912`)).toMatchObject({
+    models: [{ id: target.id, name: '目标队名称', revision: 3, dimensions: [
+      { metrics: [{ target: 120 }] }, { metrics: [{ target: 120 }] }, { metrics: [{ target: 120 }] },
+    ] }],
+  });
+  expect((await bulk([{ teamId: 9913 }])).status).toBe(409);
+
+  db.exec("UPDATE user_team_permissions SET project='ROWING',team='同步源队' WHERE user_id=9001");
+  expect(await read(path)).toMatchObject([{ id: 9911 }]);
+  expect((await bulk([{ teamId: 9913 }])).status).toBe(403);
+  expect((await put(`${path}/9912`, draft)).status).toBe(403);
+  db.exec("UPDATE users SET role='SCC' WHERE id=9001");
   expect((await fetch(baseUrl + path, { headers })).status).toBe(403);
 });

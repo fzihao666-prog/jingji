@@ -33,7 +33,7 @@ describe('综合周总结事实快照', () => {
     const db = createTeamWeeklyFixture();
     try {
       db.exec(`UPDATE training_sessions SET training_type='',structure_type='',content='',activity_code='unknown',training_category=NULL WHERE id=1;
-        INSERT INTO strength_result_sets VALUES(2,'卧推',10,20,1,'manual'),(2,'卧推变式',8,20,1,'manual');`);
+        INSERT INTO strength_result_sets(training_session_id,exercise_name,actual_reps,actual_weight_kg,completed,source) VALUES(2,'卧推',10,20,1,'manual'),(2,'卧推变式',8,20,1,'manual');`);
       const r = readTeamWeeklyReport(db, query, [1, 3]);
       if (r.templateVersion !== 'weekly-v3') throw new Error('应为新版');
       expect(r.totals.participations).toBe(4);
@@ -129,7 +129,7 @@ describe('综合周总结事实快照', () => {
         db.prepare(
           `INSERT INTO athletes(id,project,active,name,team_id) VALUES(?,'ROWING',1,?,1)`
         ).run(id, `队员${id}`);
-      db.exec(`INSERT INTO strength_result_sets VALUES(2,'卧推',10,20,1,'manual');`);
+      db.exec(`INSERT INTO strength_result_sets(training_session_id,exercise_name,actual_reps,actual_weight_kg,completed,source) VALUES(2,'卧推',10,20,1,'manual');`);
       const r = readTeamWeeklyReport(db, query, [
         1,
         3,

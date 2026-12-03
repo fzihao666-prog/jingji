@@ -3,6 +3,9 @@ import { ImportRequestError } from './data-import-revision.ts';
 import { db } from '../core/db.ts';
 import { accountPermissions, permissionsAllowProjectTeam, permissionsAllowAthlete } from '../core/permissions.ts';
 import type { AuthUser } from '../core/shared-server.ts';
+import { SYSTEM_MANAGEMENT_ROLES } from '../../shared/access.ts';
+
+export const canReadCommittedImports = (user: Pick<AuthUser, 'role'>) => SYSTEM_MANAGEMENT_ROLES.includes(user.role);
 
 export function dataImportScope(user: AuthUser, project: string) {
   const permissions = accountPermissions(user.id);
@@ -25,10 +28,11 @@ export function dataImportScope(user: AuthUser, project: string) {
 
 }
 
-/** 所有草稿读取和写入共用：所有者身份不替代当前业务授权。 */
-export function assertDataImportBatchAccess(user: AuthUser, batchId: string, candidates: Array<{ id: number; team: string; project: string }>) {
-  const batch = db.prepare('SELECT project,summary_json AS summary FROM data_import_batches WHERE id=? AND created_by=?').get(batchId, user.id) as { project: string; summary: string } | undefined;
-  if (!batch) throw new ImportRequestError('未找到该导入批次，或当前账号无权访问。', 404);
+/** 批次读写共用范围校验；管理角色仅可跨账号读取已入库批次，写入仍要求所有者。 */
+export function assertDataImportBatchAccess(user: AuthUser, batchId: string, candidates: Array<{ id: number; team: string; project: string }>, readOnly = false) {
+  const batch = db.prepare('SELECT project,status,created_by AS createdBy,summary_json AS summary FROM data_import_batches WHERE id=?').get(batchId) as { project: string; status: string; createdBy: number; summary: string } | undefined;
+  if (!batch || batch.createdBy !== user.id && !(readOnly && batch.status === 'committed' && canReadCommittedImports(user)))
+    throw new ImportRequestError('未找到该导入批次，或当前账号无权访问。', 404);
   const scope = dataImportScope(user, batch.project);
   const deny = () => { throw new ImportRequestError('当前授权已变化，无法访问该批次，请核对项目、队伍及人员权限。', 403); };
   if (!scope.allowed) deny();

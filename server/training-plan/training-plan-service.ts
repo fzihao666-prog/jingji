@@ -1,3 +1,4 @@
+import { exerciseResolver } from '../core/exercise-catalog.ts';
 import ExcelJS from 'exceljs';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -132,6 +133,7 @@ export function parseTrainingPlanData(input: unknown) {
   const exerciseLimit = isAIPlan ? 40 : 20;
   if (rawExercises.length > exerciseLimit) errors.push(`训练项目最多${exerciseLimit}项`);
   let totalLines = 0;
+  const resolveExercise = exerciseResolver(db);
   const exercises: TrainingPlanExercise[] = rawExercises
     .slice(0, exerciseLimit)
     .map((rawExercise, exerciseIndex) => {
@@ -140,13 +142,14 @@ export function parseTrainingPlanData(input: unknown) {
           ? (rawExercise as Record<string, unknown>)
           : {};
       const name = cleanString(exercise.name);
+      const definition = resolveExercise(name,cleanString(exercise.exerciseCode));
       const unitNote = cleanString(exercise.unitNote);
       const category = isStrengthTrainingCategory(exercise.category)
         ? exercise.category
-        : inferStrengthCategory(name);
+        : definition?.category ?? inferStrengthCategory(name);
       const bodyPosition = isStrengthBodyPosition(exercise.bodyPosition)
         ? exercise.bodyPosition
-        : inferStrengthBodyPosition(name);
+        : definition?.bodyPosition ?? inferStrengthBodyPosition(name);
       if (name.length > 60) errors.push(`第${exerciseIndex + 1}项训练名称不能超过60个字符`);
       if (unitNote.length > 20) errors.push(`第${exerciseIndex + 1}项备注不能超过20个字符`);
       const rawLines = Array.isArray(exercise.lines) ? exercise.lines : [];
@@ -200,6 +203,7 @@ export function parseTrainingPlanData(input: unknown) {
       return {
         id: cleanString(exercise.id).slice(0, 50) || randomUUID(),
         name,
+        ...(definition ? {exerciseCode:definition.code} : {}),
         maxWeight,
         unitNote,
         category,

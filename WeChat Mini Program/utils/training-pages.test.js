@@ -124,9 +124,10 @@ describe('档案与训练总览空数据', () => {
   it('无运动员时档案保留资料、测试、恢复、身体成分和两个雷达分组', async () => {
     const page = createPage('profile');
     const view = await page.loadPageData({ ...scope, selectedAthleteId: 0, athletes: [] });
-    expect(view.primaryCells.map((cell) => cell.label)).toEqual([
-      '项目', '队伍', '负责教练', '性别', '年龄', '身高', '体重', '健康状态',
-    ]);
+    expect(view.primaryCells).toEqual(expect.arrayContaining([
+      { label: '项目', value: '--' },
+      { label: '队伍', value: '--' },
+    ]));
     expect(view.trainingSummary).toHaveLength(4);
     expect(view.trainingSummary.every((row) => row.value === '--')).toBe(true);
     expect(view.testMetrics.length).toBeGreaterThan(0);

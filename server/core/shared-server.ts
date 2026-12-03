@@ -76,6 +76,7 @@ export type TrainingPlanLine = {
 };
 
 export type TrainingPlanExercise = {
+  exerciseCode?: string;
   id: string;
   name: string;
   maxWeight: number | null;
@@ -139,11 +140,13 @@ export type StrengthImportRow = {
   trainingCategory: StrengthTrainingCategory;
   bodyPosition: StrengthBodyPosition;
   trainingEnvironment: StrengthTrainingEnvironment;
+  exerciseCode: string;
   exerciseName: string;
   setIndex: number;
   targetReps: number | null;
   actualReps: number | null;
   actualWeightKg: number | null;
+  sourceQuantities: Record<'actualWeight' | 'plannedWeight' | 'duration' | 'distance', import('../strength/strength-quantities.ts').SourceQuantity | null>;
   plannedWeightKg: number | null;
   durationMin: number;
   distanceKm: number;

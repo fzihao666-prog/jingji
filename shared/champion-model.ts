@@ -14,3 +14,15 @@ export function isChampionModelStandardType(value: unknown): value is ChampionMo
     (CHAMPION_MODEL_STANDARD_TYPES as readonly string[]).includes(value)
   );
 }
+
+export const ERGOMETER_LEVELS = [
+  { code: 'BASIC', label: '基础' },
+  { code: 'YOUTH_3', label: '青少三级' },
+  { code: 'YOUTH_2', label: '青少二级' },
+  { code: 'YOUTH_1', label: '青少一级' },
+  { code: 'PROVINCIAL', label: '省市' },
+  { code: 'PROVINCIAL_EXCELLENT', label: '省优' },
+  { code: 'NATIONAL_EXCELLENT', label: '国优' },
+  { code: 'U23_INTERNATIONAL', label: 'U23' },
+  { code: 'INTERNATIONAL_EXCELLENT', label: '国际' },
+] as const;
