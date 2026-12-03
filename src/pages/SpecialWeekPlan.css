@@ -207,6 +207,14 @@
   overflow-wrap: anywhere;
 }
 
-.week-plan-save {
+.special-week-plan > .app-section-header {
+  flex-wrap: wrap;
+}
+
+.special-week-plan > .app-section-header > .app-section-header-meta {
+  margin-inline-start: auto;
+}
+
+.week-plan-header-actions {
   justify-content: flex-end;
 }

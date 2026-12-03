@@ -43,13 +43,14 @@ function activePlan(plans: TeamPlan[]) {
 }
 
 export function SpecialWeekPlan(props: Props) {
+  if (props.teamId !== null) {
+    return (
+      <WeekPlanCard key={`${props.project}:${props.teamId}`} {...props} teamId={props.teamId} />
+    );
+  }
   return (
     <ChartCard title="专项周训练计划" className="special-week-plan">
-      {props.teamId === null ? (
-        <p className="week-plan-muted">选择队伍后查看周计划。</p>
-      ) : (
-        <WeekPlanCard key={`${props.project}:${props.teamId}`} {...props} teamId={props.teamId} />
-      )}
+      <p className="week-plan-muted">选择队伍后查看周计划。</p>
     </ChartCard>
   );
 }
@@ -341,8 +342,102 @@ function WeekPlanCard({
     closeCell();
   }
 
+  const actions = edit ? (
+    <div className="week-plan-actions week-plan-header-actions">
+      <button
+        type="button"
+        className="secondary-button"
+        disabled={busy}
+        onClick={() => {
+          if (!allowNavigation()) return;
+          setEdit(undefined);
+          setError('');
+          if (stale) retry();
+          setStale(false);
+        }}
+      >
+        取消
+      </button>
+      <button
+        type="button"
+        className={edit.imported ? 'primary-button' : 'secondary-button'}
+        disabled={busy || stale}
+        onClick={() => void save()}
+      >
+        {edit.imported ? '确认保存草稿' : '保存草稿'}
+      </button>
+      {!edit.imported && (
+        <button
+          type="button"
+          className="primary-button"
+          disabled={busy || stale}
+          onClick={() => void save(true)}
+        >
+          发布计划
+        </button>
+      )}
+    </div>
+  ) : canEdit ? (
+    <div className="week-plan-actions week-plan-header-actions">
+      <button
+        type="button"
+        className="secondary-button"
+        disabled={busy}
+        onClick={() => void download()}
+      >
+        <Download size={16} aria-hidden />
+        下载模板
+      </button>
+      <input
+        hidden
+        ref={fileInput}
+        type="file"
+        accept=".xlsx"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) void preview(file);
+        }}
+      />
+      <button
+        type="button"
+        className="secondary-button"
+        disabled={busy}
+        onClick={() => fileInput.current?.click()}
+      >
+        <Upload size={16} aria-hidden />
+        上传 Excel
+      </button>
+      {isPending ? (
+        <>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => void transition('return')}
+          >
+            退回草稿
+          </button>
+          <button
+            type="button"
+            className="primary-button"
+            disabled={busy}
+            onClick={() => void transition('publish')}
+          >
+            发布计划
+          </button>
+        </>
+      ) : (
+        <button type="button" className="primary-button" disabled={busy} onClick={begin}>
+          {planned ? <Pencil size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
+          {planned ? '编辑计划' : '新建计划'}
+        </button>
+      )}
+    </div>
+  ) : null;
+
   return (
-    <>
+    <ChartCard title="专项周训练计划" className="special-week-plan" actions={actions}>
       <div className="week-plan-actions week-plan-toolbar">
         <button
           type="button"
@@ -567,65 +662,6 @@ function WeekPlanCard({
         )
       )}
 
-      {!edit && canEdit && (
-        <div className="week-plan-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={busy}
-            onClick={() => void download()}
-          >
-            <Download size={16} aria-hidden />
-            下载模板
-          </button>
-          <input
-            hidden
-            ref={fileInput}
-            type="file"
-            accept=".xlsx"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = '';
-              if (file) void preview(file);
-            }}
-          />
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={busy}
-            onClick={() => fileInput.current?.click()}
-          >
-            <Upload size={16} aria-hidden />
-            上传 Excel
-          </button>
-          {isPending ? (
-            <>
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={busy}
-                onClick={() => void transition('return')}
-              >
-                退回草稿
-              </button>
-              <button
-                type="button"
-                className="primary-button"
-                disabled={busy}
-                onClick={() => void transition('publish')}
-              >
-                发布计划
-              </button>
-            </>
-          ) : (
-            <button type="button" className="primary-button" disabled={busy} onClick={begin}>
-              {planned ? <Pencil size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
-              {planned ? '编辑计划' : '新建计划'}
-            </button>
-          )}
-        </div>
-      )}
-
       {(loaded || edit) && (
         <div className="week-plan-scroll" role="region" aria-label="周训练安排表" tabIndex={0}>
           <table>
@@ -698,42 +734,6 @@ function WeekPlanCard({
           ))}
         </details>
       )}
-      {edit && (
-        <div className="week-plan-actions week-plan-save">
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={busy}
-            onClick={() => {
-              if (!allowNavigation()) return;
-              setEdit(undefined);
-              setError('');
-              if (stale) retry();
-              setStale(false);
-            }}
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            className={edit.imported ? 'primary-button' : 'secondary-button'}
-            disabled={busy || stale}
-            onClick={() => void save()}
-          >
-            {edit.imported ? '确认保存草稿' : '保存草稿'}
-          </button>
-          {!edit.imported && (
-            <button
-              type="button"
-              className="primary-button"
-              disabled={busy || stale}
-              onClick={() => void save(true)}
-            >
-              发布计划
-            </button>
-          )}
-        </div>
-      )}
       {cell && (
         <SpecialWeekPlanSlotDialog
           title={cell.label}
@@ -747,6 +747,6 @@ function WeekPlanCard({
           onSave={edit ? applySlot : undefined}
         />
       )}
-    </>
+    </ChartCard>
   );
 }
