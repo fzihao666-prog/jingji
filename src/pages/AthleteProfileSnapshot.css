@@ -345,13 +345,9 @@
   position: absolute;
 }
 
-.profile-snapshot .profile-position-editor small {
-  color: #c8eeeb;
-}
-
-@container athlete-dossier (width < 700px) {
-  .profile-snapshot-top,
-  .profile-details {
+@container athlete-dossier (width < 640px) {
+  .profile-snapshot,
+  .profile-card-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 

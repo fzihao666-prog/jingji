@@ -203,6 +203,7 @@ export function registerTeamPlanAiRoutes(app: Express) {
       const plan = readTeamPlans(db).find((item) => item.id === parsedId.data);
       if (!plan) return res.status(404).json({ message: '计划不存在' });
       requireTeamAccess(req, plan.teamId);
+      if (plan.data.week) return res.status(409).json({ message: '专项周计划请在专项训练页面手动编辑' });
       if (plan.status !== 'draft')
         return res.status(409).json({ message: '只能修改草稿，已发布计划请创建修订' });
       const full = readDraftWithMetadata(plan.id);
@@ -250,6 +251,7 @@ export function registerTeamPlanAiRoutes(app: Express) {
       const plan = readTeamPlans(db).find((item) => item.id === parsedId.data);
       if (!plan) return res.status(404).json({ message: '计划不存在' });
       requireTeamAccess(req, plan.teamId);
+      if (plan.data.week) return res.status(409).json({ message: '专项周计划请在专项训练页面手动编辑' });
       if (plan.status !== 'draft') return res.status(409).json({ message: '只能撤销草稿的修改' });
       const full = readDraftWithMetadata(plan.id);
       if (!full?.metadata) return res.status(400).json({ message: '该草稿无AI修改历史' });

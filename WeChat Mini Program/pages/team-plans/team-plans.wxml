@@ -51,7 +51,7 @@
       <view wx:for="{{aiWarnings}}" wx:key="*this">提示：{{item}}</view>
       <view wx:for="{{aiConversation}}" wx:key="index">{{item.role === 'coach' ? '教练要求' : 'AI回复'}}：{{item.text}}</view>
     </view>
-    <view wx:if="{{canManage && selected.status === 'draft' && (aiConversation.length || selected.aiMetadata)}}" class="lesson">
+    <view wx:if="{{canManage && selected.status === 'draft' && !selected.data.week && (aiConversation.length || selected.aiMetadata)}}" class="lesson">
       <view class="card-head-title">教练调整要求</view>
       <input aria-label="教练调整要求" class="input" placeholder="例如：上午训练量减少20%，下午增加核心稳定" value="{{aiInstruction}}" data-field="aiInstruction" bindinput="aiField" />
       <button loading="{{aiBusy}}" disabled="{{aiBusy}}" bindtap="reviseAi">发送给AI并生成修订方案</button>
