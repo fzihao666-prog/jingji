@@ -596,9 +596,9 @@ it('队伍能力模型复用测试事实，支持预览、保存、重排和按�
   expect(preview.status).toBe(200);
   const previewResult = await preview.json() as AbilityResult;
   expect(previewResult).toMatchObject({ beforeDimensions: [
-    { score: 30, metrics: [{ date: '2026-01-05', value: 0, score: 0 }, { score: 60 }] },
+    { score: 65, metrics: [{ date: '2026-01-07', value: 70, score: 70 }, { score: 60 }] },
     { score: 60 },
-    { score: null, validCount: 1, metrics: [{ score: 0 }, { date: null, score: null }] },
+    { score: null, validCount: 1, metrics: [{ score: 70 }, { date: null, score: null }] },
   ] });
   expect(previewResult.dimensions).toMatchObject([
     { score: 90, metrics: [{ value: 80, score: 80 }, { value: 120, score: 100 }] },
@@ -621,7 +621,7 @@ it('队伍能力模型复用测试事实，支持预览、保存、重排和按�
       { score: null, validCount: 0, metrics: [{ value: 5, score: null }] },
     ],
     beforeDimensions: [
-      { name: '力量耐力', score: null }, { score: 30 }, { score: 60 }, { score: null },
+      { name: '力量耐力', score: null }, { score: 65 }, { score: 60 }, { score: null },
     ],
   });
   expect((await read(path(9002)) as AbilityModelsPayload).result?.dimensions[1]).toMatchObject({

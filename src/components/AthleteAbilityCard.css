@@ -33,6 +33,34 @@
   --chart-height: 290px;
 }
 
+.ability-radar-legend,
+.ability-radar-legend > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.ability-radar-legend .secondary-button[aria-pressed='false'] {
+  color: var(--muted);
+}
+
+.ability-radar-legend .secondary-button[aria-pressed='true'] {
+  background: var(--mist);
+}
+
+.ability-radar-legend-marker {
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 50%;
+}
+
+.ability-radar-legend-standard {
+  inline-size: 16px;
+  border-top: 2px dashed #c16815;
+}
+
 .ability-radar-metrics {
   margin: 0;
   font-size: 13px;

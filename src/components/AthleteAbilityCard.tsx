@@ -51,37 +51,41 @@ function AbilityRadar({
   compact?: boolean;
 }) {
   const { dimensions, beforeDimensions } = result;
+  const [visiblePhases, setVisiblePhases] = useState({ before: true, after: true });
   const phases = [
     {
-      name: '前测',
+      key: 'before',
+      name: '上一次测试',
       dimensions: beforeDimensions,
-      color: '#08716b',
-      fill: 'rgba(8, 113, 107, 0.15)',
+      color: '#188047',
+      fill: 'rgba(24, 128, 71, 0.15)',
       symbol: 'diamond',
       lineType: 'dashed',
       partialLabelPosition: 'top',
     },
     {
-      name: '后测',
+      key: 'after',
+      name: '本次测试',
       dimensions,
-      color: '#4255a3',
-      fill: 'rgba(66, 85, 163, 0.17)',
+      color: '#c52e3a',
+      fill: 'rgba(197, 46, 58, 0.17)',
       symbol: 'circle',
       lineType: 'solid',
       partialLabelPosition: 'bottom',
     },
   ] as const;
+  const shownPhases = phases.filter(({ key }) => visiblePhases[key]);
   const data: NonNullable<RadarSeriesOption['data']> = [
     {
       name: '满分标准',
       value: dimensions.map(() => 100),
       symbol: 'none',
-      itemStyle: { color: '#c52e3a' },
-      lineStyle: { width: 2 },
+      itemStyle: { color: '#c16815' },
+      lineStyle: { color: '#c16815', type: 'dashed', width: 2 },
     },
   ];
   const scoreDescriptions: string[] = [];
-  for (const phase of phases) {
+  for (const phase of shownPhases) {
     const value = phase.dimensions.map((dimension) => dimension.score);
     const scored = phase.dimensions.flatMap(({ name, score }) =>
       score === null ? [] : [`${name} ${scoreFormat.format(score)} 分`]
@@ -115,16 +119,42 @@ function AbilityRadar({
       splitNumber: 5,
       splitArea: { show: false },
     },
-    legend: { top: 0, itemWidth: 12, itemHeight: 12, selectedMode: false },
     series: [{ type: 'radar', data }],
   };
   return (
     <section className="ability-radar-result" aria-label="能力维度评分">
+      <div className="ability-radar-legend" role="group" aria-label="显示测试成绩">
+        <span>
+          <span className="ability-radar-legend-standard" aria-hidden />
+          满分标准
+        </span>
+        {phases.map(({ key, name, color }) => (
+          <button
+            key={key}
+            type="button"
+            className="secondary-button"
+            aria-pressed={visiblePhases[key]}
+            onClick={() => setVisiblePhases((current) => ({ ...current, [key]: !current[key] }))}
+          >
+            <span
+              className="ability-radar-legend-marker"
+              style={{ backgroundColor: color }}
+              aria-hidden
+            />
+            {name}
+          </button>
+        ))}
+      </div>
       <EChart
         option={option}
-        label={['各能力维度前测与后测，满分 100 分', ...scoreDescriptions].join('。')}
+        label={[
+          shownPhases.length
+            ? `各能力维度·${shownPhases.map(({ name }) => name).join('与')}，满分 100 分`
+            : '满分标准 100 分',
+          ...scoreDescriptions,
+        ].join('。')}
       />
-      {showDetails && (
+      {showDetails && shownPhases.length > 0 && (
         <dl
           className={compact ? 'ability-preview-scores' : 'ability-radar-metrics'}
           aria-label={compact ? '各维度评分' : '各维度指标与评分'}
@@ -137,12 +167,20 @@ function AbilityRadar({
                   (dimension.metrics.map((item) => metricLabel(item.label, item.side)).join('、') ||
                     '未配置指标')}
                 <small>
-                  前测 {scoreText(beforeDimensions[index].score)} · 后测{' '}
-                  {scoreText(dimension.score)}
-                  {!compact &&
-                    dimension.score === null &&
-                    dimension.metrics.length > 0 &&
-                    `（${[...new Set(dimension.metrics.map(({ status }) => scoreStatus[status]).filter(Boolean))].join('、')}）`}
+                  {shownPhases
+                    .map((phase) => {
+                      const { score, metrics } = phase.dimensions[index];
+                      const reasons =
+                        !compact && score === null
+                          ? [
+                              ...new Set(
+                                metrics.map(({ status }) => scoreStatus[status]).filter(Boolean)
+                              ),
+                            ]
+                          : [];
+                      return `${phase.name} ${scoreText(score)}${reasons.length ? `（${reasons.join('、')}）` : ''}`;
+                    })
+                    .join(' · ')}
                 </small>
               </dd>
             </div>

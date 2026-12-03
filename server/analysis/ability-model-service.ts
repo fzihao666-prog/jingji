@@ -55,8 +55,8 @@ function phaseMeasurement(
   );
   const latest = matching[0];
   if (!latest) return null;
-  const endpoint = phase === 'before' ? matching[matching.length - 1] : latest;
-  if (phase === 'before' && endpoint.testDate === latest.testDate) return null;
+  const endpoint = phase === 'before' ? matching.find((row) => row.testDate !== latest.testDate) : latest;
+  if (!endpoint) return null;
 
   const date = endpoint.testDate;
 
