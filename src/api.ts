@@ -870,14 +870,19 @@ export const api = {
     if (modelId) params.set('modelId', modelId);
     return request<AbilityModelsPayload>(`/api/athletes/${athleteId}/ability-models?${params}`, { signal });
   },
-  previewAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft) {
+  previewAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft, signal?: AbortSignal) {
     return request<AbilityResult>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
-      method: 'POST', body: JSON.stringify({ ...draft, teamId }),
+      method: 'POST', body: JSON.stringify({ ...draft, teamId }), signal,
     });
   },
   saveAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft) {
     return request<AbilityModel>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
       method: 'PUT', body: JSON.stringify({ ...draft, teamId }),
+    });
+  },
+  deleteAbilityModel(athleteId: number, teamId: number, from: string, to: string, id: string, revision: number) {
+    return request<{ message: string }>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
+      method: 'DELETE', body: JSON.stringify({ teamId, id, revision }),
     });
   },
   customTestTrend(athleteId: number, query: {

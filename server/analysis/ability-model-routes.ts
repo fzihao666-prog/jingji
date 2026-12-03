@@ -4,6 +4,8 @@ import { z } from 'zod';
 import {
   abilityMeasurementKey,
   abilityMetricKey,
+  defaultAbilityDimensions,
+  defaultAbilityModelName,
   legacyAbilityMeasurementKey,
   type AbilityDraftMetric,
   type AbilityStoredMetric,
@@ -22,6 +24,7 @@ import {
 import { requireAuth, requireRole } from '../core/auth.ts';
 import { isValidIsoDate } from '../core/date-utils.ts';
 import { db } from '../core/db.ts';
+import { logger } from '../core/logger.ts';
 import {
   accessibleTeams,
   accountPermissions,
@@ -64,13 +67,13 @@ const modelSchema = z.strictObject({
               catalogMeasurementKey: z.string().min(1).optional(),
             })
           )
-          .min(1)
           .max(30)
           .refine((metrics) => new Set(metrics.map(abilityMetricKey)).size === metrics.length),
       })
     )
     .min(3)
-    .max(20),
+    .max(20)
+    .refine((dimensions) => dimensions.some(({ metrics }) => metrics.length > 0)),
 });
 const numericId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const revisionSchema = z.strictObject({ id: modelId.optional(), revision: numericId.optional() });
@@ -80,6 +83,7 @@ const saveSchema = modelSchema.extend(revisionSchema.shape).refine(pairedRevisio
 const athleteSaveSchema = modelSchema
   .extend({ ...revisionSchema.shape, teamId: numericId })
   .refine(pairedRevision);
+const deleteSchema = z.strictObject({ teamId: numericId, id: modelId, revision: numericId });
 const syncSchema = z
   .strictObject({
     sourceTeamId: numericId,
@@ -108,10 +112,10 @@ function scope(req: Request, res: Response) {
   const athlete = db
     .prepare(
       `
-    SELECT a.project,a.gender,a.birth_date AS birthDate,t.id AS teamId,t.name AS teamName,
+    SELECT a.project,a.gender,a.birth_date AS birthDate,t.id AS teamId,COALESCE(t.name,'') AS teamName,
       COALESCE(p.event_item,'') AS event,COALESCE(p.position,'') AS position,
       COALESCE(p.technical_level,'') AS level
-    FROM athletes a JOIN project_teams t ON t.id=a.team_id AND t.project=a.project AND t.active=1
+    FROM athletes a LEFT JOIN project_teams t ON t.id=a.team_id AND t.project=a.project AND t.active=1
     LEFT JOIN athlete_profiles p ON p.athlete_id=a.id
     WHERE a.id=? AND a.active=1
   `
@@ -122,7 +126,7 @@ function scope(req: Request, res: Response) {
     return null;
   }
   const canEdit =
-    !!athlete &&
+    !!athlete?.teamId &&
     editors.some((role) => role === user.role) &&
     permissionsAllowProjectTeam(accountPermissions(user.id), athlete.project, athlete.teamName);
   return { ...query.data, athleteId: id.data, athlete, canEdit };
@@ -135,9 +139,9 @@ function metricCatalog({ project, teamId }: Pick<AbilityAthlete, 'project' | 'te
       .all()
       .map((row) => String(row.code))
   );
-  const base = testTemplateCatalog(db, project, undefined, teamId);
+  const base = testTemplateCatalog(db, project, undefined, teamId ?? undefined);
   const byCode = new Map(base.map((metric) => [metric.code, metric]));
-  const groups = testTemplateGroups(db, project, base, teamId, true);
+  const groups = testTemplateGroups(db, project, base, teamId ?? undefined, true);
   const byGroup = new Map(
     groups.flatMap((group) => (group.id ? [[group.id, group] as const] : []))
   );
@@ -164,9 +168,9 @@ function metricCatalog({ project, teamId }: Pick<AbilityAthlete, 'project' | 'te
               .filter(Boolean)
               .join(' · '),
             unit: metric.unit,
-            protocol: metric.protocol,
-            protocolVersion: metric.protocolVersion,
-            testType: metric.testType,
+            protocol: metric.code === 'body_fat_pct' ? '' : metric.protocol,
+            protocolVersion: metric.code === 'body_fat_pct' ? '' : metric.protocolVersion,
+            testType: metric.code === 'body_fat_pct' ? '身体测量' : metric.testType,
             testContext: testTemplateMetricContext(metric),
             trialMode: metric.trialMode ?? 'single',
             direction: metric.direction,
@@ -176,6 +180,31 @@ function metricCatalog({ project, teamId }: Pick<AbilityAthlete, 'project' | 'te
       ];
     })
   );
+}
+
+function defaultModel(catalog: ReadonlyMap<string, AbilityMetricOption>): AbilityModelInput {
+  return {
+    name: defaultAbilityModelName,
+    dimensions: defaultAbilityDimensions.map(({ name, codes }) => {
+      const metric = codes
+        .map((code) => catalog.get(testTemplateFieldKey({ code })))
+        .find((option) => option?.allowsTarget && option.measurementMode === 'single');
+      return {
+        name,
+        metrics: metric
+          ? [
+              {
+                code: metric.code,
+                side: 'center',
+                basisMode: 'system',
+                target: null,
+                measurement: metric.measurement,
+              },
+            ]
+          : [],
+      };
+    }),
+  };
 }
 
 function teamModels(teamId: number): AbilityModel[] {
@@ -419,7 +448,7 @@ function registerAbilityManagementRoutes(app: Express) {
     if (!parsed.success)
       return res
         .status(400)
-        .json({ message: '请填写模型名称，配置至少三个有指标的维度，并核对重复指标和目标值。' });
+        .json({ message: '请填写模型名称，配置至少三个维度及一项指标，并核对重复指标和目标值。' });
     const { id, revision } = parsed.data;
     const current = id ? teamModels(team.teamId).find((model) => model.id === id) : undefined;
     if (id && (!current || current.revision !== revision)) return revisionConflict(res);
@@ -446,17 +475,24 @@ export function registerAbilityModelRoutes(app: Express) {
         result: null,
       } satisfies AbilityModelsPayload);
     }
-    const models = teamModels(s.athlete.teamId);
+    const models = s.athlete.teamId === null ? [] : teamModels(s.athlete.teamId);
     const selected = s.modelId ? models.find((model) => model.id === s.modelId) : models[0];
     if (s.modelId && !selected)
       return res.status(404).json({ message: '当前队伍没有该能力模型。' });
-    const catalog =
-      s.canEdit || selected ? metricCatalog(s.athlete) : new Map<string, AbilityMetricOption>();
-    const result = selected
-      ? evaluateAbilityModel(db, s.athleteId, s.athlete, s.from, s.to, selected, catalog)
-      : null;
+    const catalog = metricCatalog(s.athlete);
+    const displayed = selected ?? defaultModel(catalog);
+    const result = evaluateAbilityModel(
+      db,
+      s.athleteId,
+      s.athlete,
+      s.from,
+      s.to,
+      displayed,
+      catalog
+    );
     return res.json({
       models,
+      defaultModel: selected ? undefined : displayed,
       result,
       selectedId: selected?.id ?? null,
       canEdit: s.canEdit,
@@ -465,17 +501,58 @@ export function registerAbilityModelRoutes(app: Express) {
   });
   app.post(path, requireAuth, requireRole(...editors), (req, res) => write(req, res, false));
   app.put(path, requireAuth, requireRole(...editors), (req, res) => write(req, res, true));
+  app.delete(path, requireAuth, requireRole(...editors), (req, res) => {
+    const parsed = deleteSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: '请选择有效的队伍能力模型。' });
+    const { id, teamId, revision } = parsed.data;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const s = scope(req, res);
+      if (!s) return;
+      if (!s.canEdit || !s.athlete || s.athlete.teamId === null)
+        return res.status(403).json({ message: '无权删除该运动员队伍的能力模型。' });
+      if (teamId !== s.athlete.teamId)
+        return res.status(409).json({ message: '运动员队伍已变更，请刷新档案后重试。' });
+      const removed = db
+        .prepare('DELETE FROM athlete_ability_models WHERE id=? AND team_id=? AND revision=?')
+        .run(id, teamId, revision);
+      if (!removed.changes) {
+        const model = db
+          .prepare('SELECT 1 FROM athlete_ability_models WHERE id=? AND team_id=?')
+          .get(id, teamId);
+        return model
+          ? revisionConflict(res)
+          : res.status(404).json({
+              code: 'ABILITY_MODEL_NOT_FOUND',
+              message: '当前队伍没有该能力模型。',
+            });
+      }
+      db.prepare('INSERT INTO audit_logs (user_id,action,entity_type,detail) VALUES (?,?,?,?)').run(
+        req.authUser!.id,
+        'DELETE_ABILITY_MODEL',
+        'athlete_ability_models',
+        JSON.stringify({ modelId: id, teamId, revision })
+      );
+      db.exec('COMMIT');
+      return res.setHeader('Cache-Control', 'no-store').json({ message: '能力模型已删除。' });
+    } catch {
+      logger.error('ability model delete failed');
+      return res.status(500).json({ message: '能力模型删除失败，请重试。' });
+    } finally {
+      if (db.isTransaction) db.exec('ROLLBACK');
+    }
+  });
 
   function write(req: Request, res: Response, save: boolean) {
     const s = scope(req, res);
     if (!s) return;
-    if (!s.athlete || !s.canEdit)
+    if (!s.athlete || s.athlete.teamId === null || !s.canEdit)
       return res.status(403).json({ message: '无权配置该运动员队伍的能力模型。' });
     const parsed = athleteSaveSchema.safeParse(req.body);
     if (!parsed.success) {
       return res
         .status(400)
-        .json({ message: '请填写模型名称，配置至少三个有指标的维度，并核对重复指标和目标值。' });
+        .json({ message: '请填写模型名称，配置至少三个维度及一项指标，并核对重复指标和目标值。' });
     }
     const { id, revision } = parsed.data;
     const teamId = s.athlete.teamId;

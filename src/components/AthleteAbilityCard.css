@@ -13,6 +13,14 @@
   padding-block: 16px;
 }
 
+.personal-ability-card .ability-card-actions {
+  flex-wrap: wrap;
+}
+
+.ability-card-actions button svg {
+  color: inherit;
+}
+
 .ability-radar-body {
   padding: 12px 20px 18px;
 }
@@ -48,6 +56,11 @@
   color: var(--muted);
 }
 
+.ability-radar-metrics small {
+  display: block;
+  margin-top: 2px;
+}
+
 .ability-model-editor,
 .ability-model-editor .ability-model-fields {
   display: grid;
@@ -59,19 +72,85 @@
   width: 100%;
 }
 
-.ability-model-editor > fieldset.ability-model-fields {
+.ability-model-editor-config > fieldset.ability-model-fields {
   border: 0;
   padding: 0;
 }
 
+.ability-model-editor-config {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  width: 100%;
+}
+
 .ability-model-editor label,
-.ability-model-select {
+.ability-model-picker label {
   display: grid;
   gap: 4px;
 }
 
+.ability-model-picker label {
+  flex: 0 1 340px;
+}
+
+.ability-model-layout {
+  display: grid;
+  gap: 16px;
+}
+
+.ability-model-dimension-list {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  list-style: none;
+}
+
+.ability-model-dimension-list li {
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--mist);
+  font-weight: var(--weight-semibold);
+}
+
+.ability-preview-scores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  gap: 8px;
+  margin: 8px 0 0;
+  text-align: center;
+}
+
+.ability-preview-scores > div {
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--mist);
+  overflow-wrap: anywhere;
+}
+
+.ability-preview-scores dt {
+  font-weight: var(--weight-semibold);
+}
+
+.ability-preview-scores dd {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+
 .ability-model-editor .test-template-actions {
   max-width: 100%;
+}
+
+.ability-model-structure-editor fieldset fieldset .test-template-actions {
+  width: 100%;
+}
+
+.ability-model-structure-editor fieldset fieldset label {
+  flex: 1 1 150px;
 }
 
 .ability-metric-configuration {
@@ -83,6 +162,49 @@
 
 .ability-model-editor .ability-radar-result {
   width: 100%;
+}
+
+.ability-model-preview-dialog {
+  width: min(1150px, calc(100% - 24px));
+}
+
+.ability-model-live-preview {
+  width: 100%;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.ability-model-live-preview h3 {
+  margin: 0 0 8px;
+  font-size: var(--text-subheading);
+}
+
+.ability-model-layout .ability-radar-result .app-echart,
+.ability-model-structure-editor .ability-radar-result .app-echart {
+  --chart-height: clamp(300px, 34dvh, 380px);
+}
+
+.ability-model-editor .ability-model-preview-status {
+  min-height: 1.4em;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+@media (width >= 860px) {
+  .ability-model-editor-split {
+    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+    align-items: start;
+    gap: 16px;
+  }
+
+  .ability-model-live-preview {
+    position: sticky;
+    top: 0;
+    max-height: min(710px, calc(100dvh - 144px));
+    overflow: auto;
+  }
 }
 
 @container (width <= 760px) {

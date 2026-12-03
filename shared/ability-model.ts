@@ -66,6 +66,19 @@ export type AbilityModelDraft = AbilityModelInput<AbilityDraftMetric> & {
   revision?: number;
 };
 
+export const defaultAbilityModelName = '默认八维能力模型';
+
+export const defaultAbilityDimensions = [
+  { name: '体脂率', codes: ['body_fat_pct'] },
+  { name: '纵跳摸高', codes: ['vertical_jump_cm'] },
+  { name: '无氧能力', codes: ['wingate_peak_power_wkg', 'anaerobic_power_wkg'] },
+  { name: '速度', codes: ['sprint_200_sec', 'boat_speed_mps'] },
+  { name: '有氧能力', codes: ['vo2max_ml_kg_min'] },
+  { name: '最大力量', codes: ['squat_kg'] },
+  { name: '核心稳定', codes: ['front_plank_sec'] },
+  { name: '力量耐力', codes: ['pull_ups_reps'] },
+] as const;
+
 export type AbilityMetricOption = TestTemplateMetric & {
   allowsTarget: boolean;
   measurement: AbilityMeasurement;
@@ -102,6 +115,7 @@ export type AbilityResult = {
 
 export type AbilityModelsPayload = {
   models: AbilityModel[];
+  defaultModel?: AbilityModelInput;
   catalog: AbilityMetricOption[];
   canEdit: boolean;
   selectedId: string | null;

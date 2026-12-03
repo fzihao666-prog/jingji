@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { isOfficialBodyMeasurement } from '../core/body-measurement-quality.ts';
 import type {
   AbilityMetricInput,
   AbilityMetricOption,
@@ -20,7 +21,7 @@ import {
 
 export type AbilityAthlete = Parameters<typeof matchingAbilityReference>[1] & {
   project: string;
-  teamId: number;
+  teamId: number | null;
   teamName: string;
 };
 
@@ -122,11 +123,53 @@ export function evaluateAbilityModel(
   catalog: Map<string, AbilityMetricOption>
 ): AbilityResult {
   const codes = new Set(model.dimensions.flatMap(({ metrics }) => metrics.map(({ code }) => code)));
-  const rows = readProfileRadarMeasurements(db, athleteId, athlete.project, from, to, {
-    codes: [...new Set([...codes, ...weightCodes])],
-    teamId: athlete.teamId,
-    teamName: athlete.teamName,
-  }).filter((row) => Number.isFinite(row.value) && row.measurementQuality === 'valid');
+  const rows =
+    athlete.teamId === null
+      ? []
+      : readProfileRadarMeasurements(db, athleteId, athlete.project, from, to, {
+          codes: [...new Set([...codes, ...weightCodes])],
+          teamId: athlete.teamId,
+          teamName: athlete.teamName,
+        }).filter((row) => Number.isFinite(row.value) && row.measurementQuality === 'valid');
+  let bodyRows: ProfileRadarMeasurement[] = [];
+  if (codes.has('body_fat_pct')) {
+    const body = db
+      .prepare(
+        `
+      SELECT id, measurement_date AS testDate, body_fat_pct AS value, source, quality, is_demo AS isDemo
+      FROM athlete_body_measurements
+      WHERE athlete_id = ? AND measurement_date BETWEEN ? AND ? AND body_fat_pct IS NOT NULL
+      ORDER BY measurement_date DESC, id DESC
+    `
+      )
+      .all(athleteId, from, to) as Array<{
+      id: number;
+      testDate: string;
+      value: number;
+      source: string;
+      quality: string;
+      isDemo: number;
+    }>;
+    bodyRows = body
+      .filter((row) => isOfficialBodyMeasurement(row) && Number.isFinite(row.value))
+      .map(({ id, testDate, value }): ProfileRadarMeasurement => ({
+        code: 'body_fat_pct',
+        label: '体脂率',
+        unit: '%',
+        value,
+        testDate,
+        testType: '身体测量',
+        protocol: '',
+        protocolVersion: '',
+        testContext: '',
+        side: 'center',
+        domain: 'morphology',
+        attempt: 1,
+        sessionId: id,
+        sessionQuality: 'valid',
+        measurementQuality: 'valid',
+      }));
+  }
   const references = readPhysicalReferences(db, athlete.project);
   const rules = db
     .prepare(
@@ -150,12 +193,14 @@ export function evaluateAbilityModel(
           (live && testMeasurementSides[live.measurementMode ?? 'single'].includes(input.side)
             ? live.measurement
             : undefined);
-        const measurement = metric ? phaseMeasurement(rows, input, metric, phase) : null;
+        const candidates =
+          input.code === 'body_fat_pct' && metric?.testType === '身体测量' ? bodyRows : rows;
+        const measurement = metric ? phaseMeasurement(candidates, input, metric, phase) : null;
         const value = measurement?.value ?? null;
         const weight =
           measurement &&
           metric?.trialMode !== 'average' &&
-          rows.find(
+          candidates.find(
             (row) =>
               row.sessionId === measurement.sessionId &&
               weightCodes.includes(row.code) &&
@@ -256,7 +301,7 @@ export function evaluateAbilityModel(
       });
       const scores = details.flatMap((item) => (item.score === null ? [] : [item.score]));
       const score =
-        scores.length === metrics.length
+        scores.length > 0 && scores.length === metrics.length
           ? Math.round((scores.reduce((sum, value) => sum + value, 0) / scores.length) * 10) / 10
           : null;
       return { name, metrics: details, score, validCount: scores.length };

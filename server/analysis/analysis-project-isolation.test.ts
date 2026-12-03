@@ -419,6 +419,133 @@ it('训练队伍筛选保留授权的空队伍，跨项目及未授权队伍仍�
   }
 });
 
+it('默认八维按授权目录与正式实测预览，可保存队伍评分设置', async () => {
+  const path = `/api/athletes/9001/ability-models?${range}`;
+  const unassigned = await read(path) as AbilityModelsPayload;
+  expect(unassigned.canEdit).toBe(false);
+  expect(unassigned.result?.dimensions).toHaveLength(8);
+
+  db.exec(`
+    UPDATE athletes SET project='WEIGHTLIFTING' WHERE id=9001;
+    INSERT INTO project_teams(id,project,name) VALUES (9901,'WEIGHTLIFTING','合成举重队');
+    UPDATE athletes SET team_id=9901 WHERE id=9001;
+    INSERT INTO athlete_body_measurements(athlete_id,measurement_date,body_fat_pct,source,is_demo)
+      VALUES (9001,'2026-01-02',20,'manual',0), (9001,'2026-01-04',15,'manual',0),
+        (9001,'2026-01-06',6,'demo',1), (9001,'2026-02-01',10,'manual',0);
+  `);
+  const initial = await read(path) as AbilityModelsPayload;
+  expect(initial.models).toEqual([]);
+  expect(initial.selectedId).toBeNull();
+  expect(initial.result?.dimensions.map(({ name }) => name)).toEqual([
+    '体脂率', '纵跳摸高', '无氧能力', '速度', '有氧能力', '最大力量', '核心稳定', '力量耐力',
+  ]);
+  expect(initial.result?.dimensions.find(({ name }) => name === '速度')).toMatchObject({
+    metrics: [], score: null,
+  });
+  expect(initial.result?.dimensions[0]).toMatchObject({
+    score: null, metrics: [{ value: 15, status: 'no_reference' }],
+  });
+  expect(initial.result?.beforeDimensions[0].metrics[0].value).toBe(20);
+  expect(db.prepare('SELECT id FROM athlete_ability_models WHERE team_id=9901').all()).toEqual([]);
+
+  const model = initial.defaultModel!;
+  const draft = {
+    name: '举重队八维能力模型',
+    teamId: 9901,
+    dimensions: model.dimensions.map(({ name, metrics }) => ({
+      name,
+      metrics: metrics.map(({ measurement, ...metric }) => ({
+        ...metric,
+        ...(measurement && { catalogMeasurementKey: abilityMeasurementKey(measurement) }),
+        ...(metric.code === 'body_fat_pct' && { basisMode: 'team', target: 12 }),
+      })),
+    })),
+  };
+  const write = (method: 'POST' | 'PUT') => fetch(baseUrl + path, {
+    method,
+    headers: {
+      Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(draft),
+  });
+  const preview = await write('POST');
+  expect(preview.status).toBe(200);
+  expect(await preview.json()).toMatchObject({
+    beforeDimensions: [expect.objectContaining({ score: 60 }), ...initial.result!.beforeDimensions.slice(1)],
+    dimensions: [expect.objectContaining({ score: 80 }), ...initial.result!.dimensions.slice(1)],
+  });
+  expect(db.prepare('SELECT id FROM athlete_ability_models WHERE team_id=9901').all()).toEqual([]);
+  const save = await write('PUT');
+  expect(save.status).toBe(200);
+  const saved = await save.json() as AbilityModel;
+  const reloaded = await read(path) as AbilityModelsPayload;
+  expect(reloaded.selectedId).toBe(saved.id);
+  expect(reloaded.defaultModel).toBeUndefined();
+  expect(reloaded.result?.dimensions[0]).toMatchObject({ score: 80 });
+});
+
+it('删除能力模型校验队伍、权限和修订，保留测试实测并依次回退到剩余模型和默认模型', async () => {
+  db.exec(`
+    INSERT INTO project_teams(id,project,name) VALUES (9901,'ROWING','合成甲队'),(9902,'ROWING','合成乙队');
+    UPDATE athletes SET team_id=9901 WHERE id=9001;
+    INSERT INTO users(id,username,password_hash,display_name,role,athlete_id)
+      VALUES (9002,'model_reader','synthetic','合成运动员','ATL',9001);
+  `);
+  test('2026-01-05', 'ROWING', 'confirmed', 45);
+  const first = 'b18af737-2ad4-4ea7-80f4-83bd180fdbe1';
+  const second = 'b18af737-2ad4-4ea7-80f4-83bd180fdbe2';
+  const other = 'b18af737-2ad4-4ea7-80f4-83bd180fdbe3';
+  const insert = db.prepare('INSERT INTO athlete_ability_models(id,team_id,name,dimensions_json,revision) VALUES (?,?,?,?,?)');
+  const dimensions = JSON.stringify(['爆发力', '速度', '力量'].map((name) => ({
+    name, metrics: [{ code: 'vertical_jump_cm', side: 'center', target: 50 }],
+  })));
+  insert.run(first, 9901, '合成模型甲', dimensions, 2);
+  insert.run(second, 9901, '合成模型乙', dimensions, 1);
+  insert.run(other, 9902, '合成其他队模型', dimensions, 1);
+  const path = `/api/athletes/9001/ability-models?${range}`;
+  const remove = (body: object, actor = 9001) => fetch(baseUrl + path, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${jwt.sign({ id: actor, sessionVersion: 1 }, secret)}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const input = { id: first, teamId: 9901, revision: 2 };
+  expect((await remove(input, 9002)).status).toBe(403);
+  expect((await remove({ ...input, id: 'default' })).status).toBe(400);
+  expect((await remove({ ...input, revision: 1 })).status).toBe(409);
+  expect((await remove({ ...input, teamId: 9902 })).status).toBe(409);
+  expect((await remove({ ...input, id: other, revision: 1 })).status).toBe(404);
+
+  db.exec(`
+    CREATE TRIGGER reject_model_delete_audit BEFORE INSERT ON audit_logs
+    WHEN NEW.action = 'DELETE_ABILITY_MODEL'
+    BEGIN SELECT RAISE(ABORT, '测试审计写入失败'); END;
+  `);
+  expect((await remove(input)).status).toBe(500);
+  expect(await read(`${path}&modelId=${first}`)).toMatchObject({ selectedId: first });
+  db.exec('DROP TRIGGER reject_model_delete_audit');
+
+  expect((await remove(input)).status).toBe(200);
+  const alreadyRemoved = await remove(input);
+  expect(alreadyRemoved.status).toBe(404);
+  expect(await alreadyRemoved.json()).toMatchObject({ code: 'ABILITY_MODEL_NOT_FOUND' });
+  expect(await read(path)).toMatchObject({ selectedId: second, models: [{ id: second }] });
+  expect((await remove({ ...input, id: second, revision: 1 })).status).toBe(200);
+  expect(await read(path)).toMatchObject({ selectedId: null, models: [], defaultModel: { name: '默认八维能力模型' } });
+  expect(db.prepare('SELECT id FROM athlete_ability_models').all()).toEqual([{ id: other }]);
+  expect(db.prepare(`SELECT m.value_num FROM test_measurements m
+    JOIN test_sessions s ON m.test_session_id=s.id WHERE s.athlete_id=9001`).all())
+    .toEqual([{ value_num: 45 }]);
+  expect(db.prepare(`SELECT user_id, detail FROM audit_logs WHERE action='DELETE_ABILITY_MODEL' ORDER BY id`).all())
+    .toEqual([
+      { user_id: 9001, detail: JSON.stringify({ modelId: first, teamId: 9901, revision: 2 }) },
+      { user_id: 9001, detail: JSON.stringify({ modelId: second, teamId: 9901, revision: 1 }) },
+    ]);
+});
+
 it('队伍能力模型复用测试事实，支持预览、保存、重排和按运动员重算', async () => {
   db.exec(`
     INSERT INTO project_teams(id,project,name) VALUES(9901,'ROWING','合成甲队'),(9902,'ROWING','合成乙队');
