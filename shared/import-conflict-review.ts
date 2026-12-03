@@ -160,6 +160,7 @@ const schemas: Record<string, ReviewField[]> = {
     homeAddress: '家庭住址',
     athleteStatus: '训练状态',
     startSportDate: '开始运动日期',
+    trainingStartMonth: '初始训练时间',
     trainingVenue: '训练场地',
     currentEvent: '备战赛事',
     trainingPhase: '备战阶段',

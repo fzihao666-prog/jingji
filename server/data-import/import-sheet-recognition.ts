@@ -34,8 +34,14 @@ const templates = templateDefinitions.flatMap(template => {
   const withoutNumber = template.headers.filter(header => !['系统运动员编号', '运动员编号'].includes(header));
   const variants = [template, { name: template.name, headers: withoutNumber }];
   if (template.name === '运动员基本资料') {
-    for (const headers of [template.headers, withoutNumber])
+    for (const headers of [template.headers, withoutNumber]) {
       variants.push({ name: template.name, headers: headers.filter(header => !['运动项目', '所属队伍'].includes(header)) });
+      const legacyHeaders = [...headers.map(header => header === '初始训练时间' ? '开始运动日期' : header), '训练年限'];
+      variants.push(
+        { name: template.name, headers: legacyHeaders },
+        { name: template.name, headers: legacyHeaders.filter(header => !['运动项目', '所属队伍'].includes(header)) },
+      );
+    }
   }
   // 早期下载和导出版本没有事实归属列，继续按该已知版本识别。
   return variants.flatMap(variant => [variant, {

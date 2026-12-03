@@ -15,6 +15,7 @@ import { AppCard, ContentState, PageContainer, PageHeader } from '../components/
 import type { Athlete, Project, User } from '../types';
 import { previousProfilePeriod, type ProfileResult } from './athlete-profile-snapshot';
 import { AthleteProfileSnapshot } from './AthleteProfileSnapshot';
+import { AthleteProfileEditor } from './AthleteProfileEditor';
 import { AthleteSelectorBar } from './AthleteSelectorBar';
 import { BodyCompositionDialog } from './BodyCompositionDialog';
 
@@ -53,7 +54,6 @@ type Props = {
   onAthleteChange: (athleteId: number | null) => void;
   project: Project;
   onChanged: () => void;
-  onEditProfile?: (athlete: Athlete) => void;
 };
 
 type PeriodScope = {
@@ -107,7 +107,9 @@ function ageAtDate(birthDate: string | null, date: string) {
 
 export function PersonalPage(props: Props) {
   const [reportAthleteId, setReportAthleteId] = useState<number | null>(null);
+  const [editingAthlete, setEditingAthlete] = useState<Athlete | null>(null);
   const canSwitchAthlete = props.user.role !== 'ATL';
+  const canEditProfile = canSwitchAthlete && props.user.role !== 'OBS';
   const roster = useMemo(
     () => [...props.athletes].sort((left, right) => left.id - right.id),
     [props.athletes]
@@ -256,7 +258,15 @@ export function PersonalPage(props: Props) {
           athletes={roster}
           selected={selectedAthlete}
           onChange={onAthleteChange}
-          onEdit={props.onEditProfile}
+          onEdit={canEditProfile ? setEditingAthlete : undefined}
+        />
+      )}
+
+      {canEditProfile && editingAthlete && (
+        <AthleteProfileEditor
+          athlete={editingAthlete}
+          onClose={() => setEditingAthlete(null)}
+          onSaved={props.onChanged}
         />
       )}
 

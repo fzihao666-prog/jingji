@@ -2,7 +2,7 @@
 const { strengthMetrics } = require('../data/format-data');
 
 // 力量指标录入行：key 与服务端 STRENGTH_METRICS 对齐，label/unit 来自字典。
-const STRENGTH_FIELDS = Object.keys(strengthMetrics).map((key) => ({
+const STRENGTH_FIELDS = Object.keys(strengthMetrics).filter((key) => key !== 'trainingYears').map((key) => ({
   key,
   label: strengthMetrics[key][0],
   unit: strengthMetrics[key][1]

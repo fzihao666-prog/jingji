@@ -1,4 +1,5 @@
 import { athleteProfilePosition } from '../../shared/athlete-profile-position.ts';
+import { currentTrainingDate, resolveTrainingStartMonth, trainingYearsFromMonth } from '../../shared/training-years.ts';
 import { bodyCompositionFields } from '../../shared/body-composition.ts';
 import { isOfficialBodyMeasurement } from '../core/body-measurement-quality.ts';
 import { AthleteReactivationError, reactivateAthlete } from '../core/athlete-reactivation.ts';
@@ -670,7 +671,7 @@ export function registerAthleteRoutes(app: Express) {
       COALESCE(ap.technical_level, '') AS technicalLevel, COALESCE(ap.position, '') AS athletePosition,
       COALESCE(ap.best_result, '') AS bestResult,
       COALESCE(ap.event_item, '') AS eventItem, COALESCE(ap.representative_unit, '') AS representativeUnit,
-      ap.training_start_year AS trainingStartYear, ap.training_years AS trainingYears, COALESCE(ap.best_result_event, '') AS bestResultEvent,
+      ap.training_start_year AS trainingStartYear, COALESCE(ap.best_result_event, '') AS bestResultEvent,
       COALESCE(ap.best_result_date, '') AS bestResultDate,
       COALESCE(ap.native_place, '') AS nativePlace, COALESCE(ap.home_address, '') AS homeAddress,
       COALESCE(ap.athlete_status, '在训') AS athleteStatus, COALESCE(ap.start_sport_date, '') AS startSportDate,
@@ -770,7 +771,6 @@ export function registerAthleteRoutes(app: Express) {
       eventItem: string;
       representativeUnit: string;
       trainingStartYear: number | null;
-      trainingYears: number | null;
       bestResultEvent: string;
       bestResultDate: string;
       nativePlace: string;
@@ -791,8 +791,10 @@ export function registerAthleteRoutes(app: Express) {
     }>;
     const coachRows = readCoachAthleteRelations(db, ids);
     const headCoachRows = readCoachAthleteRelations(db, ids, true);
+    const today = currentTrainingDate();
     res.json({
       athletes: athletes.map((athlete) => {
+        const trainingStartMonth = resolveTrainingStartMonth(athlete.startSportDate, athlete.trainingStartYear);
         const { eventItem, position } = athleteProfilePosition(
           athlete.project,
           athlete.eventItem,
@@ -800,6 +802,8 @@ export function registerAthleteRoutes(app: Express) {
         );
         return {
           ...athlete,
+          trainingStartMonth,
+          trainingYears: trainingYearsFromMonth(trainingStartMonth, today),
           eventItem,
           athletePosition: position,
           athleteNumber: formatAthleteNumber(athlete.id),

@@ -1,4 +1,5 @@
 import { testTemplateIdentityHeaders } from '../../shared/test-template.ts';
+import { currentTrainingDate, resolveTrainingStartMonth, trainingYearsFromMonth } from '../../shared/training-years.ts';
 import { basicTestInTeam } from './basic-test-scope.ts';
 import { prefillTemplateAthleteNumber } from './template-athlete-number.ts';
 import {
@@ -329,11 +330,12 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
 
       const profiles = db.prepare(`
         SELECT a.id, a.gender, a.birth_date AS birthDate, p.event_item AS eventItem,
-          p.training_years AS years, p.start_sport_date AS startSportDate
+          p.training_start_year AS trainingStartYear, p.start_sport_date AS startSportDate
         FROM athletes a LEFT JOIN athlete_profiles p ON p.athlete_id=a.id
         WHERE a.project=? AND a.team_id=? AND a.active=1
       `).all(s.project, s.teamId);
       const profilesById = new Map(profiles.map(profile => [profile.id, profile]));
+      const today = currentTrainingDate();
       const missingProfiles = athletes.flatMap(athlete => {
         const profile = profilesById.get(athlete.id);
         if (!profile) return [];
@@ -341,7 +343,7 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
           ...(!profile.gender ? ['性别'] : []),
           ...(!(typeof profile.birthDate === 'string' && isValidIsoDate(profile.birthDate)) ? ['出生日期'] : []),
           ...(!profile.eventItem ? ['具体小项'] : []),
-          ...(profile.years == null && !(typeof profile.startSportDate === 'string' && isValidIsoDate(profile.startSportDate)) ? ['训练年限'] : []),
+          ...(trainingYearsFromMonth(resolveTrainingStartMonth(profile.startSportDate, profile.trainingStartYear), today) === null ? ['训练年限'] : []),
         ];
         return missing.length ? [{ ...athlete, missing }] : [];
       });

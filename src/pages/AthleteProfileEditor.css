@@ -1,0 +1,210 @@
+.athlete-editor-modal {
+  --editor-padding: clamp(16px, 3vw, 28px);
+
+  width: min(920px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: hidden;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 24px 64px rgb(3 29 38 / 24%);
+}
+
+.athlete-editor-modal[open] {
+  display: flex;
+}
+
+.athlete-editor-modal::backdrop {
+  background: rgb(3 24 32 / 52%);
+}
+
+.athlete-editor-modal > header {
+  padding: 16px var(--editor-padding);
+  border-bottom: 1px solid var(--line);
+}
+
+.athlete-editor-modal > header h2 {
+  margin: 0;
+  font-size: var(--text-heading-large);
+}
+
+.athlete-editor-modal > header p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.athlete-editor-modal form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.athlete-editor-scroll {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--editor-padding);
+  overflow-y: auto;
+  border: 0;
+  overscroll-behavior: contain;
+}
+
+.athlete-editor-sections > section {
+  padding-block: 20px;
+}
+
+.athlete-editor-sections > section + section {
+  border-top: 1px solid var(--line);
+}
+
+.athlete-editor-sections h3 {
+  margin: 0 0 12px;
+  font-size: var(--text-subheading);
+}
+
+.athlete-editor-basics {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+}
+
+.athlete-editor-photo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.athlete-editor-portrait {
+  display: grid;
+  width: 60px;
+  aspect-ratio: 1;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 9px;
+  color: var(--river);
+  background: var(--mist);
+}
+
+.athlete-editor-portrait img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.athlete-editor-photo-picker:has(input:focus-visible) {
+  outline: 2px solid var(--river);
+  outline-offset: 2px;
+}
+
+.athlete-editor-photo-picker:has(input:disabled) {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.athlete-editor-photo small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.athlete-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.athlete-form-grid label {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 6px;
+}
+
+.athlete-form-grid label > span {
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.athlete-form-grid :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+}
+
+.athlete-form-grid textarea {
+  resize: vertical;
+}
+
+.athlete-form-grid input[readonly] {
+  color: var(--muted);
+  background: var(--mist);
+}
+
+.athlete-form-grid :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--river);
+  outline-offset: 2px;
+}
+
+.athlete-form-grid .wide {
+  grid-column: 1 / -1;
+}
+
+.athlete-editor-span-two {
+  grid-column: span 2;
+}
+
+.athlete-editor-error {
+  margin: 0;
+  padding: 8px var(--editor-padding);
+  color: #b54030;
+}
+
+.athlete-editor-modal footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px var(--editor-padding);
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+
+@media (width <= 740px) {
+  .athlete-editor-basics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .athlete-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (width <= 480px) {
+  .athlete-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .athlete-editor-span-two {
+    grid-column: auto;
+  }
+
+  .athlete-editor-modal footer button {
+    flex: 1 1 auto;
+  }
+}

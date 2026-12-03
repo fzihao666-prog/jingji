@@ -61,7 +61,7 @@ beforeAll(async () => {
       position TEXT, health_status TEXT, best_result TEXT, native_place TEXT, home_address TEXT,
       athlete_status TEXT, start_sport_date TEXT, training_venue TEXT, current_event TEXT, training_phase TEXT,
       camp_period TEXT, origin_place TEXT, origin_unit TEXT, origin_coach TEXT, specialties TEXT, notes TEXT,
-      updated_at TEXT);
+      training_start_year INTEGER, updated_at TEXT);
   `);
   const { registerAthleteRoutes } = await import('./athlete-routes.ts');
   secret = (await import('../core/auth.ts')).jwtSecret;
@@ -190,6 +190,40 @@ describe('身体成分保存', () => {
       .toEqual({ weight_kg: 72 });
   });
 });
+describe('运动员档案初始训练年份', () => {
+  const profile = { ...payload, team: 'A队' };
+  const storedYear = () =>
+    database.prepare('SELECT training_start_year AS year FROM athlete_profiles WHERE athlete_id = 101').get();
+
+  it('可填写和清空年份，旧客户端省略字段时保留原值', async () => {
+    expect((await update({ ...profile, trainingStartYear: 2018 }, 2)).status).toBe(200);
+    expect(storedYear()).toEqual({ year: 2018 });
+    expect((await update(profile, 2)).status).toBe(200);
+    expect(storedYear()).toEqual({ year: 2018 });
+    expect((await update({ ...profile, trainingStartYear: null }, 2)).status).toBe(200);
+    expect(storedYear()).toEqual({ year: null });
+  });
+
+  it('拒绝非四位年份及越权写入，保留原值', async () => {
+    expect((await update({ ...profile, trainingStartYear: 2018 }, 2)).status).toBe(200);
+    expect((await update({ ...profile, trainingStartYear: 2018.5 }, 2)).status).toBe(400);
+    expect((await update({ ...profile, trainingStartYear: 2019 }, 3)).status).toBe(404);
+    expect(storedYear()).toEqual({ year: 2018 });
+  });
+
+  it('初始训练年月优先，清空时不会回退到旧年份', async () => {
+    expect((await update({ ...profile, trainingStartYear: 2018 }, 2)).status).toBe(200);
+    expect((await update({ ...profile, trainingStartMonth: '2020-13' }, 2)).status).toBe(400);
+    expect((await update({ ...profile, trainingStartMonth: '2020-09' }, 2)).status).toBe(200);
+    const stored = () => database.prepare(
+      'SELECT start_sport_date AS date, training_start_year AS year FROM athlete_profiles WHERE athlete_id = 101'
+    ).get();
+    expect(stored()).toEqual({ date: '2020-09-01', year: null });
+    expect((await update({ ...profile, trainingStartMonth: '' }, 2)).status).toBe(200);
+    expect(stored()).toEqual({ date: '', year: null });
+  });
+});
+
 describe('运动员转队真实 PUT 路由', () => {
   it('转队原子重算父级与账号范围，新旧队教练可见性立即变化', async () => {
     expect(accessibleAthleteIds(coach(2))).toEqual([101]);

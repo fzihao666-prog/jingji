@@ -1,6 +1,13 @@
 import { Trophy, UserRound, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { formatAthleteNumber } from '../../shared/athlete-number';
+import { readAthleteProfileNotes } from '../../shared/athlete-profile-notes';
+import {
+  currentTrainingDate,
+  formatTrainingYears,
+  resolveTrainingStartMonth,
+  trainingYearsFromMonth,
+} from '../../shared/training-years';
 import { projectLabel } from '../../shared/projects';
 import ProtectedAthletePhoto from '../components/ProtectedAthletePhoto';
 import type { Athlete, OverviewPayload } from '../types';
@@ -58,12 +65,18 @@ export function AthleteProfileSnapshot({
   const teamName = athlete.teamId ? athlete.team?.trim() : undefined;
   const coach = athlete.coaches?.trim() || athlete.headCoaches?.trim();
   const measurements = profile?.recordedAnthropometrics;
-  const best =
-    athlete.bestResult?.trim() && athlete.bestResultEvent?.trim()
-      ? [athlete.bestResultEvent, athlete.bestResult, athlete.bestResultDate]
-          .filter(Boolean)
-          .join(' · ')
-      : null;
+  const trainingYears = trainingYearsFromMonth(
+    athlete.trainingStartMonth ??
+      resolveTrainingStartMonth(athlete.startSportDate, athlete.trainingStartYear),
+    currentTrainingDate()
+  );
+  const birthMonth =
+    !observer && !athlete.birthDate ? readAthleteProfileNotes(athlete.notes ?? '').birthMonth : '';
+  const best = athlete.bestResult?.trim()
+    ? [athlete.bestResultEvent?.trim(), athlete.bestResult.trim(), athlete.bestResultDate]
+        .filter(Boolean)
+        .join(' · ')
+    : null;
   return (
     <div className="profile-first-screen">
       <p className="visually-hidden" role="status">
@@ -120,6 +133,7 @@ export function AthleteProfileSnapshot({
               rows={[
                 { label: '性别', value: display(athlete.gender) },
                 { label: '年龄', value: age === null ? '未记录' : `${age} 岁` },
+                { label: '训练年限', value: formatTrainingYears(trainingYears) ?? '未记录' },
                 { label: '所属队伍', value: display(teamName) },
                 ...(
                   [
@@ -136,7 +150,9 @@ export function AthleteProfileSnapshot({
                     dataMessage(overview.status, '未记录')
                   ),
                 })),
-                { label: '出生日期', value: display(athlete.birthDate) },
+                birthMonth
+                  ? { label: '出生年月', value: birthMonth }
+                  : { label: '出生日期', value: display(athlete.birthDate) },
               ]}
             />
           </div>
@@ -154,7 +170,7 @@ export function AthleteProfileSnapshot({
                   : []),
                 { label: '负责教练', value: display(coach) },
                 { label: '项目 / 小项', value: projectEvent },
-                { label: '位置 / 身位', value: display(athlete.athletePosition) },
+                { label: '位置号位', value: display(athlete.athletePosition) },
               ]}
             />
             {positionEditor}

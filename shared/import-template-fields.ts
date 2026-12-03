@@ -453,6 +453,11 @@ export function importTemplateFields(sheet: string, options?: { coachView?: bool
       hint = '使用已明确的授权项目、队伍；可由上下文预填，不得跨项目或通过导入调队。';
     }
     if (key === '出生日期') hint = '档案选填；不套用注册必填规则，不根据年龄反推生日。';
+    if (key === '初始训练时间') {
+      unit = 'YYYY-MM';
+      example = '2018-09';
+      hint = '填写开始训练的年月。只填四位年份按一月处理，未知留空。';
+    }
     else if (['日期', '测量日期', '测试日期', '发生日期', '评估日期', '训练日期'].includes(key)) {
       requirement = '条件必填';
       hint = '留空时使用解析当天的北京时间日期。';

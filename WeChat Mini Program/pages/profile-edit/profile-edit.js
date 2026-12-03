@@ -33,6 +33,8 @@ function profileForm(athlete) {
   ];
   const form = {};
   fields.forEach((key) => { form[key] = text(athlete[key]); });
+  form.trainingStartMonth = athlete.trainingStartMonth || form.startSportDate.slice(0, 7) ||
+    (athlete.trainingStartYear ? `${athlete.trainingStartYear}-01` : '');
   return form;
 }
 
@@ -129,6 +131,7 @@ Page({
         }
       }
       const form = profileForm(athlete);
+      this._originalTrainingStartMonth = form.trainingStartMonth;
       const photoUrl = athlete.photoUrl ? await api.downloadAthletePhoto(athlete.id) : '';
       this.setData({
         athleteId: athlete.id, form, editingManaged, projectItems,
@@ -255,6 +258,10 @@ Page({
     let profileSaved = false;
     try {
       const payload = personalProfilePayload(this.data.form);
+      const trainingStartMonth = this.data.form.trainingStartMonth.trim();
+      if (trainingStartMonth !== this._originalTrainingStartMonth) {
+        payload.trainingStartMonth = trainingStartMonth;
+      }
       if (this.data.editingManaged) {
         if (!(this._teams || []).some((team) => team.project === this.data.form.project && team.name === this.data.form.team)) {
           throw new Error('请选择有权管理的项目和队伍。');

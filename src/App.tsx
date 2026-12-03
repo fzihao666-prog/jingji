@@ -544,9 +544,6 @@ export default function App() {
         {page === 'personal' && (
           <PersonalPage
             refreshKey={refreshKey}
-            onEditProfile={user.role === 'ATL' || user.role === 'OBS' ? undefined : (athlete) => {
-              changePage('athletes', `?editAthleteId=${athlete.id}`);
-            }}
             filters={trainingFilters}
             {...shared}
             user={user}

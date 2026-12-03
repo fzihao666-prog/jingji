@@ -16,8 +16,9 @@ import {
   type TestTemplateDownload,
 } from './test-template-store.ts';
 import { isLegacyAthletePosition } from '../../shared/athlete-profile-position.ts';
+import { mergeAthleteProfileNotes, readAthleteProfileNotes } from '../../shared/athlete-profile-notes.ts';
 import { ATHLETE_PROFILE_HEADERS, ATHLETE_PROFILE_SHEET, BASIC_PROFILE_HEADERS, BASIC_PROFILE_SHEET, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET } from './basic-profile-workbook.ts';
-import { parseTrainingYears } from '../../shared/training-years.ts';
+import { parseTrainingStartMonth, parseTrainingYears, resolveTrainingStartMonth } from '../../shared/training-years.ts';
 import { saveSubmissionProvenance } from '../report/submission-provenance.ts';
 import { assertImportWorkbookSize } from './import-workbook-limits.ts';
 import { isIdentityField } from '../core/identity-removal.ts';
@@ -1336,6 +1337,7 @@ function parseStandardSheet(
       const trainingYears = parseTrainingYears(rawTrainingYears);
       const rawBestResultDate = standardValue(row, header.columns, '成绩日期');
       const rawStartSportDate = standardValue(row, header.columns, '开始运动日期');
+      const rawTrainingStartMonth = standardValue(row, header.columns, '初始训练时间');
       const legacyEventOrPosition = standardText(row, header.columns, '小项／场上位置');
       const legacyPosition = isLegacyAthletePosition(project, legacyEventOrPosition);
       if (gender && !['男', '女'].includes(gender)) messages.push('错误：性别只能填写男或女');
@@ -1376,7 +1378,9 @@ function parseStandardSheet(
         originPlace: standardText(row, header.columns, '输送地'),
         originUnit: standardText(row, header.columns, '输送单位'),
         originCoach: standardText(row, header.columns, '输送教练'),
-        trainingStartYear: standardText(row, header.columns, '初始训练时间'),
+        trainingStartMonth: rawTrainingStartMonth instanceof Date
+          ? dateToIso(rawTrainingStartMonth).slice(0, 7)
+          : text(rawTrainingStartMonth),
         specialties: String(standardValue(row, header.columns, '优势项') ?? '').trim(),
         notes: standardText(row, header.columns, '备注'),
         birthMonth: athleteProfile ? standardText(row, header.columns, '出生年月') : '',
@@ -1386,7 +1390,7 @@ function parseStandardSheet(
         payload.education, payload.originUnit, payload.bestResult, payload.notes, payload.eventItem,
         payload.representativeUnit, payload.trainingYears, payload.bestResultEvent, payload.bestResultDate,
         payload.technicalLevel, payload.position, payload.startSportDate, payload.birthMonth, payload.currentEvent,
-        payload.trainingRestriction, payload.trainingStartYear, payload.specialties].some(isProvided);
+        payload.trainingRestriction, payload.trainingStartMonth, payload.specialties].some(isProvided);
       if (!basicProfile || !existingProfileName || hasProfileData ||
           (athleteCode && resolvePerson({ name: rawName, project, team: selectedTeam, athleteCode }, athletes).kind !== 'matched')) items.push(
         itemBase({
@@ -2666,10 +2670,10 @@ function detectItemConflict(item: DataImportItemView): DataImportConflict {
       )
       .get(item.athleteId) as Record<string, unknown> | undefined;
     if (!athlete) return empty;
-    const noteLines = String(athlete.notes ?? '').split(/\r?\n/);
-    const noteValue = (label: string) => noteLines.find(line => line.startsWith(`${label}：`))?.slice(label.length + 1) ?? '';
+    const { birthMonth, trainingRestriction } = readAthleteProfileNotes(String(athlete.notes ?? ''));
     const fields = databaseConflictFields(item, {
-      ...athlete, birthMonth: noteValue('出生年月'), trainingRestriction: noteValue('当前训练限制'),
+      ...athlete, birthMonth, trainingRestriction,
+      trainingStartMonth: resolveTrainingStartMonth(athlete.start_sport_date, athlete.training_start_year),
     });
     return {
       exists: true,
@@ -3832,7 +3836,12 @@ function validateImportItem(
     if (isProvided(payload.trainingStartYear)) {
       const year = text(payload.trainingStartYear);
       if (/^[1-9]\d{3}$/.test(year)) payload.trainingStartYear = Number(year);
-      else profileError('初始训练时间', '只填四位年份，例如 2018');
+      else profileError('初始训练时间', '旧年份须为四位数字，例如 2018');
+    }
+    if (isProvided(payload.trainingStartMonth)) {
+      const month = parseTrainingStartMonth(payload.trainingStartMonth);
+      if (month) payload.trainingStartMonth = month;
+      else profileError('初始训练时间', '请填写年月（如 2018-09）或四位年份（如 2018，按一月）');
     }
     if (isProvided(payload.trainingYears)) {
       const years = parseTrainingYears(payload.trainingYears);
@@ -4076,7 +4085,7 @@ const PAYLOAD_EDITABLE: Record<DataImportItemType, Set<string>> = {
     'city',
     'county',
     'technicalLevel',
-    'bestResult', 'eventItem', 'representativeUnit', 'trainingYears', 'trainingStartYear', 'specialties', 'bestResultEvent', 'bestResultDate',
+    'bestResult', 'eventItem', 'representativeUnit', 'trainingYears', 'trainingStartYear', 'trainingStartMonth', 'specialties', 'bestResultEvent', 'bestResultDate',
   ]),
   wellness: new Set([...WELLNESS_NUMBER_FIELDS, 'status', 'note']),
   training_session: new Set([
@@ -5148,17 +5157,22 @@ const PROFILE_DETAIL_FIELDS: Array<[string, string, string]> = [
 ];
 
 function importedProfileNotes(payload: Record<string, unknown>, existing: unknown) {
-  const fields = [['出生年月', text(payload.birthMonth)], ['当前训练限制', text(payload.trainingRestriction)]];
-  const provided = fields.filter(([, value]) => value);
-  if (!provided.length) return text(payload.notes);
-  const prior = text(payload.notes) || String(existing ?? '').trim();
-  const lines = prior ? prior.split(/\r?\n/) : [];
-  return [...lines.filter(line => !provided.some(([label]) => line.startsWith(`${label}：`))),
-    ...provided.map(([label, value]) => `${label}：${value}`)].join('\n');
+  const birthMonth = text(payload.birthMonth);
+  const trainingRestriction = text(payload.trainingRestriction);
+  const notes = text(payload.notes);
+  if (!birthMonth && !trainingRestriction) return notes;
+  return mergeAthleteProfileNotes(notes || String(existing ?? ''), {
+    birthMonth: birthMonth || undefined,
+    trainingRestriction: trainingRestriction || undefined,
+  });
 }
 
 function importedProfileValue(payload: Record<string, unknown>, key: string, existingNotes?: unknown) {
   if (key === 'notes') return importedProfileNotes(payload, existingNotes);
+  if (key === 'startSportDate') {
+    const month = parseTrainingStartMonth(payload.trainingStartMonth);
+    if (month) return `${month}-01`;
+  }
   if (key === 'specialties') return String(payload[key] ?? '').trim();
   return text(payload[key]);
 }
@@ -5238,9 +5252,13 @@ function upsertAthleteProfileItem(
     const newValue = importedProfileValue(p, key, details?.notes);
     if (!isProvided(newValue)) continue;
     const currentValue = details?.[column];
+    const priorMonth = key === 'startSportDate' && p.trainingStartMonth
+      ? resolveTrainingStartMonth(currentValue, details?.training_start_year)
+      : null;
+    if (priorMonth && priorMonth === p.trainingStartMonth) continue;
     const current = currentValue === null || currentValue === undefined ? '' : String(currentValue);
     if (current === newValue) continue;
-    if (!current) {
+    if (!current && !priorMonth) {
       filled += 1;
       detailSets.push(`${column} = ?`);
       detailParams.push(newValue);

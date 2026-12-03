@@ -664,7 +664,7 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
       运动员编号: 'ATL00701', 姓名: '虚构队员', 录入检查: '自动检查结果', 出生年月: '2000-08',
       运动项目: '赛艇', 代表队伍: '虚构代表队', 具体小项: '单人艇', 技术等级: '一级',
       最好成绩: '7:22.50', 最好成绩对应赛事: '虚构赛事', 成绩日期: '2026-11-10',
-      初始训练时间: 2018, 优势项: '起跑快，\n弯道技术好', 备战赛事: '虚构目标赛事', 当前训练限制: '避免最大强度划行', '身高（cm）': 176,
+      初始训练时间: '2018-09', 优势项: '起跑快，\n弯道技术好', 备战赛事: '虚构目标赛事', 当前训练限制: '避免最大强度划行', '身高（cm）': 176,
       '体重（kg）': 68.5, 身体测量日期: '2026-11-12',
     })], ATHLETE_PROFILE_SHEET, 'HTTP甲队');
     expect(batch.items.map(item => item.itemType)).toEqual(['athlete_profile', 'body_measurement']);
@@ -672,8 +672,8 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
     expect(result.status, JSON.stringify(result.body)).toBe(200);
     expect(db.prepare('SELECT birth_date, team FROM athletes WHERE id=701').get())
       .toEqual({ birth_date: '2000-08-22', team: 'HTTP甲队' });
-    expect(db.prepare('SELECT training_start_year, specialties, event_item, representative_unit, best_result, best_result_event, current_event, notes FROM athlete_profiles WHERE athlete_id=701').get())
-      .toEqual({ training_start_year: 2018, specialties: '起跑快，\n弯道技术好', event_item: '单人艇', representative_unit: '虚构代表队', best_result: '7:22.50',
+    expect(db.prepare('SELECT start_sport_date, specialties, event_item, representative_unit, best_result, best_result_event, current_event, notes FROM athlete_profiles WHERE athlete_id=701').get())
+      .toEqual({ start_sport_date: '2018-09-01', specialties: '起跑快，\n弯道技术好', event_item: '单人艇', representative_unit: '虚构代表队', best_result: '7:22.50',
         best_result_event: '虚构赛事', current_event: '虚构目标赛事', notes: '原备注\n出生年月：2000-08\n当前训练限制：避免最大强度划行' });
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
     expect(db.prepare('SELECT height_cm, weight_kg FROM athlete_body_measurements WHERE athlete_id=701 AND measurement_date=?').get(today))
@@ -685,11 +685,18 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
     ]) {
       const update = await upload([headers, values], ATHLETE_PROFILE_SHEET, 'HTTP甲队');
       expect((await request(`/batches/${update.id}/commit`, 'POST', {})).status).toBe(200);
-      expect(db.prepare('SELECT training_start_year, specialties FROM athlete_profiles WHERE athlete_id=701').get())
-        .toEqual({ training_start_year: 2019, specialties: '起跑快，\n弯道技术好' });
+      expect(db.prepare('SELECT start_sport_date, specialties FROM athlete_profiles WHERE athlete_id=701').get())
+        .toEqual({ start_sport_date: '2019-01-01', specialties: '起跑快，\n弯道技术好' });
     }
+    const excelDate = await upload(
+      [['姓名', '初始训练时间'], ['虚构队员', new Date(2020, 5, 1)]],
+      ATHLETE_PROFILE_SHEET, 'HTTP甲队',
+    );
+    expect((await request(`/batches/${excelDate.id}/commit`, 'POST', {})).status).toBe(200);
+    expect(db.prepare('SELECT start_sport_date FROM athlete_profiles WHERE athlete_id=701').get())
+      .toEqual({ start_sport_date: '2020-06-01' });
     const invalid = await upload([[...ATHLETE_PROFILE_HEADERS], row({
-      姓名: '虚构队员', 出生年月: '2000-13', 初始训练时间: '2018-09', '身高（cm）': 176,
+      姓名: '虚构队员', 出生年月: '2000-13', 初始训练时间: '2018-13', '身高（cm）': 176,
     })], ATHLETE_PROFILE_SHEET, 'HTTP甲队');
     expect(invalid.items.flatMap(item => item.messages).join(' ')).toMatch(/E2 出生年月/);
     expect(invalid.items.flatMap(item => item.messages).join(' ')).toMatch(/S2 初始训练时间/);
@@ -890,13 +897,15 @@ it('基础档案新增字段按正式模板入库并在档案显示，空白保�
   const roster = await fetch(`${base}/api/athletes`, { headers: { authorization: `Bearer ${token}` } });
   expect(roster.status).toBe(200);
   const payload = await roster.json() as { athletes: Array<{ id: number }> };
+  const { currentTrainingDate, trainingYearsFromMonth } = await import('../../shared/training-years.ts');
   expect(payload.athletes.find(athlete => athlete.id === 701)).toMatchObject({
     team: 'HTTP甲队', eventItem: '虚构双桨', representativeUnit: '虚构代表单位', originUnit: '虚构输送单位',
-    trainingYears: 3.5, startSportDate: '2020-01-01', currentEvent: '虚构备战赛事',
+    trainingYears: trainingYearsFromMonth('2020-01', currentTrainingDate()),
+    trainingStartMonth: '2020-01', startSportDate: '2020-01-01', currentEvent: '虚构备战赛事',
     bestResult: '6:42.50', bestResultEvent: '虚构锦标赛', bestResultDate: '2026-10-18',
   });
   const { readAthleteAdminPayload, upsertAthleteProfile } = await import('../athlete/athlete-module.ts');
-  const newFields = new Set(['eventItem', 'representativeUnit', 'trainingYears', 'bestResultEvent', 'bestResultDate']);
+  const newFields = new Set(['eventItem', 'representativeUnit', 'trainingYears', 'trainingStartMonth', 'bestResultEvent', 'bestResultDate']);
   const legacyPayload = Object.fromEntries(Object.entries(payload.athletes.find(athlete => athlete.id === 701)!)
     .filter(([key]) => !newFields.has(key)));
   upsertAthleteProfile(701, readAthleteAdminPayload(legacyPayload));
@@ -909,10 +918,12 @@ it('基础档案新增字段按正式模板入库并在档案显示，空白保�
   expect(exported.status).toBe(200);
   const standardSheet = XLSX.read(await exported.arrayBuffer()).Sheets['运动员基本资料'];
   const standardRows = XLSX.utils.sheet_to_json(standardSheet, { header: 1 }) as unknown[][];
+  expect(standardRows[2]).toContain('初始训练时间');
+  expect(standardRows[2]).not.toContain('训练年限');
   const source = standardRows.find(row => row[0] === 'ATL00701')!;
   const roundTrip = await upload([standardRows[2], source], '运动员基本资料', 'HTTP甲队');
   expect(roundTrip.items[0]).toMatchObject({ quality: 'valid', payload: {
-    eventItem: '虚构双桨', representativeUnit: '虚构代表单位', trainingYears: 0,
+    eventItem: '虚构双桨', representativeUnit: '虚构代表单位', trainingStartMonth: '2020-01',
     bestResultEvent: '虚构锦标赛', bestResultDate: '2026-10-18',
   } });
 });
