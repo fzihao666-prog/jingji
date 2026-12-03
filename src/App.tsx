@@ -469,7 +469,7 @@ export default function App() {
             to={to}
             teamName={teams.find(team => team.id === teamId)?.name}
             onNavigationGuardChange={setNavigationGuard}
-            showCustomTestTrend={user.role !== 'OBS'}
+            showCustomTrainingDetails={user.role !== 'OBS'}
             teamTraining={canViewTrainingStats ? {
               teamId: importedTeamId ?? teamId,
               date: importedTeamId && importedDate && /^\d{4}-\d{2}-\d{2}$/.test(importedDate)
