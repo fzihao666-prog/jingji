@@ -181,6 +181,10 @@
   --week-plan-cell-fill: var(--week-plan-subtle);
 }
 
+.week-plan-scroll td {
+  background: var(--week-plan-cell-fill, var(--week-plan-surface));
+}
+
 .week-plan-cell,
 .week-plan-empty-cell {
   display: grid;
@@ -189,13 +193,13 @@
   align-items: center;
   padding: 5px 8px;
   border: 0;
-  background: var(--week-plan-cell-fill, var(--week-plan-surface));
+  background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
 }
 
-.week-plan-cell:hover {
+.week-plan-scroll td:has(> .week-plan-cell:hover) {
   background: color-mix(
     in srgb,
     var(--week-plan-cell-fill, var(--week-plan-surface)),
