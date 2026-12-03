@@ -5,6 +5,7 @@ import type { Express, Request, Response } from 'express';
 import multer from 'multer';
 import { db } from '../core/db.ts';
 import { requireAuth, requireRole } from '../core/auth.ts';
+import { accessibleTeams } from '../core/permissions.ts';
 import { readTeamPlans, teamPlanInput, validateTeamPlanContext } from './team-plan-service.ts';
 import { teamPlanScope } from './team-plan-scope.ts';
 import { readTeamCoaches } from '../core/coach-team-responsibility.ts';
@@ -106,19 +107,14 @@ export function registerTeamPlanRoutes(app: Express) {
   }
   app.get('/api/team-plans', requireAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (req.authUser!.role === 'ATL' && !req.authUser!.athleteId)
-      return res.status(403).json({ message: '账号尚未关联运动员' });
-    const allowed = scope(req);
     const user = req.authUser!;
+    if (user.role === 'ATL' && !user.athleteId)
+      return res.status(403).json({ message: '账号尚未关联运动员' });
     if (req.query.from !== undefined || req.query.to !== undefined) {
       const parsed = rangeScope.safeParse(req.query);
       if (!parsed.success) return res.status(400).json({ message: '计划分析周期或队伍无效。' });
       const { project, teamId, from, to } = parsed.data;
-      const matches = (item: { project: string; id: number }) => item.project === project && item.id === teamId;
-      const canRead = user.role === 'ATL'
-        ? allowed.athletes.some(athlete => athlete.id === user.athleteId &&
-          matches({ id: athlete.teamId, project: athlete.project }))
-        : allowed.teams.some(matches);
+      const canRead = accessibleTeams(user).some(team => team.id === teamId && team.project === project);
       if (!canRead) return res.status(403).json({ message: '无权查看所选队伍的计划分析。' });
 
       // 周课表优先，同周期的旧整周执行计划保留为兼容来源；独立单日计划不重复计入。
@@ -136,6 +132,7 @@ export function registerTeamPlanRoutes(app: Express) {
         .map(({ date, period, durationMin, intensity }) => ({ date, period, durationMin, intensity }));
       return res.json({ sessions });
     }
+    const allowed = scope(req);
     const requested =
       req.query.athleteId === undefined ? null : positiveId.safeParse(Number(req.query.athleteId));
     if (requested && !requested.success) return res.status(400).json({ message: '运动员 ID 无效' });

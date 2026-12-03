@@ -11,7 +11,10 @@ vi.mock('../core/db.ts', () => ({
     return fixture.db;
   },
 }));
-vi.mock('../core/permissions.ts', () => ({ accessibleAthleteIds: () => fixture.ids }));
+vi.mock('../core/permissions.ts', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../core/permissions.ts')>(),
+  accessibleAthleteIds: () => fixture.ids,
+}));
 vi.mock('../core/auth.ts', () => ({
   requireAuth: (req: express.Request, _res: express.Response, next: express.NextFunction) => {
     Object.assign(req, { authUser: { id: 1, role: fixture.role, athleteId: 1 } });
@@ -29,6 +32,7 @@ let base: string;
 beforeAll(async () => {
   const db = new DatabaseSync(':memory:');
   fixture.db = db;
+  db.exec('CREATE TABLE user_area_permissions(user_id INTEGER,area_level TEXT,province TEXT,city TEXT,county TEXT)');
   db.exec(
     `CREATE TABLE audit_logs(user_id INTEGER,action TEXT,entity_type TEXT,entity_id INTEGER,detail TEXT);CREATE TABLE users(id INTEGER PRIMARY KEY,display_name TEXT,role TEXT,active INTEGER);INSERT INTO users VALUES(1,'教练甲','SCC',1);CREATE TABLE user_team_permissions(user_id INTEGER,project TEXT,team TEXT);INSERT INTO user_team_permissions VALUES(1,'赛艇','队伍');CREATE TABLE user_project_permissions(user_id INTEGER,project TEXT);INSERT INTO user_project_permissions VALUES(1,'赛艇');CREATE TABLE project_teams(id INTEGER PRIMARY KEY,project TEXT,name TEXT,active INTEGER);INSERT INTO project_teams VALUES(1,'赛艇','队伍',1);CREATE TABLE athletes(id INTEGER PRIMARY KEY,name TEXT,team_id INTEGER,project TEXT,active INTEGER);INSERT INTO athletes VALUES(1,'甲',1,'赛艇',1),(2,'乙',1,'赛艇',1);CREATE TABLE training_plans(id INTEGER PRIMARY KEY,athlete_id INTEGER NOT NULL,plan_date TEXT,start_date TEXT,end_date TEXT,title TEXT,plan_data TEXT,created_by INTEGER,updated_by INTEGER,updated_at TEXT,UNIQUE(athlete_id,plan_date));`
   );
@@ -443,4 +447,26 @@ it('计划分析按所选队伍和日期查询最新发布版本，省略周外�
   });
   expect((await query(range.replace('teamId=1', 'teamId=2'))).status).toBe(403);
   expect((await query(range.replace('01-13', '01-04'))).status).toBe(400);
+});
+
+it('管理员可以读取授权空队伍的计划分析，仍须有队员才能创建计划', async () => {
+  fixture.role = 'DMD';
+  fixture.db!.exec(`
+    INSERT INTO project_teams VALUES (30,'赛艇','空队伍',1),(31,'赛艇','未授权队伍',1);
+    INSERT INTO user_team_permissions VALUES (1,'赛艇','空队伍');
+  `);
+  const period = '&from=2027-01-04&to=2027-01-10';
+  try {
+    const response = await fetch(`${base}/api/team-plans?project=赛艇&teamId=30${period}`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ sessions: [] });
+    expect((await call(`?project=赛艇&teamId=31${period}`, undefined, 'GET')).status).toBe(403);
+    expect((await call(`?project=激流&teamId=30${period}`, undefined, 'GET')).status).toBe(403);
+    expect((await call('', {
+      teamId: 30, title: '空队伍计划', startDate: '2027-01-04', endDate: '2027-01-10',
+      data: { sessions: [], overrides: [], week: { phase: '', phaseWeek: null, location: '', coach: '', slots: {} } },
+    })).status).toBe(403);
+  } finally {
+    fixture.role = 'SCC';
+  }
 });
