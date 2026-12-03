@@ -118,8 +118,7 @@
 }
 
 .profile-snapshot,
-.profile-card-grid,
-.profile-origin-map {
+.profile-card-grid {
   border: 1px solid var(--dossier-rule);
   border-radius: 12px;
   background: var(--dossier-surface);
@@ -377,8 +376,7 @@
   font-size: 14px;
 }
 
-.profile-position-editor .primary-button,
-.profile-map-button {
+.profile-position-editor .primary-button {
   min-block-size: 44px;
 }
 
@@ -389,14 +387,6 @@
 
 .profile-position-editor small:where(:empty) {
   position: absolute;
-}
-
-.profile-map-button {
-  margin-block-start: 4px;
-}
-
-.profile-origin-map {
-  padding: 16px;
 }
 
 @container athlete-dossier (width < 640px) {

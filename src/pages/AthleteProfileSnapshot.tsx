@@ -1,5 +1,4 @@
-import { MapPin } from 'lucide-react';
-import { lazy, Suspense, useId, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { formatAthleteNumber } from '../../shared/athlete-number';
 import { projectLabel } from '../../shared/projects';
 import { trainingPeriodSummary } from '../../shared/training-period-summary';
@@ -9,12 +8,6 @@ import type { Athlete, InjuryStatus, OverviewPayload, TrainingRecord } from '../
 import { formatNumber } from '../utils';
 import { profilePeriodChange, type ProfileResult } from './athlete-profile-snapshot';
 import './AthleteProfileSnapshot.css';
-
-const OriginMap = lazy(() =>
-  import('../components/BirthplaceMapOverview').then((module) => ({
-    default: module.BirthplaceMapOverview,
-  }))
-);
 
 const healthLabels: Record<InjuryStatus, { text: string; tone: string }> = {
   healthy: { text: '健康', tone: 'normal' },
@@ -115,13 +108,9 @@ export function AthleteProfileSnapshot({
   overview: ProfileResult<{ overview: OverviewPayload }>;
   previous: ProfileResult<{ records: TrainingRecord[] }>;
 }) {
-  const [mapOpen, setMapOpen] = useState(false);
-  const mapId = useId();
   const overviewData = overview.data?.overview;
   const profile = overviewData?.profiles.find((item) => item.athleteId === athlete.id);
   const origin = observer || profile?.originIsDemo ? '' : athlete.originUnit?.trim();
-  const canViewMap =
-    !observer && !profile?.originIsDemo && !!profile?.province && profile.province !== '未设置';
   const injury = !observer
     ? overviewData?.injuries.find((item) => item.athleteId === athlete.id && !item.isDemo)
     : undefined;
@@ -305,18 +294,6 @@ export function AthleteProfileSnapshot({
             ]}
           />
           {positionEditor}
-          {canViewMap && (
-            <button
-              className="secondary-button profile-map-button"
-              type="button"
-              aria-expanded={mapOpen}
-              aria-controls={mapId}
-              onClick={() => setMapOpen(!mapOpen)}
-            >
-              <MapPin size={16} aria-hidden="true" />
-              输送单位地图
-            </button>
-          )}
         </Card>
         <Card title="竞技与成绩">
           <Rows
@@ -328,16 +305,6 @@ export function AthleteProfileSnapshot({
           />
         </Card>
       </div>
-
-      {canViewMap && (
-        <div id={mapId} className="profile-origin-map" hidden={!mapOpen}>
-          {mapOpen && (
-            <Suspense fallback={<p role="status">正在读取输送单位地图…</p>}>
-              <OriginMap profiles={[profile]} individual asOf={to} />
-            </Suspense>
-          )}
-        </div>
-      )}
     </div>
   );
 }
