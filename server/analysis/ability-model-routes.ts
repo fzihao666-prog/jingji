@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import {
@@ -84,6 +84,16 @@ const athleteSaveSchema = modelSchema
   .extend({ ...revisionSchema.shape, teamId: numericId })
   .refine(pairedRevision);
 const deleteSchema = z.strictObject({ teamId: numericId, id: modelId, revision: numericId });
+const scoreSchema = z.strictObject({
+  teamId: numericId,
+  modelKey: z.string().regex(/^[a-f0-9]{64}$/),
+  date: z.string().length(10).refine(isValidIsoDate),
+  scores: z.array(z.number().min(0).max(100)).min(3).max(20),
+});
+const scoreKey = (id: string | undefined, model: AbilityModelInput) =>
+  createHash('sha256')
+    .update(JSON.stringify([id ?? '', model.dimensions]))
+    .digest('hex');
 const syncSchema = z
   .strictObject({
     sourceTeamId: numericId,
@@ -481,23 +491,77 @@ export function registerAbilityModelRoutes(app: Express) {
       return res.status(404).json({ message: '当前队伍没有该能力模型。' });
     const catalog = metricCatalog(s.athlete);
     const displayed = selected ?? defaultModel(catalog);
-    const result = evaluateAbilityModel(
-      db,
-      s.athleteId,
-      s.athlete,
-      s.from,
-      s.to,
-      displayed,
-      catalog
-    );
+    const modelKey = scoreKey(selected?.id, displayed);
+    const recorded = db
+      .prepare(
+        `SELECT test_date AS date, scores_json AS scores FROM athlete_ability_scores
+      WHERE athlete_id=? AND team_id=? AND model_key=? AND test_date BETWEEN ? AND ?
+      ORDER BY test_date DESC LIMIT 2`
+      )
+      .all(s.athleteId, s.athlete.teamId, modelKey, s.from, s.to) as Array<{
+      date: string;
+      scores: string;
+    }>;
+    const result = recorded.length
+      ? {
+          dimensions: displayed.dimensions.map(({ name }, index) => ({
+            name,
+            score: (JSON.parse(recorded[0].scores) as number[])[index],
+            metrics: [],
+            validCount: 0,
+          })),
+          beforeDimensions: displayed.dimensions.map(({ name }, index) => ({
+            name,
+            score: recorded[1] ? (JSON.parse(recorded[1].scores) as number[])[index] : null,
+            metrics: [],
+            validCount: 0,
+          })),
+          scoreDates: { current: recorded[0].date, previous: recorded[1]?.date },
+        }
+      : evaluateAbilityModel(db, s.athleteId, s.athlete, s.from, s.to, displayed, catalog);
     return res.json({
       models,
+      modelKey: s.canEdit ? modelKey : undefined,
       defaultModel: selected ? undefined : displayed,
       result,
       selectedId: selected?.id ?? null,
       canEdit: s.canEdit,
       catalog: s.canEdit ? [...catalog.values()] : [],
     } satisfies AbilityModelsPayload);
+  });
+  app.put(`${path}/scores`, requireAuth, requireRole(...editors), (req, res) => {
+    const body = scoreSchema.safeParse(req.body);
+    if (!body.success)
+      return res.status(400).json({ message: '请填写测试日期及 0–100 分的维度评分。' });
+    const { teamId, modelKey, date, scores } = body.data;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const s = scope(req, res);
+      if (!s) return;
+      if (!s.athlete || !s.canEdit)
+        return res.status(403).json({ message: '无权录入该运动员的评分。' });
+      if (s.athlete.teamId !== teamId)
+        return res.status(409).json({ message: '运动员队伍已变更。' });
+      const models = teamModels(teamId);
+      const selected = s.modelId ? models.find(({ id }) => id === s.modelId) : models[0];
+      if (s.modelId && !selected) return revisionConflict(res);
+      const model = selected ?? defaultModel(metricCatalog(s.athlete));
+      if (scoreKey(selected?.id, model) !== modelKey) return revisionConflict(res);
+      if (scores.length !== model.dimensions.length || date < s.from || date > s.to)
+        return res.status(400).json({ message: '请选择当前周期内的日期，并填写所有维度。' });
+      db.prepare(
+        `INSERT INTO athlete_ability_scores (athlete_id,team_id,model_key,test_date,scores_json,user_id)
+        VALUES (?,?,?,?,?,?) ON CONFLICT (athlete_id,team_id,model_key,test_date) DO UPDATE SET
+        scores_json=excluded.scores_json,user_id=excluded.user_id,updated_at=CURRENT_TIMESTAMP`
+      ).run(s.athleteId, teamId, modelKey, date, JSON.stringify(scores), req.authUser!.id);
+      db.exec('COMMIT');
+      return res.json({ message: '评分已保存。' });
+    } catch {
+      logger.error('ability scores save failed');
+      return res.status(500).json({ message: '评分保存失败，请重试。' });
+    } finally {
+      if (db.isTransaction) db.exec('ROLLBACK');
+    }
   });
   app.post(path, requireAuth, requireRole(...editors), (req, res) => write(req, res, false));
   app.put(path, requireAuth, requireRole(...editors), (req, res) => write(req, res, true));

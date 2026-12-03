@@ -870,6 +870,14 @@ export const api = {
     if (modelId) params.set('modelId', modelId);
     return request<AbilityModelsPayload>(`/api/athletes/${athleteId}/ability-models?${params}`, { signal });
   },
+  saveAbilityScores(athleteId: number, from: string, to: string, modelId: string | null,
+    input: { teamId: number; modelKey: string; date: string; scores: number[] }) {
+    const query = new URLSearchParams({ from, to });
+    if (modelId) query.set('modelId', modelId);
+    return request<{ message: string }>(`/api/athletes/${athleteId}/ability-models/scores?${query}`, {
+      method: 'PUT', body: JSON.stringify(input),
+    });
+  },
   previewAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft, signal?: AbortSignal) {
     return request<AbilityResult>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
       method: 'POST', body: JSON.stringify({ ...draft, teamId }), signal,

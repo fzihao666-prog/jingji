@@ -111,9 +111,11 @@ export type AbilityResult = {
     >;
   }>;
   beforeDimensions: AbilityResult['dimensions'];
+  scoreDates?: { current: string; previous?: string };
 };
 
 export type AbilityModelsPayload = {
+  modelKey?: string;
   models: AbilityModel[];
   defaultModel?: AbilityModelInput;
   catalog: AbilityMetricOption[];

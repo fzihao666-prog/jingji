@@ -419,6 +419,25 @@ it('训练队伍筛选保留授权的空队伍，跨项目及未授权队伍仍�
   }
 });
 
+it('默认模型评分显示最近两次日期及真实零分', async () => {
+  db.exec(`INSERT INTO project_teams(id,project,name) VALUES(9901,'ROWING','合成队');
+    UPDATE athletes SET team_id=9901 WHERE id=9001;`);
+  const path = '/api/athletes/9001/ability-models';
+  const initial = await read(`${path}?${range}`) as AbilityModelsPayload;
+  for (const [date, score] of [['2026-01-01', 5], ['2026-01-03', 80], ['2026-01-02', 0]] as const) {
+    const response = await fetch(`${baseUrl}${path}/scores?${range}`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ teamId: 9901, modelKey: initial.modelKey, date, scores: Array(8).fill(score) }),
+    });
+    expect(response.status).toBe(200);
+  }
+  const data = await read(`${path}?${range}`) as AbilityModelsPayload;
+  expect(data.result?.scoreDates).toEqual({ current: '2026-01-03', previous: '2026-01-02' });
+  expect(data.result?.dimensions.map(({ score }) => score)).toEqual(Array(8).fill(80));
+  expect(data.result?.beforeDimensions.map(({ score }) => score)).toEqual(Array(8).fill(0));
+});
+
 it('默认八维按授权目录与正式实测预览，可保存队伍评分设置', async () => {
   const path = `/api/athletes/9001/ability-models?${range}`;
   const unassigned = await read(path) as AbilityModelsPayload;

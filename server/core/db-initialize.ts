@@ -1190,6 +1190,17 @@ export function initializeDatabase(
   );
   CREATE INDEX IF NOT EXISTS idx_athlete_ability_models_team ON athlete_ability_models (team_id, name);
 
+  CREATE TABLE IF NOT EXISTS athlete_ability_scores (
+    athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+    team_id INTEGER NOT NULL REFERENCES project_teams(id) ON DELETE CASCADE,
+    model_key TEXT NOT NULL,
+    test_date TEXT NOT NULL,
+    scores_json TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (athlete_id, team_id, model_key, test_date)
+  );
+
   CREATE TABLE IF NOT EXISTS champion_model_standards (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     project TEXT NOT NULL,

@@ -164,6 +164,7 @@ function AbilityRadar({
               <dt>{dimension.name}</dt>
               <dd>
                 {!compact &&
+                  !result.scoreDates &&
                   (dimension.metrics.map((item) => metricLabel(item.label, item.side)).join('、') ||
                     '未配置指标')}
                 <small>
@@ -985,6 +986,9 @@ export function AthleteAbilityCard(scope: Scope) {
   const [selection, setSelection] = useState<{ teamId: number | null; id: string } | null>(null);
   const [version, setVersion] = useState(0);
   const [configurationKey, setConfigurationKey] = useState<string | null>(null);
+  const [scoreEntryKey, setScoreEntryKey] = useState<string | null>(null);
+  const [scorePending, setScorePending] = useState(false);
+  const [scoreError, setScoreError] = useState('');
   const [response, setResponse] = useState<{
     key: string;
     teamId: number | null;
@@ -1074,6 +1078,19 @@ export function AthleteAbilityCard(scope: Scope) {
         <h3>多要素雷达图</h3>
         {(available?.canEdit || (available?.models.length ?? 0) > 1) && (
           <div className="ability-card-actions">
+            {data?.canEdit && data.modelKey && (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => {
+                  setScoreError('');
+                  setScoreEntryKey(queryKey);
+                }}
+              >
+                <Pencil size={16} aria-hidden />
+                录入评分
+              </button>
+            )}
             <button
               type="button"
               className="primary-button"
@@ -1109,11 +1126,72 @@ export function AthleteAbilityCard(scope: Scope) {
           ) : (
             <>
               <p className="ability-model-name">{selectedModel?.name ?? data.defaultModel?.name}</p>
+              {data.result.scoreDates && (
+                <p>
+                  上一次测试 {data.result.scoreDates.previous ?? '—'} · 本次测试{' '}
+                  {data.result.scoreDates.current}
+                </p>
+              )}
               <AbilityRadar result={data.result} />
             </>
           )}
         </div>
       </div>
+      {scoreEntryKey === queryKey &&
+        data?.canEdit &&
+        data.modelKey &&
+        data.result &&
+        teamId !== null && (
+          <TemplatePreviewDialog
+            title="录入维度评分"
+            closeLabel="关闭"
+            busy={scorePending}
+            onClose={() => setScoreEntryKey(null)}
+          >
+            <form
+              className="test-template-editor ability-model-editor"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (scorePending) return;
+                const fields = new FormData(event.currentTarget);
+                setScorePending(true);
+                setScoreError('');
+                try {
+                  await api.saveAbilityScores(athleteId, from, to, data.selectedId, {
+                    teamId,
+                    modelKey: data.modelKey!,
+                    date: String(fields.get('date')),
+                    scores: fields.getAll('score').map(Number),
+                  });
+                  setScoreEntryKey(null);
+                  setVersion((value) => value + 1);
+                } catch (cause) {
+                  setScoreError(cause instanceof Error ? cause.message : '评分保存失败。');
+                } finally {
+                  setScorePending(false);
+                }
+              }}
+            >
+              <fieldset className="ability-model-fields" disabled={scorePending}>
+                <legend>{selectedModel?.name ?? data.defaultModel?.name}</legend>
+                <label>
+                  测试日期
+                  <input type="date" name="date" min={from} max={to} defaultValue={to} required />
+                </label>
+                {data.result.dimensions.map(({ name }, index) => (
+                  <label key={index}>
+                    {name}（分）
+                    <input type="number" name="score" min={0} max={100} step="any" required />
+                  </label>
+                ))}
+                <button type="submit" className="primary-button">
+                  保存评分
+                </button>
+              </fieldset>
+              {scoreError && <p role="alert">{scoreError}</p>}
+            </form>
+          </TemplatePreviewDialog>
+        )}
       {configurationKey === queryKey && data && (
         <AbilityModelConfiguration
           data={data}
