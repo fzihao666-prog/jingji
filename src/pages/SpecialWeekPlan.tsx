@@ -482,13 +482,27 @@ function WeekPlanCard({
         {!edit && (
           <>
             {(weekInfo.phase || weekInfo.phaseWeek !== null) && (
-              <span>
-                {weekInfo.phase || '训练阶段'}
-                {weekInfo.phaseWeek !== null && ` 第${weekInfo.phaseWeek}周`}
+              <span className="week-plan-meta-item week-plan-phase">
+                <span>阶段</span>
+                <strong>
+                  {weekInfo.phase}
+                  {weekInfo.phase && weekInfo.phaseWeek !== null && ' '}
+                  {weekInfo.phaseWeek !== null && `第${weekInfo.phaseWeek}周`}
+                </strong>
               </span>
             )}
-            {weekInfo.location && <span>{weekInfo.location}</span>}
-            {weekInfo.coach && <span>教练 {weekInfo.coach}</span>}
+            {weekInfo.location && (
+              <span className="week-plan-meta-item">
+                <span>地点</span>
+                <strong>{weekInfo.location}</strong>
+              </span>
+            )}
+            {weekInfo.coach && (
+              <span className="week-plan-meta-item">
+                <span>教练</span>
+                <strong>{weekInfo.coach}</strong>
+              </span>
+            )}
           </>
         )}
       </div>

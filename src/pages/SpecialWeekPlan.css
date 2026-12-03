@@ -13,6 +13,14 @@
   gap: 8px 12px;
 }
 
+.special-week-plan .week-plan-actions :is(.primary-button, .secondary-button) {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  gap: 5px;
+  font-size: var(--text-small);
+}
+
 .week-plan-heading h3,
 .special-week-plan p {
   margin: 0;
@@ -45,6 +53,12 @@
   font: inherit;
 }
 
+.week-plan-date input {
+  min-height: 32px;
+  padding-block: 3px;
+  font-size: var(--text-small);
+}
+
 .special-week-plan,
 .week-plan-slot-form {
   --week-plan-border: var(--line);
@@ -57,6 +71,28 @@
 .week-plan-muted {
   color: var(--week-plan-muted);
   font-size: var(--text-caption, 0.875rem);
+}
+
+.week-plan-meta-item {
+  display: inline-flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.week-plan-meta-item > span {
+  flex: none;
+}
+
+.week-plan-meta-item strong {
+  color: var(--ink);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.week-plan-meta-item.week-plan-phase strong {
+  color: var(--action-fill);
 }
 
 .week-plan-status {
