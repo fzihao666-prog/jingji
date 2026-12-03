@@ -68,7 +68,6 @@ function WeekPlanCard({
   const [cell, setCell] = useState<Cell>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [status, setStatus] = useState('');
   const [stale, setStale] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -137,14 +136,12 @@ function WeekPlanCard({
     setCell(undefined);
     setError('');
     setLoadError('');
-    setStatus('');
     setStale(false);
   }
 
   function begin() {
     const defaultWeek = { ...emptyPlanWeek(), coach: coaching.length === 1 ? coaching[0] : '' };
     setError('');
-    setStatus('');
     setEdit({
       base: planned,
       input: {
@@ -167,7 +164,6 @@ function WeekPlanCard({
   function saved(plan: TeamPlan) {
     setEdit(undefined);
     setStale(false);
-    setStatus('计划已保存。');
     window.requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
     if (plan.startDate !== week) setWeek(plan.startDate);
     setResult(
@@ -217,7 +213,6 @@ function WeekPlanCard({
   async function preview(file: File) {
     setBusy(true);
     setError('');
-    setStatus('');
     try {
       const { input, conflicts } = await api.previewTeamPlanWeek({ project, teamId, week }, file);
       const targetWeek = input.startDate;
@@ -449,7 +444,7 @@ function WeekPlanCard({
           )}
         </div>
       )}
-      <div role="status">{busy ? '正在处理周计划…' : status}</div>
+      <div role="status">{busy ? '正在处理周计划…' : ''}</div>
       {hasConflict && <p role="alert">本周有多份队伍计划，请先在队伍训练计划中处理冲突。</p>}
 
       <div className="week-plan-heading">
