@@ -1,0 +1,753 @@
+import { ChevronLeft, ChevronRight, Download, Pencil, Plus, Upload } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { projectLabel } from '../../shared/projects';
+import type { TeamPlan, TeamPlanInput, TeamPlanSession } from '../../shared/team-plan';
+import {
+  emptyPlanWeek,
+  naturalWeek,
+  planWeekdays,
+  planWeekPeriod,
+  planWeekPeriods,
+  planWeekSlotKey,
+  planWeekSlotLabels,
+  weekDate,
+  weekStart,
+  type PlanWeekPeriod,
+  type PlanWeekSlot,
+} from '../../shared/team-plan-week';
+import { ApiRequestError, api } from '../api';
+import { ChartCard } from '../components/PageLayout';
+import type { Project } from '../types';
+import { SpecialWeekPlanSlotDialog, WeekPlanSessionDetails } from './SpecialWeekPlanSlotDialog';
+import './SpecialWeekPlan.css';
+
+type WeekResult = Awaited<ReturnType<typeof api.teamPlanWeek>>;
+type CurrentEdit = { input: TeamPlanInput; base?: TeamPlan; imported?: boolean };
+type Cell = { date: string; label: string; period: PlanWeekPeriod };
+type Props = {
+  project: Project;
+  teamId: number | null;
+  teamName?: string;
+  onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
+};
+
+const statusLabels = { draft: '草稿', pending: '待发布', published: '已发布', archived: '已归档' };
+const chinaDate = () =>
+  new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败，请重试。');
+
+function activePlan(plans: TeamPlan[]) {
+  const rootIds = new Set(plans.map((plan) => plan.rootId));
+  if (rootIds.size !== 1) return undefined;
+  return [...plans].sort((a, b) => b.version - a.version)[0];
+}
+
+export function SpecialWeekPlan(props: Props) {
+  return (
+    <ChartCard title="专项周训练计划" className="special-week-plan">
+      {props.teamId === null ? (
+        <p className="week-plan-muted">选择队伍后查看周计划。</p>
+      ) : (
+        <WeekPlanCard key={`${props.project}:${props.teamId}`} {...props} teamId={props.teamId} />
+      )}
+    </ChartCard>
+  );
+}
+
+function WeekPlanCard({
+  project,
+  teamId,
+  teamName,
+  onNavigationGuardChange,
+}: Props & { teamId: number }) {
+  const currentWeek = weekStart(chinaDate());
+  const [week, setWeek] = useState(currentWeek);
+  const [result, setResult] = useState<(WeekResult & { week: string }) | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [edit, setEdit] = useState<CurrentEdit>();
+  const [cell, setCell] = useState<Cell>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
+  const [stale, setStale] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const focusPoint = useRef<HTMLInputElement>(null);
+  const cellTrigger = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const coachOptionsId = useId();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .teamPlanWeek({ project, teamId, week }, controller.signal)
+      .then((payload) => {
+        if (!controller.signal.aborted) setResult({ ...payload, week });
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted) setLoadError(message(failure));
+      });
+    return () => controller.abort();
+  }, [project, teamId, week, reload]);
+
+  const allowNavigation = useCallback(
+    () => !busy && (!edit || window.confirm('周计划尚未保存，确定放弃修改吗？')),
+    [busy, edit]
+  );
+  useEffect(() => {
+    onNavigationGuardChange?.(allowNavigation);
+    return () => onNavigationGuardChange?.(null);
+  }, [onNavigationGuardChange, allowNavigation]);
+  useEffect(() => {
+    if (!edit && !busy) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [edit, busy]);
+
+  const loaded = result?.week === week ? result : undefined;
+  const planned = activePlan(loaded?.plans ?? []);
+  const hasConflict = (loaded?.plans.length ?? 0) > 0 && !planned;
+  const canEdit = !!loaded?.canEdit && !hasConflict && !loadError;
+  const isPending = planned?.status === 'pending';
+  const displayed = edit?.input ?? planned;
+  const weekInfo = displayed?.data.week ?? emptyPlanWeek();
+  const coaching = loaded?.coachNames ?? [];
+  const end = weekDate(week, 6);
+  const days = planWeekdays.map((label, index) => ({ label, date: weekDate(week, index) }));
+  const sessions = displayed?.data.sessions ?? [];
+  const unassigned = sessions.filter((session) => !planWeekPeriod(session.period));
+
+  const editing = Boolean(edit);
+  useEffect(() => {
+    if (editing) focusPoint.current?.focus();
+  }, [editing]);
+
+  function closeCell() {
+    setCell(undefined);
+    window.requestAnimationFrame(() => cellTrigger.current?.focus());
+  }
+
+  function selectWeek(next: string) {
+    if (next === week || !allowNavigation()) return;
+    setWeek(next);
+    setEdit(undefined);
+    setCell(undefined);
+    setError('');
+    setLoadError('');
+    setStatus('');
+    setStale(false);
+  }
+
+  function begin() {
+    const defaultWeek = { ...emptyPlanWeek(), coach: coaching.length === 1 ? coaching[0] : '' };
+    setError('');
+    setStatus('');
+    setEdit({
+      base: planned,
+      input: {
+        title: planned?.title ?? '',
+        startDate: week,
+        endDate: end,
+        data: planned
+          ? { ...planned.data, week: planned.data.week ?? defaultWeek }
+          : { goal: '', focus: '', overrides: [], sessions: [], week: defaultWeek },
+      },
+    });
+  }
+
+  function retry() {
+    setResult(null);
+    setLoadError('');
+    setReload((value) => value + 1);
+  }
+
+  function saved(plan: TeamPlan) {
+    setEdit(undefined);
+    setStale(false);
+    setStatus(plan.status === 'published' ? '计划已发布。' : '草稿已保存。');
+    window.requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
+    if (plan.startDate !== week) setWeek(plan.startDate);
+    setResult(
+      (previous) =>
+        previous && {
+          ...previous,
+          plans: [
+            plan,
+            ...previous.plans.filter(
+              (item) =>
+                item.id !== plan.id &&
+                (plan.status === 'draft'
+                  ? item.status === 'published'
+                  : item.rootId !== plan.rootId)
+            ),
+          ],
+        }
+    );
+    setReload((value) => value + 1);
+  }
+
+  async function save(publish = false) {
+    if (!edit || busy || stale || !form.current?.reportValidity()) return;
+    if (!edit.input.title.trim()) {
+      focusPoint.current?.setCustomValidity('请填写周计划名称。');
+      focusPoint.current?.reportValidity();
+      return;
+    }
+    if (publish && !window.confirm('确认发布这份周训练计划吗？')) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { plan } = await api.saveTeamPlanWeek(teamId, edit.input, edit.base, publish);
+      saved(plan);
+    } catch (failure) {
+      setError(message(failure));
+      if (
+        failure instanceof ApiRequestError &&
+        failure.status === 409 &&
+        /刷新/.test(failure.serverMessage)
+      )
+        setStale(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function transition(action: 'publish' | 'return') {
+    if (!planned || busy) return;
+    if (action === 'publish' && !window.confirm('确认发布这份周训练计划吗？')) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { plan } = await api.transitionTeamPlanWeek(planned, action);
+      saved(plan);
+    } catch (failure) {
+      setError(message(failure));
+      if (failure instanceof ApiRequestError && failure.status === 409) retry();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function download() {
+    setError('');
+    try {
+      await api.downloadTeamPlanWeek({ project, teamId, week });
+    } catch (failure) {
+      setError(message(failure));
+    }
+  }
+
+  async function preview(file: File) {
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const { input, conflicts } = await api.previewTeamPlanWeek({ project, teamId, week }, file);
+      const targetWeek = input.startDate;
+      const snapshot = await api.teamPlanWeek({ project, teamId, week: targetWeek });
+      if (!snapshot.canEdit) throw new Error('无权维护当前队伍计划。');
+      if (
+        snapshot.plans.length !== conflicts.length ||
+        !conflicts.every((item) =>
+          snapshot.plans.some((plan) => plan.id === item.id && plan.revision === item.revision)
+        )
+      )
+        throw new Error('该周计划刚刚发生变化，请重新上传预览。');
+      const base = activePlan(snapshot.plans);
+      if (snapshot.plans.length && (!base || base.status === 'pending'))
+        throw new Error('该周有多份计划或待发布计划，请先处理现有计划。');
+      if (
+        base &&
+        !window.confirm(
+          `${targetWeek} 所在周已有「${base.title}」。导入会替换周表内容及相关个人调整，保存前可核对修改。继续预览吗？`
+        )
+      )
+        return;
+      const retained = base?.data.sessions.filter((item) => !planWeekPeriod(item.period)) ?? [];
+      const retainedIds = new Set(retained.map((item) => item.id));
+      setResult({ ...snapshot, week: targetWeek });
+      setWeek(targetWeek);
+      setLoadError('');
+      setEdit({
+        base,
+        imported: true,
+        input: {
+          ...input,
+          data: {
+            ...input.data,
+            goal: base?.data.goal ?? input.data.goal,
+            sessions: [...retained, ...input.data.sessions],
+            overrides: base?.data.overrides.filter((item) => retainedIds.has(item.sessionId)) ?? [],
+          },
+        },
+      });
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function applySlot(next: TeamPlanSession[], slot?: PlanWeekSlot) {
+    if (!edit || !cell) return;
+    const key = planWeekSlotKey(cell.date, cell.period);
+    const slots = { ...weekInfo.slots };
+    if (slot) slots[key] = slot;
+    else delete slots[key];
+    const removed = new Set(
+      sessions
+        .filter(
+          (item) =>
+            item.date === cell.date &&
+            planWeekPeriod(item.period) === cell.period &&
+            !next.some((saved) => saved.id === item.id)
+        )
+        .map((item) => item.id)
+    );
+    const replacements = new Map(next.map((item) => [item.id, item]));
+    const updated = sessions.flatMap((item) => {
+      const replacement = replacements.get(item.id);
+      replacements.delete(item.id);
+      return removed.has(item.id) ? [] : [replacement ?? item];
+    });
+    const byId = new Map(next.map((item) => [item.id, item]));
+    const overrides = edit.input.data.overrides.flatMap((item) => {
+      if (removed.has(item.sessionId)) return [];
+      const session = byId.get(item.sessionId);
+      if (!session) return [item];
+      const changes = { ...item.changes };
+      for (const field of Object.keys(changes) as Array<keyof typeof changes>) {
+        if (changes[field] === session[field]) delete changes[field];
+      }
+      return Object.keys(changes).length ? [{ ...item, changes }] : [];
+    });
+    setEdit({
+      ...edit,
+      input: {
+        ...edit.input,
+        data: {
+          ...edit.input.data,
+          week: { ...weekInfo, slots },
+          sessions: [...updated, ...replacements.values()],
+          overrides,
+        },
+      },
+    });
+    closeCell();
+  }
+
+  return (
+    <>
+      <div className="week-plan-actions week-plan-toolbar">
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={busy}
+          onClick={() => selectWeek(weekDate(week, -7))}
+        >
+          <ChevronLeft size={16} aria-hidden />
+          上一周
+        </button>
+        <label className="week-plan-date">
+          周日期
+          <input
+            aria-label="选择周日期"
+            type="date"
+            value={week}
+            disabled={busy}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (/^\d{4}-\d{2}-\d{2}$/u.test(value) && !Number.isNaN(Date.parse(value)))
+                selectWeek(weekStart(value));
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={busy}
+          onClick={() => selectWeek(weekDate(week, 7))}
+        >
+          下一周
+          <ChevronRight size={16} aria-hidden />
+        </button>
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={busy || currentWeek === week}
+          onClick={() => selectWeek(currentWeek)}
+        >
+          回到本周
+        </button>
+      </div>
+
+      {!loaded && !loadError && <p role="status">正在读取周计划…</p>}
+      {loadError && (
+        <div className="week-plan-actions">
+          <p role="alert">{loadError}</p>
+          <button type="button" className="secondary-button" onClick={retry}>
+            重试
+          </button>
+        </div>
+      )}
+      {error && (
+        <div className="week-plan-actions">
+          <p role="alert">{error}</p>
+          {stale && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => {
+                if (!allowNavigation()) return;
+                setEdit(undefined);
+                setError('');
+                setStale(false);
+                retry();
+              }}
+            >
+              放弃修改并刷新
+            </button>
+          )}
+        </div>
+      )}
+      <div role="status">{busy ? '正在处理周计划…' : status}</div>
+      {hasConflict && <p role="alert">本周有多份队伍计划，请先在队伍训练计划中处理冲突。</p>}
+
+      <div className="week-plan-heading">
+        <h3 ref={heading} tabIndex={-1}>
+          {edit
+            ? edit.imported
+              ? 'Excel 导入预览'
+              : '编辑周计划'
+            : displayed?.title || (loaded && !hasConflict ? '本周暂无计划' : '')}
+        </h3>
+        {displayed && (
+          <span
+            className="week-plan-status"
+            data-published={!edit && planned?.status === 'published'}
+          >
+            {edit ? '未保存' : planned && statusLabels[planned.status]}
+          </span>
+        )}
+      </div>
+      <div className="week-plan-meta">
+        <span>
+          {week} 至 {end}
+        </span>
+        <span>自然周 第{naturalWeek(week)}周</span>
+        <span>
+          {projectLabel(project)}
+          {teamName && ` · ${teamName}`}
+        </span>
+        {!edit && (
+          <>
+            {(weekInfo.phase || weekInfo.phaseWeek !== null) && (
+              <span>
+                {weekInfo.phase || '训练阶段'}
+                {weekInfo.phaseWeek !== null && ` 第${weekInfo.phaseWeek}周`}
+              </span>
+            )}
+            {weekInfo.location && <span>{weekInfo.location}</span>}
+            {weekInfo.coach && <span>教练 {weekInfo.coach}</span>}
+          </>
+        )}
+      </div>
+      {edit ? (
+        <form
+          ref={form}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <fieldset className="week-plan-fields" disabled={busy}>
+            <label className="week-plan-field-wide">
+              周计划名称
+              <input
+                type="text"
+                ref={focusPoint}
+                required
+                maxLength={100}
+                value={edit.input.title}
+                onChange={(event) => {
+                  event.target.setCustomValidity('');
+                  setEdit({ ...edit, input: { ...edit.input, title: event.target.value } });
+                }}
+              />
+            </label>
+            {(
+              [
+                { field: 'phase', label: '训练阶段', limit: 100 },
+                { field: 'location', label: '地点', limit: 200 },
+                { field: 'coach', label: '教练', limit: 100 },
+              ] as const
+            ).map(({ field, label, limit }) => (
+              <label key={field}>
+                {label}
+                <input
+                  value={weekInfo[field]}
+                  maxLength={limit}
+                  list={field === 'coach' && coaching.length ? coachOptionsId : undefined}
+                  onChange={(event) =>
+                    setEdit({
+                      ...edit,
+                      input: {
+                        ...edit.input,
+                        data: {
+                          ...edit.input.data,
+                          week: {
+                            ...weekInfo,
+                            [field]: event.target.value,
+                          },
+                        },
+                      },
+                    })
+                  }
+                />
+              </label>
+            ))}
+            <datalist id={coachOptionsId}>
+              {coaching.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+            <label>
+              阶段周次
+              <input
+                type="number"
+                min={1}
+                max={Number.MAX_SAFE_INTEGER}
+                value={weekInfo.phaseWeek ?? ''}
+                onChange={(event) =>
+                  setEdit({
+                    ...edit,
+                    input: {
+                      ...edit.input,
+                      data: {
+                        ...edit.input.data,
+                        week: {
+                          ...weekInfo,
+                          phaseWeek: event.target.value ? event.target.valueAsNumber : null,
+                        },
+                      },
+                    },
+                  })
+                }
+              />
+            </label>
+            <label className="week-plan-field-wide">
+              本周重点
+              <textarea
+                rows={2}
+                maxLength={4000}
+                value={edit.input.data.focus}
+                onChange={(event) =>
+                  setEdit({
+                    ...edit,
+                    input: {
+                      ...edit.input,
+                      data: { ...edit.input.data, focus: event.target.value },
+                    },
+                  })
+                }
+              />
+            </label>
+          </fieldset>
+        </form>
+      ) : (
+        displayed?.data.focus && (
+          <p className="week-plan-text">
+            <strong>本周重点</strong> {displayed.data.focus}
+          </p>
+        )
+      )}
+
+      {!edit && canEdit && (
+        <div className="week-plan-actions">
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => void download()}
+          >
+            <Download size={16} aria-hidden />
+            下载模板
+          </button>
+          <input
+            hidden
+            ref={fileInput}
+            type="file"
+            accept=".xlsx"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) void preview(file);
+            }}
+          />
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => fileInput.current?.click()}
+          >
+            <Upload size={16} aria-hidden />
+            上传 Excel
+          </button>
+          {isPending ? (
+            <>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={busy}
+                onClick={() => void transition('return')}
+              >
+                退回草稿
+              </button>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={busy}
+                onClick={() => void transition('publish')}
+              >
+                发布计划
+              </button>
+            </>
+          ) : (
+            <button type="button" className="primary-button" disabled={busy} onClick={begin}>
+              {planned ? <Pencil size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
+              {planned ? '编辑计划' : '新建计划'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {(loaded || edit) && (
+        <div className="week-plan-scroll" role="region" aria-label="周训练安排表" tabIndex={0}>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">时段</th>
+                {days.map(({ label, date }) => (
+                  <th scope="col" key={date}>
+                    {label}
+                    <small>{date.slice(5).replace('-', '/')}</small>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {planWeekPeriods.map(({ code, label }) => (
+                <tr key={code}>
+                  <th scope="row">{label}</th>
+                  {days.map((day) => {
+                    const arranged = sessions.filter(
+                      (item) => item.date === day.date && planWeekPeriod(item.period) === code
+                    );
+                    const summary = arranged.map((item) => item.content).join('\n');
+                    const slot = weekInfo.slots[planWeekSlotKey(day.date, code)];
+                    const text = summary || (slot ? planWeekSlotLabels[slot] : '未填写');
+                    return (
+                      <td key={day.date}>
+                        {edit || arranged.length > 0 ? (
+                          <button
+                            type="button"
+                            className="week-plan-cell"
+                            disabled={busy}
+                            onClick={(event) => {
+                              cellTrigger.current = event.currentTarget;
+                              setCell({
+                                date: day.date,
+                                label: `${day.label} ${label} · ${day.date}`,
+                                period: code,
+                              });
+                            }}
+                          >
+                            <span data-empty={!summary}>{text}</span>
+                          </button>
+                        ) : (
+                          <span className="week-plan-empty-cell" data-rest={slot === 'rest'}>
+                            {text}
+                          </span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {!!unassigned.length && (
+        <details>
+          <summary>未分配到四时段的既有训练（{unassigned.length}）</summary>
+          {unassigned.map((item) => (
+            <div key={item.id}>
+              <h4>
+                {item.date}
+                {item.period && ` · ${item.period}`}
+              </h4>
+              <WeekPlanSessionDetails project={project} session={item} />
+            </div>
+          ))}
+        </details>
+      )}
+      {edit && (
+        <div className="week-plan-actions week-plan-save">
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => {
+              if (!allowNavigation()) return;
+              setEdit(undefined);
+              setError('');
+              if (stale) retry();
+              setStale(false);
+            }}
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            className={edit.imported ? 'primary-button' : 'secondary-button'}
+            disabled={busy || stale}
+            onClick={() => void save()}
+          >
+            {edit.imported ? '确认保存草稿' : '保存草稿'}
+          </button>
+          {!edit.imported && (
+            <button
+              type="button"
+              className="primary-button"
+              disabled={busy || stale}
+              onClick={() => void save(true)}
+            >
+              发布计划
+            </button>
+          )}
+        </div>
+      )}
+      {cell && (
+        <SpecialWeekPlanSlotDialog
+          project={project}
+          title={cell.label}
+          date={cell.date}
+          period={cell.period}
+          sessions={sessions.filter(
+            (item) => item.date === cell.date && planWeekPeriod(item.period) === cell.period
+          )}
+          status={weekInfo.slots[planWeekSlotKey(cell.date, cell.period)]}
+          onClose={closeCell}
+          onSave={edit ? applySlot : undefined}
+        />
+      )}
+    </>
+  );
+}

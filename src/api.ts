@@ -1,3 +1,4 @@
+import type { TeamPlan, TeamPlanInput } from '../shared/team-plan';
 import type { AbilityModel, AbilityModelDraft, AbilityModelSync, AbilityModelsPayload, AbilityResult, AbilityTeamEditorData, AbilityTeamSummary } from '../shared/ability-model';
 import type { EvaluationStandard, ExerciseReferences, ImportMappingIssue, MetricDefinition, MetricReferences } from '../shared/data-management';
 import type { ExerciseDefinition } from '../shared/exercise-catalog';
@@ -199,6 +200,12 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
     return (await response.blob()) as T;
   }
   return payload as T;
+}
+
+type TeamPlanWeekQuery = { project: string; teamId: number; week: string };
+
+function teamPlanWeekQuery({ project, teamId, week }: TeamPlanWeekQuery) {
+  return new URLSearchParams({ project, teamId: String(teamId), week });
 }
 
 export const api = {
@@ -1146,6 +1153,40 @@ export const api = {
     }>('/api/special-tests/import/commit', {
       method: 'POST',
       body: JSON.stringify({ importId }),
+    });
+  },
+  teamPlanWeek(query: TeamPlanWeekQuery, signal?: AbortSignal) {
+    return request<{ plans: TeamPlan[]; canEdit: boolean; coachNames: string[] }>(
+      `/api/team-plans?${teamPlanWeekQuery(query)}`, { signal }
+    );
+  },
+  async downloadTeamPlanWeek(query: TeamPlanWeekQuery) {
+    const blob = await request<Blob>(`/api/team-plans/template?${teamPlanWeekQuery(query)}`, { responseType: 'xlsx' });
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    link.href = url;
+    link.download = '竞迹专项周训练计划模板.xlsx';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  },
+  previewTeamPlanWeek(query: TeamPlanWeekQuery, file: File) {
+    const body = new FormData();
+    body.append('file', file);
+    return request<{ input: TeamPlanInput; conflicts: Pick<TeamPlan, 'id' | 'revision'>[] }>(
+      `/api/team-plans/import?${teamPlanWeekQuery(query)}`, { method: 'POST', body }
+    );
+  },
+  saveTeamPlanWeek(teamId: number, input: TeamPlanInput, current?: TeamPlan, publishConfirmed = false) {
+    return request<{ plan: TeamPlan }>(current ? `/api/team-plans/${current.id}` : '/api/team-plans', {
+      method: current ? 'PUT' : 'POST',
+      body: JSON.stringify({ ...input, teamId, revision: current?.revision, publishConfirmed }),
+    });
+  },
+  transitionTeamPlanWeek(plan: TeamPlan, action: 'publish' | 'return') {
+    return request<{ plan: TeamPlan }>(`/api/team-plans/${plan.id}/transition`, {
+      method: 'POST', body: JSON.stringify({ action, revision: plan.revision, confirmed: action === 'publish' }),
     });
   },
   async downloadSpecialTestTemplate() {

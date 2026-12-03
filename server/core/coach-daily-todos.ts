@@ -559,7 +559,9 @@ export function readTodayStatus(db: DatabaseSync, input: { athleteId: number; no
     title: string;
   }[];
   if (hasTeamSchema) {
-    for (const plan of readTeamPlansForAthlete(db, input.athleteId, false)) {
+    // 原有执行计划排在周课表前；只有当天没有执行计划时才展示周课表。
+    const teamPlans = readTeamPlansForAthlete(db, input.athleteId, false);
+    for (const plan of teamPlans.sort((a, b) => Number(!!b.data.week) - Number(!!a.data.week))) {
       if (plan.publishedAt && beijingDate(new Date(plan.publishedAt)) <= date)
         plans.unshift({
           title: plan.title,

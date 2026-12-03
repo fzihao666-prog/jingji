@@ -1,0 +1,217 @@
+.special-week-plan {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.week-plan-actions,
+.week-plan-meta,
+.week-plan-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.week-plan-heading h3,
+.special-week-plan p {
+  margin: 0;
+}
+
+.week-plan-heading h3:empty,
+.special-week-plan > [role='status']:empty {
+  display: none;
+}
+
+.week-plan-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.week-plan-date input,
+.week-plan-fields input,
+.week-plan-fields select,
+.week-plan-fields textarea,
+.week-plan-slot-form textarea,
+.week-plan-slot-form select {
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--week-plan-border);
+  border-radius: 6px;
+  background: var(--week-plan-surface);
+  color: inherit;
+  font: inherit;
+}
+
+.special-week-plan,
+.week-plan-slot-form {
+  --week-plan-border: var(--line);
+  --week-plan-surface: var(--paper);
+  --week-plan-subtle: var(--mist);
+  --week-plan-muted: var(--muted);
+}
+
+.week-plan-meta,
+.week-plan-muted {
+  color: var(--week-plan-muted);
+  font-size: var(--text-caption, 0.875rem);
+}
+
+.week-plan-status {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--week-plan-subtle);
+  font-size: var(--text-caption, 0.875rem);
+}
+
+.week-plan-status[data-published='true'] {
+  background: #e1f3ed;
+  color: #195b45;
+}
+
+.week-plan-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--week-plan-border);
+  border-radius: 8px;
+}
+
+.week-plan-scroll table {
+  width: 100%;
+  min-width: 820px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.week-plan-scroll :is(th, td) {
+  padding: 0;
+  border-right: 1px solid var(--week-plan-border);
+  border-bottom: 1px solid var(--week-plan-border);
+  vertical-align: middle;
+}
+
+.week-plan-scroll tr > :last-child {
+  border-right: 0;
+}
+
+.week-plan-scroll tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.week-plan-scroll th {
+  padding: 7px;
+  background: var(--week-plan-subtle);
+  text-align: center;
+}
+
+.week-plan-scroll tr > :first-child {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  width: 64px;
+}
+
+.week-plan-scroll th small {
+  display: block;
+  color: var(--week-plan-muted);
+  font-weight: normal;
+}
+
+.week-plan-cell,
+.week-plan-empty-cell {
+  display: grid;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  padding: 5px 8px;
+  border: 0;
+  background: var(--week-plan-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.week-plan-cell:hover {
+  background: var(--week-plan-subtle);
+}
+
+.week-plan-cell:focus-visible {
+  outline-offset: -3px;
+}
+
+.week-plan-cell > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.week-plan-cell > [data-empty='true'],
+.week-plan-empty-cell {
+  color: var(--week-plan-muted);
+}
+
+.week-plan-empty-cell[data-rest='true'] {
+  background: var(--week-plan-subtle);
+}
+
+.week-plan-fields,
+.week-plan-slot-form,
+.week-plan-lesson {
+  display: grid;
+  gap: 10px;
+}
+
+.week-plan-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.week-plan-fields label,
+.week-plan-slot-form label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.week-plan-field-wide {
+  grid-column: 1 / -1;
+}
+
+.week-plan-slot-form details > div {
+  margin-top: 8px;
+}
+
+.week-plan-slot-form .secondary-button {
+  justify-self: start;
+}
+
+.week-plan-lesson {
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.week-plan-lesson p,
+.week-plan-lesson ul {
+  margin: 0;
+}
+
+.week-plan-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.week-plan-save {
+  justify-content: flex-end;
+}

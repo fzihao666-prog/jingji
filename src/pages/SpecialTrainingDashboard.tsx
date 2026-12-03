@@ -1,3 +1,4 @@
+import { SpecialWeekPlan } from './SpecialWeekPlan';
 import { CustomTrainingDetailsCard } from '../components/CustomTrainingDetailsCard';
 import { CustomTestTrendCard } from '../components/CustomTestTrendCard';
 import { specialWeeklyOption } from '../components/special-weekly-option';
@@ -34,6 +35,8 @@ type Props = {
   filters?: ReactNode;
   teamTraining?: { teamId: number | null; date?: string; focus: boolean; onImport?: () => void };
   teamId?: number | null;
+  teamName?: string;
+  onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
   showCustomTestTrend?: boolean;
   project: Project;
   from: string;
@@ -46,7 +49,7 @@ const empty = (title: string) => (
   <ContentState kind="empty" title={title} description="当前筛选范围内暂无有效数据。" />
 );
 
-export function SpecialTrainingDashboard({ project, from, to, teamId = null, filters, teamTraining: teamTrainingStats, showCustomTestTrend = false }: Props) {
+export function SpecialTrainingDashboard({ project, from, to, teamId = null, teamName, onNavigationGuardChange, filters, teamTraining: teamTrainingStats, showCustomTestTrend = false }: Props) {
   const [result, setResult] = useState<{ key: string; payload?: Payload; error?: string } | null>(
     null
   );
@@ -115,6 +118,8 @@ export function SpecialTrainingDashboard({ project, from, to, teamId = null, fil
           </button>
         )}
       />
+      <SpecialWeekPlan project={project} teamId={teamId} teamName={teamName}
+        onNavigationGuardChange={onNavigationGuardChange} />
       {!current ? (
         <ContentState
           kind="loading"

@@ -1,3 +1,5 @@
+import type { TeamPlanWeek } from './team-plan-week.js';
+
 export interface TeamPlanItem {
   exerciseCode?: string;
   id: string;
@@ -20,6 +22,9 @@ export interface TeamPlanSession {
   reps: number | null;
   load: number | null;
   notes: string;
+  interval?: string;
+  cadenceRpm?: number | null;
+  strokeRateSpm?: number | null;
   // 训练课内容项（热身/主训练/整理放松等），可选；缺省时按整节训练课管理。
   items?: TeamPlanItem[];
 }
@@ -38,7 +43,10 @@ export interface TeamPlanData {
   overrides: TeamPlanOverride[];
   goal: string;
   focus: string;
+  week?: TeamPlanWeek;
 }
+export type TeamPlanInput = Pick<TeamPlan, 'title' | 'startDate' | 'endDate' | 'data'>;
+
 export interface TeamPlanAiInfo {
   source: string;
   model?: string;

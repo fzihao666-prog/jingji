@@ -187,16 +187,16 @@ export default function App() {
     return () => { active = false; };
   }, [user, project, refreshKey]);
   const [globalError, setGlobalError] = useState('');
-  const importNavigationGuard = useRef<(() => boolean) | null>(null);
+  const navigationGuard = useRef<(() => boolean) | null>(null);
   const acceptedHash = useRef(window.location.hash);
-  const setImportNavigationGuard = useCallback((guard: (() => boolean) | null) => {
-    importNavigationGuard.current = guard;
+  const setNavigationGuard = useCallback((guard: (() => boolean) | null) => {
+    navigationGuard.current = guard;
   }, []);
 
   useEffect(() => {
     const syncPageFromHash = () => {
       if (window.location.hash === acceptedHash.current) return;
-      if (importNavigationGuard.current && !importNavigationGuard.current()) {
+      if (navigationGuard.current && !navigationGuard.current()) {
         window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${acceptedHash.current}`);
         return;
       }
@@ -209,7 +209,7 @@ export default function App() {
   }, []);
 
   const changePage = (nextPage: PageKey, query?: string) => {
-    if (nextPage !== page && importNavigationGuard.current && !importNavigationGuard.current()) return false;
+    if (nextPage !== page && navigationGuard.current && !navigationGuard.current()) return false;
     setPage(nextPage);
     writePageHash(nextPage, query);
     acceptedHash.current = window.location.hash;
@@ -324,7 +324,7 @@ export default function App() {
   };
 
   const logout = async () => {
-    if (importNavigationGuard.current && !importNavigationGuard.current()) return;
+    if (navigationGuard.current && !navigationGuard.current()) return;
     try {
       await api.logout();
     } catch {
@@ -422,7 +422,7 @@ export default function App() {
       },
       onAthleteChange: setAthleteId,
       onProjectChange: (nextProject: Project) => {
-        if (nextProject !== project && importNavigationGuard.current && !importNavigationGuard.current()) return;
+        if (nextProject !== project && navigationGuard.current && !navigationGuard.current()) return;
         if (nextProject !== project && page === 'special-overview' && focusTrainingStats) changePage(page);
         setProject(nextProject);
         setTeamSelection(null);
@@ -447,6 +447,7 @@ export default function App() {
         scopeFilters={scopeFilters}
         showDates={showDates}
         onTeamChange={(id) => {
+          if (id !== teamId && navigationGuard.current && !navigationGuard.current()) return;
           if (page === 'special-overview' && focusTrainingStats) changePage(page);
           setTeamSelection(id === null ? null : { project, id });
           setAthleteId(null);
@@ -466,6 +467,8 @@ export default function App() {
             teamId={teamId}
             from={from}
             to={to}
+            teamName={teams.find(team => team.id === teamId)?.name}
+            onNavigationGuardChange={setNavigationGuard}
             showCustomTestTrend={user.role !== 'OBS'}
             teamTraining={canViewTrainingStats ? {
               teamId: importedTeamId ?? teamId,
@@ -526,7 +529,7 @@ export default function App() {
               if (date) params.set('date', date);
               changePage('special-overview', `?${params}`);
             }}
-            onNavigationGuardChange={setImportNavigationGuard}
+            onNavigationGuardChange={setNavigationGuard}
             user={user}
             project={project}
             athletes={projectAthletes}

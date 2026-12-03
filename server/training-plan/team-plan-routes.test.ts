@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import express from 'express';
 import type { Server } from 'node:http';
-import type { TeamPlan } from '../../shared/team-plan.ts';
+import type { TeamPlan, TeamPlanInput } from '../../shared/team-plan.ts';
 import ExcelJS from 'exceljs';
 const fixture = vi.hoisted(() => ({ db: null as DatabaseSync | null, ids: [1, 2], role: 'SCC' }));
 vi.mock('../core/db.ts', () => ({
@@ -30,7 +30,7 @@ beforeAll(async () => {
   const db = new DatabaseSync(':memory:');
   fixture.db = db;
   db.exec(
-    `CREATE TABLE audit_logs(user_id INTEGER,action TEXT,entity_type TEXT,entity_id INTEGER,detail TEXT);CREATE TABLE users(id INTEGER PRIMARY KEY);INSERT INTO users VALUES(1);CREATE TABLE project_teams(id INTEGER PRIMARY KEY,project TEXT,name TEXT,active INTEGER);INSERT INTO project_teams VALUES(1,'赛艇','队伍',1);CREATE TABLE athletes(id INTEGER PRIMARY KEY,name TEXT,team_id INTEGER,project TEXT,active INTEGER);INSERT INTO athletes VALUES(1,'甲',1,'赛艇',1),(2,'乙',1,'赛艇',1);CREATE TABLE training_plans(id INTEGER PRIMARY KEY,athlete_id INTEGER NOT NULL,plan_date TEXT,start_date TEXT,end_date TEXT,title TEXT,plan_data TEXT,created_by INTEGER,updated_by INTEGER,updated_at TEXT,UNIQUE(athlete_id,plan_date));`
+    `CREATE TABLE audit_logs(user_id INTEGER,action TEXT,entity_type TEXT,entity_id INTEGER,detail TEXT);CREATE TABLE users(id INTEGER PRIMARY KEY,display_name TEXT,role TEXT,active INTEGER);INSERT INTO users VALUES(1,'教练甲','SCC',1);CREATE TABLE user_team_permissions(user_id INTEGER,project TEXT,team TEXT);INSERT INTO user_team_permissions VALUES(1,'赛艇','队伍');CREATE TABLE user_project_permissions(user_id INTEGER,project TEXT);INSERT INTO user_project_permissions VALUES(1,'赛艇');CREATE TABLE project_teams(id INTEGER PRIMARY KEY,project TEXT,name TEXT,active INTEGER);INSERT INTO project_teams VALUES(1,'赛艇','队伍',1);CREATE TABLE athletes(id INTEGER PRIMARY KEY,name TEXT,team_id INTEGER,project TEXT,active INTEGER);INSERT INTO athletes VALUES(1,'甲',1,'赛艇',1),(2,'乙',1,'赛艇',1);CREATE TABLE training_plans(id INTEGER PRIMARY KEY,athlete_id INTEGER NOT NULL,plan_date TEXT,start_date TEXT,end_date TEXT,title TEXT,plan_data TEXT,created_by INTEGER,updated_by INTEGER,updated_at TEXT,UNIQUE(athlete_id,plan_date));`
   );
   const { migrateTeamPlans } = await import('../core/team-plan-migration.ts');
   migrateTeamPlans(db);
@@ -219,4 +219,90 @@ it('计划接口按队伍项目拒绝不适用活动，合法上下文保留且�
     fixture.ids = [1, 2];
     fixture.role = 'SCC';
   }
+});
+
+it('周模板只预览，周计划按整队授权并拒绝重复或过期保存，发布保留旧版本', async () => {
+  fixture.role = 'SCC';
+  fixture.ids = [1, 2];
+  const target = 'week=2026-12-07&teamId=1&project=赛艇';
+  const template = await fetch(base + '/api/team-plans/template?' + target);
+  expect(template.status).toBe(200);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(Buffer.from(await template.arrayBuffer()) as unknown as Parameters<typeof book.xlsx.load>[0]);
+  expect(book.worksheets).toHaveLength(1);
+  expect(book.getWorksheet(1)?.getCell('B8').value).toBe('教练甲');
+  const sheet = book.getWorksheet(1)!;
+  sheet.getCell('B1').value = '冬训计划';
+  sheet.getCell('B9').value = '训练重点\n恢复';
+  sheet.getCell('B11').value = '休息';
+  sheet.getCell('B12').value = '专项：技术\n节奏练习\n时长（分钟）：30';
+  sheet.getCell('C12').value = '未安排';
+  const upload = async () => {
+    const body = new FormData();
+    body.append('file', new Blob([new Uint8Array(await book.xlsx.writeBuffer())]), '周计划.xlsx');
+    const response = await fetch(base + '/api/team-plans/import?' + target, { method: 'POST', body });
+    return { status: response.status, ...(await response.json() as { input: TeamPlanInput; conflicts: Array<{ id: number; revision: number }> }) };
+  };
+  fixture.ids = [1];
+  expect((await upload()).status).toBe(403);
+  expect((await fetch(base + '/api/team-plans/template?' + target)).status).toBe(403);
+  fixture.ids = [1, 2];
+  const before = await call('?' + target, undefined, 'GET');
+  expect(before.plans).toEqual([]);
+  const preview = await upload();
+  expect(preview).toMatchObject({
+    status: 200,
+    input: { title: '冬训计划', startDate: '2026-12-07', endDate: '2026-12-13', data: {
+      focus: '训练重点\n恢复', sessions: [{ content: '技术\n节奏练习', durationMin: 30 }],
+      week: { slots: { '2026-12-07:早操': 'rest', '2026-12-08:morning': 'unscheduled' } },
+    } },
+  });
+  expect((await call('?' + target, undefined, 'GET')).plans).toEqual([]);
+  const input = { ...preview.input, teamId: 1 };
+  const saves = await Promise.all([call('', input), call('', input)]);
+  expect(saves.map(result => result.status).sort()).toEqual([200, 409]);
+  const saved = saves.find(result => result.status === 200)!;
+  expect(saved.plan).toMatchObject({ status: 'draft', data: preview.input.data });
+  fixture.role = 'ATL';
+  expect((await call('?' + target, undefined, 'GET')).plans).toEqual([]);
+  expect((await call('', input)).status).toBe(403);
+  fixture.role = 'SCC';
+  expect((await upload()).conflicts).toEqual([{ id: saved.plan.id, revision: saved.plan.revision }]);
+  expect((await call('/' + saved.plan.id, { ...input, revision: 999 }, 'PUT')).status).toBe(409);
+  const publish = await call('/' + saved.plan.id, { ...input, revision: saved.plan.revision, publishConfirmed: true }, 'PUT');
+  expect(publish.plan.status).toBe('published');
+  const revise = await call('/' + publish.plan.id, { ...input, title: '冬训调整', revision: publish.plan.revision }, 'PUT');
+  expect(revise.plan).toMatchObject({ status: 'draft', rootId: publish.plan.rootId, version: 2 });
+  const republish = await call('/' + revise.plan.id, { ...input, title: '冬训调整', revision: revise.plan.revision, publishConfirmed: true }, 'PUT');
+  expect(republish.plan.status).toBe('published');
+  expect((await call('?' + target, undefined, 'GET')).plans.map((plan) => plan.status)).toEqual(['published']);
+  expect((await call('', undefined, 'GET')).plans.find((plan) => plan.id === publish.plan.id)?.status).toBe('archived');
+});
+
+it('专项周课表可与已发布的单日执行计划共存，发布校验失败时不留下计划', async () => {
+  fixture.role = 'SCC';
+  fixture.ids = [1, 2];
+  const startDate = '2026-12-14';
+  const single = await call('', {
+    teamId: 1, title: '单日执行计划', startDate, endDate: startDate,
+    data: { sessions: [{ id: 'single', date: startDate, category: 'physical', content: '基础力量' }], overrides: [] },
+  });
+  const submitted = await call('/' + single.plan.id + '/transition', { revision: single.plan.revision, action: 'submit' });
+  const published = await call('/' + single.plan.id + '/transition', { revision: submitted.plan.revision, action: 'publish', confirmed: true });
+  expect(published.plan.status).toBe('published');
+
+  const input = {
+    teamId: 1, title: '周计划', startDate, endDate: '2026-12-20', publishConfirmed: true,
+    data: { sessions: [], overrides: [], week: { phase: '', phaseWeek: null, coach: '', location: '', slots: {} } },
+  };
+  expect((await call('', input)).status).toBe(400);
+  const target = '?week=2026-12-14&teamId=1&project=赛艇';
+  expect((await call(target, undefined, 'GET')).plans).toEqual([]);
+  const weekly = await call('', {
+    ...input,
+    data: { ...input.data, week: { ...input.data.week, slots: { '2026-12-14:morning': 'rest' } } },
+  });
+  expect(weekly.plan.status).toBe('published');
+  expect((await call(target, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([weekly.plan.id]);
+  expect((await call('', undefined, 'GET')).plans.find(plan => plan.id === single.plan.id)?.status).toBe('published');
 });

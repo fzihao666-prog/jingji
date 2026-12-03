@@ -29,6 +29,7 @@ type PlanRecord = {
   publishedAt?: string;
   archivedAt?: string;
   targetSessions?: TeamPlanSession[];
+  scheduleOnly?: boolean;
 };
 
 type SessionRecord = {
@@ -115,6 +116,7 @@ export function buildPlanExecution(input: {
 
   // 按运动员分组
   const plansByAthlete = new Map<number, PlanRecord[]>();
+  const scheduleOnlyIds = new Set(input.plans.filter(plan => plan.scheduleOnly).map(plan => plan.teamPlanId));
   for (const plan of input.plans) {
     if (!plansByAthlete.has(plan.athleteId)) plansByAthlete.set(plan.athleteId, []);
     plansByAthlete.get(plan.athleteId)!.push(plan);
@@ -131,7 +133,7 @@ export function buildPlanExecution(input: {
   const rows = athletes.map((athlete) => {
     // 找覆盖统计窗口的计划
     const activePlans = (plansByAthlete.get(athlete.athleteId) || []).filter(
-      (p) => p.startDate <= today && p.endDate >= windowStart
+      (p) => !p.scheduleOnly && p.startDate <= today && p.endDate >= windowStart
     );
     // 统计计划训练天数
     const plannedDays = new Set<string>();
@@ -182,7 +184,7 @@ export function buildPlanExecution(input: {
     }
     // 已记录的执行快照优先，后续修订不能改变这节训练的个人目标。
     for (const session of sessions) {
-      if (!session.target || !session.teamPlanId || !session.planSessionId) continue;
+      if (!session.target || !session.teamPlanId || !session.planSessionId || scheduleOnlyIds.has(session.teamPlanId)) continue;
       const plan = teamPlans.find((plan) => plan.teamPlanId === session.teamPlanId);
       targets.set(`${plan?.rootId || session.teamPlanId}:${session.planSessionId}`, {
         planId: session.teamPlanId,
@@ -392,6 +394,7 @@ function readTodayPlanFrom(plans: PlanRecord[], today: string, teamPlan = false)
     .sort(
       (a, b) =>
         Number(Boolean(b.teamPlanId)) - Number(Boolean(a.teamPlanId)) ||
+        Number(!!a.scheduleOnly) - Number(!!b.scheduleOnly) ||
         (b.publishedAt || '').localeCompare(a.publishedAt || '')
     );
   for (const plan of current) {
@@ -466,6 +469,7 @@ export function readPlanExecution(
           publishedAt: plan.publishedAt || undefined,
           archivedAt: plan.archivedAt || undefined,
           targetSessions,
+          scheduleOnly: Boolean(plan.data.week),
         });
       }
     }
@@ -497,7 +501,9 @@ export function readPlanExecution(
         `SELECT l.plan_id AS planId,l.session_id AS sessionId,l.target_json AS targetJson,
       t.athlete_id AS athleteId,t.session_date AS date,t.session_order AS sessionOrder
       FROM training_plan_execution_links l JOIN training_sessions t ON t.id=l.training_session_id
-      WHERE t.athlete_id IN (${placeholders}) AND t.session_date BETWEEN ? AND ?`
+      JOIN training_plans p ON p.id=l.plan_id
+      WHERE t.athlete_id IN (${placeholders}) AND t.session_date BETWEEN ? AND ?
+        AND CASE WHEN json_valid(p.plan_data) THEN json_type(p.plan_data, '$.week') IS NULL ELSE 1 END`
       )
       .all(...ids, windowStart, today) as {
       planId: number;
