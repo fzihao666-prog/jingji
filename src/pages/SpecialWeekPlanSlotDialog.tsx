@@ -1,9 +1,9 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
-import { INTENSITY_ZONE_SYSTEMS } from '../../shared/training-intensity';
+import { useId, useState } from 'react';
 import type { TeamPlanSession } from '../../shared/team-plan';
 import {
   newWeekSession,
+  planWeekRpeOptions,
   planWeekSlotLabel,
   type PlanWeekPeriod,
   type PlanWeekSlot,
@@ -23,7 +23,7 @@ type Props = {
 export function WeekPlanSessionDetails({ session }: { session: TeamPlanSession }) {
   const details = [
     session.durationMin === null ? '' : `计划 ${session.durationMin} 分钟`,
-    session.intensity && `强度 ${session.intensity}`,
+    session.intensity && `计划强度 ${session.intensity}`,
   ].filter(Boolean);
   return (
     <article className="week-plan-lesson">
@@ -42,6 +42,7 @@ export function SpecialWeekPlanSlotDialog({
   onClose,
   onSave,
 }: Props) {
+  const intensityHelpId = useId();
   const initialMode = status === 'rest' ? 'rest' : 'training';
   const [initial] = useState(() =>
     onSave && initialMode === 'training' && !sessions.length
@@ -113,11 +114,17 @@ export function SpecialWeekPlanSlotDialog({
               <option value="rest">休息</option>
             </select>
           </label>
+          {mode === 'training' && (
+            <p id={intensityHelpId} className="week-plan-muted">
+              RPE 是预计的主观用力程度。想象运动员做完这项训练会觉得多吃力：1 很轻松，5–6 中等，10
+              最大用力。拿不准可留空。
+            </p>
+          )}
           {mode === 'training' &&
             draft.map((item, index) => {
-              const zones = INTENSITY_ZONE_SYSTEMS.find(
-                (system) => system.code === item.intensitySystem
-              )?.zones;
+              const hasLegacyIntensity =
+                item.intensity &&
+                !planWeekRpeOptions.some((option) => option.value === item.intensity);
               return (
                 <fieldset key={item.id} className="week-plan-lesson">
                   <legend>训练项目 {index + 1}</legend>
@@ -152,24 +159,29 @@ export function SpecialWeekPlanSlotDialog({
                       />
                     </label>
                     <label>
-                      强度
-                      {zones ? (
-                        <select
-                          value={item.intensity}
-                          onChange={(event) => update(item.id, { intensity: event.target.value })}
-                        >
-                          <option value="">未填写</option>
-                          {zones.map((zone) => (
-                            <option key={zone}>{zone}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          maxLength={200}
-                          value={item.intensity}
-                          onChange={(event) => update(item.id, { intensity: event.target.value })}
-                        />
-                      )}
+                      计划强度（RPE 1–10）
+                      <select
+                        aria-describedby={intensityHelpId}
+                        value={item.intensity}
+                        onChange={(event) =>
+                          update(item.id, {
+                            intensity: event.target.value,
+                            intensitySystem: undefined,
+                          })
+                        }
+                      >
+                        <option value="">不填</option>
+                        {hasLegacyIntensity && (
+                          <option value={item.intensity} disabled>
+                            原记录 · {item.intensity}
+                          </option>
+                        )}
+                        {planWeekRpeOptions.map(({ value, label }) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
                     </label>
                   </div>
                   <button

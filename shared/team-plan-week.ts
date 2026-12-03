@@ -16,6 +16,24 @@ export function planWeekSlotLabel(status?: PlanWeekSlot) {
   return status === 'rest' ? '休息' : '未安排';
 }
 
+export const planWeekRpeOptions = [
+  { value: 'RPE 1', label: '1 · 很轻松' },
+  { value: 'RPE 2', label: '2 · 轻松' },
+  { value: 'RPE 3', label: '3 · 较轻松' },
+  { value: 'RPE 4', label: '4 · 有些费力' },
+  { value: 'RPE 5', label: '5 · 中等' },
+  { value: 'RPE 6', label: '6 · 中等偏上' },
+  { value: 'RPE 7', label: '7 · 吃力' },
+  { value: 'RPE 8', label: '8 · 很吃力' },
+  { value: 'RPE 9', label: '9 · 接近极限' },
+  { value: 'RPE 10', label: '10 · 最大用力' },
+] as const;
+
+export function parsePlanWeekRpe(value: string) {
+  const score = /^(?:RPE\s*)?(10|[1-9])$/iu.exec(value.trim())?.[1];
+  return score ? `RPE ${score}` : '';
+}
+
 export interface TeamPlanWeek {
   phase: string;
   phaseWeek: number | null;

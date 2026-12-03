@@ -298,11 +298,28 @@ function WeekPlanCard({
       return removed.has(item.id) ? [] : [replacement ?? item];
     });
     const byId = new Map(next.map((item) => [item.id, item]));
+    const previousById = new Map(sessions.map((item) => [item.id, item]));
     const overrides = edit.input.data.overrides.flatMap((item) => {
       if (removed.has(item.sessionId)) return [];
       const session = byId.get(item.sessionId);
       if (!session) return [item];
       const changes = { ...item.changes };
+      const previous = previousById.get(item.sessionId);
+      // 主课改用 RPE 时，保留个人调整原先的强度分区及其体系。
+      if (
+        previous?.intensitySystem &&
+        !session.intensitySystem &&
+        changes.intensity !== undefined &&
+        changes.intensitySystem === undefined
+      )
+        changes.intensitySystem = previous.intensitySystem;
+      if (
+        previous &&
+        previous.intensity !== session.intensity &&
+        changes.intensitySystem &&
+        changes.intensity === undefined
+      )
+        changes.intensity = previous.intensity;
       for (const field of Object.keys(changes) as Array<keyof typeof changes>) {
         if (changes[field] === session[field]) delete changes[field];
       }

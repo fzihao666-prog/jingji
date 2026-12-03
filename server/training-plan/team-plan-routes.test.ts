@@ -234,14 +234,16 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   const sheet = book.getWorksheet(1)!;
   expect(['A10', 'B10', 'C10', 'D10', 'E10'].map(cell => sheet.getCell(cell).value))
     .toEqual(['星期', '早操', '上午', '下午', '晚上']);
+  expect(JSON.stringify(sheet.getCell('C10').note)).toContain('RPE：5');
   expect([11, 12, 13, 14, 15, 16, 17].map(row => sheet.getCell(row, 1).value))
     .toEqual(['周一', '周二', '周三', '周四', '周五', '周六', '周日']);
   sheet.getCell('B1').value = '冬训计划';
   sheet.getCell('B9').value = '训练重点\n恢复';
   sheet.getCell('B11').value = '休息';
-  sheet.getCell('C11').value = '技术\n节奏练习\n时长（分钟）：30\n强度：中等\n距离（公里）：5\n组数：3';
+  sheet.getCell('C11').value = '技术\n节奏练习\n时长（分钟）：30\nRPE：5\n距离（公里）：5\n组数：3';
   sheet.getCell('D17').value = '未填写';
-  sheet.getCell('E17').value = '训练复盘';
+  sheet.getCell('E17').value = '训练复盘\nRPE：11';
+  sheet.getCell('D12').value = '基础力量\n强度：中等';
   const upload = async (workbook = book) => {
     const body = new FormData();
     body.append('file', new Blob([new Uint8Array(await workbook.xlsx.writeBuffer())]), '周计划.xlsx');
@@ -259,8 +261,9 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
     status: 200,
     input: { title: '冬训计划', startDate: '2026-12-07', endDate: '2026-12-13', data: {
       focus: '训练重点\n恢复', sessions: [
-        { date: '2026-12-07', period: 'morning', content: '技术\n节奏练习\n距离（公里）：5\n组数：3', durationMin: 30, intensity: '中等', distanceKm: null, sets: null },
-        { date: '2026-12-13', period: 'evening', content: '训练复盘' },
+        { date: '2026-12-07', period: 'morning', content: '技术\n节奏练习\n距离（公里）：5\n组数：3', durationMin: 30, intensity: 'RPE 5', distanceKm: null, sets: null },
+        { date: '2026-12-08', period: 'afternoon', content: '基础力量', intensity: '中等' },
+        { date: '2026-12-13', period: 'evening', content: '训练复盘\nRPE：11', intensity: '' },
       ],
       week: { slots: { '2026-12-07:早操': 'rest' } },
     } },
@@ -273,8 +276,8 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
     ['时段', '周一', '周二', '周三', '周四', '周五', '周六', '周日'],
     ['早操', '休息'],
     ['上午', sheet.getCell('C11').value, '未安排'],
-    ['下午'],
-    ['晚上', '', '', '', '', '', '', '训练复盘'],
+    ['下午', '', sheet.getCell('D12').value],
+    ['晚上', '', '', '', '', '', '', sheet.getCell('E17').value],
   ]);
   expect(await upload(legacy)).toEqual(preview);
   sheet.getCell('A17').value = '周六';

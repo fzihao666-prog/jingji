@@ -3,6 +3,7 @@ import * as XLSX from '@e965/xlsx';
 import { normalizeProject, projectLabel } from '../../shared/projects.ts';
 import {
   newWeekSession,
+  parsePlanWeekRpe,
   planWeekdays,
   planWeekPeriods,
   planWeekSlotKey,
@@ -45,7 +46,12 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
   );
   for (const row of [1, 9]) sheet.mergeCells(row, 2, row, header.length);
   sheet.getRow(9).height = 34;
-  sheet.addRow(header).font = { bold: true };
+  const headings = sheet.addRow(header);
+  headings.font = { bold: true };
+  for (let column = 2; column <= header.length; column++) {
+    headings.getCell(column).note =
+      '可在训练内容下另起一行填写 RPE：5。1 很轻松，5–6 中等，10 最大用力。';
+  }
   for (const weekday of planWeekdays) sheet.addRow([weekday]).height = 52;
   sheet.getColumn(1).font = { bold: true };
   return book;
@@ -132,10 +138,16 @@ export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
             durationMin = Number(duration[1]);
             return false;
           }
-          const level = /^强度[：:]\s*(.{1,200})$/u.exec(value);
-          if (level && !intensity) {
-            intensity = level[1];
-            return false;
+          if (intensity) return true;
+          const rpe = /^(?:计划\s*)?RPE[：:]\s*(.+)$/iu.exec(value);
+          if (rpe) {
+            intensity = parsePlanWeekRpe(rpe[1]);
+            return !intensity;
+          }
+          const legacy = /^强度[：:]\s*(.{1,200})$/u.exec(value);
+          if (legacy) {
+            intensity = /^RPE\b/iu.test(legacy[1]) ? parsePlanWeekRpe(legacy[1]) : legacy[1];
+            return !intensity;
           }
           return true;
         })
