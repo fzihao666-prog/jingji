@@ -92,7 +92,7 @@ describe('独立简化模板往返', () => {
       实际重量kg: 60,
     };
     fill(workbook, '训练结果数据', values);
-    fill(workbook, '训练结果数据', values, 5);
+    fill(workbook, '训练结果数据', { ...values, 运动员: ' 张　 某 ' }, 5);
     const result = await strength(workbook);
     expect(
       result.records
@@ -107,7 +107,7 @@ describe('独立简化模板往返', () => {
       训练日期: '2026-10-01',
       项目: '赛艇',
       '训练距离(m)': 250,
-      '运动员/组合': '张某',
+      '运动员/组合': '张　 某',
       第1轮: '0:55.15',
     });
     const rows = await special(workbook);
@@ -133,6 +133,23 @@ describe('独立简化模板往返', () => {
     fill(workbook, '专项训练成绩', { 项目: '皮划艇' });
     expect((await special(workbook))[0].errors.join('；')).toContain('不能导入');
   });
+});
+
+it('体能结果按去空格姓名匹配，并保留编号和队伍约束', () => {
+  const source = {
+    athleteName: ' 李　 某 ', trainingDate: '2026-10-01', exerciseName: '深蹲',
+    actualReps: 6, actualWeightKg: 60,
+  };
+  const candidates = people.map(person => person.id === 2 ? { ...person, name: '李 某' } : person);
+  expect(validateStrengthImportRow(source, 4, candidates).errors.join('；')).toContain('同名');
+  expect(validateStrengthImportRow({ ...source, team: 'A队' }, 4, candidates))
+    .toMatchObject({ athleteName: '李　 某', athleteId: 2, errors: [] });
+  expect(validateStrengthImportRow({ ...source, athleteId: 3 }, 4, candidates))
+    .toMatchObject({ athleteId: 3, errors: [] });
+  expect(validateStrengthImportRow({ ...source, team: '其他队' }, 4, candidates).errors.join('；'))
+    .toContain('未匹配');
+  expect(validateStrengthImportRow({ ...source, athleteId: 1 }, 4, candidates).errors.join('；'))
+    .toContain('编号与姓名');
 });
 
 it('体能编号与姓名冲突不能静默采用编号对应的人', () => {

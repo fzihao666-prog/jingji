@@ -3222,6 +3222,17 @@ it('共享测试项目按运动项目读取和维护，已有队伍配置继续�
 });
 
 
+it('通用 Excel 导入将带空格和不带空格的姓名关联到同一档案', async () => {
+  const batch = await upload([
+    ['姓名', '日期', '睡眠小时'],
+    ['虚构队员', '2026-12-20', 8],
+    ['虚　构  队 员', '2026-12-21', 7],
+  ], '每日恢复', 'HTTP甲队');
+  expect(batch.athleteCandidates).toHaveLength(1);
+  expect(batch.athleteCandidates[0]).toMatchObject({ matchedAthleteId: 701 });
+  expect(batch.items.map(item => item.athleteId)).toEqual([701, 701]);
+});
+
 it('识别体能计划模板并通过每日计划接口写入与读取，冲突时整批回滚', async () => {
   const { buildStrengthDayPlanWorkbook } = await import('../strength/strength-day-plan-workbook.ts');
   const teamId = (db.prepare("SELECT id FROM project_teams WHERE name = 'HTTP甲队'").get() as { id: number }).id;
@@ -3236,7 +3247,7 @@ it('识别体能计划模板并通过每日计划接口写入与读取，冲突�
   }
   const date = '2026-12-17';
   const set = ['虚构队员', date, '杠铃深蹲', '最大力量', 8, 60];
-  const secondSet = ['虚构队员', date, '杠铃深蹲', '最大力量', 6, 65];
+  const secondSet = [' 虚　构  队员 ', date, '杠铃深蹲', '最大力量', 6, 65];
   const rows = [set, secondSet, ...Array.from({ length: 38 }, () => set)];
   const preview = await planFile(rows);
   preview.append('project', 'ROWING');
@@ -3277,9 +3288,19 @@ it('识别体能计划模板并通过每日计划接口写入与读取，冲突�
   const unmatched = await importPlan([newSet, ['不在当前队伍的运动员', newDate, '俯卧撑', '', 8, 0]]);
   expect(unmatched.status).toBe(400);
   expect((await read(url.replace(date, newDate))).actions).toEqual([]);
-  const direct = await importPlan([newSet]);
+  const spacedSet = ['虚构　队 员', ...newSet.slice(1)];
+  const sameNameId = db.prepare("INSERT INTO athletes (name, project, team, team_id) VALUES (?, 'ROWING', 'HTTP乙队', ?)")
+    .run('虚 构队员', deniedTeamId).lastInsertRowid;
+  const direct = await importPlan([spacedSet]);
   expect(direct.status).toBe(200);
   expect((await read(url.replace(date, newDate))).actions).toMatchObject([
     { name: '俯卧撑', sets: [{ plannedReps: 8, plannedWeightKg: 0 }] },
   ]);
+
+  db.prepare("UPDATE athletes SET team = 'HTTP甲队', team_id = ? WHERE id = ?").run(teamId, sameNameId);
+  const ambiguousDate = '2026-12-19';
+  const ambiguous = await importPlan([['虚构队员', ambiguousDate, ...newSet.slice(2)]]);
+  expect(ambiguous.status).toBe(400);
+  expect(await ambiguous.json()).toMatchObject({ message: expect.stringContaining('无法在当前队伍中唯一匹配') });
+  expect((await read(url.replace(date, ambiguousDate))).actions).toEqual([]);
 });

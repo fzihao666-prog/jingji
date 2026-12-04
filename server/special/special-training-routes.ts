@@ -1,3 +1,4 @@
+import { stripImportPersonNameWhitespace } from '../../shared/data-import-person.ts';
 import { saveSubmissionProvenance } from '../report/submission-provenance.ts';
 import { insertSession, sessionSchema } from '../athlete/training-session-service.ts';
 import { templateHeaderKey } from '../../shared/import-template-fields.ts';
@@ -90,7 +91,10 @@ export async function parseSpecialTestWorkbook(
   const athletes = db
     .prepare('SELECT id, name, project FROM athletes WHERE active = 1')
     .all() as Array<{ id: number; name: string; project: string }>;
-  const athletesNamed = (name: string) => athletes.filter(athlete => athlete.name.replace(/\s+/g, '') === name.replace(/\s+/g, ''));
+  const athletesNamed = (name: string) => {
+    const nameKey = stripImportPersonNameWhitespace(name);
+    return athletes.filter(athlete => stripImportPersonNameWhitespace(athlete.name) === nameKey);
+  };
   const allowed = new Set(accessibleAthleteIds(user));
   const rows: SpecialTestImportRow[] = [];
 

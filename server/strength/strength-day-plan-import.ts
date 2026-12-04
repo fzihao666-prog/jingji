@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { stripImportPersonNameWhitespace } from '../../shared/data-import-person.ts';
 import type { StrengthPlannedAction } from '../../shared/strength-day-plan.ts';
 import { db } from '../core/db.ts';
 import { accessibleAthleteIds } from '../core/permissions.ts';
@@ -33,7 +34,7 @@ function preparePlans({ user, project: selectedProject, teamId, rows }: ImportSc
   }
   const names = new Map<string, number[]>();
   for (const { id, name } of roster) {
-    const key = name.trim();
+    const key = stripImportPersonNameWhitespace(name);
     const ids = names.get(key) ?? [];
     ids.push(id);
     names.set(key, ids);
@@ -41,7 +42,7 @@ function preparePlans({ user, project: selectedProject, teamId, rows }: ImportSc
 
   const plans = new Map<string, { athleteId: number; date: string; firstRow: number; actions: Map<string, StrengthPlannedAction> }>();
   for (const { row, athleteName, date, name, category, plannedReps, plannedWeightKg } of rows) {
-    const matches = names.get(athleteName);
+    const matches = names.get(stripImportPersonNameWhitespace(athleteName));
     if (matches?.length !== 1 || !allowedIds.has(matches[0]))
       throw new StrengthDayPlanImportError(`第 ${row} 行的运动员无法在当前队伍中唯一匹配，请核对姓名和权限。`, 400);
     const athleteId = matches[0];
