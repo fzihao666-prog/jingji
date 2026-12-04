@@ -1215,6 +1215,19 @@
   margin: 0;
 }
 
+.data-import-strength-confirm-dialog {
+  max-width: calc(100% - 24px);
+  padding: 0;
+}
+
+.data-import-strength-confirm-dialog::backdrop {
+  background: rgb(4 35 45 / 56%);
+}
+
+.data-import-strength-confirm-body {
+  padding: var(--confirm-inset);
+}
+
 .data-import-confirm-counts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

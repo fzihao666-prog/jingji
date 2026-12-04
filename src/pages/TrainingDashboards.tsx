@@ -49,6 +49,7 @@ type StrengthProps = {
   athletes: Athlete[];
   project: Project;
   canEditDailyStatus?: boolean;
+  onRosterChanged?: () => void;
 };
 
 function configuredMetrics(project: Project) {
@@ -282,6 +283,7 @@ export function StrengthTrainingDashboard({
   athletes,
   project,
   canEditDailyStatus = false,
+  onRosterChanged,
 }: StrengthProps) {
   const { date, from, to, period, chooseDate, toolbar, renderCalendar, calendarFrom, calendarTo } =
     useStrengthOverviewCalendar();
@@ -506,7 +508,8 @@ export function StrengthTrainingDashboard({
         period={period}
         summary={periodSummary}
         actions={canEditDailyStatus && <StrengthDayPlanImport project={project} teamId={teamId ?? null} teamName={teamName}
-          onImported={() => {
+          onImported={(createdAthletes) => {
+            if (createdAthletes) onRosterChanged?.();
             dailyStatus.refresh();
             setFactsRevision((value) => value + 1);
           }} />}

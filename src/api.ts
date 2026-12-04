@@ -5,7 +5,7 @@ import type { ExerciseDefinition } from '../shared/exercise-catalog';
 import type { TrainingRecordTemplate } from '../shared/training-record-template';
 import type { DailyTrainingData } from '../shared/daily-training';
 import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance } from '../shared/strength-day-status';
-import type { StrengthActualSet, StrengthDayPlan } from '../shared/strength-day-plan';
+import type { StrengthActualSet, StrengthDayPlan, StrengthDayPlanImportPreview, StrengthDayPlanImportResult } from '../shared/strength-day-plan';
 import type { CustomTestTrend } from '../shared/custom-test-trend';
 import type { ProjectCatalogSettings, ProjectNameCatalog, ProjectNameMapping } from '../shared/project-name-catalog';
 import type { TestTemplateField, NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestProjectLibraryImport, TestTemplatePreview } from '../shared/test-template';
@@ -770,7 +770,7 @@ export const api = {
     if (options?.reparse) body.append('reparse', '1');
     if (options?.expectedRevision !== undefined)
       body.append('expectedRevision', String(options.expectedRevision));
-    return request<{ batch: DataImportBatch } | { strengthDayPlan: { teamId: number; plans: number; sets: number } }>('/api/data-import/analyze', {
+    return request<{ batch: DataImportBatch } | { strengthDayPlan: StrengthDayPlanImportPreview }>('/api/data-import/analyze', {
       method: 'POST',
       body,
     });
@@ -990,11 +990,12 @@ export const api = {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   },
-  importStrengthDayPlan(project: Project, teamId: number, file: File) {
+  importStrengthDayPlan(project: Project, teamId: number, file: File, confirmedNames?: string[]) {
     const body = new FormData();
     body.append('file', file);
+    if (confirmedNames?.length) body.append('confirmedNames', JSON.stringify(confirmedNames));
     const query = new URLSearchParams({ project, teamId: String(teamId) });
-    return request<{ imported: number; sets: number }>(`/api/strength-day-plan/import?${query}`, { method: 'POST', body });
+    return request<StrengthDayPlanImportResult>(`/api/strength-day-plan/import?${query}`, { method: 'POST', body });
   },
   saveStrengthDayActual(athleteId: number, project: Project, date: string, version: number, sets: StrengthActualSet[]) {
     return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-actual`, {

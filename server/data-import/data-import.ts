@@ -1,3 +1,4 @@
+import { createMinimalImportAthlete } from '../athlete/athlete-import-profile.ts';
 import { testTemplateMetricContext, testTemplateIdentityHeaders, TEST_TEMPLATE_IDENTITY_HEADERS } from '../../shared/test-template.ts';
 import { exerciseResolver, findStrengthSet } from '../core/exercise-catalog.ts';
 import { canConvertMeasurementUnit, convertMeasurementUnit, parseMeasurementNumber } from '../../shared/measurement-normalization.ts';
@@ -5912,35 +5913,9 @@ function resolvePendingAthletes(input: {
       throw new Error(
         `请先在人员确认中为“${candidate.name}”选择所属队伍（${candidate.project}下未找到“${candidate.team}”）。`
       );
-    // 最小建档：仅姓名、项目、队伍与可选性别；不伪造生日等身份信息，不创建登录账号。
-    const result = db
-      .prepare(
-        `INSERT INTO athletes (
-      name, project, team, team_id, gender, region, city, county, profile_status, source, data_import_batch_id, active
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'incomplete', 'file_import', ?, 1)`
-      )
-      .run(
-        candidate.name,
-        candidate.project,
-        candidate.team,
-        team.id,
-        candidate.gender || null,
-        candidate.region || '未设置',
-        candidate.city || '未设置',
-        candidate.county || '未设置',
-        input.batch.id
-      );
-    const athlete = { id: Number(result.lastInsertRowid) };
+    const athlete = createMinimalImportAthlete({ ...candidate, teamId: team.id, batchId: input.batch.id });
     createdHere.add(athlete.id);
     teamNames?.set(personName, [{ id: athlete.id, active: 1 }]);
-    db.prepare(
-      `INSERT INTO athlete_origins (athlete_id, province, city, county, source, quality, is_demo)
-      VALUES (?, ?, ?, ?, 'file_import', 'valid', 0)`
-    ).run(athlete.id, candidate.region, candidate.city, candidate.county);
-    db.prepare(`INSERT INTO athlete_profiles (athlete_id, notes) VALUES (?, ?)`).run(
-      athlete.id,
-      '由数据导入最小建档创建，无登录账号；出生日期等资料可稍后在运动员档案中补充。'
-    );
     createdCount += 1;
     db.prepare(
       `UPDATE data_import_athlete_candidates SET status = 'created', created_athlete_id = ?, matched_athlete_id = NULL WHERE id = ?`

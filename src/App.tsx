@@ -494,6 +494,7 @@ export default function App() {
             teamId={teamId}
             teamName={teams.find((team) => team.id === teamId)?.name}
             canEditDailyStatus={['SCC', 'REG', 'TD', 'DMD'].includes(user.role)}
+            onRosterChanged={() => setRefreshKey(key => key + 1)}
           />
         )}
         {page === 'strength-enode' && (

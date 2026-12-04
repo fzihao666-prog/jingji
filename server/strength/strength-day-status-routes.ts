@@ -27,7 +27,7 @@ const baselineSetup = dateRange.extend({ teamId: z.number().int().positive() }).
 const attendanceEditorRoles = ['SCC', 'REG', 'TD', 'DMD'] as const;
 const uploadPlan = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: STRENGTH_DAY_PLAN_MAX_BYTES, files: 1, fields: 0, parts: 2 },
+  limits: { fileSize: STRENGTH_DAY_PLAN_MAX_BYTES, files: 1, fields: 1, parts: 3 },
 }).single('file');
 const uploadPlanWithErrors: RequestHandler = (req, res, next) => {
   uploadPlan(req, res, (error: unknown) => {
@@ -280,8 +280,19 @@ export function registerStrengthDayStatusRoutes(app: Express) {
       return res.status(400).json({ message: error instanceof Error ? error.message : '计划文件无效。' });
     }
 
+    let confirmedNames: string[] = [];
+    if (req.body?.confirmedNames !== undefined) {
+      try {
+        if (typeof req.body.confirmedNames !== 'string') throw new Error();
+        confirmedNames = z.array(z.string().trim().min(1).max(40)).max(2000)
+          .parse(JSON.parse(req.body.confirmedNames));
+      } catch {
+        return res.status(400).json({ message: '建档确认名单无效，请重新检查文件。' });
+      }
+    }
+
     try {
-      return res.json(importStrengthDayPlans({ project: selectedProject, teamId, user, rows }));
+      return res.json(importStrengthDayPlans({ project: selectedProject, teamId, user, rows }, confirmedNames));
     } catch (error) {
       if (!(error instanceof StrengthDayPlanImportError)) throw error;
       return res.status(error.status).json({ message: error.message });

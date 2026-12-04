@@ -3233,6 +3233,31 @@ it('通用 Excel 导入将带空格和不带空格的姓名关联到同一档案
   expect(batch.items.map(item => item.athleteId)).toEqual([701, 701]);
 });
 
+it('通用导入允许一次确认所有缺档人员，提交时才为他们建档', async () => {
+  const names = ['批量待建档甲', '批量待建档乙'];
+  const batch = await upload([
+    ['姓名', '日期', '睡眠小时'],
+    ['虚构队员', '2026-12-24', 8],
+    ...names.map(name => [name, '2026-12-24', 7]),
+  ], '每日恢复', 'HTTP甲队');
+  const pending = batch.athleteCandidates.filter(person => person.status === 'pending' && !person.matchedAthleteId);
+  expect(pending.map(person => person.name).sort()).toEqual([...names].sort());
+  const path = `/batches/${batch.id}`;
+  const confirmed = await request(`${path}/athletes`, 'PUT', {
+    corrections: pending.map(person => ({ id: person.id, matchedAthleteId: null, confirmed: true })),
+  });
+  expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+  const find = db.prepare('SELECT source, profile_status FROM athletes WHERE name = ?');
+  expect(find.get(names[0])).toBeUndefined();
+  expect(find.get(names[1])).toBeUndefined();
+  const committed = await request(`${path}/commit`, 'POST', {});
+  expect(committed.status, JSON.stringify(committed.body)).toBe(200);
+  expect(committed.body).toMatchObject({ createdAthletes: 2, linkedAthletes: 1 });
+  for (const name of names) {
+    expect(find.get(name)).toEqual({ source: 'file_import', profile_status: 'incomplete' });
+  }
+});
+
 it('识别体能计划模板并通过每日计划接口写入与读取，冲突时整批回滚', async () => {
   const { buildStrengthDayPlanWorkbook } = await import('../strength/strength-day-plan-workbook.ts');
   const teamId = (db.prepare("SELECT id FROM project_teams WHERE name = 'HTTP甲队'").get() as { id: number }).id;
@@ -3262,10 +3287,13 @@ it('识别体能计划模板并通过每日计划接口写入与读取，冲突�
     return await response.json() as StrengthDayPlan;
   };
   expect((await read()).actions).toEqual([]);
-  const importPlan = async (rows: (string | number)[][]) => fetch(
-    `${base}/api/strength-day-plan/import?project=ROWING&teamId=${teamId}`,
-    { method: 'POST', headers: { authorization }, body: await planFile(rows) },
-  );
+  const importPlan = async (rows: (string | number)[][], confirmedNames?: string[]) => {
+    const form = await planFile(rows);
+    if (confirmedNames) form.append('confirmedNames', JSON.stringify(confirmedNames));
+    return fetch(`${base}/api/strength-day-plan/import?project=ROWING&teamId=${teamId}`, {
+      method: 'POST', headers: { authorization }, body: form,
+    });
+  };
   const imported = await importPlan(rows);
   expect(imported.status).toBe(200);
   expect(await imported.json()).toEqual({ imported: 1, sets: 40 });
@@ -3275,8 +3303,10 @@ it('识别体能计划模板并通过每日计划接口写入与读取，冲突�
   expect(stored.actions[0].sets.map(({ plannedReps, plannedWeightKg }) => [plannedReps, plannedWeightKg]))
     .toEqual(rows.map(row => row.slice(4)));
   const deniedTeamId = (db.prepare("SELECT id FROM project_teams WHERE name = 'HTTP乙队'").get() as { id: number }).id;
+  const deniedForm = await planFile([['越权建档测试', date, ...set.slice(2)]]);
+  deniedForm.append('confirmedNames', JSON.stringify(['越权建档测试']));
   const denied = await fetch(`${base}/api/strength-day-plan/import?project=ROWING&teamId=${deniedTeamId}`, {
-    method: 'POST', headers: { authorization }, body: await planFile([set]),
+    method: 'POST', headers: { authorization }, body: deniedForm,
   });
   expect(denied.status).toBe(403);
   const newDate = '2026-12-18';
@@ -3285,15 +3315,58 @@ it('识别体能计划模板并通过每日计划接口写入与读取，冲突�
   expect((await read(url.replace(date, newDate))).actions).toEqual([]);
   expect((await read()).actions).toEqual(stored.actions);
   const newSet = ['虚构队员', newDate, '俯卧撑', '', 8, 0];
-  const unmatched = await importPlan([newSet, ['不在当前队伍的运动员', newDate, '俯卧撑', '', 8, 0]]);
-  expect(unmatched.status).toBe(400);
-  expect((await read(url.replace(date, newDate))).actions).toEqual([]);
-  const spacedSet = ['虚构　队 员', ...newSet.slice(1)];
+  const missingName = '虚构新队员';
+  const secondMissing = '虚构候补队员';
+  const missingRows = [
+    newSet,
+    [missingName, newDate, '俯卧撑', '', 8, 0],
+    ['虚构　新队员', newDate, '俯卧撑', '', 6, 0],
+    [secondMissing, newDate, '俯卧撑', '', 5, 0],
+  ];
+  const people = [{ name: missingName, rows: [3, 4] }, { name: secondMissing, rows: [5] }];
+  const previewMissing = await planFile(missingRows);
+  previewMissing.append('project', 'ROWING');
+  previewMissing.append('team', 'HTTP甲队');
+  const checkedMissing = await fetch(`${base}/api/data-import/analyze`, {
+    method: 'POST', headers: { authorization }, body: previewMissing,
+  });
+  expect(await checkedMissing.json()).toEqual({ strengthDayPlan: { teamId, plans: 3, sets: 4, missingAthletes: people } });
+  for (const names of [undefined, [missingName]]) {
+    const pending = await importPlan(missingRows, names);
+    expect(await pending.json()).toEqual({ missingAthletes: people });
+    expect((await read(url.replace(date, newDate))).actions).toEqual([]);
+  }
+  const findNewAthlete = db.prepare('SELECT id, team_id, profile_status, birth_date FROM athletes WHERE name = ?');
+  expect(findNewAthlete.get(missingName)).toBeUndefined();
+  const stale = await importPlan([...missingRows, set], [missingName, secondMissing]);
+  expect(stale.status).toBe(409);
+  expect(findNewAthlete.get(missingName)).toBeUndefined();
+  expect(findNewAthlete.get(secondMissing)).toBeUndefined();
+  db.exec(`CREATE TEMP TRIGGER reject_new_plan_for_test BEFORE INSERT ON strength_day_statuses
+    WHEN NEW.athlete_id <> 701 BEGIN SELECT RAISE(IGNORE); END`);
+  try {
+    const failed = await importPlan(missingRows, [missingName, secondMissing]);
+    expect(failed.status).toBe(409);
+    expect(findNewAthlete.get(missingName)).toBeUndefined();
+    expect(findNewAthlete.get(secondMissing)).toBeUndefined();
+    expect((await read(url.replace(date, newDate))).actions).toEqual([]);
+  } finally {
+    db.exec('DROP TRIGGER reject_new_plan_for_test');
+  }
+  const created = await importPlan(missingRows, [missingName, secondMissing]);
+  expect(created.status).toBe(200);
+  expect(await created.json()).toEqual({ imported: 3, sets: 4, createdAthletes: 2 });
+  const newAthlete = findNewAthlete.get(missingName) as { id: number };
+  expect(newAthlete).toMatchObject({ team_id: teamId, profile_status: 'incomplete', birth_date: null });
+  expect((await read(url.replace('/701/', `/${newAthlete.id}/`).replace(date, newDate))).actions)
+    .toMatchObject([{ sets: [{ plannedReps: 8 }, { plannedReps: 6 }] }]);
+  const anotherDate = '2026-12-23';
+  const spacedSet = ['虚构　队 员', anotherDate, ...newSet.slice(2)];
   const sameNameId = db.prepare("INSERT INTO athletes (name, project, team, team_id) VALUES (?, 'ROWING', 'HTTP乙队', ?)")
     .run('虚 构队员', deniedTeamId).lastInsertRowid;
   const direct = await importPlan([spacedSet]);
   expect(direct.status).toBe(200);
-  expect((await read(url.replace(date, newDate))).actions).toMatchObject([
+  expect((await read(url.replace(date, anotherDate))).actions).toMatchObject([
     { name: '俯卧撑', sets: [{ plannedReps: 8, plannedWeightKg: 0 }] },
   ]);
 

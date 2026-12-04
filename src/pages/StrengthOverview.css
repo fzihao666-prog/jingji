@@ -563,6 +563,10 @@
   gap: 14px;
 }
 
+.strength-plan-import-controls:not([hidden]) {
+  display: contents;
+}
+
 .strength-plan-import-body label {
   width: 100%;
 }
