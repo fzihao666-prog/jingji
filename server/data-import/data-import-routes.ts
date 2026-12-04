@@ -35,6 +35,8 @@ import {
   updateDataImportItems,
 } from './data-import.ts';
 import { accessibleAthleteIds, accountPermissions, permissionsAllowAthlete } from '../core/permissions.ts';
+import { previewStrengthDayPlans, StrengthDayPlanImportError } from '../strength/strength-day-plan-import.ts';
+import { readStrengthDayPlanWorkbookIfPresent } from '../strength/strength-day-plan-workbook.ts';
 import { strengthImportCandidates } from '../strength/strength-training-routes.ts';
 import { cleanString } from '../core/utils.ts';
 import { dataImportUpload } from '../core/uploads.ts';
@@ -387,6 +389,17 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
           return res.status(400).json({ message: '请选择有效的导入队伍。' });
         if (team && !scope.allowedTeams.has(team))
           return res.status(403).json({ message: '当前账号无权向所选队伍导入。' });
+        const strengthRows = /\.xlsx$/i.test(req.file.originalname)
+          ? readStrengthDayPlanWorkbookIfPresent(req.file.buffer)
+          : undefined;
+        if (strengthRows) {
+          const selectedTeam = db.prepare('SELECT id FROM project_teams WHERE project = ? AND name = ? AND active = 1')
+            .get(project, team) as { id: number } | undefined;
+          if (!selectedTeam) return res.status(400).json({ message: '请选择有效的导入队伍。' });
+          return res.json({ strengthDayPlan: previewStrengthDayPlans({
+            user: req.authUser!, project, teamId: selectedTeam.id, rows: strengthRows,
+          }) });
+        }
         const batch = analyzeDataImport({
           buffer: req.file.buffer,
           filename: req.file.originalname,
@@ -404,7 +417,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
         res.json({ batch });
       } catch (error) {
         res
-          .status(error instanceof ImportRequestError ? error.status : 400)
+          .status(error instanceof ImportRequestError || error instanceof StrengthDayPlanImportError ? error.status : 400)
           .json({ message: error instanceof Error ? error.message : '数据文件解析失败。' });
       }
     }

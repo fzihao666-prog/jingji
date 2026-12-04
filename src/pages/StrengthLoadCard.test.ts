@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { summarizeStrengthLoad } from './StrengthLoadCard';
 import { StrengthPeriodSummary } from './StrengthPeriodSummary';
+import { StrengthDayPlanImport } from './StrengthDayPlanImport';
 import { strengthPlanTrendData } from './StrengthPlanTrend';
 
 it.each([
@@ -20,6 +21,16 @@ it.each([
   expect(html).toContain(`<h2><span>整体体能指标概览</span><small class="strength-summary-scope">${scope}</small></h2>`);
   expect(html).toContain('class="strength-metric-heading">参训情况</span>');
   expect(html).toContain('class="strength-metric-heading">训练负荷完成情况</span>');
+});
+
+it.each([null, 1])('体能计划导入始终显示上传控件，选定队伍后可用（%s）', teamId => {
+  const html = renderToStaticMarkup(createElement(StrengthDayPlanImport, {
+    project: 'ROWING', teamId, onImported() {},
+  }));
+  expect(html.match(/<input[^>]*type="file"[^>]*>/)?.[0]).toContain('accept=".xlsx"');
+  expect(html).toContain('上传并导入');
+  const submit = html.match(/<button[^>]*type="submit"[^>]*>/)?.[0];
+  expect(Boolean(submit?.includes('disabled'))).toBe(teamId === null);
 });
 
 it('按周期合计负荷并以较大值为共用刻度，完成率可超过 100%', () => {

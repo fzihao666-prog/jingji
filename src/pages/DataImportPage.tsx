@@ -190,6 +190,9 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
   const [reviewOpen, setReviewOpen] = useState(false);
   const [personDialogOpen, setPersonDialogOpen] = useState(false);
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
+  const [strengthPreview, setStrengthPreview] = useState<{
+    file: File; project: Project; teamId: number; plans: number; sets: number;
+  } | null>(null);
   const [duplicateDialogOpen, setDuplicateDialogOpen] = useState(false);
   const [result, setResult] = useState<{
     message: string;
@@ -254,6 +257,7 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
 
   useEffect(() => {
     let cancelled = false;
+    setStrengthPreview(null);
     setTemplateTeamsProject(null);
     setTemplateTeam('');
     setTeams([]);
@@ -333,11 +337,16 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
   const analyze = async (options?: { reparse?: boolean }) => {
     if (!file || !templateTeam || templateTeamsProject !== project) return;
     if (hasUnsavedChanges && !window.confirm('当前批次有未保存修改，上传其他文件会丢失这些修改。是否继续？')) return;
+    setStrengthPreview(null);
     setBusy('analyze');
     setError('');
     setMessage('');
     try {
       const info = await api.analyzeDataImport(file, project, undefined, { ...options, team: templateTeam, expectedRevision: options?.reparse && batch ? expectedRevision(batch) : undefined });
+      if ('strengthDayPlan' in info) {
+        setStrengthPreview({ file, project, ...info.strengthDayPlan });
+        return;
+      }
       if (info.batch.status === 'committed') {
         startReview(info.batch);
         await refreshBatches();
@@ -933,6 +942,30 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
     ? teams.find(team => team.name === templateTeam)
     : undefined;
 
+  const currentStrengthPreview = strengthPreview?.file === file &&
+    strengthPreview.project === project && strengthPreview.teamId === selectedTeam?.id
+    ? strengthPreview : null;
+
+  const commitStrengthPlan = async () => {
+    if (!currentStrengthPreview || busy) return;
+    setBusy('commit');
+    setError('');
+    setMessage('');
+    try {
+      const { imported, sets } = await api.importStrengthDayPlan(
+        currentStrengthPreview.project, currentStrengthPreview.teamId, currentStrengthPreview.file,
+      );
+      setStrengthPreview(null);
+      setFile(null);
+      setMessage(`已导入 ${imported} 份每日计划，共 ${sets} 组。`);
+      onChanged();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '训练计划导入失败。');
+    } finally {
+      setBusy('');
+    }
+  };
+
   const committedTeamId = batch?.summary.teamId;
   const committedTest = batch?.status === 'committed' && batch.summary.testTemplateId
     ? batch.items.find(item => item.athleteId && item.committedEntityType === 'test_measurement')
@@ -958,7 +991,10 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
           <select
             value={templateTeamsProject === project ? templateTeam : ''}
             disabled={Boolean(busy) || teamTrainingBusy || templateTeamsProject !== project}
-            onChange={(event) => setTemplateTeam(event.target.value)}
+            onChange={(event) => {
+              setStrengthPreview(null);
+              setTemplateTeam(event.target.value);
+            }}
           >
             <option value="">{templateTeamsProject !== project ? '正在加载队伍…' : teams.length ? '请选择队伍' : '暂无授权队伍'}</option>
             {teams.map((team) => <option key={team.id} value={team.name}>{team.name}</option>)}
@@ -1021,17 +1057,18 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
                 <span>支持 XLS / XLSX，单文件不超过 80MB。每日训练须填写实际训练日期</span>
               </div>
             </div>
-            <ol className="data-import-steps" aria-label="Excel 导入进度">
+            {!currentStrengthPreview && <ol className="data-import-steps" aria-label="Excel 导入进度">
               {['上传并检查', '确认运动员', '数据校对与确认导入', '导入结果'].map((label, index) => {
                 const current = !batch ? 0 : batch.status === 'committed' ? 3 : unconfirmedPersons.length ? 1 : 2;
                 return <li key={label} aria-current={index === current ? 'step' : undefined}>
                   <span>{index + 1}</span>{label}{index === 1 && batch && !unconfirmedPersons.length ? '（已自动通过）' : ''}
                 </li>;
               })}
-            </ol>
+            </ol>}
             <button
               type="button"
               className="data-import-drop"
+              disabled={Boolean(busy)}
               onClick={() => fileRef.current?.click()}
             >
               <UploadCloud size={28} />
@@ -1048,20 +1085,35 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
               type="file"
               accept=".xls,.xlsx"
               aria-label="Excel文件"
-              onChange={(event) => setFile(event.target.files?.[0] || null)}
+              disabled={Boolean(busy)}
+              onChange={(event) => {
+                setStrengthPreview(null);
+                setFile(event.target.files?.[0] || null);
+                event.target.value = '';
+              }}
             />
-            <button
-              className="data-import-primary"
-              disabled={!file || !templateTeam || templateTeamsProject !== project || Boolean(busy) || teamTrainingBusy || enodeBusy}
-              onClick={() => void analyze()}
-            >
-              {busy === 'analyze' ? (
-                <RefreshCw className="spin" size={17} />
-              ) : (
-                <FileCheck2 size={17} />
-              )}
-              上传并检查
-            </button>
+            {currentStrengthPreview ? <>
+              <p role="status">已识别体能训练计划，共 {currentStrengthPreview.plans} 份每日计划、{currentStrengthPreview.sets} 组。</p>
+              <button type="button" className="primary-button"
+                disabled={Boolean(busy) || teamTrainingBusy || enodeBusy}
+                onClick={() => void commitStrengthPlan()}>
+                <FileCheck2 size={16} aria-hidden="true" />
+                {busy === 'commit' ? '导入中…' : '确认导入'}
+              </button>
+            </> : (
+              <button
+                className="data-import-primary"
+                disabled={!file || !templateTeam || templateTeamsProject !== project || Boolean(busy) || teamTrainingBusy || enodeBusy}
+                onClick={() => void analyze()}
+              >
+                {busy === 'analyze' ? (
+                  <RefreshCw className="spin" size={17} />
+                ) : (
+                  <FileCheck2 size={17} />
+                )}
+                上传并检查
+              </button>
+            )}
           </section>
 
           <section className="data-import-upload-card data-import-device-card" aria-label="Enode 设备导入">

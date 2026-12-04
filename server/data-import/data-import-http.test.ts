@@ -18,6 +18,7 @@ import { initializeStartupDatabase } from '../core/db-startup.ts';
 import { BASIC_DOWNLOAD_SHEETS, ATHLETE_PROFILE_HEADERS, ATHLETE_PROFILE_SHEET, BASIC_PROFILE_HEADERS, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET } from './basic-profile-workbook.ts';
 import type { DataImportPreview } from './data-import.ts';
 import type { ImportStatistics } from '../../shared/import-statistics.js';
+import type { StrengthDayPlan } from '../../shared/strength-day-plan.ts';
 
 let server: Server;
 let base: string;
@@ -45,6 +46,8 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   registerDataImportRoutes(app, true);
+  const { registerStrengthDayStatusRoutes } = await import('../strength/strength-day-status-routes.ts');
+  registerStrengthDayStatusRoutes(app);
   const currentImport = express();
   registerDataImportRoutes(currentImport);
   app.use('/current', currentImport);
@@ -3216,4 +3219,67 @@ it('共享测试项目按运动项目读取和维护，已有队伍配置继续�
     db.prepare("DELETE FROM user_team_permissions WHERE user_id=701 AND team='*'").run();
     db.prepare("UPDATE users SET role='SCC' WHERE id=701").run();
   }
+});
+
+
+it('识别体能计划模板并通过每日计划接口写入与读取，冲突时整批回滚', async () => {
+  const { buildStrengthDayPlanWorkbook } = await import('../strength/strength-day-plan-workbook.ts');
+  const teamId = (db.prepare("SELECT id FROM project_teams WHERE name = 'HTTP甲队'").get() as { id: number }).id;
+  const authorization = `Bearer ${token}`;
+  async function planFile(rows: (string | number)[][]) {
+    const workbook = buildStrengthDayPlanWorkbook();
+    workbook.getWorksheet('体能训练计划')!.addRows(rows);
+    const file = new Blob([new Uint8Array(await workbook.xlsx.writeBuffer())]);
+    const form = new FormData();
+    form.append('file', file, '计划文件.xlsx');
+    return form;
+  }
+  const date = '2026-12-17';
+  const set = ['虚构队员', date, '杠铃深蹲', '最大力量', 8, 60];
+  const secondSet = ['虚构队员', date, '杠铃深蹲', '最大力量', 6, 65];
+  const rows = [set, secondSet, ...Array.from({ length: 38 }, () => set)];
+  const preview = await planFile(rows);
+  preview.append('project', 'ROWING');
+  preview.append('team', 'HTTP甲队');
+  const analyzed = await fetch(`${base}/api/data-import/analyze`, { method: 'POST', headers: { authorization }, body: preview });
+  expect(analyzed.status).toBe(200);
+  expect(await analyzed.json()).toEqual({ strengthDayPlan: { teamId, plans: 1, sets: 40 } });
+  const url = `${base}/api/athletes/701/strength-day-plan?project=ROWING&date=${date}`;
+  const read = async (path = url) => {
+    const response = await fetch(path, { headers: { authorization } });
+    expect(response.status).toBe(200);
+    return await response.json() as StrengthDayPlan;
+  };
+  expect((await read()).actions).toEqual([]);
+  const importPlan = async (rows: (string | number)[][]) => fetch(
+    `${base}/api/strength-day-plan/import?project=ROWING&teamId=${teamId}`,
+    { method: 'POST', headers: { authorization }, body: await planFile(rows) },
+  );
+  const imported = await importPlan(rows);
+  expect(imported.status).toBe(200);
+  expect(await imported.json()).toEqual({ imported: 1, sets: 40 });
+  const stored = await read();
+  expect(stored.actions).toHaveLength(1);
+  expect(stored.actions[0].name).toBe('杠铃深蹲');
+  expect(stored.actions[0].sets.map(({ plannedReps, plannedWeightKg }) => [plannedReps, plannedWeightKg]))
+    .toEqual(rows.map(row => row.slice(4)));
+  const deniedTeamId = (db.prepare("SELECT id FROM project_teams WHERE name = 'HTTP乙队'").get() as { id: number }).id;
+  const denied = await fetch(`${base}/api/strength-day-plan/import?project=ROWING&teamId=${deniedTeamId}`, {
+    method: 'POST', headers: { authorization }, body: await planFile([set]),
+  });
+  expect(denied.status).toBe(403);
+  const newDate = '2026-12-18';
+  const conflict = await importPlan([['虚构队员', newDate, '俯卧撑', '', 8, 0], set]);
+  expect(conflict.status).toBe(409);
+  expect((await read(url.replace(date, newDate))).actions).toEqual([]);
+  expect((await read()).actions).toEqual(stored.actions);
+  const newSet = ['虚构队员', newDate, '俯卧撑', '', 8, 0];
+  const unmatched = await importPlan([newSet, ['不在当前队伍的运动员', newDate, '俯卧撑', '', 8, 0]]);
+  expect(unmatched.status).toBe(400);
+  expect((await read(url.replace(date, newDate))).actions).toEqual([]);
+  const direct = await importPlan([newSet]);
+  expect(direct.status).toBe(200);
+  expect((await read(url.replace(date, newDate))).actions).toMatchObject([
+    { name: '俯卧撑', sets: [{ plannedReps: 8, plannedWeightKg: 0 }] },
+  ]);
 });

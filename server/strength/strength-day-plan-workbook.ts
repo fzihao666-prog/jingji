@@ -9,6 +9,7 @@ import { planWorkbookDate } from '../training-plan/team-plan-workbook.ts';
 
 const sheetName = '体能训练计划';
 const columns = ['运动员姓名', '训练日期', '动作名称', '训练分类（可选）', '计划次数', '计划重量（kg）'];
+export const STRENGTH_DAY_PLAN_MAX_BYTES = 2 * 1024 * 1024;
 const maxRows = 2000;
 const optionalCategory = z.enum(STRENGTH_CONTENT_ANALYSIS_CATEGORIES).optional();
 const rowSchema = z.tuple([
@@ -61,6 +62,14 @@ export function buildStrengthDayPlanWorkbook() {
   return book;
 }
 
+export function readStrengthDayPlanWorkbookIfPresent(buffer: Buffer) {
+  if (buffer.length > STRENGTH_DAY_PLAN_MAX_BYTES || buffer.length < 4 || buffer.readUInt32LE(0) !== 0x04034b50) return;
+  assertImportWorkbookSize(buffer);
+  const book = XLSX.read(buffer, { type: 'buffer', sheetRows: maxRows + 2, sheets: [sheetName] });
+  if (!book.SheetNames.includes(sheetName)) return;
+  return readStrengthDayPlanRows(book);
+}
+
 export function readStrengthDayPlanWorkbook(buffer: Buffer) {
   let book: XLSX.WorkBook;
   try {
@@ -70,6 +79,10 @@ export function readStrengthDayPlanWorkbook(buffer: Buffer) {
   } catch {
     throw new Error('无法读取 Excel 文件，请使用体能训练计划模板。');
   }
+  return readStrengthDayPlanRows(book);
+}
+
+function readStrengthDayPlanRows(book: XLSX.WorkBook) {
   const sheet = Object.hasOwn(book.Sheets, sheetName) ? book.Sheets[sheetName] : undefined;
   if (!sheet?.['!ref']) throw new Error(`请在模板的「${sheetName}」工作表填写计划。`);
   const range = XLSX.utils.decode_range(sheet['!fullref'] ?? sheet['!ref']);

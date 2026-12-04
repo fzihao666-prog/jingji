@@ -770,7 +770,7 @@ export const api = {
     if (options?.reparse) body.append('reparse', '1');
     if (options?.expectedRevision !== undefined)
       body.append('expectedRevision', String(options.expectedRevision));
-    return request<{ batch: DataImportBatch }>('/api/data-import/analyze', {
+    return request<{ batch: DataImportBatch } | { strengthDayPlan: { teamId: number; plans: number; sets: number } }>('/api/data-import/analyze', {
       method: 'POST',
       body,
     });

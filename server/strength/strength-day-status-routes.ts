@@ -1,5 +1,4 @@
 import type { Express, RequestHandler } from 'express';
-import { randomUUID } from 'node:crypto';
 import multer from 'multer';
 import { z } from 'zod';
 import { isProject } from '../../shared/projects.ts';
@@ -14,7 +13,8 @@ import { isValidIsoDate } from '../core/date-utils.ts';
 import { db } from '../core/db.ts';
 import { accessibleAthleteIds, accountPermissions, hasAthleteAccess, permissionsAllowProjectTeam } from '../core/permissions.ts';
 import { readStrengthDayActual, saveStrengthDayActual } from './strength-day-actual.ts';
-import { buildStrengthDayPlanWorkbook, readStrengthDayPlanWorkbook } from './strength-day-plan-workbook.ts';
+import { importStrengthDayPlans, StrengthDayPlanImportError } from './strength-day-plan-import.ts';
+import { buildStrengthDayPlanWorkbook, readStrengthDayPlanWorkbook, STRENGTH_DAY_PLAN_MAX_BYTES } from './strength-day-plan-workbook.ts';
 
 const athleteIdSchema = z.string().regex(/^[1-9]\d{0,15}$/).transform(Number).refine(Number.isSafeInteger);
 const date = z.string().length(10).refine(isValidIsoDate);
@@ -27,7 +27,7 @@ const baselineSetup = dateRange.extend({ teamId: z.number().int().positive() }).
 const attendanceEditorRoles = ['SCC', 'REG', 'TD', 'DMD'] as const;
 const uploadPlan = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 0, parts: 2 },
+  limits: { fileSize: STRENGTH_DAY_PLAN_MAX_BYTES, files: 1, fields: 0, parts: 2 },
 }).single('file');
 const uploadPlanWithErrors: RequestHandler = (req, res, next) => {
   uploadPlan(req, res, (error: unknown) => {
@@ -280,60 +280,11 @@ export function registerStrengthDayStatusRoutes(app: Express) {
       return res.status(400).json({ message: error instanceof Error ? error.message : '计划文件无效。' });
     }
 
-    db.exec('BEGIN IMMEDIATE');
     try {
-      const allowedIds = new Set(accessibleAthleteIds(user));
-      const roster = db.prepare(`SELECT a.id, a.name FROM athletes a
-        JOIN project_teams t ON t.id = a.team_id AND t.project = a.project AND t.active = 1
-        WHERE a.project = ? AND a.team_id = ? AND a.active = 1`)
-        .all(selectedProject, teamId) as { id: number; name: string }[];
-      if (!roster.some(athlete => allowedIds.has(athlete.id))) {
-        return res.status(403).json({ message: '无权为所选项目和队伍的运动员导入计划。' });
-      }
-      const names = new Map<string, number[]>();
-      for (const { id, name } of roster) {
-        const key = name.trim();
-        const ids = names.get(key) ?? [];
-        ids.push(id);
-        names.set(key, ids);
-      }
-
-      const plans = new Map<string, { athleteId: number; date: string; firstRow: number; actions: Map<string, StrengthPlannedAction> }>();
-      for (const { row, athleteName, date, name, category, plannedReps, plannedWeightKg } of rows) {
-        const matches = names.get(athleteName);
-        if (matches?.length !== 1 || !allowedIds.has(matches[0]))
-          return res.status(400).json({ message: `第 ${row} 行的运动员无法在当前队伍中唯一匹配，请核对姓名和权限。` });
-        const athleteId = matches[0];
-        const key = `${athleteId}:${date}`;
-        let plan = plans.get(key);
-        if (!plan) {
-          plan = { athleteId, date, firstRow: row, actions: new Map() };
-          plans.set(key, plan);
-        }
-        const actionKey = JSON.stringify([name, category]);
-        let action = plan.actions.get(actionKey);
-        if (!action) {
-          action = { id: randomUUID(), name, category, sets: [] };
-          plan.actions.set(actionKey, action);
-        }
-        action.sets.push({ id: randomUUID(), plannedReps, plannedWeightKg });
-      }
-
-      const insertPlan = db.prepare(`INSERT INTO strength_day_statuses
-        (project, athlete_id, training_date, status, plan_json, plan_version)
-        VALUES (?, ?, ?, '在训', ?, 1)
-        ON CONFLICT(project, athlete_id, training_date) DO UPDATE
-          SET plan_json = excluded.plan_json, plan_version = strength_day_statuses.plan_version + 1
-          WHERE strength_day_statuses.status = '在训' AND strength_day_statuses.plan_json IS NULL`);
-      for (const { athleteId, date, firstRow, actions } of plans.values()) {
-        const saved = insertPlan.run(selectedProject, athleteId, date, JSON.stringify([...actions.values()]));
-        if (!saved.changes)
-          return res.status(409).json({ message: `第 ${firstRow} 行的日期已安排计划或已登记为非在训，整批未导入。` });
-      }
-      db.exec('COMMIT');
-      return res.json({ imported: plans.size, sets: rows.length });
-    } finally {
-      if (db.isTransaction) db.exec('ROLLBACK');
+      return res.json(importStrengthDayPlans({ project: selectedProject, teamId, user, rows }));
+    } catch (error) {
+      if (!(error instanceof StrengthDayPlanImportError)) throw error;
+      return res.status(error.status).json({ message: error.message });
     }
   });
 

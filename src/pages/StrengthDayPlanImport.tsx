@@ -71,11 +71,11 @@ export function StrengthDayPlanImport({ project, teamId, teamName, onImported }:
           <button type="button" className="secondary-button" disabled={Boolean(pending)} onClick={download}>
             <Download size={16} aria-hidden="true" />{pending === 'download' ? '下载中…' : '下载 Excel 模板'}
           </button>
-          {teamId !== null && <label>
+          <label>
             训练计划文件（.xlsx，最大 2 MB）
-            <input ref={fileInput} type="file" accept=".xlsx" required disabled={Boolean(pending)}
+            <input ref={fileInput} type="file" accept=".xlsx" required disabled={teamId === null || Boolean(pending)}
               aria-describedby={feedbackId} onChange={() => { setError(''); setSuccess(''); }} />
-          </label>}
+          </label>
           <div id={feedbackId}>
             {error && <p role="alert">{error}</p>}
             <p role="status">{success}</p>
@@ -84,9 +84,9 @@ export function StrengthDayPlanImport({ project, teamId, teamName, onImported }:
         <footer className="strength-plan-dialog-actions">
           <button type="button" className="secondary-button" disabled={Boolean(pending)}
             onClick={() => dialog.current?.close()}>关闭</button>
-          {teamId !== null && <button type="submit" className="primary-button" disabled={Boolean(pending)}>
+          <button type="submit" className="primary-button" disabled={teamId === null || Boolean(pending)}>
             <Upload size={16} aria-hidden="true" />{pending === 'upload' ? '导入中…' : '上传并导入'}
-          </button>}
+          </button>
         </footer>
       </form>
     </dialog>
