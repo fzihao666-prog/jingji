@@ -92,6 +92,7 @@ const legacyProjectCodes: Record<string, Project> = {
   赛艇: 'ROWING',
   皮划艇: 'CANOE_SPRINT',
   激流: 'CANOE_SLALOM',
+  激流回旋: 'CANOE_SLALOM',
 };
 
 export function isProject(value: unknown): value is Project {

@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import * as XLSX from '@e965/xlsx';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { initializeDatabase } from '../core/db-initialize.ts';
+import { readTeamTrainingWorkbook } from './team-training-workbook.ts';
 import type {
   TeamTrainingImportResult,
   TeamTrainingBoard,
@@ -112,6 +113,18 @@ function upload(
   return fetch(`${base}/import`, { method: 'POST', headers: auth(id), body });
 }
 const counts = () => db.prepare('SELECT COUNT(*) AS count FROM team_training_day_values').get();
+
+it.each(['激流', '激流回旋'])('队伍训练统计可读取带「%s」项目列的工作簿', (projectName) => {
+  const bytes = workbook(rowingSheet, [
+    ['日期', '运动项目', `${projectName}训练`, '3级有氧'],
+    [null, null, null, 'HR<75%'],
+    [null, null, 'min', 'min'],
+    [date, projectName, 999, 45],
+  ]);
+
+  const { entries } = readTeamTrainingWorkbook(Buffer.from(bytes));
+  expect(entries.map(({ column, value }) => [column.category, value])).toEqual([['3级有氧', 45]]);
+});
 
 it('拒绝匿名、运动员角色、非授权队伍和队伍项目不符', async () => {
   const bytes = rowing([[date, 2, 45, 20, 60, 999]]);

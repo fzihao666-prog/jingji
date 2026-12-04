@@ -1224,9 +1224,10 @@ function parseStandardSheet(
     };
     if (basicProfile) {
       const rowProject = standardText(row, header.columns, '运动项目');
+      const rowProjectCode = normalizeProject(rowProject);
       const rowTeam = standardText(row, header.columns, '所属队伍');
       const scopeErrors = [
-        rowProject && normalizeProject(rowProject) !== project ? '运动项目与当前选择不一致' : '',
+        rowProject && (!rowProjectCode || rowProjectCode !== normalizeProject(project)) ? '运动项目与当前选择不一致' : '',
         rowTeam && rowTeam !== selectedTeam ? '所属队伍与当前选择不一致' : '',
       ].filter(Boolean);
       if (scopeErrors.length) {
@@ -1353,6 +1354,8 @@ function parseStandardSheet(
         businessKey: `${rawName}|${rowDate}|body`,
       }));
     } else if (sheet === '运动员信息') {
+      const rowProject = standardText(row, header.columns, '运动项目');
+      const rowProjectCode = normalizeProject(rowProject);
       const gender = standardText(row, header.columns, '性别');
       const rawBirthDate = standardValue(row, header.columns, '出生日期');
       const parsedBirthDate = parseImportBirthDate(rawBirthDate);
@@ -1368,7 +1371,7 @@ function parseStandardSheet(
       if (gender && !['男', '女'].includes(gender)) messages.push('错误：性别只能填写男或女');
       const payload = {
         ...base.payload,
-        project: basicProfile ? project : standardText(row, header.columns, '运动项目') || project,
+        project: basicProfile ? project : (rowProjectCode ?? (rowProject || project)),
         team: standardText(row, header.columns, '所属队伍'),
         gender,
         birthDate,

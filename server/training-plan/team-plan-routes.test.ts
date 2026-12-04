@@ -5,6 +5,7 @@ import express from 'express';
 import type { Server } from 'node:http';
 import type { TeamPlan, TeamPlanInput } from '../../shared/team-plan.ts';
 import ExcelJS from 'exceljs';
+import { buildWeekPlanWorkbook, readWeekPlanWorkbook } from './team-plan-week-workbook.ts';
 const fixture = vi.hoisted(() => ({ db: null as DatabaseSync | null, ids: [1, 2], role: 'SCC' }));
 vi.mock('../core/db.ts', () => ({
   get db() {
@@ -223,6 +224,19 @@ it('计划接口按队伍项目拒绝不适用活动，合法上下文保留且�
     fixture.ids = [1, 2];
     fixture.role = 'SCC';
   }
+});
+
+it.each(['激流', '激流回旋'])('整周计划将「%s」识别为激流项目', async (projectName) => {
+  const team = { project: 'CANOE_SLALOM', name: '合成激流队' };
+  const book = buildWeekPlanWorkbook('2026-12-07', team);
+  const sheet = book.getWorksheet(1)!;
+  sheet.getCell('B1').value = '冬训计划';
+  sheet.getCell('B3').value = projectName;
+  sheet.getCell('C11').value = '专项技术练习';
+
+  const bytes = Buffer.from(await book.xlsx.writeBuffer());
+  expect(readWeekPlanWorkbook(bytes, team).data.sessions).toHaveLength(1);
+  expect(() => readWeekPlanWorkbook(bytes, { ...team, project: 'CANOE_SPRINT' })).toThrow('项目或队伍与当前选择不一致');
 });
 
 it('周模板只预览，周计划按整队授权并拒绝重复或过期保存，发布保留旧版本', async () => {

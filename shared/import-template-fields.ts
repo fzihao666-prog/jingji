@@ -386,7 +386,7 @@ const choices: Record<string, readonly string[]> = {
   训练活动: Object.values(ACTIVITY_LABELS),
   强度体系: INTENSITY_ZONE_SYSTEMS.map((system) => system.code),
   性别: ['男', '女'],
-  运动项目: PROJECT_DEFINITIONS.map((project) => project.nameZh),
+  运动项目: [...PROJECT_DEFINITIONS.map((project) => project.nameZh), '激流回旋'],
   身体状态: ['健康', '观察', '训练受限', '康复中'],
   训练状态: ['在训', '集训', '休整', '离队'],
   等级: ['巅峰', '良好', '建设', '调整'],
@@ -572,7 +572,7 @@ export function importTemplateFields(sheet: string, options?: { coachView?: bool
     if (sheet === '专项训练成绩') {
       if (key === '项目') {
         requirement = '必填';
-        fieldChoices = ['赛艇', '皮划艇', '激流'];
+        fieldChoices = ['赛艇', '皮划艇', '激流', '激流回旋'];
         hint = '必须与当前项目空间、所有成员归属一致。';
       }
       if (key === '训练距离(m)' || key === '运动员/组合') {

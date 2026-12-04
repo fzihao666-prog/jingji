@@ -3100,6 +3100,37 @@ it('训练年限按年月换算为年，非法值阻止导入', () => {
   expect(invalid.errorCount).toBeGreaterThan(0);
 });
 
+it.each(['激流', '激流回旋'])('运动员档案将「%s」识别为激流项目', (projectName) => {
+  const project = 'CANOE_SLALOM';
+  const batch = analyze({
+    运动员档案: [
+      ['姓名', '运动项目', '性别'],
+      ['张某', projectName, '男'],
+      ['跨项目队员', '皮划艇', '男'],
+    ],
+  }, { project, team: 'A队', athletes: [{ ...athletes[0], project }] });
+
+  expect(batch.items.find(item => item.rawAthleteName === '张某')).toMatchObject({
+    itemType: 'athlete_profile',
+    payload: { project },
+  });
+  expect(batch.items.find(item => item.rawAthleteName === '跨项目队员')?.itemType).toBe('invalid_row');
+  expect(batch.errorCount).toBe(1);
+});
+
+it.each(['激流', '激流回旋'])('旧版运动员基本资料将「%s」规范为当前激流项目', (projectName) => {
+  const project = 'CANOE_SLALOM';
+  const batch = analyze({
+    运动员基本资料: [
+      ['姓名', '运动项目', '性别'],
+      ['张某', projectName, '男'],
+    ],
+  }, { project, team: 'A队', athletes: [{ ...athletes[0], project }] });
+
+  expect(batch.items[0]).toMatchObject({ itemType: 'athlete_profile', payload: { project } });
+  expect(batch.errorCount).toBe(0);
+});
+
 it('基础档案忽略未填写重量的选填项目，完整日期自动归一，缺少月日可在线修正', () => {
   const batch = analyze({
     运动员基础档案: [

@@ -11,6 +11,7 @@ const normalize = (value: unknown) =>
     .replace(/\s+/g, '');
 const derivedHeaders = new Set([
   '激流训练',
+  '激流回旋训练',
   '水上时间',
   '陆地时间',
   '总时间(min)',
@@ -18,7 +19,7 @@ const derivedHeaders = new Set([
   '总距离(km)',
   '总距离',
 ]);
-const nonDataHeaders = new Set(['序号', '日期', '星期', '队伍', '项目', '备注']);
+const nonDataHeaders = new Set(['序号', '日期', '星期', '队伍', '项目', '运动项目', '备注']);
 const auxiliary = new Set(['耐力', '爆发力', '功能训练']);
 const waterCategories = new Set([
   '3级有氧',
