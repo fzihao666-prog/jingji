@@ -248,3 +248,21 @@ it('今日队伍计划不按队员累计，并保留各队独立汇总', () => {
   expect(result.today.plan.plannedDistanceKm).toBe(16);
   expect(result.today.teamPlans[0].team).toBe('一队');
 });
+
+it('专项周计划只展示安排，周计划及其关联记录不参与完成率', () => {
+  const target = {
+    id: 'week-lesson', date: '2026-09-28', period: 'morning', category: 'special' as const,
+    content: '专项技术', durationMin: 30, distanceKm: null, intensity: '',
+    sets: null, reps: null, load: null, notes: '',
+  };
+  const result = buildPlanExecution({
+    athletes, now,
+    plans: [plan({
+      scheduleOnly: true, teamPlanId: 30, rootId: 30, publishedAt: '2026-09-27T04:00:00Z',
+      planData: JSON.stringify({ sessions: [target] }), targetSessions: [target],
+    })],
+    sessions: [session({ teamPlanId: 30, planSessionId: target.id, target, durationReported: 1 })],
+  });
+  expect(result.today.plan.items[0]?.name).toBe('专项技术');
+  expect(result.athletes[0]).toMatchObject({ completionRate: null, plannedDays: 0, actualDays: 1, plannedSessions: 0 });
+});

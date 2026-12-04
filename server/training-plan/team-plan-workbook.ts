@@ -30,7 +30,7 @@ export function buildTeamPlanWorkbook() {
   return book;
 }
 
-function dateText(value: unknown, date1904: boolean) {
+export function planWorkbookDate(value: unknown, date1904: boolean) {
   if (typeof value !== 'number') return text(value);
   const date = XLSX.SSF.parse_date_code(value, { date1904 });
   return date
@@ -38,7 +38,7 @@ function dateText(value: unknown, date1904: boolean) {
     : '';
 }
 
-export function readTeamPlanWorkbook(buffer: Buffer) {
+export function readPlanWorkbook(buffer: Buffer) {
   if (buffer.subarray(0, 4).toString('hex') !== '504b0304')
     throw new Error('文件不是有效的 .xlsx 工作簿。');
   let book: XLSX.WorkBook;
@@ -48,6 +48,11 @@ export function readTeamPlanWorkbook(buffer: Buffer) {
   } catch {
     throw new Error('无法读取 Excel 文件，请使用队伍训练计划模板。');
   }
+  return book;
+}
+
+export function readTeamPlanWorkbook(buffer: Buffer) {
+  const book = readPlanWorkbook(buffer);
   const names = book.SheetNames.filter(name => {
     const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[name], { header: 1, raw: true, range: 'A1:F4' });
     if (recognizeWorkbookHeaders(rows.slice(0, 1), name, [{ name: '队伍训练计划', headers: columns }])) return true;
@@ -77,7 +82,7 @@ export function readTeamPlanWorkbook(buffer: Buffer) {
       if (source.some((value, column) => !positions.includes(column) && text(value)))
         throw new Error(`「${name}」第 ${index + 2} 行有模板外的内容。`);
       const row = positions.map(column => source[column]);
-      const date = dateText(row[0], book.Workbook?.WBProps?.date1904 === true);
+      const date = planWorkbookDate(row[0], book.Workbook?.WBProps?.date1904 === true);
       if (!isValidIsoDate(date) || dates.has(date))
         throw new Error(`「${name}」第 ${index + 2} 行的日期无效或重复。`);
       const periods = columns.slice(2);

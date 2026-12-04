@@ -1,8 +1,9 @@
+import { planWeekPeriod, planWeekSlotKey, weekDate, weekStart } from '../../shared/team-plan-week.ts';
 import { trainingContext } from '../../shared/training-context.ts';
 import { resolveTeamPlanSessions as effectiveSessions } from '../../shared/team-plan.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import type { TeamPlan, TeamPlanData } from '../../shared/team-plan.ts';
+import { MAX_TEAM_PLAN_SESSIONS, type TeamPlan, type TeamPlanData } from '../../shared/team-plan.ts';
 export { resolveTeamPlanSessions } from '../../shared/team-plan.ts';
 const date = z
   .string()
@@ -25,6 +26,9 @@ const fields = {
   reps: metric,
   load: metric,
   notes: z.string().max(4000).default(''),
+  interval: z.string().max(200).optional(),
+  cadenceRpm: metric.unwrap().optional(),
+  strokeRateSpm: metric.unwrap().optional(),
 };
 const item = z
   .object({
@@ -57,6 +61,9 @@ const changes = z
     reps: metric.unwrap().optional(),
     load: metric.unwrap().optional(),
     notes: fields.notes.unwrap().optional(),
+    interval: fields.interval,
+    cadenceRpm: fields.cadenceRpm,
+    strokeRateSpm: fields.strokeRateSpm,
     items: z.array(item).max(50).optional(),
   })
   .strict();
@@ -69,7 +76,16 @@ export const teamPlanInput = z
       .object({
         goal: z.string().max(4000).default(''),
         focus: z.string().max(4000).default(''),
-        sessions: z.array(session).max(1000),
+        week: z.strictObject({
+          phase: z.string().trim().max(100),
+          phaseWeek: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable(),
+          location: z.string().trim().max(200),
+          coach: z.string().trim().max(100),
+          countsTowardExecution: z.literal(true).optional(),
+          slots: z.record(z.string().max(30), z.enum(['rest', 'unscheduled']))
+            .transform(slots => Object.fromEntries(Object.entries(slots).filter(([, status]) => status === 'rest'))),
+        }).optional(),
+        sessions: z.array(session).max(MAX_TEAM_PLAN_SESSIONS),
         overrides: z
           .array(
             z
@@ -90,6 +106,19 @@ export const teamPlanInput = z
       .strict(),
   })
   .superRefine((value, ctx) => {
+    const week = value.data.week;
+    if (week && date.safeParse(value.startDate).success) {
+      if (value.startDate !== weekStart(value.startDate) || value.endDate !== weekDate(value.startDate, 6))
+        ctx.addIssue({ code: 'custom', message: '周计划日期须为周一至周日' });
+      for (const key of Object.keys(week.slots)) {
+        const [day, period] = key.split(':');
+        const code = planWeekPeriod(period);
+        if (!code || key !== planWeekSlotKey(day, code) || !date.safeParse(day).success ||
+            day < value.startDate || day > value.endDate ||
+            value.data.sessions.some(item => item.date === day && planWeekPeriod(item.period) === code))
+          ctx.addIssue({ code: 'custom', message: '时段状态无效或与训练安排冲突' });
+      }
+    }
     const ids = new Set<string>();
     const keys = new Set<string>();
     if (value.startDate > value.endDate)
@@ -176,6 +205,8 @@ export function validateTeamPlanContext(
       intensitySystem: session.intensitySystem,
       intensityZone: session.intensity,
       rulesVersion: session.rulesVersion,
+      cadenceRpm: session.cadenceRpm,
+      strokeRateSpm: session.strokeRateSpm,
     });
   data.sessions.forEach(check);
   for (const athlete of new Set(data.overrides.map((item) => item.athleteId)))

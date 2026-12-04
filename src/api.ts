@@ -1,62 +1,66 @@
-import type { BiochemistryHistory, BiochemistryInput } from '../shared/athlete-biochemistry';
-import type { AbilityModel, AbilityModelDraft, AbilityModelSync, AbilityModelsPayload, AbilityResult, AbilityTeamEditorData, AbilityTeamSummary } from '../shared/ability-model';
-import type { EvaluationStandard, ExerciseReferences, ImportMappingIssue, MetricDefinition, MetricReferences } from '../shared/data-management';
-import type { ExerciseDefinition } from '../shared/exercise-catalog';
-import type { TrainingRecordTemplate } from '../shared/training-record-template';
-import type { DailyTrainingData } from '../shared/daily-training';
-import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance } from '../shared/strength-day-status';
-import type { StrengthActualSet, StrengthDayPlan } from '../shared/strength-day-plan';
-import type { CustomTestTrend } from '../shared/custom-test-trend';
-import type { ProjectCatalogSettings, ProjectNameCatalog, ProjectNameMapping } from '../shared/project-name-catalog';
-import type { TestTemplateField, NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestTemplatePreview } from '../shared/test-template';
-import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
-import type { TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod, TeamTrainingBoard } from '../shared/team-training-stats';
-import type { AiManagementData, AiSettings } from '../shared/ai-management';
-import type { EnodeImportResult, EnodePersonDecision, EnodePreview, EnodeQuery, EnodeData } from '../shared/enode';
-import type { WeeklyGenerationInput } from '../shared/team-weekly-generation';
-import type { ImportStatistics } from '../shared/import-statistics';
-import {
-  reportPreviewSchema,
-  reportCommentarySchema,
-  savedReportSchema,
-  reportHistorySchema,
-  type ReportRange,
-  type ReportCommentary,
-} from '../shared/training-report';
-import {
-  resetAccountPasswordSchema,
-  resetAccountPasswordResponseSchema,
-} from '../shared/account-password';
-import { LOGIN_ERROR_MESSAGES } from '../shared/login-errors';
-import { profilePhysiologyRecordSchema } from '../shared/profile-physiology';
 import { z } from 'zod';
+import type { AbilityModel, AbilityModelDraft, AbilityModelSync, AbilityModelsPayload, AbilityResult, AbilityTeamEditorData, AbilityTeamSummary } from '../shared/ability-model';
+import {
+  resetAccountPasswordResponseSchema,
+  resetAccountPasswordSchema,
+} from '../shared/account-password';
+import type { AiManagementData, AiSettings } from '../shared/ai-management';
+import type { BiochemistryHistory, BiochemistryInput } from '../shared/athlete-biochemistry';
+import type { CoachCategory } from '../shared/coach-categories';
+import type { CoachWorkStatus, CoachWorkStatusRecord } from '../shared/coach-work-status';
+import type { CustomTestTrend } from '../shared/custom-test-trend';
+import type { DailyTrainingData } from '../shared/daily-training';
+import type { EvaluationStandard, ExerciseReferences, ImportMappingIssue, MetricDefinition, MetricReferences } from '../shared/data-management';
+import type { EnodeData, EnodeImportResult, EnodePersonDecision, EnodePreview, EnodeQuery } from '../shared/enode';
+import type { ExerciseDefinition } from '../shared/exercise-catalog';
+import type { ImportStatistics } from '../shared/import-statistics';
+import { LOGIN_ERROR_MESSAGES } from '../shared/login-errors';
 import { physicalChampionPayloadSchema } from '../shared/physical-champion';
+import { profilePhysiologyRecordSchema } from '../shared/profile-physiology';
+import type { ProjectCatalogSettings, ProjectNameCatalog, ProjectNameMapping } from '../shared/project-name-catalog';
+import type { RowingPeriodAnalysis } from '../shared/rowing-model';
 import type {
   SpecialTestComparison,
   SpecialTrainingAnalytics,
   SpecialTrainingAthlete,
 } from '../shared/special-training';
+import type { SPORT_MODULES, SportRules } from '../shared/sport-rules';
+import type { StrengthActualSet, StrengthDayPlan } from '../shared/strength-day-plan';
+import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance } from '../shared/strength-day-status';
+import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
+import type { TeamTrainingBoard, TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod } from '../shared/team-training-stats';
+import type { WeeklyGenerationInput } from '../shared/team-weekly-generation';
+import type { NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestTemplateField, TestTemplatePreview } from '../shared/test-template';
+import type { TrainingRecordTemplate } from '../shared/training-record-template';
+import {
+  reportCommentarySchema,
+  reportHistorySchema,
+  reportPreviewSchema,
+  savedReportSchema,
+  type ReportCommentary,
+  type ReportRange,
+} from '../shared/training-report';
 import type {
   AccessPayload,
+  AerobicEndurancePayload,
   AreaPermission,
   Athlete,
   AuditLog,
   BodyCompositionRecord,
-  AerobicEndurancePayload,
-  WellnessTrendsPayload,
-  ProfileComparisonPayload,
-  ProfileTrainingStatusPayload,
   ChampionBenchmarkPayload,
   DataImportBatch,
   DataImportBatchSummary,
+  ErgometerChampionModelPayload,
   InjuryRecord,
   InjuryStatus,
   OverviewPayload,
+  ProfileComparisonPayload,
+  ProfileTrainingStatusPayload,
   Project,
   ProjectTeam,
   RegistrationRequest,
-  SpecialChampionModelPayload,
   Role,
+  SpecialChampionModelPayload,
   SpecialTestEvent,
   SpecialTestImportPreview,
   StrengthTest,
@@ -64,12 +68,8 @@ import type {
   TeamPermission,
   TrainingRecord,
   User,
-  ErgometerChampionModelPayload,
+  WellnessTrendsPayload,
 } from './types';
-import type { RowingPeriodAnalysis } from '../shared/rowing-model';
-import type { SportRules, SPORT_MODULES } from '../shared/sport-rules';
-import type { CoachWorkStatus, CoachWorkStatusRecord } from '../shared/coach-work-status';
-import type { CoachCategory } from '../shared/coach-categories';
 
 const TOKEN_KEY = 'training-monitor-token';
 
@@ -200,6 +200,12 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
     return (await response.blob()) as T;
   }
   return payload as T;
+}
+
+type TeamPlanWeekQuery = { project: string; teamId: number; week: string };
+
+function teamPlanWeekQuery({ project, teamId, week }: TeamPlanWeekQuery) {
+  return new URLSearchParams({ project, teamId: String(teamId), week });
 }
 
 export const api = {
@@ -975,12 +981,6 @@ export const api = {
       body: JSON.stringify({ project, date, version, sets }),
     });
   },
-  customTrainingDetails(athleteId: number, project: Project, teamId: number, from: string, to: string, signal?: AbortSignal) {
-    const params = new URLSearchParams({ project, teamId: String(teamId), from, to });
-    return request<{ rows: Array<{ date: string; session: string; sessionOrder: number; template: string;
-      detailOrder: number; field: string; unit: string; value: number | null; text: string | null }>;
-      truncated: boolean }>(`/api/athletes/${athleteId}/custom-training-details?${params}`, { signal });
-  },
   trainingRecordTemplates(project: Project, team: string, signal?: AbortSignal) {
     return request<{ templates: TrainingRecordTemplate[]; commonNames: string[]; names: string[]; columns?: string[]; athleteCount: number }>(
       `/api/data-import/training-template?${new URLSearchParams({ project, team })}`, { signal });
@@ -1173,6 +1173,35 @@ export const api = {
     }>('/api/special-tests/import/commit', {
       method: 'POST',
       body: JSON.stringify({ importId }),
+    });
+  },
+  teamPlanWeek(query: TeamPlanWeekQuery, signal?: AbortSignal) {
+    return request<{ plans: TeamPlan[]; canEdit: boolean; coachNames: string[] }>(
+      `/api/team-plans?${teamPlanWeekQuery(query)}`, { signal }
+    );
+  },
+  async downloadTeamPlanWeek(query: TeamPlanWeekQuery) {
+    const blob = await request<Blob>(`/api/team-plans/template?${teamPlanWeekQuery(query)}`, { responseType: 'xlsx' });
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    link.href = url;
+    link.download = '竞迹专项周训练计划模板.xlsx';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  },
+  previewTeamPlanWeek(query: TeamPlanWeekQuery, file: File) {
+    const body = new FormData();
+    body.append('file', file);
+    return request<{ input: TeamPlanInput; conflicts: Pick<TeamPlan, 'id' | 'revision'>[] }>(
+      `/api/team-plans/import?${teamPlanWeekQuery(query)}`, { method: 'POST', body }
+    );
+  },
+  saveTeamPlanWeek(teamId: number, input: TeamPlanInput, current?: TeamPlan) {
+    return request<{ plan: TeamPlan }>(current ? `/api/team-plans/${current.id}` : '/api/team-plans', {
+      method: current ? 'PUT' : 'POST',
+      body: JSON.stringify({ ...input, teamId, revision: current?.revision, publishConfirmed: true }),
     });
   },
   async downloadSpecialTestTemplate() {

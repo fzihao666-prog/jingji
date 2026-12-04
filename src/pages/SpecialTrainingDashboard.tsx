@@ -1,5 +1,4 @@
-import { CustomTrainingDetailsCard } from '../components/CustomTrainingDetailsCard';
-import { CustomTestTrendCard } from '../components/CustomTestTrendCard';
+import { SpecialWeekPlan } from './SpecialWeekPlan';
 import { specialWeeklyOption } from '../components/special-weekly-option';
 import './SpecialTrainingPage.css';
 import { Activity } from 'lucide-react';
@@ -34,7 +33,8 @@ type Props = {
   filters?: ReactNode;
   teamTraining?: { teamId: number | null; date?: string; focus: boolean; onImport?: () => void };
   teamId?: number | null;
-  showCustomTestTrend?: boolean;
+  teamName?: string;
+  onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
   project: Project;
   from: string;
   to: string;
@@ -46,7 +46,7 @@ const empty = (title: string) => (
   <ContentState kind="empty" title={title} description="当前筛选范围内暂无有效数据。" />
 );
 
-export function SpecialTrainingDashboard({ project, from, to, teamId = null, filters, teamTraining: teamTrainingStats, showCustomTestTrend = false }: Props) {
+export function SpecialTrainingDashboard({ project, from, to, teamId = null, teamName, onNavigationGuardChange, filters, teamTraining: teamTrainingStats }: Props) {
   const [result, setResult] = useState<{ key: string; payload?: Payload; error?: string } | null>(
     null
   );
@@ -115,6 +115,8 @@ export function SpecialTrainingDashboard({ project, from, to, teamId = null, fil
           </button>
         )}
       />
+      <SpecialWeekPlan project={project} teamId={teamId} teamName={teamName}
+        onNavigationGuardChange={onNavigationGuardChange} />
       {!current ? (
         <ContentState
           kind="loading"
@@ -248,17 +250,6 @@ export function SpecialTrainingDashboard({ project, from, to, teamId = null, fil
             </ChartCard>
           </>
         )
-      )}
-      {showCustomTestTrend && (
-        teamId !== null && selectedAthleteId !== null
-          ? <CustomTestTrendCard key={`${project}:${teamId}:${selectedAthleteId}`} project={project} teamId={teamId} athleteId={selectedAthleteId} from={from} to={to} />
-          : <ChartCard title="自定义指标趋势">
-              <ContentState kind="empty" title={teamId === null ? '先在上方选择队伍' : '先在上方选择运动员'} />
-            </ChartCard>
-      )}
-      {showCustomTestTrend && teamId !== null && selectedAthleteId !== null && (
-        <CustomTrainingDetailsCard key={`${project}:${teamId}:${selectedAthleteId}`} project={project}
-          teamId={teamId} athleteId={selectedAthleteId} from={from} to={to} />
       )}
       {teamTrainingStats && (
         <Suspense fallback={<ContentState kind="loading" title="正在打开队伍训练统计" />}>
