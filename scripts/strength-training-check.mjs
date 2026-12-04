@@ -219,6 +219,44 @@ async function checkAttendanceBaseline(token, project) {
     assert.deepEqual(await personal(on(-6), on(1)), { dayStatus: '已参训', isRestDay: false, period: { planned: 1, completed: 2, incomplete: 4, noTraining: 1 } });
     assert.equal(await personal(on(-6), on(1), coach.token), null);
     assert.equal(await personal(on(-6), on(1), token, { ...setup, project: differentProject }), null);
+
+    const from = '2026-08-01';
+    const to = '2026-08-03';
+    const addResult = database.prepare(`INSERT INTO strength_result_sets
+      (training_session_id, exercise_name, actual_reps, actual_weight_kg, source)
+      VALUES (?, '深蹲', ?, ?, ?)`);
+    const imported = record.run(newcomer, from, 1, project, 'physical', 'valid', 0, 'file_import');
+    addResult.run(imported.lastInsertRowid, 5, 60, 'file_import');
+    const unweighted = record.run(newcomer, to, 1, project, 'physical', 'valid', 0, 'file_import');
+    addResult.run(unweighted.lastInsertRowid, 5, 0, 'file_import');
+
+    const linked = record.run(newcomer, to, 2, project, 'physical', 'valid', 0, 'manual');
+    const linkedResult = addResult.run(linked.lastInsertRowid, 5, 40, 'manual');
+    addPlan.run(project, newcomer, to, plan);
+    database.prepare(`INSERT INTO strength_day_actual_inputs
+      (project, athlete_id, training_date, plan_set_id, result_set_id) VALUES (?, ?, ?, 'set', ?)`)
+      .run(project, newcomer, to, linkedResult.lastInsertRowid);
+
+    const unrelated = record.run(other, to, 1, differentProject, 'physical', 'valid', 0, 'file_import');
+    addResult.run(unrelated.lastInsertRowid, 10, 100, 'file_import');
+    const demo = record.run(other, to, 2, project, 'physical', 'valid', 1, 'file_import');
+    addResult.run(demo.lastInsertRowid, 10, 100, 'file_import');
+    const otherMember = record.run(other, '2026-08-02', 1, project, 'physical', 'partial', 0, 'file_import');
+    addResult.run(otherMember.lastInsertRowid, 5, 0, 'file_import');
+    const outsideTeamName = '体能负荷验证其他队';
+    const outsideTeam = database.prepare('INSERT INTO project_teams (project, name) VALUES (?, ?)').run(project, outsideTeamName);
+    const outside = addAthlete.run('其他队成员', project, outsideTeamName, outsideTeam.lastInsertRowid).lastInsertRowid;
+    const outsideSession = record.run(outside, to, 1, project, 'physical', 'valid', 0, 'file_import');
+    addResult.run(outsideSession.lastInsertRowid, 10, 100, 'file_import');
+
+    const summary = (params, auth = token) => jsonRequest(
+      `/api/strength-day-summary?${new URLSearchParams({ project, teamId, from, to, ...params })}`, {}, auth
+    );
+    const teamResult = await summary({});
+    assert.deepEqual(teamResult.actualLoads, [{ date: from, load: 300 }, { date: '2026-08-02', load: 0 }, { date: to, load: 200 }]);
+    assert.deepEqual(teamResult.days, [{ date: to, plannedLoad: 1, actualLoad: 200 }]);
+    assert.deepEqual((await summary({ athleteId: Number(newcomer) })).actualLoads, [{ date: from, load: 300 }, { date: to, load: 200 }]);
+    assert.deepEqual((await summary({}, coach.token)).actualLoads, []);
   } finally {
     database.close();
   }

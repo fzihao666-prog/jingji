@@ -175,6 +175,16 @@ export function registerStrengthDayStatusRoutes(app: Express) {
       const measured = actual.flatMap(set => set.actualReps !== null && set.actualWeightKg !== null ? [set.actualReps * set.actualWeightKg] : []);
       return { date, plannedLoad, actualLoad: measured.length ? measured.reduce((sum, value) => sum + value, 0) : null };
     });
+    const actualLoads = db.prepare(`SELECT ts.session_date AS date,
+        SUM(srs.actual_reps * srs.actual_weight_kg) AS load
+      FROM training_sessions ts
+      JOIN strength_result_sets srs ON srs.training_session_id = ts.id
+      WHERE ts.athlete_id IN (SELECT value FROM json_each(?))
+        AND ts.project_code = ? AND ts.project_status = 'confirmed'
+        AND ts.session_date BETWEEN ? AND ? AND ts.is_demo = 0
+        AND ts.quality IN ('valid', 'partial')
+        AND lower(ts.source) NOT LIKE '%synthetic%' AND lower(ts.source) NOT LIKE '%simulation%'
+      GROUP BY ts.session_date ORDER BY ts.session_date`).all(ids, project, from, to) as { date: string; load: number }[];
     const attendance = team.data !== undefined && athlete.data === undefined
       ? readTeamAttendance(project, team.data, from, to, req.authUser!)
       : null;
@@ -182,7 +192,7 @@ export function registerStrengthDayStatusRoutes(app: Express) {
       ? readPersonalAttendance(project, athlete.data, from, to, entries)
       : null;
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ days, entries, attendance, personalAttendance });
+    return res.json({ days, actualLoads, entries, attendance, personalAttendance });
   });
   const path = '/api/athletes/:athleteId/strength-day-statuses';
   app.get(path, requireAuth, (req, res) => {

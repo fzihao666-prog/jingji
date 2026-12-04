@@ -307,6 +307,8 @@ AI 训练计划草稿复用队伍计划结构与发布流程：`/api/team-plans/
 
 实际完成通过 `/api/athletes/:athleteId/strength-day-actual` 按稳定计划组标识保存。 `strength_day_actual_inputs` 保留单字段补录和正式结果组的关联，次数与重量齐全后同事务写入 `training_sessions`、`strength_result_sets`，正式值由结果组提供。训练时长、距离、RPE 和 SRPE 保留未测量语义。计划和实际共用版本，历史导入记录保留原来源和匹配范围。迁移幂等增表，部署前备份数据库，回滚时保留关联表和正式结果。
 
+`GET /api/strength-day-summary` 的 `actualLoads` 按授权运动员、项目和日期范围，从正式 `strength_result_sets` 按日聚合实际次数与实际重量的乘积，涵盖独立导入与已关联计划的结果组，每组只统计一次。既有 `days.actualLoad` 继续用于计划负荷完成率，仅汇总关联到计划的组次。
+
 部署与回退：发布前停写并使用既有数据库备份流程保留一致性备份；本变更不执行生产迁移或删除。启动时幂等添加兼容结构。需要回退时先停用队伍写入口，保留带 `model` 过滤的历史只读实现和新增列/表，以保全升级后新产生的执行数据；不能直接部署未过滤队伍行的旧个人接口。恢复升级前备份会丢失升级后的写入，须先导出并核对新增事实，不能自动恢复或 DROP 新结构。
 
 账号创建及权限保存时，项目授权统一从所选队伍范围的项目去重生成，再校验授权人与上级账号的范围。管理账号保留全部项目和全部队伍，教练仅选择具体项目及队伍。教练责任关系由 `server/core/coach-team-responsibility.ts` 统一查询：有效 SCC 账号的项目授权与队伍授权按“项目 + 队名”解析到有效 `project_teams.id`，再以 `athletes.team_id` 关联同项目有效运动员。通配授权沿用既有语义，最终按 ID 去重；不通过逐人关联、账号上下级或导入操作人确定负责教练。`accessibleAthleteIds` 对 SCC 使用该集合，不按队员生源行政区二次过滤；管理角色按项目和队伍授权读取，ATL 保留本人限制，具体操作仍按角色能力授权。运动员响应中的 `coaches`、`coachUsers` 和 assignments 的 `coachIds` 同源，响应仅包含请求者可访问成员。

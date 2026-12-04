@@ -238,7 +238,8 @@
   color: var(--teal);
 }
 
-.strength-period-summary .table-scroll {
+.strength-period-summary .table-scroll,
+.strength-plan-trend .table-scroll {
   max-height: 18rem;
   overflow: auto;
 }

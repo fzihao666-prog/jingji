@@ -1,17 +1,6 @@
 import { Activity, Check, ChevronDown, Search, X } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { filterAnalysisAthletes } from '../../shared/athlete-analysis-filter';
 import { metricAppliesToProject } from '../../shared/import-metric-choice';
 import type { StrengthPlannedAction } from '../../shared/strength-day-plan';
@@ -40,17 +29,7 @@ import {
   useStrengthOverviewCalendar,
 } from './StrengthOverviewCalendar';
 import { StrengthPeriodSummary, useStrengthPeriodSummary } from './StrengthPeriodSummary';
-
-const strengthTooltipStyle = {
-  borderRadius: 12,
-  border: '1px solid var(--line)',
-  padding: '12px 16px',
-  background: 'var(--surface, white)',
-  color: 'var(--ink)',
-  fontSize: 12,
-  boxShadow: '0 8px 24px rgb(18 61 74 / 12%)',
-  lineHeight: 1.8,
-};
+import { StrengthPlanTrend } from './StrengthPlanTrend';
 
 type CurrentMetric = {
   key: StrengthMetricKey;
@@ -295,103 +274,6 @@ function TrainingStructure({
   );
 }
 
-function TrainingLoadTrend({ sessions }: { sessions: StrengthTrainingSession[] }) {
-  const data = [
-    ...new Map(sessions.map((session) => [session.trainingDate, session.trainingDate])).keys(),
-  ]
-    .sort()
-    .map((date) => {
-      const items = sessions.filter((session) => session.trainingDate === date);
-      const loads = items.filter((item) => item.srpe != null);
-      const durations = items.filter((item) => item.durationReported !== false);
-      return {
-        date,
-        duration: durations.length
-          ? durations.reduce((sum, item) => sum + item.durationMin, 0)
-          : null,
-        load: loads.length ? loads.reduce((sum, item) => sum + (item.srpe ?? 0), 0) : null,
-      };
-    });
-  const isPlaceholder = data.length === 0;
-  const hasLoad = data.some((item) => item.load !== null);
-  const chartData: Array<{ date: string; duration: number | null; load: number | null }> =
-    data.length ? data : [{ date: '', duration: null, load: null }];
-  return (
-    <div className="physical-chart-canvas">
-      {isPlaceholder && <span className="app-chart-example">暂无数据</span>}
-      <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart data={chartData} margin={{ top: 18, right: 18, left: -12, bottom: 0 }}>
-          <CartesianGrid
-            yAxisId="duration"
-            stroke="var(--line)"
-            strokeDasharray="3 6"
-            vertical={false}
-          />
-          <XAxis
-            dataKey="date"
-            tick={{ fontSize: 11, fill: 'var(--muted)' }}
-            axisLine={false}
-            tickLine={false}
-          />
-          <YAxis
-            allowDataOverflow={isPlaceholder}
-            domain={isPlaceholder ? [0, 1] : undefined}
-            ticks={isPlaceholder ? [0, 0.25, 0.5, 0.75, 1] : undefined}
-            yAxisId="duration"
-            tick={{ fontSize: 11, fill: 'var(--muted)' }}
-            axisLine={false}
-            tickLine={false}
-            unit=" min"
-          />
-          <YAxis
-            allowDataOverflow={!hasLoad}
-            domain={!hasLoad ? [0, 1] : undefined}
-            ticks={!hasLoad ? [0, 0.25, 0.5, 0.75, 1] : undefined}
-            yAxisId="load"
-            orientation="right"
-            tick={{ fontSize: 11, fill: 'var(--muted)' }}
-            axisLine={false}
-            tickLine={false}
-            unit=" AU"
-          />
-          <Legend
-            verticalAlign="top"
-            iconType="circle"
-            iconSize={8}
-            wrapperStyle={{ fontSize: 12, paddingBottom: 12 }}
-          />
-          <Tooltip
-            contentStyle={strengthTooltipStyle}
-            cursor={{ fill: 'var(--line)', fillOpacity: 0.25 }}
-            labelFormatter={(label) => `${label}`}
-          />
-          <Bar
-            yAxisId="duration"
-            dataKey="duration"
-            name="训练时长 min"
-            fill="var(--teal)"
-            fillOpacity={0.75}
-            radius={[6, 6, 0, 0]}
-            maxBarSize={28}
-          />
-          <Line
-            yAxisId="load"
-            type="monotone"
-            dataKey="load"
-            name="SRPE 训练负荷 AU"
-            stroke="var(--amber)"
-            strokeWidth={3}
-            dot={{ r: 3, fill: 'var(--surface, white)', strokeWidth: 2 }}
-            activeDot={{ r: 6 }}
-            connectNulls={false}
-          />
-        </ComposedChart>
-      </ResponsiveContainer>
-      {isPlaceholder && <p className="app-chart-example-note">暂无当前周期真实数据</p>}
-    </div>
-  );
-}
-
 export function StrengthTrainingDashboard({
   renderFilters,
   teamId,
@@ -451,6 +333,7 @@ export function StrengthTrainingDashboard({
   const [tests, setTests] = useState<StrengthTest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [loadedScope, setLoadedScope] = useState('');
   const [factsRevision, setFactsRevision] = useState(0);
   const [headerScrolled, setHeaderScrolled] = useState(false);
   useEffect(() => {
@@ -468,6 +351,7 @@ export function StrengthTrainingDashboard({
     revision: factsRevision,
   });
   const athleteKey = athletes.map((item) => item.id).join(',');
+  const sessionScope = JSON.stringify([project, teamId, athleteKey, from, to]);
   useEffect(() => {
     let ignored = false;
     setLoading(true);
@@ -489,12 +373,15 @@ export function StrengthTrainingDashboard({
         }
       })
       .finally(() => {
-        if (!ignored) setLoading(false);
+        if (!ignored) {
+          setLoadedScope(sessionScope);
+          setLoading(false);
+        }
       });
     return () => {
       ignored = true;
     };
-  }, [athleteKey, from, to, factsRevision]);
+  }, [athleteKey, from, to, factsRevision, sessionScope]);
   const periodSessions = useMemo(
     () => sessions.filter((item) => item.trainingDate >= from && item.trainingDate <= to),
     [sessions, from, to]
@@ -678,6 +565,15 @@ export function StrengthTrainingDashboard({
           </ChartCard>
         )}
       </StrengthPeriodSummary>
+      <StrengthPlanTrend
+        from={from}
+        to={to}
+        days={periodSummary.result?.days}
+        actualLoads={periodSummary.result?.actualLoads}
+        planError={Boolean(periodSummary.error)}
+        sessions={loadedScope === sessionScope && !loading && !error ? analysisSessions : undefined}
+        sessionsError={loadedScope === sessionScope && !loading && error}
+      />
 
       <hr className="strength-overview-divider" aria-label="体能训练数据分析" />
 
@@ -702,13 +598,6 @@ export function StrengthTrainingDashboard({
                 entries={periodSummary.result?.entries}
                 error={periodSummary.error}
               />
-            </ChartCard>
-            <ChartCard
-              title="体能训练量趋势"
-              description="柱状为总训练时长；折线为已有 SRPE 训练负荷"
-              className="dashboard-span-12"
-            >
-              <TrainingLoadTrend sessions={analysisSessions} />
             </ChartCard>
           </section>
           <PhysicalChampionModel project={project} from={from} to={to} teamId={teamId} />

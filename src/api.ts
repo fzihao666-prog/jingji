@@ -960,6 +960,7 @@ export const api = {
     if (athleteId !== null) params.set('athleteId', String(athleteId));
     return request<{
       days: { date: string; plannedLoad: number; actualLoad: number | null }[];
+      actualLoads: { date: string; load: number }[];
       entries: (Omit<StrengthDayPlan, 'version'> & { date: string; athleteId: number; status: string })[];
       attendance: StrengthTeamAttendance | null;
       personalAttendance: StrengthPersonalAttendance | null;
