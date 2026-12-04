@@ -883,7 +883,7 @@ v1 快照继续按保存内容只读渲染及导出，不根据新口径重算�
 
 基础数据模板中未登记的测试项目和指标在预览时暂存，确认导入后按批次运动项目写入现有测试项目和指标字典，与成绩在同一事务提交。已导入项目与指标列表按当前可访问运动员的正式导入成绩汇总，并按成绩归属关联项目名称。
 
-FMS 新模板的左右评分和疼痛排查原始结果存于 `fms_import_observations`，按测试场次和动作关联；完成规定输入后生成单项最终分并沿用 `test_measurements`。旧模板单列按已判定的最终分导入。
+FMS 新模板的左右评分和疼痛排查原始结果存于 `fms_import_observations`，按测试场次和动作关联；完成规定输入后生成单项最终分并沿用 `test_measurements`。旧模板单列按已判定的最终分导入。网页档案新增记录时复用 `test_sessions` 的标准协议和场次身份，编辑时按修订标识防止覆盖已更新的记录。服务端校验管理角色、运动员访问范围和场次项目。场次、原始数据、动作最终分和操作审计在同一事务保存。原始数据不足以算分时，已有动作分数保留为 `insufficient`，不计入档案统计。
 
 单表训练模板用 `training_record_templates` 保存队伍训练项目及其字段，`training_record_team_columns` 存放本队发布的项目和有序 Excel 列，用 `training_record_downloads` 保存下载时的项目、队伍和列定义。导入复用统一预览和提交事务，标准课次和力量组次仍写入 `training_sessions`、`strength_result_sets`，`training_record_session_scope` 记录单表课次的稳定队伍归属。自定义数值和文字以课次、模板及明细序号存入 `training_record_details`，供个人专项训练分析按字段查询。
 

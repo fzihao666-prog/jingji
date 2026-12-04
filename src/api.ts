@@ -15,6 +15,7 @@ import type { AiManagementData, AiSettings } from '../shared/ai-management';
 import type { EnodeImportResult, EnodePersonDecision, EnodePreview, EnodeQuery, EnodeData } from '../shared/enode';
 import type { WeeklyGenerationInput } from '../shared/team-weekly-generation';
 import type { ImportStatistics } from '../shared/import-statistics';
+import type { FmsCreateInput, FmsEditInput, FmsEditSession } from '../shared/fms-edit';
 import {
   reportPreviewSchema,
   reportCommentarySchema,
@@ -490,6 +491,21 @@ export const api = {
   },
   async getBodyCompositionHistory(id: number) {
     return request<{ history: BodyCompositionRecord[] }>(`/api/athletes/${id}/body-composition`);
+  },
+  async athleteFmsSessions(id: number, signal: AbortSignal) {
+    return request<{ sessions: FmsEditSession[] }>(`/api/athletes/${id}/fms`, { signal });
+  },
+  async createAthleteFms(id: number, input: FmsCreateInput) {
+    return request<{ session: FmsEditSession; message: string }>(`/api/athletes/${id}/fms`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  async updateAthleteFms(id: number, sessionId: number, input: FmsEditInput) {
+    return request<{ session: FmsEditSession; message: string }>(`/api/athletes/${id}/fms/${sessionId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
   },
   async personalOverview(id: number, from: string, to: string, project: Project) {
     const params = new URLSearchParams({ from, to, project });

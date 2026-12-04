@@ -18,6 +18,7 @@ import { AthleteProfileSnapshot } from './AthleteProfileSnapshot';
 import { AthleteProfileEditor } from './AthleteProfileEditor';
 import { AthleteSelectorBar } from './AthleteSelectorBar';
 import { BodyCompositionDialog } from './BodyCompositionDialog';
+import { FmsEditDialog } from './FmsEditDialog';
 
 const BodyCompositionModelOverview = lazy(() =>
   import('../components/AthleteProfileCharts').then((module) => ({
@@ -108,6 +109,7 @@ function ageAtDate(birthDate: string | null, date: string) {
 export function PersonalPage(props: Props) {
   const [reportAthleteId, setReportAthleteId] = useState<number | null>(null);
   const [editingAthlete, setEditingAthlete] = useState<Athlete | null>(null);
+  const [fmsEditorId, setFmsEditorId] = useState<number | null>(null);
   const canSwitchAthlete = props.user.role !== 'ATL';
   const canEditProfile = canSwitchAthlete && props.user.role !== 'OBS';
   const roster = useMemo(
@@ -412,10 +414,31 @@ export function PersonalPage(props: Props) {
                       <h3>功能动作筛查（FMS）</h3>
                     </span>
                   </div>
-                  <strong>
-                    {overview.status === 'loading' ? '读取中' : `${fmsMeasurementCount} 项有效`}
-                  </strong>
+                  <div className="fms-card-actions">
+                    <strong>
+                      {overview.status === 'loading' ? '读取中' : `${fmsMeasurementCount} 项有效`}
+                    </strong>
+                    {canEditProfile && (
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => setFmsEditorId(selectedAthlete.id)}
+                      >
+                        <Pencil size={16} aria-hidden="true" />
+                        录入 / 编辑 FMS
+                      </button>
+                    )}
+                  </div>
                 </header>
+                {canEditProfile && fmsEditorId === selectedAthlete.id && (
+                  <FmsEditDialog
+                    key={selectedAthlete.id}
+                    athleteId={selectedAthlete.id}
+                    athleteName={selectedAthlete.name}
+                    onClose={() => setFmsEditorId(null)}
+                    onSaved={props.onChanged}
+                  />
+                )}
                 {overview.status === 'loading' ? (
                   <div className="professional-chart-empty">正在读取个人FMS测试…</div>
                 ) : overview.status === 'error' ? (

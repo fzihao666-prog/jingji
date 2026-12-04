@@ -347,6 +347,30 @@ it('基础模板改名后仍创建新指标、保留选填疼痛筛查得分和�
   expect(db.prepare("SELECT value_num FROM test_measurements WHERE metric_code='fms_shoulder_mobility'").get()).toEqual({ value_num: 3 });
 });
 
+it('导入同分时恢复因原始记录缺项而停用的 FMS 最终分', async () => {
+  db.exec("UPDATE project_teams SET project='ROWING'; UPDATE athletes SET project='ROWING';");
+  const currentAthletes = athletes.map(athlete => ({ ...athlete, project: 'ROWING' }));
+  const { BASIC_DOWNLOAD_SHEETS } = await import('./basic-profile-workbook.ts');
+  const [, headers] = BASIC_DOWNLOAD_SHEETS[2];
+  const score: Record<string, string | number> = {
+    姓名: '张某', 筛查日期: '2025-11-25', '肩灵活性 左': 3, '肩灵活性 右': 2,
+  };
+  const importScore = (sheet: string) => {
+    const batch = analyze({ [sheet]: [[...headers], [], [], headers.map(header => score[header] ?? '')] }, {
+      team: 'A队', project: 'ROWING', athletes: currentAthletes,
+    });
+    commitDataImport({ batchId: batch.id, userId: USER_ID, creatorRole: 'SCC', athletes: currentAthletes,
+      allowedTeams: new Set(['A队']), conflictPolicy: 'skip' });
+  };
+  importScore('首次筛查');
+  db.exec("UPDATE test_measurements SET quality='insufficient' WHERE metric_code='fms_shoulder_mobility'");
+  db.prepare("UPDATE fms_import_observations SET observation_json=? WHERE metric_code='fms_shoulder_mobility'")
+    .run(JSON.stringify({ left: 3 }));
+  importScore('更正筛查');
+  expect(db.prepare("SELECT value_num, quality FROM test_measurements WHERE metric_code='fms_shoulder_mobility'").get())
+    .toEqual({ value_num: 2, quality: 'valid' });
+});
+
 it('档案导入保留 Excel 耗时显示值和毫秒精度', () => {
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([

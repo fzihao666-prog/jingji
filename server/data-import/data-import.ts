@@ -2771,10 +2771,12 @@ function detectItemConflict(item: DataImportItemView): DataImportConflict {
     if (!session) return empty;
     const raw = p.fmsObservation as FmsObservation | undefined;
     const previousRaw = raw ? storedFmsObservation(session.id, item.metricCode) : undefined;
+    const priorScore = item.testType === 'FMS测试' && existing?.quality === 'insufficient'
+      ? null : existing?.value_num;
     const rawFields = raw ? fmsInputFields(item.metricCode, item.metricLabel).map(({ key, header }) =>
       conflictField(`fmsObservation.${key}`, header, previousRaw?.[key], raw[key])) : [];
     const fields = push([
-      ...(existing ? [conflictField('valueNum', item.metricLabel || item.metricCode, existing.value_num, item.valueNum), conflictField('targetValue', '目标值', existing.target_value, p.targetValue), conflictField('unit', '单位', existing.unit, item.unit), conflictField('note', '备注', existing.note, p.note)] : []),
+      ...(existing ? [conflictField('valueNum', item.metricLabel || item.metricCode, priorScore, item.valueNum), conflictField('targetValue', '目标值', existing.target_value, p.targetValue), conflictField('unit', '单位', existing.unit, item.unit), conflictField('note', '备注', existing.note, p.note)] : []),
       ...rawFields,
       conflictField('protocol', '测试协议', session.protocol, p.protocol),
       conflictField('durationMin', '测试时长分钟', session.durationMin, p.durationMin),
@@ -5000,24 +5002,27 @@ function upsertTestItem(
     durationMin, quality: item.quality === 'warning' ? 'partial' : 'valid', createdBy: userId });
   const existing = db
     .prepare(
-      'SELECT id, value_num AS valueNum, target_value AS targetValue, unit, note FROM test_measurements WHERE test_session_id = ? AND metric_code = ? AND side = ?'
+      'SELECT id, value_num AS valueNum, target_value AS targetValue, unit, note, quality FROM test_measurements WHERE test_session_id = ? AND metric_code = ? AND side = ?'
     )
     .get(session.id, item.metricCode, item.side) as
-    | { id: number; valueNum: number | null; targetValue: number | null; unit: string; note: string }
+    | { id: number; valueNum: number | null; targetValue: number | null; unit: string; note: string; quality: string }
     | undefined;
   const note = text(item.payload.note);
   if (existing) {
+    const missingFmsScore = item.testType === 'FMS测试' && existing.quality === 'insufficient';
+    const prior = missingFmsScore ? { ...existing, valueNum: null } : existing;
     const proposed = { valueNum: item.valueNum, targetValue: optionalNumber(item.payload.targetValue), unit: item.unit, note };
     const keys = ['valueNum', 'targetValue', 'unit', 'note'] as const;
-    const changed = keys.filter(key => isProvided(proposed[key]) && !importReviewValuesEqual(proposed[key], existing[key])
-      && (policy === 'update' || !isProvided(existing[key])));
+    const changed = keys.filter(key => isProvided(proposed[key]) && !importReviewValuesEqual(proposed[key], prior[key])
+      && (policy === 'update' || !isProvided(prior[key])));
     if (!changed.length) return { skipped: !durationChanged, entityId: existing.id, created: false, filled: durationFilled, overwritten: durationOverwritten };
     const next = { ...existing };
     for (const key of changed) Object.assign(next, { [key]: proposed[key] });
     db.prepare(`UPDATE test_measurements SET value_num = ?, target_value = ?, unit = ?, note = ?, quality = ?, source = 'file_import', is_demo = 0,
       data_import_batch_id = ?, source_ref = ? WHERE id = ?`).run(next.valueNum, next.targetValue, next.unit, next.note,
-      item.quality === 'warning' ? 'partial' : 'valid', batchId, `${item.sourceSheet}!${item.sourceAddress}`, existing.id);
-    const filled = changed.filter(key => !isProvided(existing[key])).length;
+      missingFmsScore && !changed.includes('valueNum') ? 'insufficient' : item.quality === 'warning' ? 'partial' : 'valid',
+      batchId, `${item.sourceSheet}!${item.sourceAddress}`, existing.id);
+    const filled = changed.filter(key => !isProvided(prior[key])).length;
     return { skipped: false, entityId: existing.id, created: false, filled: filled + durationFilled, overwritten: changed.length - filled + durationOverwritten };
   }
   const inserted = db

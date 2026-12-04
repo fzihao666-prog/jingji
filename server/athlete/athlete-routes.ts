@@ -1,4 +1,5 @@
 import { athleteProfilePosition } from '../../shared/athlete-profile-position.ts';
+import { registerFmsEditRoutes } from './fms-edit-routes.ts';
 import { currentTrainingDate, resolveTrainingStartMonth, trainingYearsFromMonth } from '../../shared/training-years.ts';
 import { bodyCompositionFields } from '../../shared/body-composition.ts';
 import { isOfficialBodyMeasurement } from '../core/body-measurement-quality.ts';
@@ -63,6 +64,7 @@ import {
 } from '../core/coach-team-responsibility.ts';
 
 export function registerAthleteRoutes(app: Express) {
+  registerFmsEditRoutes(app);
   app.get('/api/admin/athletes/inactive', requireAuth, requireRole('REG', 'TD', 'DMD'), (req, res) => {
     const permissions = accountPermissions(req.authUser!.id);
     const athletes = db.prepare(`

@@ -4,6 +4,7 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bodyCompositionFields } from '../../shared/body-composition.ts';
+import type { FmsEditSession } from '../../shared/fms-edit.ts';
 import type { AuthUser } from '../core/shared-server.ts';
 
 const fixture = vi.hoisted(() => ({ db: null as DatabaseSync | null }));
@@ -49,6 +50,18 @@ beforeAll(async () => {
       active INTEGER DEFAULT 1, gender TEXT, birth_date TEXT, region TEXT, city TEXT, county TEXT, profile_status TEXT, source TEXT);
     CREATE TABLE training_sessions (athlete_id INTEGER, session_date TEXT, is_demo INTEGER DEFAULT 0);
     CREATE TABLE athlete_origins (athlete_id INTEGER PRIMARY KEY, province TEXT, city TEXT, county TEXT);
+    CREATE TABLE test_sessions (id INTEGER PRIMARY KEY, athlete_id INTEGER, test_date TEXT, test_type TEXT,
+      protocol TEXT, protocol_version TEXT, context_key TEXT DEFAULT '', attempt_order INTEGER, project_code TEXT, project_status TEXT,
+      duration_min REAL, protocol_code TEXT, project_source TEXT, created_by INTEGER,
+      is_demo INTEGER DEFAULT 0, quality TEXT DEFAULT 'valid', source TEXT DEFAULT 'file_import');
+    CREATE TABLE test_measurements (test_session_id INTEGER, metric_code TEXT, side TEXT, value_num REAL,
+      unit TEXT, quality TEXT DEFAULT 'valid', source TEXT DEFAULT 'file_import', is_demo INTEGER DEFAULT 0,
+      UNIQUE(test_session_id, metric_code, side));
+    CREATE TABLE fms_import_observations (test_session_id INTEGER, metric_code TEXT, observation_json TEXT, data_import_batch_id TEXT,
+      PRIMARY KEY(test_session_id, metric_code));
+    CREATE TABLE metric_definitions (code TEXT PRIMARY KEY);
+    INSERT INTO metric_definitions VALUES ('fms_shoulder_mobility'), ('fms_deep_squat');
+    CREATE TABLE data_import_items (batch_id TEXT, athlete_id INTEGER, event_date TEXT, metric_code TEXT, source_sheet TEXT, payload_json TEXT);
     CREATE TABLE athlete_body_measurements (
       id INTEGER PRIMARY KEY, athlete_id INTEGER, measurement_date TEXT,
       ${bodyCompositionFields.map(([, column]) => `${column} REAL`).join(', ')},
@@ -82,6 +95,7 @@ beforeEach(() =>
   DELETE FROM user_team_permissions; DELETE FROM account_profiles; DELETE FROM audit_logs;
   DELETE FROM training_sessions; DELETE FROM project_teams; DELETE FROM athletes; DELETE FROM athlete_origins; DELETE FROM athlete_profiles;
   DELETE FROM athlete_body_measurements;
+  DELETE FROM test_sessions; DELETE FROM test_measurements; DELETE FROM fms_import_observations; DELETE FROM data_import_items;
   INSERT INTO users (id, username, display_name, role, athlete_id) VALUES
     (1,'manager','管理者','DMD',NULL),(2,'old','原队教练','SCC',NULL),
     (3,'new','新队教练','SCC',NULL),(4,'athlete','测试队员','ATL',101),(5,'regional','区域管理','REG',NULL);
@@ -443,5 +457,110 @@ describe('停用运动员恢复', () => {
     expect(database.prepare('SELECT active FROM users WHERE id = 4').get()).toEqual({ active: 0 });
     expect(database.prepare('SELECT team FROM user_team_permissions WHERE user_id = 4').get()).toEqual({ team: 'B队' });
     expect(database.prepare('SELECT athlete_id FROM training_sessions').all()).toEqual([{ athlete_id: 101 }]);
+  });
+});
+
+describe('运动员档案 FMS 编辑', () => {
+  function requestFms(actor: number, session?: number, input?: unknown) {
+    return fetch(`${baseUrl}/api/athletes/101/fms${session ? `/${session}` : ''}`, {
+      method: input ? (session ? 'PATCH' : 'POST') : 'GET',
+      headers: {
+        Authorization: `Bearer ${jwt.sign({ id: actor, sessionVersion: 0 }, secret, { expiresIn: '5m' })}`,
+        'Content-Type': 'application/json',
+      },
+      body: input ? JSON.stringify(input) : undefined,
+    });
+  }
+
+  beforeEach(() => database.exec(`
+    INSERT INTO test_sessions (id, athlete_id, test_date, test_type, protocol, protocol_version, attempt_order, project_code, project_status)
+      VALUES (71,101,'2026-10-21','FMS测试','标准协议','',1,'ROWING','confirmed'),
+        (72,101,'2026-10-21','FMS测试','其他项目','',1,'SWIMMING','confirmed'),
+        (73,101,'2026-10-22','FMS测试','旧协议','',1,'ROWING','confirmed');
+    INSERT INTO test_measurements (test_session_id,metric_code,side,value_num,unit)
+      VALUES (71,'fms_shoulder_mobility','center',2,'分'), (72,'fms_deep_squat','center',3,'分'),
+        (73,'fms_deep_squat','center',2,'分');
+    INSERT INTO fms_import_observations VALUES (71,'fms_shoulder_mobility',
+      '{"left":3,"right":2,"clearingLeft":"阴性","clearingRight":"阴性"}','test-batch');
+  `));
+
+  it('更正疼痛筛查会同步原始记录和最终分，并拒绝覆盖他人已保存的新版', async () => {
+    const response = await requestFms(2);
+    expect(response.status).toBe(200);
+    const { sessions } = (await response.json()) as { sessions: FmsEditSession[] };
+    expect(sessions.map((session) => session.id)).toEqual([73, 71]);
+    const input = {
+      revision: sessions[1].revision,
+      changes: {
+        fms_shoulder_mobility: { kind: 'raw', observation: {
+          left: 3, right: 2, clearingLeft: '阳性', clearingRight: '阴性',
+        } },
+      },
+    };
+    expect((await requestFms(2, 71, input)).status).toBe(200);
+    expect(database.prepare('SELECT value_num FROM test_measurements WHERE test_session_id=71').get())
+      .toEqual({ value_num: 0 });
+    expect(database.prepare('SELECT observation_json FROM fms_import_observations').get())
+      .toMatchObject({ observation_json: expect.stringContaining('阳性') });
+    expect((await requestFms(2, 71, input)).status).toBe(409);
+    expect(database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='UPDATE_FMS'").get())
+      .toEqual({ count: 1 });
+  });
+
+  it('支持旧记录的最终分并拒绝越权、转项目和超范围评分', async () => {
+    const { sessions } = (await (await requestFms(2)).json()) as { sessions: FmsEditSession[] };
+    const input = (score: number) => ({
+      revision: sessions[0].revision, changes: { fms_deep_squat: { kind: 'final', score } },
+    });
+    expect((await requestFms(3)).status).toBe(403);
+    expect((await requestFms(4, 73, input(1))).status).toBe(403);
+    expect((await requestFms(2, 72, input(1))).status).toBe(404);
+    expect((await requestFms(2, 73, input(4))).status).toBe(400);
+    expect((await requestFms(2, 73, input(1))).status).toBe(200);
+    expect(database.prepare('SELECT value_num FROM test_measurements WHERE test_session_id=73').get())
+      .toEqual({ value_num: 1 });
+  });
+
+  it('沿用基础模板的选填疼痛口径，缺少一侧评分时停用旧最终分并允许恢复', async () => {
+    database.prepare('INSERT INTO data_import_items VALUES (?,?,?,?,?,?)').run(
+      'test-batch', 101, '2026-10-21', 'fms_shoulder_mobility', '自定义表名',
+      JSON.stringify({ templateSheet: '功能筛查' })
+    );
+    const { sessions } = (await (await requestFms(2)).json()) as { sessions: FmsEditSession[] };
+    const revise = (revision: string, left: number, right?: number) => requestFms(2, 71, {
+      revision, changes: { fms_shoulder_mobility: { kind: 'raw', observation: { left, right } } },
+    });
+    const readScore = () => database.prepare('SELECT value_num, quality FROM test_measurements WHERE test_session_id=71').get();
+    const incomplete = await revise(sessions[1].revision, 3);
+    expect(incomplete.status).toBe(200);
+    expect(readScore()).toEqual({ value_num: 2, quality: 'insufficient' });
+    const { session } = (await incomplete.json()) as { session: FmsEditSession };
+    expect((await revise(session.revision, 3, 3)).status).toBe(200);
+    expect(readScore()).toEqual({ value_num: 3, quality: 'valid' });
+  });
+
+  it('可新增场次并补录未记录动作，保留零分和部分原始记录', async () => {
+    const input = {
+      testDate: '2026-10-24',
+      changes: { fms_deep_squat: { kind: 'raw', observation: { score: 0 } } },
+    };
+    expect((await requestFms(3, undefined, input)).status).toBe(403);
+    expect((await requestFms(2, undefined, { ...input, testDate: '2026-02-30' })).status).toBe(400);
+    expect((await requestFms(2, undefined, { ...input, changes: {} })).status).toBe(400);
+    const created = await requestFms(2, undefined, input);
+    expect(created.status).toBe(201);
+    const { session } = (await created.json()) as { session: FmsEditSession };
+    expect(database.prepare('SELECT project_code, created_by FROM test_sessions WHERE id=?').get(session.id))
+      .toEqual({ project_code: 'ROWING', created_by: 2 });
+    expect((await requestFms(2, undefined, input)).status).toBe(409);
+    const amended = await requestFms(2, session.id, {
+      revision: session.revision,
+      changes: { fms_shoulder_mobility: { kind: 'raw', observation: { left: 3 } } },
+    });
+    expect(amended.status).toBe(200);
+    const { session: updated } = (await amended.json()) as { session: FmsEditSession };
+    expect(updated.actions.fms_shoulder_mobility).toEqual({ kind: 'raw', observation: { left: 3 } });
+    expect(database.prepare('SELECT metric_code, value_num FROM test_measurements WHERE test_session_id=?').all(session.id))
+      .toEqual([{ metric_code: 'fms_deep_squat', value_num: 0 }]);
   });
 });
