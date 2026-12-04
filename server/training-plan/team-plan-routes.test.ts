@@ -236,7 +236,24 @@ it.each(['激流', '激流回旋'])('整周计划将「%s」识别为激流项�
 
   const bytes = Buffer.from(await book.xlsx.writeBuffer());
   expect(readWeekPlanWorkbook(bytes, team).data.sessions).toHaveLength(1);
-  expect(() => readWeekPlanWorkbook(bytes, { ...team, project: 'CANOE_SPRINT' })).toThrow('项目或队伍与当前选择不一致');
+  expect(() => readWeekPlanWorkbook(bytes, { ...team, project: 'CANOE_SPRINT' })).toThrow('B3「项目」与当前选择不一致');
+});
+
+it.each([
+  ['B1', '', 'B1「周计划名称」必填'],
+  ['B2', '2026-12-08', 'B2「周一日期」'],
+  ['B4', '其他队伍', 'B4「队伍」与当前选择不一致'],
+  ['B6', '周'.repeat(101), 'B6「阶段周次」最多填写 100 字'],
+  ['C11', '练'.repeat(4001), 'C11「周一上午」单项训练内容不能超过 4000 字'],
+  ['F12', '误填到空隔列', 'F12 是分隔列'],
+] as const)('周模板导入错误指出 %s 和原因', async (address, value, expected) => {
+  const team = { project: 'CANOE_SLALOM', name: '合成激流队' };
+  const book = buildWeekPlanWorkbook('2026-12-07', team);
+  const sheet = book.getWorksheet(1)!;
+  sheet.getCell('B1').value = '冬训计划';
+  sheet.getCell(address).value = value;
+  const bytes = Buffer.from(await book.xlsx.writeBuffer());
+  expect(() => readWeekPlanWorkbook(bytes, team)).toThrow(expected);
 });
 
 it('周模板只预览，周计划按整队授权并拒绝重复或过期保存，发布保留旧版本', async () => {
@@ -253,12 +270,18 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   expect(['A10', 'B10', 'C10', 'D10', 'E10'].map(cell => sheet.getCell(cell).value))
     .toEqual(['星期', '早操', '上午', '下午', '晚上']);
   expect(JSON.stringify(sheet.getCell('C10').note)).toContain('时长：30');
+  expect(sheet.getCell('G1').value).toBe('填写规则');
+  expect(JSON.stringify(sheet.getCell('B6').note)).toContain('第一周');
+  expect(sheet.getCell('B6').dataValidation).toMatchObject({
+    type: 'textLength', operator: 'lessThanOrEqual', formulae: [100], showErrorMessage: true,
+  });
   expect(sheet.getCell('G10').value).toBe('填写示例（不导入）');
   expect(sheet.getCell('H11').value).toBe('专项技术练习\n时长：30\nRPE：5');
   expect(sheet.getCell('H16').value).toBe('起动技术练习\n放松拉伸');
   expect([11, 12, 13, 14, 15, 16, 17].map(row => sheet.getCell(row, 1).value))
     .toEqual(['周一', '周二', '周三', '周四', '周五', '周六', '周日']);
   sheet.getCell('B1').value = '冬训计划';
+  sheet.getCell('B6').value = '第一周';
   sheet.getCell('B9').value = '训练重点\n恢复';
   sheet.getCell('B11').value = '休息';
   sheet.getCell('C11').value = '技术\n时长：20\nPRE：3\n节奏练习\n时长（分钟）：30\nRPE：5';
@@ -290,7 +313,7 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
         { date: '2026-12-10', period: 'evening', content: '放松拉伸', durationMin: null, intensity: '' },
         { date: '2026-12-13', period: 'evening', content: '训练复盘\nRPE：11', intensity: '' },
       ],
-      week: { slots: { '2026-12-07:早操': 'rest' } },
+      week: { phaseWeek: '第一周', slots: { '2026-12-07:早操': 'rest' } },
     } },
   });
   expect((await call('?' + target, undefined, 'GET')).plans).toEqual([]);

@@ -1,4 +1,4 @@
-import { planWeekPeriod, planWeekSlotKey, weekDate, weekStart } from '../../shared/team-plan-week.ts';
+import { planWeekPeriod, planWeekSlotKey, planWeekTextLimits, weekDate, weekStart } from '../../shared/team-plan-week.ts';
 import { trainingContext } from '../../shared/training-context.ts';
 import { resolveTeamPlanSessions as effectiveSessions } from '../../shared/team-plan.ts';
 import type { DatabaseSync } from 'node:sqlite';
@@ -18,7 +18,7 @@ const fields = {
   intensitySystem: z.string().trim().max(40).optional(),
   rulesVersion: z.string().trim().max(80).optional(),
   period: z.string().max(80).default(''),
-  content: z.string().trim().min(1).max(4000),
+  content: z.string().trim().min(1).max(planWeekTextLimits.content),
   durationMin: metric,
   distanceKm: metric,
   intensity: z.string().max(200).default(''),
@@ -69,18 +69,21 @@ const changes = z
   .strict();
 export const teamPlanInput = z
   .object({
-    title: z.string().trim().min(1).max(100),
+    title: z.string().trim().min(1).max(planWeekTextLimits.title),
     startDate: date,
     endDate: date,
     data: z
       .object({
         goal: z.string().max(4000).default(''),
-        focus: z.string().max(4000).default(''),
+        focus: z.string().max(planWeekTextLimits.focus).default(''),
         week: z.strictObject({
-          phase: z.string().trim().max(100),
-          phaseWeek: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable(),
-          location: z.string().trim().max(200),
-          coach: z.string().trim().max(100),
+          phase: z.string().trim().max(planWeekTextLimits.phase),
+          phaseWeek: z.union([
+            z.string().trim().max(planWeekTextLimits.phaseWeek).transform(value => value || null),
+            z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+          ]).nullable(),
+          location: z.string().trim().max(planWeekTextLimits.location),
+          coach: z.string().trim().max(planWeekTextLimits.coach),
           countsTowardExecution: z.literal(true).optional(),
           slots: z.record(z.string().max(30), z.enum(['rest', 'unscheduled']))
             .transform(slots => Object.fromEntries(Object.entries(slots).filter(([, status]) => status === 'rest'))),

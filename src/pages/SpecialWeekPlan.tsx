@@ -13,11 +13,13 @@ import type { TeamPlan, TeamPlanInput, TeamPlanSession } from '../../shared/team
 import {
   emptyPlanWeek,
   naturalWeek,
+  planPhaseWeekText,
   planWeekdays,
   planWeekPeriod,
   planWeekPeriods,
   planWeekSlotKey,
   planWeekSlotLabel,
+  planWeekTextLimits,
   weekDate,
   weekStart,
   type PlanWeekPeriod,
@@ -154,6 +156,7 @@ function WeekPlanCard({
   const canEdit = !!loaded?.canEdit && !hasConflict && !loadError;
   const displayed = edit?.input ?? planned;
   const weekInfo = displayed?.data.week ?? emptyPlanWeek();
+  const phaseWeekText = planPhaseWeekText(weekInfo.phaseWeek);
   const coaching = loaded?.coachNames ?? [];
   const end = weekDate(week, 6);
   const days = planWeekdays.map((label, index) => ({ label, date: weekDate(week, index) }));
@@ -517,13 +520,13 @@ function WeekPlanCard({
         </span>
         {!edit && (
           <>
-            {(weekInfo.phase || weekInfo.phaseWeek !== null) && (
+            {(weekInfo.phase || phaseWeekText) && (
               <span className="week-plan-meta-item week-plan-phase">
                 <span>阶段</span>
                 <strong>
                   {weekInfo.phase}
-                  {weekInfo.phase && weekInfo.phaseWeek !== null && ' '}
-                  {weekInfo.phaseWeek !== null && `第${weekInfo.phaseWeek}周`}
+                  {weekInfo.phase && phaseWeekText && ' '}
+                  {phaseWeekText}
                 </strong>
               </span>
             )}
@@ -557,7 +560,7 @@ function WeekPlanCard({
                 type="text"
                 ref={focusPoint}
                 required
-                maxLength={100}
+                maxLength={planWeekTextLimits.title}
                 value={edit.input.title}
                 onChange={(event) => {
                   event.target.setCustomValidity('');
@@ -567,9 +570,9 @@ function WeekPlanCard({
             </label>
             {(
               [
-                { field: 'phase', label: '训练阶段', limit: 100 },
-                { field: 'location', label: '地点', limit: 200 },
-                { field: 'coach', label: '教练', limit: 100 },
+                { field: 'phase', label: '训练阶段', limit: planWeekTextLimits.phase },
+                { field: 'location', label: '地点', limit: planWeekTextLimits.location },
+                { field: 'coach', label: '教练', limit: planWeekTextLimits.coach },
               ] as const
             ).map(({ field, label, limit }) => (
               <label key={field}>
@@ -604,10 +607,10 @@ function WeekPlanCard({
             <label>
               阶段周次
               <input
-                type="number"
-                min={1}
-                max={Number.MAX_SAFE_INTEGER}
-                value={weekInfo.phaseWeek ?? ''}
+                type="text"
+                maxLength={planWeekTextLimits.phaseWeek}
+                placeholder="例如第一周"
+                value={phaseWeekText}
                 onChange={(event) =>
                   setEdit({
                     ...edit,
@@ -617,7 +620,7 @@ function WeekPlanCard({
                         ...edit.input.data,
                         week: {
                           ...weekInfo,
-                          phaseWeek: event.target.value ? event.target.valueAsNumber : null,
+                          phaseWeek: event.target.value || null,
                         },
                       },
                     },
@@ -629,7 +632,7 @@ function WeekPlanCard({
               本周重点
               <textarea
                 rows={2}
-                maxLength={4000}
+                maxLength={planWeekTextLimits.focus}
                 value={edit.input.data.focus}
                 onChange={(event) =>
                   setEdit({

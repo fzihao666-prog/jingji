@@ -8,6 +8,7 @@ import {
   planWeekdays,
   planWeekPeriods,
   planWeekSlotKey,
+  planWeekTextLimits,
   weekDate,
   type PlanWeekPeriod,
 } from '../../shared/team-plan-week.ts';
@@ -25,7 +26,15 @@ const metadata = [
   '地点',
   '教练',
   '本周重点',
-];
+] as const;
+const metadataTextFields = [
+  { row: 1, limit: planWeekTextLimits.title, hint: '必填。' },
+  { row: 5, limit: planWeekTextLimits.phase, hint: '可留空，例如冬训准备期。' },
+  { row: 6, limit: planWeekTextLimits.phaseWeek, hint: '可留空，直接填写文本，例如「第一周」或「调整周」。' },
+  { row: 7, limit: planWeekTextLimits.location, hint: '可留空。' },
+  { row: 8, limit: planWeekTextLimits.coach, hint: '可留空。' },
+  { row: 9, limit: planWeekTextLimits.focus, hint: '可留空，可在同一单元格内换行。' },
+] as const;
 const periodLabels = planWeekPeriods.map(({ label }) => label);
 const header = ['星期', ...periodLabels];
 const legacyHeader = ['时段', ...planWeekdays];
@@ -49,6 +58,27 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
     ])
   );
   for (const row of [1, 9]) sheet.mergeCells(row, 2, row, header.length);
+  for (const { row, limit, hint } of metadataTextFields) {
+    const cell = sheet.getCell(row, 2);
+    const title = metadata[row - 1];
+    cell.note = `${hint}最多填写 ${limit} 字。`;
+    cell.dataValidation = {
+      type: 'textLength',
+      operator: row === 1 ? 'between' : 'lessThanOrEqual',
+      formulae: row === 1 ? [1, limit] : [limit],
+      allowBlank: row !== 1,
+      showInputMessage: true,
+      promptTitle: title,
+      prompt: cell.note,
+      showErrorMessage: true,
+      errorStyle: 'stop',
+      errorTitle: '请核对填写内容',
+      error: `${title}${row === 1 ? '必填，' : ''}最多填写 ${limit} 字。`,
+    };
+  }
+  sheet.getCell('B2').note = '必填，请按 YYYY-MM-DD 填写该周周一的日期。';
+  sheet.getCell('B3').note = '已预填，请与上传页面所选项目保持一致。';
+  sheet.getCell('B4').note = '已预填，请与上传页面所选队伍保持一致。';
   sheet.getRow(9).height = 34;
   const headings = sheet.addRow(header);
   headings.font = { bold: true };
@@ -60,11 +90,29 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
   sheet.getColumn(header.length + 1).width = 4;
   sheet.getColumn(exampleLabelColumn).width = 18;
   sheet.getColumn(exampleContentColumn).width = 36;
-  sheet.mergeCells(10, exampleLabelColumn, 10, exampleContentColumn);
-  const exampleHeading = sheet.getCell(10, exampleLabelColumn);
-  exampleHeading.value = '填写示例（不导入）';
-  exampleHeading.font = { bold: true };
-  exampleHeading.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F1F3' } };
+  for (const [row, title] of [[1, '填写规则'], [10, '填写示例（不导入）']] as const) {
+    sheet.mergeCells(row, exampleLabelColumn, row, exampleContentColumn);
+    const heading = sheet.getCell(row, exampleLabelColumn);
+    heading.value = title;
+    heading.font = { bold: true };
+    heading.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F1F3' } };
+  }
+  const guide = [
+    ['名称与日期', 'B1 必填。B2 按 YYYY-MM-DD 填写该周周一。'],
+    ['项目与队伍', 'B3、B4 与上传页面所选项目和队伍保持一致。'],
+    ['阶段周次', `B6 可填「第一周」或「调整周」，最多 ${planWeekTextLimits.phaseWeek} 字，也可留空。`],
+    ['训练内容', `在 B11:E17 的每个单元格内，一行写一项训练，每项最多 ${planWeekTextLimits.content} 字。`],
+    ['时长与 RPE', '选填，在对应训练下另起一行写「时长：30」或「RPE：5」。时长用分钟，RPE 为 1–10 分。'],
+    ['休息与留空', '整格填「休息」表示休息，留空表示未安排。'],
+  ];
+  for (const [index, [label, rule]] of guide.entries()) {
+    const row = sheet.getRow(index + 2);
+    row.height = index === 4 ? 47 : 34;
+    row.getCell(exampleLabelColumn).value = label;
+    const cell = row.getCell(exampleContentColumn);
+    cell.value = rule;
+    cell.alignment = { wrapText: true, vertical: 'top' };
+  }
   sheet.mergeCells(12, exampleContentColumn, 13, exampleContentColumn);
   const examples = [
     { row: 11, label: '一项训练', content: '专项技术练习\n时长：30\nRPE：5' },
@@ -108,7 +156,8 @@ function readTrainingLines(raw: string, date: string, period: PlanWeekPeriod, re
     }
     if (!session) {
       leadingText = leadingText ? `${leadingText}\n${line}` : line;
-      if (leadingText.length > 4000) throw new Error('单项训练内容不能超过 4000 字。');
+      if (leadingText.length > planWeekTextLimits.content)
+        throw new Error(`单项训练内容不能超过 ${planWeekTextLimits.content} 字。`);
       continue;
     }
     const [, field, value] = attribute;
@@ -133,6 +182,8 @@ function readTrainingLines(raw: string, date: string, period: PlanWeekPeriod, re
     session.content += `\n${line}`;
   }
   if (!sessions.length) sessions.push({ ...newWeekSession(key, date, period), content: raw });
+  if (sessions.some(session => session.content.length > planWeekTextLimits.content))
+    throw new Error(`单项训练内容不能超过 ${planWeekTextLimits.content} 字。`);
   return sessions;
 }
 
@@ -162,48 +213,38 @@ export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
   const daysInRows = text(headings[0]) === header[0];
   const columns = daysInRows ? header : legacyHeader;
   const rows = daysInRows ? planWeekdays : periodLabels;
-  if (
-    metadata.some(
-      (label, index) =>
-        text(
-          [name, firstDay, project, teamName, phase, phaseWeek, location, coach, focus][index]?.[0]
-        ) !== label
-    ) ||
-    columns.some((label, index) => text(headings[index]) !== label) ||
-    rows.some((label, index) => text(matrix[index]?.[0]) !== label)
-  )
-    throw new Error('模板字段或课表表头有修改，请使用最新模板。');
+  const metadataRows = [name, firstDay, project, teamName, phase, phaseWeek, location, coach, focus];
+  const metadataIndex = metadata.findIndex((label, index) => text(metadataRows[index]?.[0]) !== label);
+  if (metadataIndex !== -1) throw new Error(`A${metadataIndex + 1} 应为「${metadata[metadataIndex]}」，请保留模板字段名。`);
+  const headingIndex = columns.findIndex((label, index) => text(headings[index]) !== label);
+  if (headingIndex !== -1) {
+    const address = XLSX.utils.encode_cell({ r: metadata.length, c: headingIndex });
+    throw new Error(`${address} 应为「${columns[headingIndex]}」，请保留课表表头。`);
+  }
+  const rowIndex = rows.findIndex((label, index) => text(matrix[index]?.[0]) !== label);
+  if (rowIndex !== -1) throw new Error(`A${rowIndex + metadata.length + 2} 应为「${rows[rowIndex]}」，请保留课表标签。`);
   const range = XLSX.utils.decode_range(sheet['!fullref'] ?? sheet['!ref'] ?? 'A1');
   // 星期纵向模板的 F 列是间隔，G、H 列是示例区。
   const maxColumns = daysInRows ? exampleContentColumn : columns.length;
-  const hasSeparatorContent =
-    daysInRows &&
-    [
-      name,
-      firstDay,
-      project,
-      teamName,
-      phase,
-      phaseWeek,
-      location,
-      coach,
-      focus,
-      headings,
-      ...matrix,
-    ].some((row) => text(row[header.length]));
-  if (
-    range.e.r >= metadata.length + 1 + rows.length ||
-    range.e.c >= maxColumns ||
-    hasSeparatorContent
-  )
-    throw new Error('模板区域外有额外单元格，请核对填写位置。');
-  if (
-    (project[1] &&
-      (!normalizeProject(project[1]) ||
-        normalizeProject(project[1]) !== normalizeProject(team.project))) ||
-    (teamName[1] && text(teamName[1]) !== team.name)
-  )
-    throw new Error('文件中的项目或队伍与当前选择不一致。');
+  const maxRows = metadata.length + 1 + rows.length;
+  if (range.e.r >= maxRows || range.e.c >= maxColumns) {
+    const allowed = XLSX.utils.encode_cell({ r: maxRows - 1, c: maxColumns - 1 });
+    throw new Error(`模板区域 A1:${allowed} 外有额外单元格，请清除表格外的内容。`);
+  }
+  if (daysInRows) {
+    const separatorIndex = [...metadataRows, headings, ...matrix].findIndex(row => text(row[header.length]));
+    if (separatorIndex !== -1) throw new Error(`F${separatorIndex + 1} 是分隔列，请保持留空。`);
+  }
+  if (project[1] && (!normalizeProject(project[1]) || normalizeProject(project[1]) !== normalizeProject(team.project)))
+    throw new Error(`B3「项目」与当前选择不一致，请填写「${projectLabel(team.project)}」。`);
+  if (teamName[1] && text(teamName[1]) !== team.name)
+    throw new Error(`B4「队伍」与当前选择不一致，请填写「${team.name}」。`);
+  for (const { row, limit, hint } of metadataTextFields) {
+    const value = text(metadataRows[row - 1]?.[1]);
+    const field = `B${row}「${metadata[row - 1]}」`;
+    if (row === 1 && !value) throw new Error(`${field}必填，请填写计划名称。`);
+    if (value.length > limit) throw new Error(`${field}最多填写 ${limit} 字。${hint}`);
+  }
   const originalDate = planWorkbookDate(firstDay[1], book.Workbook?.WBProps?.date1904 === true);
   const startDate = originalDate.replace(
     /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/u,
@@ -211,7 +252,7 @@ export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
       [year, month.padStart(2, '0'), day.padStart(2, '0')].join('-')
   );
   if (!isValidIsoDate(startDate) || new Date(startDate).getUTCDay() !== 1)
-    throw new Error('请填写有效的周一日期。');
+    throw new Error('B2「周一日期」请按 YYYY-MM-DD 填写实际的周一日期。');
   const sessions = [];
   const slots: Record<string, 'rest'> = {};
   for (const [period, { code }] of planWeekPeriods.entries()) {
@@ -224,9 +265,16 @@ export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
         slots[key] = 'rest';
         continue;
       }
-      sessions.push(
-        ...readTrainingLines(raw, date, code, MAX_TEAM_PLAN_SESSIONS - sessions.length)
-      );
+      try {
+        sessions.push(...readTrainingLines(raw, date, code, MAX_TEAM_PLAN_SESSIONS - sessions.length));
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        const offset = metadata.length + 1;
+        const address = XLSX.utils.encode_cell(daysInRows
+          ? { r: offset + day, c: period + 1 }
+          : { r: offset + period, c: day + 1 });
+        throw new Error(`${address}「${planWeekdays[day]}${periodLabels[period]}」${error.message}`);
+      }
     }
   }
   const parsed = teamPlanInput.safeParse({
@@ -239,16 +287,13 @@ export function readWeekPlanWorkbook(buffer: Buffer, team: PlanTeam) {
       overrides: [],
       week: {
         phase: text(phase[1]),
-        phaseWeek: text(phaseWeek[1]) ? Number(phaseWeek[1]) : null,
+        phaseWeek: text(phaseWeek[1]) || null,
         location: text(location[1]),
         coach: text(coach[1]),
         slots,
       },
     },
   });
-  if (!parsed.success)
-    throw new Error(
-      text(name[1]) ? '计划字段超出允许范围，请核对字段长度和阶段周次。' : '请填写周计划名称。'
-    );
+  if (!parsed.success) throw new Error('无法校验周计划，请按模板右侧的填写规则核对。');
   return parsed.data;
 }
