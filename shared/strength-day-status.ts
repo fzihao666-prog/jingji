@@ -1,6 +1,10 @@
 export const ATHLETE_TRAINING_STATUSES = ['在训', '集训', '休整', '离队'] as const;
 export type AthleteTrainingStatus = typeof ATHLETE_TRAINING_STATUSES[number];
 
+export function strengthDayStatusLabel(status?: string | null) {
+  return status === '在训' ? '在训' : '非在训';
+}
+
 export type StrengthDayStatus = {
   date: string;
   status: AthleteTrainingStatus;

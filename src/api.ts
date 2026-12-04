@@ -28,6 +28,7 @@ import type { SPORT_MODULES, SportRules } from '../shared/sport-rules';
 import type { StrengthActualSet, StrengthDayPlan } from '../shared/strength-day-plan';
 import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance } from '../shared/strength-day-status';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
+import type { TeamPlan, TeamPlanInput } from '../shared/team-plan';
 import type { TeamTrainingBoard, TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod } from '../shared/team-training-stats';
 import type { WeeklyGenerationInput } from '../shared/team-weekly-generation';
 import type { NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestTemplateField, TestTemplatePreview } from '../shared/test-template';

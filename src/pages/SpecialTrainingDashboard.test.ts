@@ -8,6 +8,7 @@ vi.mock('../components/SpecialChampionModel', () => ({
 vi.mock('../components/EChart', () => ({ EChart: () => null }));
 import { SpecialTrainingDashboard } from './SpecialTrainingDashboard';
 import { StrengthTrainingDashboard } from './TrainingDashboards';
+import { StrengthDayStatusPanel } from './StrengthDayStatusPanel';
 function render(project: Project) {
   return renderToStaticMarkup(createElement(SpecialTrainingDashboard, { project, from: '2026-10-01', to: '2026-10-31' }));
 }
@@ -58,4 +59,28 @@ it('训练计划区直接使用所选队伍名称，包括队伍暂无运动员�
     renderFilters: (filters) => filters,
   }));
   expect(html).toContain('测试队 当日训练计划情况');
+});
+
+it.each([null, 12])('队伍为 %s 且未选择运动员时，添加计划仍是可点击的主按钮', (teamId) => {
+  const html = renderToStaticMarkup(createElement(StrengthTrainingDashboard, {
+    project: 'ROWING', teamId, athletes: [], renderFilters: (filters) => filters,
+  }));
+  expect(html).toContain('<button type="button" class="primary-button">添加计划</button>');
+});
+
+it.each([
+  [undefined, '非在训'], ['集训', '非在训'], ['休整', '非在训'], ['离队', '非在训'], ['在训', '在训'],
+] as const)('训练状态 %s 显示为 %s，添加计划保持可点击', (status, label) => {
+  const date = '2026-12-04';
+  const html = renderToStaticMarkup(createElement(StrengthDayStatusPanel, {
+    project: 'ROWING', athleteId: 1, name: '测试运动员', date, dateLabel: date,
+    canEdit: true, canEditStatus: true,
+    days: status ? [{ date, status, hasPlan: false, actualComplete: false }] : [],
+    refresh() {}, showPlanMessage() {},
+  }));
+  expect(html).toContain('<button type="button" class="primary-button">添加计划</button>');
+  const select = html.match(/<select[^>]*aria-label="训练状态"[^>]*>(.*?)<\/select>/)?.[1];
+  expect(select).toBe(label === '在训'
+    ? '<option selected="">在训</option><option>非在训</option>'
+    : '<option>在训</option><option selected="">非在训</option>');
 });

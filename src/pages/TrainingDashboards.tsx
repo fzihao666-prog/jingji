@@ -430,6 +430,11 @@ export function StrengthTrainingDashboard({
   const trainingTitle =
     `${selectedAthlete?.name ?? teamName ?? ''} ${strengthOverviewPeriodLabel[period]}训练计划情况`.trimStart();
   const dailyStatus = useStrengthDayStatuses(athleteId, project, calendarFrom, calendarTo);
+  const planMessage = useRef<HTMLDialogElement>(null);
+  const [planMessageText, setPlanMessageText] = useState('');
+  useEffect(() => {
+    if (planMessageText) planMessage.current?.showModal();
+  }, [planMessageText]);
   const athleteOptions = filterAnalysisAthletes(teamId == null ? [] : athletes, query);
   useEffect(() => {
     setSelection(null);
@@ -646,7 +651,9 @@ export function StrengthTrainingDashboard({
         {teamId == null ? (
           <ChartCard
             title={{ day: '当日训练', week: '当周训练', month: '当月训练' }[period]}
+            className="strength-day-status"
             variant="compact"
+            actions={<button type="button" className="primary-button" onClick={() => setPlanMessageText('请先选择队伍，再添加训练计划。')}>添加计划</button>}
           >
             <p>请先选择队伍</p>
           </ChartCard>
@@ -663,6 +670,7 @@ export function StrengthTrainingDashboard({
             canEditStatus={canEditDailyStatus && period === 'day'}
             days={dailyStatus.result?.days}
             loadError={dailyStatus.result?.error}
+            showPlanMessage={setPlanMessageText}
             refresh={() => {
               dailyStatus.refresh();
               setFactsRevision((value) => value + 1);
@@ -672,12 +680,25 @@ export function StrengthTrainingDashboard({
           <ChartCard
             title={trainingTitle}
             description={<span className="strength-training-period">{trainingDateLabel}</span>}
+            className="strength-day-status"
             variant="compact"
+            actions={<button type="button" className="primary-button" onClick={() => setPlanMessageText('请先选择运动员，再添加训练计划。')}>添加计划</button>}
           >
             {athletes.length === 0 && <p>当前队伍暂无可查看的运动员。</p>}
           </ChartCard>
         )}
       </StrengthPeriodSummary>
+      <dialog ref={planMessage} className="strength-plan-dialog" aria-label="添加计划提示" aria-describedby="strength-plan-message"
+        onClose={() => setPlanMessageText('')}>
+        <form method="dialog">
+          <div className="strength-plan-dialog-body">
+            <p className="message-banner" id="strength-plan-message">{planMessageText}</p>
+          </div>
+          <footer className="strength-plan-dialog-actions">
+            <button type="submit" className="primary-button">确定</button>
+          </footer>
+        </form>
+      </dialog>
 
       <hr className="strength-overview-divider" aria-label="体能训练数据分析" />
 

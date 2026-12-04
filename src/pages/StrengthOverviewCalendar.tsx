@@ -47,7 +47,7 @@ export function useStrengthOverviewCalendar() {
     const planHint = marker === 'complete' ? '已完成' : marker === 'incomplete' ? '未完成' : '有计划';
     const hint = statuses
       ? planned ? `在训 · ${planHint}` : status === '在训' ? '在训 · 待添加计划'
-        : status ? `${status} · 无需填写训练计划` : '未记录 · 无训练计划'
+        : '非在训 · 无需填写训练计划'
       : null;
     return (
       <button

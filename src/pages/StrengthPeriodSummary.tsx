@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { strengthDayStatusLabel } from '../../shared/strength-day-status';
 import { api } from '../api';
 import { SectionHeader } from '../components/PageLayout';
 import type { Project } from '../types';
@@ -59,7 +60,7 @@ export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, at
       date: day,
       athleteId: athlete.id,
       athleteName: athlete.name,
-      status: entry?.status ?? '未记录',
+      status: strengthDayStatusLabel(entry?.status),
       actions: entry ? withActual(entry) : [],
     };
   }));
