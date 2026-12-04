@@ -1,17 +1,18 @@
-import { Save, Upload, UserRound } from 'lucide-react';
+import { Pencil, Save, Upload, UserRound } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { formatAthleteNumber } from '../../shared/athlete-number';
 import {
   mergeAthleteProfileNotes,
   readAthleteProfileNotes,
 } from '../../shared/athlete-profile-notes';
-import { resolveTrainingStartMonth } from '../../shared/training-years';
+import { currentTrainingDate, resolveTrainingStartMonth } from '../../shared/training-years';
 import { TECHNICAL_LEVELS } from '../../shared/athlete-technical-level';
 import { projectLabel } from '../../shared/projects';
 import { PROVINCES, PROVINCE_CITIES } from '../../shared/regions';
 import { api } from '../api';
 import ProtectedAthletePhoto from '../components/ProtectedAthletePhoto';
-import type { Athlete, ProjectTeam } from '../types';
+import type { Athlete, BodyCompositionRecord, ProjectTeam } from '../types';
+import { BodyCompositionDialog } from './BodyCompositionDialog';
 import './AthleteProfileEditor.css';
 
 const HEALTH_OPTIONS = ['健康', '观察', '训练受限', '康复中'];
@@ -161,6 +162,9 @@ export function AthleteProfileEditor({
   const [photoPreview, setPhotoPreview] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [measurements, setMeasurements] = useState<BodyCompositionRecord[] | null>(null);
+  const [measurementsLoading, setMeasurementsLoading] = useState(false);
+  const [measurementsError, setMeasurementsError] = useState('');
   const teams = availableTeams ?? loadedTeams;
   const selectedFormTeam = teams?.find(
     (team) => team.name === form.team && team.project === form.project
@@ -202,9 +206,25 @@ export function AthleteProfileEditor({
     onClose();
   }
 
+  async function editMeasurements() {
+    if (!editingAthlete || measurementsLoading) return;
+    setMeasurementsLoading(true);
+    setMeasurementsError('');
+    try {
+      const { history } = await api.getBodyCompositionHistory(editingAthlete.id);
+      if (dialog.current?.open) setMeasurements(history);
+    } catch (error) {
+      if (dialog.current?.open) {
+        setMeasurementsError(error instanceof Error ? error.message : '无法读取测量记录，请重试。');
+      }
+    } finally {
+      setMeasurementsLoading(false);
+    }
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || measurementsLoading) return;
     if (!selectedFormTeam) {
       setSaveError('请选择有效的所属队伍。');
       return;
@@ -266,7 +286,7 @@ export function AthleteProfileEditor({
     onSaved({ athleteId, message, openProfile });
   }
 
-  return (
+  const profileDialog = (
     <dialog
       ref={dialog}
       className="athlete-editor-modal"
@@ -286,8 +306,8 @@ export function AthleteProfileEditor({
         )}
       </header>
       <form onSubmit={save}>
-        <fieldset className="athlete-editor-scroll" disabled={saving}>
-          <div className="athlete-editor-sections">
+        <div className="athlete-editor-scroll">
+          <fieldset className="athlete-editor-sections" disabled={saving}>
             <section>
               <h3>基本资料</h3>
               <div className="athlete-editor-basics">
@@ -349,7 +369,7 @@ export function AthleteProfileEditor({
                   <div>
                     <label className="secondary-button athlete-editor-photo-picker">
                       <Upload size={16} aria-hidden="true" />
-                      选择照片
+                      {photoPreview || editingAthlete?.photoUrl ? '更换照片' : '上传照片'}
                       <input
                         className="visually-hidden"
                         type="file"
@@ -362,12 +382,37 @@ export function AthleteProfileEditor({
                   </div>
                 </div>
               </div>
+              {editingAthlete && (
+                <div className="athlete-editor-measurements">
+                  <div>
+                    <h4>身高与体重</h4>
+                    <p>按测量日期单独保存</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    aria-disabled={measurementsLoading}
+                    onClick={editMeasurements}
+                  >
+                    <Pencil size={16} aria-hidden="true" />
+                    编辑测量记录
+                  </button>
+                  <p className="visually-hidden" role="status">
+                    {measurementsLoading ? '正在读取测量记录' : ''}
+                  </p>
+                  {measurementsError && (
+                    <p className="athlete-editor-measurements-error" role="alert">
+                      {measurementsError}
+                    </p>
+                  )}
+                </div>
+              )}
             </section>
             <section>
               <h3>队伍与训练</h3>
               <div className="athlete-form-grid">
                 <label className="athlete-editor-span-two">
-                  <span>所属队伍*</span>
+                  <span>所属队伍与运动项目*</span>
                   <select
                     value={selectedFormTeam?.id || ''}
                     disabled={!teams}
@@ -389,19 +434,16 @@ export function AthleteProfileEditor({
                     ))}
                   </select>
                 </label>
-                <label>
+                <div className="athlete-editor-team-coach">
                   <span>负责教练</span>
-                  <input
-                    value={
-                      editingAthlete &&
-                      form.project === editingAthlete.project &&
-                      form.team === editingAthlete.team
-                        ? editingAthlete.coaches || '暂无负责教练'
-                        : '保存后按所属队伍自动确定'
-                    }
-                    readOnly
-                  />
-                </label>
+                  <p>
+                    {editingAthlete &&
+                    form.project === editingAthlete.project &&
+                    form.team === editingAthlete.team
+                      ? editingAthlete.coaches || editingAthlete.headCoaches || '暂无负责教练'
+                      : '随所属队伍确定'}
+                  </p>
+                </div>
                 <label>
                   <span>代表单位</span>
                   <input
@@ -734,8 +776,8 @@ export function AthleteProfileEditor({
                 </div>
               </section>
             )}
-          </div>
-        </fieldset>
+          </fieldset>
+        </div>
         {(saveError || teamError) && (
           <p className="athlete-editor-error" role="alert">
             {saveError || teamError}
@@ -748,7 +790,7 @@ export function AthleteProfileEditor({
           <button
             type="submit"
             className={editingAthlete ? 'primary-button' : 'secondary-button'}
-            disabled={saving || !teams}
+            disabled={saving || measurementsLoading || !teams}
           >
             <Save size={16} aria-hidden="true" />
             {saving ? '保存中…' : editingAthlete ? '保存' : '保存资料'}
@@ -766,5 +808,26 @@ export function AthleteProfileEditor({
         </footer>
       </form>
     </dialog>
+  );
+
+  return (
+    <>
+      {profileDialog}
+      {editingAthlete && measurements && (
+        <BodyCompositionDialog
+          athlete={editingAthlete}
+          history={measurements}
+          defaultDate={currentTrainingDate()}
+          onClose={() => setMeasurements(null)}
+          onSaved={() =>
+            onSaved({
+              athleteId: editingAthlete.id,
+              message: '身体成分已更新。',
+              openProfile: false,
+            })
+          }
+        />
+      )}
+    </>
   );
 }
