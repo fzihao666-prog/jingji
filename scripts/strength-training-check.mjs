@@ -194,7 +194,7 @@ async function checkAttendanceBaseline(token, project) {
     const insertPersonalPlan = database.prepare(`INSERT OR REPLACE INTO strength_day_statuses
       (project, athlete_id, training_date, status, plan_json) VALUES (?, ?, ?, ?, ?)`);
     for (const offset of [-6, -5, -4, -3, -2, -1, 0, 1]) {
-      insertPersonalPlan.run(project, newcomer, on(offset), offset === -1 ? '休整' : '在训', plan);
+      insertPersonalPlan.run(project, newcomer, on(offset), offset === -1 ? '休息日' : '在训', plan);
     }
     const record = database.prepare(`INSERT INTO training_sessions
       (athlete_id, session_date, session_order, training_type, structure_type, intensity_zone,
@@ -262,10 +262,10 @@ async function checkAttendanceBaseline(token, project) {
     assert.deepEqual(retrySave, firstSave);
     assert.deepEqual({ ...readStatus() }, { status: '在训', version: 1 });
     await jsonRequest(`/api/athletes/${other}/strength-day-statuses`, {
-      method: 'PUT', body: JSON.stringify({ project, date: on(0), status: '休整' }),
+      method: 'PUT', body: JSON.stringify({ project, date: on(0), status: '休息日' }),
     }, token);
     await assert.rejects(savePlan({ ...payload, version: 1 }), /409/);
-    assert.deepEqual({ ...readStatus() }, { status: '休整', version: 1 });
+    assert.deepEqual({ ...readStatus() }, { status: '休息日', version: 1 });
   } finally {
     database.close();
   }

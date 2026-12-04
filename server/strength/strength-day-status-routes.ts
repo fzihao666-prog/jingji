@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import { isProject } from '../../shared/projects.ts';
-import { ATHLETE_TRAINING_STATUSES, type StrengthPersonalAttendance, type StrengthTeamAttendance, type StrengthWorkbenchMember } from '../../shared/strength-day-status.ts';
+import { STRENGTH_DAY_STATUSES, type StrengthPersonalAttendance, type StrengthTeamAttendance, type StrengthWorkbenchMember } from '../../shared/strength-day-status.ts';
 import type { StrengthPlannedAction } from '../../shared/strength-day-plan.ts';
 import { STRENGTH_CONTENT_ANALYSIS_CATEGORIES } from '../../shared/strength-training.ts';
 import { trainingLoadCategory, type TrainingContentSource } from '../../shared/training-content-category.ts';
@@ -22,7 +22,7 @@ const validRange = ({ from, to }: { from: string; to: string }) =>
 const range = dateRange.refine(validRange);
 const baselineSetup = dateRange.extend({ teamId: z.number().int().positive() }).refine(validRange);
 const attendanceEditorRoles = ['SCC', 'REG', 'TD', 'DMD'] as const;
-const update = z.object({ project, date, status: z.enum(ATHLETE_TRAINING_STATUSES) }).strict();
+const update = z.object({ project, date, status: z.enum(STRENGTH_DAY_STATUSES) }).strict();
 const planScope = z.object({ project, date }).strict();
 const plannedSet = z.object({
   id: z.uuid(),
@@ -140,7 +140,7 @@ function readPersonalAttendance(
   return {
     dayStatus: done.has(from) ? '已参训'
       : from >= today && scheduled.some(entry => entry.date === from) ? '待完成' : '未参训',
-    isRestDay: entries.some(entry => entry.date === from && entry.status === '休整'),
+    isRestDay: entries.some(entry => entry.date === from && entry.status === '休息日'),
     period: { planned, completed, incomplete, noTraining: periodDays - outstanding.length - completed },
   };
 }

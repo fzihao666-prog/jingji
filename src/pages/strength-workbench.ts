@@ -11,7 +11,8 @@ export function strengthWorkbenchRows(members: StrengthWorkbenchMember[], entrie
     const entry = byAthlete.get(member.id);
     const sets = entry ? withActual(entry).flatMap(action => action.sets) : [];
     const recorded = sets.filter(set => set.actualReps !== null && set.actualWeightKg !== null);
-    const expected = strengthDayStatusLabel(entry?.status) === '在训';
+    const status = strengthDayStatusLabel(entry?.status);
+    const expected = status === '在训';
     const planned = expected && sets.length > 0;
     const missing = planned && recorded.length < sets.length;
     const incomplete = planned && !missing
@@ -21,8 +22,8 @@ export function strengthWorkbenchRows(members: StrengthWorkbenchMember[], entrie
       expected, planned, missing, incomplete,
       completed: planned && !missing && !incomplete,
       unplanned: expected && !planned,
-      injury: member.injuryStatus !== null,
+      injury: status === '伤病限制',
     };
-    return { ...member, status: entry?.status, setCount: sets.length, recordedCount: recorded.length, hasActualInput, matches };
+    return { ...member, status, setCount: sets.length, recordedCount: recorded.length, hasActualInput, matches };
   });
 }

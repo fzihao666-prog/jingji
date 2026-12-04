@@ -47,7 +47,7 @@ export function useStrengthOverviewCalendar() {
     const planHint = marker === 'complete' ? '已完成' : marker === 'incomplete' ? '未完成' : '有计划';
     const hint = statuses
       ? planned ? `在训 · ${planHint}` : status === '在训' ? '在训 · 待添加计划'
-        : '非在训 · 无需填写训练计划'
+        : `${status} · 无需添加训练计划`
       : null;
     return (
       <button
@@ -129,7 +129,7 @@ export function useStrengthOverviewCalendar() {
         <li><span className="planned" />有计划</li>
         <li><span className="complete" />已完成</li>
         <li><span className="incomplete" />未完成</li>
-        <li><span className="empty" />无训练</li>
+        <li><span className="empty" />未训练</li>
       </ul>
     </section>
     );

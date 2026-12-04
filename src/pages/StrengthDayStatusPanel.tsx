@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { strengthDayStatusLabel, type AthleteTrainingStatus, type StrengthDayStatus } from '../../shared/strength-day-status';
+import { STRENGTH_DAY_STATUSES, strengthDayStatusLabel, type StrengthDayStatusValue, type StrengthDayStatus } from '../../shared/strength-day-status';
 import { api } from '../api';
 import { ChartCard } from '../components/PageLayout';
 import type { Project } from '../types';
@@ -84,8 +84,9 @@ export function StrengthDayStatusPanel({
     try {
       const { days: currentDays } = await api.strengthDayStatuses(athleteId, project, date, date, controller.signal);
       if (controller.signal.aborted) return;
-      if (strengthDayStatusLabel(currentDays.find((day) => day.date === date)?.status) !== '在训') {
-        showPlanMessage('当前运动员当日训练状态为非在训状态，请先将训练状态调整为‘在训’，再添加训练计划。');
+      const currentStatus = strengthDayStatusLabel(currentDays.find((day) => day.date === date)?.status);
+      if (currentStatus !== '在训') {
+        showPlanMessage(`当日训练状态为「${currentStatus}」。添加计划前请先调整为「在训」。`);
         return;
       }
       if (!canEdit) {
@@ -113,7 +114,7 @@ export function StrengthDayStatusPanel({
     }
   }
 
-  async function changeStatus(nextStatus: AthleteTrainingStatus) {
+  async function changeStatus(nextStatus: StrengthDayStatusValue) {
     planCheck.current?.abort();
     setSaving(true);
     setSaveError('');
@@ -140,7 +141,7 @@ export function StrengthDayStatusPanel({
   }
 
   const hint = status === '在训' ? plan?.actions.length ? '在训，已保存每日训练计划。' : '在训，请添加训练计划。'
-    : '非在训，无需填写训练计划。';
+    : `${status}，无需添加训练计划。`;
   return (
     <ChartCard title={title ?? '当日训练'} description={<>
       <span className="strength-training-period">{dateLabel}</span>{!title && ` · ${name}`}
@@ -168,11 +169,10 @@ export function StrengthDayStatusPanel({
             <span>训练状态</span>
             <select aria-label="训练状态" value={status} disabled={saving || !days}
               onChange={(event) => {
-                // 主动标记非在训时沿用既有逐日休整记录。
-                void changeStatus(event.target.value === '在训' ? '在训' : '休整');
+                const nextStatus = STRENGTH_DAY_STATUSES.find(option => option === event.target.value);
+                if (nextStatus) void changeStatus(nextStatus);
               }}>
-              <option>在训</option>
-              <option>非在训</option>
+              {STRENGTH_DAY_STATUSES.map(option => <option key={option}>{option}</option>)}
             </select>
           </label>
         )}

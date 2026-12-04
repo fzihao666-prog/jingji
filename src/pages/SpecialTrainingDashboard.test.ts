@@ -66,7 +66,15 @@ it('训练数据加载时仍可访问分析标签，默认选中训练分析', (
 });
 
 it.each([
-  [undefined, '在训'], ['集训', '非在训'], ['休整', '非在训'], ['离队', '非在训'], ['在训', '在训'],
+  [undefined, '在训'],
+  ['在训', '在训'],
+  ['休息日', '休息日'],
+  ['伤病限制', '伤病限制'],
+  ['康复训练', '康复训练'],
+  ['缺席', '缺席'],
+  ['临时调整', '临时调整'],
+  ['未安排训练', '未安排训练'],
+  ['训练数据未录入', '训练数据未录入'],
 ] as const)('训练状态 %s 显示为 %s，添加计划保持可点击', (status, label) => {
   const date = '2026-12-04';
   const html = renderToStaticMarkup(createElement(StrengthDayStatusPanel, {
@@ -77,7 +85,6 @@ it.each([
   }));
   expect(html).toContain('<button type="button" class="primary-button">添加计划</button>');
   const select = html.match(/<select[^>]*aria-label="训练状态"[^>]*>(.*?)<\/select>/)?.[1];
-  expect(select).toBe(label === '在训'
-    ? '<option selected="">在训</option><option>非在训</option>'
-    : '<option>在训</option><option selected="">非在训</option>');
+  expect(select?.match(/<option(?: selected="")?>[^<]+<\/option>/g)).toHaveLength(8);
+  expect(select).toContain(`<option selected="">${label}</option>`);
 });

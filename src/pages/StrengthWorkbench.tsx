@@ -174,7 +174,7 @@ export function StrengthWorkbench({ project, teamName, date, summary, onSaved }:
                 : planned ? '待录入' : '—';
               return <tr key={row.id}>
                 <th scope="row"><span className="strength-workbench-member"><UserRound size={18} aria-hidden="true" />
-                  <span>{row.name}{!row.matches.expected && <small>{row.status ?? '状态未登记'}</small>}</span>
+                  <span>{row.name}{!row.matches.expected && <small>{row.status}</small>}</span>
                 </span></th>
                 <td>{planned ? `已制定（${row.setCount} 组）` : '—'}</td>
                 <td>{actual}</td>

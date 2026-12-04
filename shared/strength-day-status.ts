@@ -1,13 +1,23 @@
-export const ATHLETE_TRAINING_STATUSES = ['在训', '集训', '休整', '离队'] as const;
-export type AthleteTrainingStatus = typeof ATHLETE_TRAINING_STATUSES[number];
+export const STRENGTH_DAY_STATUSES = [
+  '在训',
+  '休息日',
+  '伤病限制',
+  '康复训练',
+  '缺席',
+  '临时调整',
+  '未安排训练',
+  '训练数据未录入',
+] as const;
+export type StrengthDayStatusValue = typeof STRENGTH_DAY_STATUSES[number];
 
 export function strengthDayStatusLabel(status?: string | null) {
-  return (status ?? '在训') === '在训' ? '在训' : '非在训';
+  if (status == null) return '在训';
+  return STRENGTH_DAY_STATUSES.find(option => option === status) ?? '非在训';
 }
 
 export type StrengthDayStatus = {
   date: string;
-  status: AthleteTrainingStatus;
+  status: StrengthDayStatusValue;
   hasPlan: boolean;
   actualComplete: boolean;
 };
