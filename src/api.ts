@@ -26,7 +26,7 @@ import type {
 } from '../shared/special-training';
 import type { SPORT_MODULES, SportRules } from '../shared/sport-rules';
 import type { StrengthActualSet, StrengthDayPlan } from '../shared/strength-day-plan';
-import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance } from '../shared/strength-day-status';
+import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance, StrengthWorkbenchMember } from '../shared/strength-day-status';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
 import type { TeamPlan, TeamPlanInput } from '../shared/team-plan';
 import type { TeamTrainingBoard, TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod } from '../shared/team-training-stats';
@@ -961,6 +961,7 @@ export const api = {
       entries: (Omit<StrengthDayPlan, 'version'> & { date: string; athleteId: number; status: string })[];
       attendance: StrengthTeamAttendance | null;
       personalAttendance: StrengthPersonalAttendance | null;
+      workbench?: StrengthWorkbenchMember[];
     }>(
       `/api/strength-day-summary?${params}`, { signal });
   },

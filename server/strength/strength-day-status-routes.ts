@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import { isProject } from '../../shared/projects.ts';
-import { ATHLETE_TRAINING_STATUSES, type StrengthPersonalAttendance, type StrengthTeamAttendance } from '../../shared/strength-day-status.ts';
+import { ATHLETE_TRAINING_STATUSES, type StrengthPersonalAttendance, type StrengthTeamAttendance, type StrengthWorkbenchMember } from '../../shared/strength-day-status.ts';
 import type { StrengthPlannedAction } from '../../shared/strength-day-plan.ts';
 import { STRENGTH_CONTENT_ANALYSIS_CATEGORIES } from '../../shared/strength-training.ts';
 import { trainingLoadCategory, type TrainingContentSource } from '../../shared/training-content-category.ts';
@@ -92,21 +92,44 @@ function readTeamAttendance(project: string, teamId: number, from: string, to: s
   };
 }
 
+function readPhysicalSessions(project: string, ids: string, from: string, to: string) {
+  const sessions = db.prepare(`
+    SELECT athlete_id AS athleteId, session_date AS date, training_category AS trainingCategory, activity_code AS activityCode,
+      training_type AS trainingType, structure_type AS structureType, content
+    FROM training_sessions
+    WHERE athlete_id IN (SELECT value FROM json_each(?)) AND project_code = ? AND project_status = 'confirmed'
+      AND session_date BETWEEN ? AND ?
+      AND is_demo = 0 AND quality IN ('valid', 'partial')
+      AND lower(source) NOT LIKE '%synthetic%' AND lower(source) NOT LIKE '%simulation%'
+  `).all(ids, project, from, to) as (TrainingContentSource & { date: string; athleteId: number })[];
+  return sessions.filter(session => trainingLoadCategory(session) === 'physical');
+}
+
+function readWorkbench(project: string, date: string, ids: string): StrengthWorkbenchMember[] {
+  const trained = new Set(readPhysicalSessions(project, ids, date, date).map(session => session.athleteId));
+  const members = db.prepare(`
+    SELECT a.id, a.name, CASE current.status
+      WHEN 'observation' THEN 'observation' WHEN 'restricted' THEN 'restricted'
+      WHEN 'rehab' THEN 'rehab' WHEN 'suspended' THEN 'suspended' END AS injuryStatus
+    FROM athletes a
+    LEFT JOIN injury_records current ON current.id = (
+      SELECT ir.id FROM injury_records ir WHERE ir.athlete_id = a.id
+        AND ir.onset_date <= ? AND COALESCE(ir.note, '') NOT LIKE '%模拟数据%'
+      ORDER BY datetime(ir.created_at) DESC, ir.id DESC LIMIT 1
+    )
+    WHERE a.id IN (SELECT value FROM json_each(?))
+    ORDER BY a.name, a.id
+  `).all(date, ids) as Omit<StrengthWorkbenchMember, 'hasPhysicalSession'>[];
+  return members.map(member => ({ ...member, hasPhysicalSession: trained.has(member.id) }));
+}
+
 function readPersonalAttendance(
   project: string, athleteId: number, from: string, to: string,
   entries: { date: string; status: string; actions: StrengthPlannedAction[] }[],
 ): StrengthPersonalAttendance {
   const today = beijingDate(new Date());
-  const sessions = db.prepare(`
-    SELECT session_date AS date, training_category AS trainingCategory, activity_code AS activityCode,
-      training_type AS trainingType, structure_type AS structureType, content
-    FROM training_sessions
-    WHERE athlete_id = ? AND project_code = ? AND project_status = 'confirmed'
-      AND session_date BETWEEN ? AND ? AND session_date <= ?
-      AND is_demo = 0 AND quality IN ('valid', 'partial')
-      AND lower(source) NOT LIKE '%synthetic%' AND lower(source) NOT LIKE '%simulation%'
-  `).all(athleteId, project, from, to, today) as (TrainingContentSource & { date: string })[];
-  const done = new Set(sessions.filter(session => trainingLoadCategory(session) === 'physical').map(session => session.date));
+  const done = new Set(readPhysicalSessions(project, JSON.stringify([athleteId]), from, to < today ? to : today)
+    .map(session => session.date));
   const scheduled = entries.filter(entry => entry.status === '在训' && entry.actions.length > 0);
   const outstanding = scheduled.filter(entry => !done.has(entry.date));
   const incomplete = outstanding.filter(entry => entry.date < today).length;
@@ -182,7 +205,11 @@ export function registerStrengthDayStatusRoutes(app: Express) {
       ? readPersonalAttendance(project, athlete.data, from, to, entries)
       : null;
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ days, entries, attendance, personalAttendance });
+    const includeWorkbench = athlete.data === undefined && from === to && from === beijingDate(new Date())
+      && attendanceEditorRoles.some(role => role === req.authUser!.role);
+    return res.json({ days, entries, attendance, personalAttendance,
+      ...(includeWorkbench ? { workbench: readWorkbench(project, from, ids) } : {}),
+    });
   });
   const path = '/api/athletes/:athleteId/strength-day-statuses';
   app.get(path, requireAuth, (req, res) => {
@@ -232,6 +259,11 @@ export function registerStrengthDayStatusRoutes(app: Express) {
   const writePlan = db.prepare(`UPDATE strength_day_statuses SET plan_json = ?, plan_version = plan_version + 1
     WHERE project = ? AND athlete_id = ? AND training_date = ? AND status = '在训' AND plan_version = ?
     RETURNING plan_version AS version`);
+  const createPlan = db.prepare(`INSERT INTO strength_day_statuses
+    (project, athlete_id, training_date, status, plan_json, plan_version)
+    VALUES (?, ?, ?, '在训', ?, 1)
+    ON CONFLICT(project, athlete_id, training_date) DO NOTHING
+    RETURNING plan_version AS version`);
   function planResult(project: string, athleteId: number, date: string, actions: StrengthPlannedAction[], version: number) {
     return { actions, version, actual: readStrengthDayActual({ project, athleteId, date }, actions) };
   }
@@ -259,12 +291,15 @@ export function registerStrengthDayStatusRoutes(app: Express) {
     if (!permitted(req.authUser!, id.data, project))
       return res.status(403).json({ message: '无权修改该运动员的每日计划。' });
     const planJson = actions.length ? JSON.stringify(actions) : null;
-    const saved = writePlan.get(planJson, project, id.data, date, version) as { version: number } | undefined;
+    const first = version === 0 && planJson !== null ? createPlan.get(project, id.data, date, planJson) : undefined;
+    const saved = (first ?? writePlan.get(planJson, project, id.data, date, version)) as { version: number } | undefined;
     if (!saved) {
       const current = readPlan.get(project, id.data, date) as PlanRow | undefined;
-      if (current?.status !== '在训')
+      if (!current && version === 0 && planJson === null)
+        return res.json(planResult(project, id.data, date, actions, 0));
+      if (current && current.status !== '在训')
         return res.status(409).json({ message: '当日训练情况需要设为在训才能保存计划。' });
-      if (current.planJson === planJson) return res.json(planResult(project, id.data, date, actions, current.version));
+      if (current && current.planJson === planJson) return res.json(planResult(project, id.data, date, actions, current.version));
       return res.status(409).json({ message: '计划已被更新，请关闭弹窗并重新打开后再编辑。' });
     }
     return res.json(planResult(project, id.data, date, actions, saved.version));

@@ -55,7 +55,7 @@ export function StrengthDayStatusPanel({
   const [editingPlan, setEditingPlan] = useState<StrengthDayPlan | null>(null);
   const [recordingActual, setRecordingActual] = useState<StrengthDayPlan | null>(null);
   const planCheck = useRef<AbortController | null>(null);
-  const status = days?.find((day) => day.date === date)?.status;
+  const status = strengthDayStatusLabel(days?.find((day) => day.date === date)?.status);
   useEffect(() => () => planCheck.current?.abort(), []);
   useEffect(() => {
     const controller = new AbortController();
@@ -84,7 +84,7 @@ export function StrengthDayStatusPanel({
     try {
       const { days: currentDays } = await api.strengthDayStatuses(athleteId, project, date, date, controller.signal);
       if (controller.signal.aborted) return;
-      if (currentDays.find((day) => day.date === date)?.status !== '在训') {
+      if (strengthDayStatusLabel(currentDays.find((day) => day.date === date)?.status) !== '在训') {
         showPlanMessage('当前运动员当日训练状态为非在训状态，请先将训练状态调整为‘在训’，再添加训练计划。');
         return;
       }
@@ -166,7 +166,7 @@ export function StrengthDayStatusPanel({
         {canEditStatus && (
           <label className="strength-day-status-field">
             <span>训练状态</span>
-            <select aria-label="训练状态" value={strengthDayStatusLabel(status)} disabled={saving || !days}
+            <select aria-label="训练状态" value={status} disabled={saving || !days}
               onChange={(event) => {
                 // 主动标记非在训时沿用既有逐日休整记录。
                 void changeStatus(event.target.value === '在训' ? '在训' : '休整');

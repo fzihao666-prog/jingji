@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { addDays, startOfWeek, toIsoDate } from '../utils';
-import type { StrengthDayStatus } from '../../shared/strength-day-status';
+import { strengthDayStatusLabel, type StrengthDayStatus } from '../../shared/strength-day-status';
 
 const periods = [['day', '日'], ['week', '周'], ['month', '月']] as const;
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -30,14 +30,14 @@ export function useStrengthOverviewCalendar() {
 
   function chooseDate(next: string) {
     if (!next) return;
-    setDate(next);
+    if (next !== date) setDate(next);
     setMonthPage(null);
     setShowMonth(true);
   }
 
   function dayButton(day: string, label: string, statuses: Map<string, StrengthDayStatus> | null, weekday?: string) {
     const entry = statuses?.get(day);
-    const status = entry?.status;
+    const status = strengthDayStatusLabel(entry?.status);
     const planned = entry?.status === '在训' && entry.hasPlan;
     let marker = 'empty';
     if (planned) {
@@ -64,13 +64,15 @@ export function useStrengthOverviewCalendar() {
       >
         {weekday && <span>{weekday}</span>}
         <strong>{label}</strong>
-        {hint && <span className={`strength-calendar-status-dot ${marker}`} aria-hidden="true" />}
+        {hint && (planned || status !== '在训') && <span className={`strength-calendar-status-dot ${marker}`} aria-hidden="true" />}
       </button>
     );
   }
 
   const toolbar = (
     <div className="strength-calendar-controls">
+      <button type="button" className="primary-button strength-calendar-today"
+        onClick={() => chooseDate(beijingDateFormat.format(new Date()))}>回到今日</button>
       <input type="date" aria-label="训练日期" value={date} onChange={(event) => chooseDate(event.target.value)} />
       <div className="range-presets" role="group" aria-label="日历视图">
         {periods.map(([value, label]) => (
@@ -133,7 +135,7 @@ export function useStrengthOverviewCalendar() {
     );
   }
   return {
-    date, from, to, period, chooseDate, renderCalendar, toolbar,
+    today, date, from, to, period, chooseDate, renderCalendar, toolbar,
     calendarFrom: period === 'month' ? monthStart : monday,
     calendarTo: period === 'month' ? monthEnd : addDays(monday, 6),
   };
