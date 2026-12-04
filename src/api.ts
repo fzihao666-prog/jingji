@@ -979,6 +979,23 @@ export const api = {
       body: JSON.stringify({ project, date, ...plan }),
     });
   },
+  async downloadStrengthDayPlanTemplate() {
+    const blob = await request<Blob>('/api/strength-day-plan/template', { responseType: 'xlsx' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '竞迹体能训练计划模板.xlsx';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  },
+  importStrengthDayPlan(project: Project, teamId: number, file: File) {
+    const body = new FormData();
+    body.append('file', file);
+    const query = new URLSearchParams({ project, teamId: String(teamId) });
+    return request<{ imported: number; sets: number }>(`/api/strength-day-plan/import?${query}`, { method: 'POST', body });
+  },
   saveStrengthDayActual(athleteId: number, project: Project, date: string, version: number, sets: StrengthActualSet[]) {
     return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-actual`, {
       method: 'PUT',

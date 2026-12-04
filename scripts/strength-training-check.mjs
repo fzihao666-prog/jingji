@@ -164,6 +164,7 @@ async function checkAttendanceBaseline(token, project) {
       method: 'POST',
       body: JSON.stringify({ username: 'coach01', password: 'demo123' }),
     });
+    await checkPlanWorkbook(token, coach.token, project, teamId, Number(original), differentProject);
     assert.equal(await load(setup, coach.token), null);
     await assert.rejects(save(setup, coach.token), /403/);
     assert.deepEqual(await Promise.all([save(setup), save(setup)]), [snapshot(0), snapshot(0)]);
@@ -260,6 +261,65 @@ async function checkAttendanceBaseline(token, project) {
   } finally {
     database.close();
   }
+}
+
+async function checkPlanWorkbook(token, coachToken, project, teamId, athleteId, differentProject) {
+  const response = await fetch(`${base}/api/strength-day-plan/template`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(response.status, 200);
+  const template = await response.arrayBuffer();
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(template);
+  assert.ok(book.getWorksheet('填写示例').rowCount > 1);
+  const sheet = book.getWorksheet('体能训练计划');
+  const submit = async (buffer, auth = token, scope = { project, teamId }) => {
+    const body = new FormData();
+    body.append('file', new Blob([buffer]), '体能训练计划.xlsx');
+    return jsonRequest(`/api/strength-day-plan/import?${new URLSearchParams(scope)}`, { method: 'POST', body }, auth);
+  };
+  const read = (date) => jsonRequest(
+    `/api/athletes/${athleteId}/strength-day-plan?${new URLSearchParams({ project, date })}`, {}, token
+  );
+  await assert.rejects(submit(template), /400.*填写/);
+  sheet.getRow(2).values = ['基准成员甲', new Date('2090-01-03T00:00:00Z'), '深蹲', '', 8, 40];
+  sheet.getRow(3).values = ['基准成员甲', '2090-01-03', '深蹲', '', 6, 45];
+  sheet.getRow(4).values = ['基准成员甲', '2090-01-04', '俯卧撑', '', 12, 0];
+  sheet.getRow(5).values = ['基准成员乙', '2090-01-05', '深蹲', '', 8, 40];
+  const filled = await book.xlsx.writeBuffer();
+  await assert.rejects(submit(filled, ''), /401/);
+  await assert.rejects(submit(filled, coachToken), /403/);
+  await assert.rejects(submit(filled, token, { project: differentProject, teamId }), /403/);
+  assert.deepEqual(await submit(filled), { imported: 3, sets: 4 });
+  const plan = await read('2090-01-03');
+  assert.equal(plan.version, 1);
+  assert.deepEqual(plan.actions.map(({ name, sets }) => [
+    name, sets.map(({ plannedReps, plannedWeightKg }) => [plannedReps, plannedWeightKg]),
+  ]), [['深蹲', [[8, 40], [6, 45]]]]);
+  assert.equal((await read('2090-01-04')).actions[0].sets[0].plannedWeightKg, 0);
+
+  sheet.getCell('B2').value = '2090-01-06';
+  await assert.rejects(submit(await book.xlsx.writeBuffer()), /409.*第 3 行/);
+  assert.deepEqual(await read('2090-01-06'), { version: 0, actions: [], actual: [] });
+  assert.deepEqual(await read('2090-01-03'), plan);
+  sheet.getCell('E3').value = 1.5;
+  await assert.rejects(submit(await book.xlsx.writeBuffer()), /400.*第 3 行/);
+
+  sheet.getCell('E3').value = { formula: '3+3', result: 6 };
+  await assert.rejects(submit(await book.xlsx.writeBuffer()), /400.*第 3 行.*公式/);
+  await assert.rejects(submit(new Uint8Array([1, 2, 3])), /400.*无法读取/);
+
+  const restDate = '2090-01-07';
+  const statusPath = `/api/athletes/${athleteId}/strength-day-statuses`;
+  await jsonRequest(statusPath, {
+    method: 'PUT', body: JSON.stringify({ project, date: restDate, status: '休整' }),
+  }, token);
+  sheet.getCell('B3').value = restDate;
+  sheet.getCell('E3').value = 6;
+  await assert.rejects(submit(await book.xlsx.writeBuffer()), /409.*第 3 行.*非在训/);
+  assert.deepEqual(await read('2090-01-06'), { version: 0, actions: [], actual: [] });
+  const { days } = await jsonRequest(`${statusPath}?${new URLSearchParams({ project, from: restDate, to: restDate })}`, {}, token);
+  assert.equal(days[0].status, '休整');
 }
 
 try {

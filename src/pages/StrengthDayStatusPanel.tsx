@@ -32,7 +32,7 @@ export function useStrengthDayStatuses(athleteId: number | null, project: Projec
 }
 
 export function StrengthDayStatusPanel({
-  athleteId, name, project, date, dateLabel, canEdit, days, loadError, refresh, title, canEditStatus,
+  athleteId, name, project, date, dateLabel, canEdit, days, loadError, refresh, title, canEditStatus, revision = 0,
 }: {
   athleteId: number;
   name: string;
@@ -45,6 +45,7 @@ export function StrengthDayStatusPanel({
   days?: StrengthDayStatus[];
   loadError?: string;
   refresh: () => void;
+  revision?: number;
 }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -68,7 +69,7 @@ export function StrengthDayStatusPanel({
           setPlanError(error instanceof Error ? error.message : '每日训练计划读取失败。');
       });
     return () => controller.abort();
-  }, [athleteId, project, date, planRevision]);
+  }, [athleteId, project, date, planRevision, revision]);
 
   async function savePlan(actions: StrengthPlannedAction[]) {
     if (!editingPlan) return;

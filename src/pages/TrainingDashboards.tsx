@@ -29,6 +29,7 @@ import {
   useStrengthOverviewCalendar,
 } from './StrengthOverviewCalendar';
 import { StrengthPeriodSummary, useStrengthPeriodSummary } from './StrengthPeriodSummary';
+import { StrengthDayPlanImport } from './StrengthDayPlanImport';
 import { StrengthPlanTrend } from './StrengthPlanTrend';
 
 type CurrentMetric = {
@@ -504,6 +505,11 @@ export function StrengthTrainingDashboard({
         to={to}
         period={period}
         summary={periodSummary}
+        actions={canEditDailyStatus && <StrengthDayPlanImport project={project} teamId={teamId ?? null} teamName={teamName}
+          onImported={() => {
+            dailyStatus.refresh();
+            setFactsRevision((value) => value + 1);
+          }} />}
         overview={(attendanceCard, loadCard) =>
           loading ? (
             <ContentState
@@ -547,6 +553,7 @@ export function StrengthTrainingDashboard({
             project={project}
             date={date}
             canEdit={canEditDailyStatus}
+            revision={factsRevision}
             canEditStatus={canEditDailyStatus && period === 'day'}
             days={dailyStatus.result?.days}
             loadError={dailyStatus.result?.error}

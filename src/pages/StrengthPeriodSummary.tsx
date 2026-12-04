@@ -38,12 +38,13 @@ export function useStrengthPeriodSummary({ project, teamId, athleteId, from, to,
   return { result: current?.result, error: current?.error ?? '', retry: () => setRetry(value => value + 1) };
 }
 
-export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, athletes, from, to, period, summary, overview, onSelect, children }: Omit<SummaryScope, 'revision'> & {
+export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, athletes, from, to, period, summary, overview, actions, onSelect, children }: Omit<SummaryScope, 'revision'> & {
   teamName?: string;
   athletes: ReadonlyArray<{ id: number; name: string }>;
   period: StrengthOverviewPeriod;
   summary: ReturnType<typeof useStrengthPeriodSummary>;
   overview: (attendanceCard: ReactNode, loadCard: ReactNode) => ReactNode;
+  actions?: ReactNode;
   onSelect: (date: string, athleteId?: number) => void;
   children: ReactNode;
 }) {
@@ -70,7 +71,7 @@ export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, at
         <SectionHeader className="strength-summary-heading" title={<>
           <span>整体体能指标概览</span>
           <small className="strength-summary-scope">{scopeName} · {strengthOverviewPeriodLabel[period]}</small>
-        </>} />
+        </>} actions={actions} />
         {overview(athleteId === null ? (
           <StrengthTeamAttendanceCard project={project} teamId={teamId} from={from} to={to}
             attendance={result?.attendance} loadError={error} />

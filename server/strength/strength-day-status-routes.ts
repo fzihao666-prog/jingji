@@ -1,4 +1,6 @@
-import type { Express } from 'express';
+import type { Express, RequestHandler } from 'express';
+import { randomUUID } from 'node:crypto';
+import multer from 'multer';
 import { z } from 'zod';
 import { isProject } from '../../shared/projects.ts';
 import { ATHLETE_TRAINING_STATUSES, type StrengthPersonalAttendance, type StrengthTeamAttendance } from '../../shared/strength-day-status.ts';
@@ -12,6 +14,7 @@ import { isValidIsoDate } from '../core/date-utils.ts';
 import { db } from '../core/db.ts';
 import { accessibleAthleteIds, accountPermissions, hasAthleteAccess, permissionsAllowProjectTeam } from '../core/permissions.ts';
 import { readStrengthDayActual, saveStrengthDayActual } from './strength-day-actual.ts';
+import { buildStrengthDayPlanWorkbook, readStrengthDayPlanWorkbook } from './strength-day-plan-workbook.ts';
 
 const athleteIdSchema = z.string().regex(/^[1-9]\d{0,15}$/).transform(Number).refine(Number.isSafeInteger);
 const date = z.string().length(10).refine(isValidIsoDate);
@@ -22,6 +25,17 @@ const validRange = ({ from, to }: { from: string; to: string }) =>
 const range = dateRange.refine(validRange);
 const baselineSetup = dateRange.extend({ teamId: z.number().int().positive() }).refine(validRange);
 const attendanceEditorRoles = ['SCC', 'REG', 'TD', 'DMD'] as const;
+const uploadPlan = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 0, parts: 2 },
+}).single('file');
+const uploadPlanWithErrors: RequestHandler = (req, res, next) => {
+  uploadPlan(req, res, (error: unknown) => {
+    if (error || !req.file || !/\.xlsx$/i.test(req.file.originalname))
+      return res.status(400).json({ message: '请选择不超过 2 MB 的 .xlsx 计划文件。' });
+    next();
+  });
+};
 const update = z.object({ project, date, status: z.enum(ATHLETE_TRAINING_STATUSES) }).strict();
 const planScope = z.object({ project, date }).strict();
 const plannedSet = z.object({
@@ -245,6 +259,83 @@ export function registerStrengthDayStatusRoutes(app: Express) {
   function planResult(project: string, athleteId: number, date: string, actions: StrengthPlannedAction[], version: number) {
     return { actions, version, actual: readStrengthDayActual({ project, athleteId, date }, actions) };
   }
+
+  const planEditors = requireRole(...attendanceEditorRoles);
+  app.get('/api/strength-day-plan/template', requireAuth, planEditors, async (_req, res) => {
+    const buffer = Buffer.from(await buildStrengthDayPlanWorkbook().xlsx.writeBuffer());
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.attachment('竞迹体能训练计划模板.xlsx').send(buffer);
+  });
+
+  app.post('/api/strength-day-plan/import', requireAuth, planEditors, uploadPlanWithErrors, (req, res) => {
+    const scope = z.object({ project, teamId: athleteIdSchema }).strict().safeParse(req.query);
+    if (!scope.success) return res.status(400).json({ message: '请选择有效的项目和队伍。' });
+    const { project: selectedProject, teamId } = scope.data;
+    const user = req.authUser!;
+    let rows: ReturnType<typeof readStrengthDayPlanWorkbook>;
+    try {
+      rows = readStrengthDayPlanWorkbook(req.file!.buffer);
+    } catch (error) {
+      return res.status(400).json({ message: error instanceof Error ? error.message : '计划文件无效。' });
+    }
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const allowedIds = new Set(accessibleAthleteIds(user));
+      const roster = db.prepare(`SELECT a.id, a.name FROM athletes a
+        JOIN project_teams t ON t.id = a.team_id AND t.project = a.project AND t.active = 1
+        WHERE a.project = ? AND a.team_id = ? AND a.active = 1`)
+        .all(selectedProject, teamId) as { id: number; name: string }[];
+      if (!roster.some(athlete => allowedIds.has(athlete.id))) {
+        return res.status(403).json({ message: '无权为所选项目和队伍的运动员导入计划。' });
+      }
+      const names = new Map<string, number[]>();
+      for (const { id, name } of roster) {
+        const key = name.trim();
+        const ids = names.get(key) ?? [];
+        ids.push(id);
+        names.set(key, ids);
+      }
+
+      const plans = new Map<string, { athleteId: number; date: string; firstRow: number; actions: Map<string, StrengthPlannedAction> }>();
+      for (const { row, athleteName, date, name, category, plannedReps, plannedWeightKg } of rows) {
+        const matches = names.get(athleteName);
+        if (matches?.length !== 1 || !allowedIds.has(matches[0]))
+          return res.status(400).json({ message: `第 ${row} 行的运动员无法在当前队伍中唯一匹配，请核对姓名和权限。` });
+        const athleteId = matches[0];
+        const key = `${athleteId}:${date}`;
+        let plan = plans.get(key);
+        if (!plan) {
+          plan = { athleteId, date, firstRow: row, actions: new Map() };
+          plans.set(key, plan);
+        }
+        const actionKey = JSON.stringify([name, category]);
+        let action = plan.actions.get(actionKey);
+        if (!action) {
+          action = { id: randomUUID(), name, category, sets: [] };
+          plan.actions.set(actionKey, action);
+        }
+        action.sets.push({ id: randomUUID(), plannedReps, plannedWeightKg });
+      }
+
+      const insertPlan = db.prepare(`INSERT INTO strength_day_statuses
+        (project, athlete_id, training_date, status, plan_json, plan_version)
+        VALUES (?, ?, ?, '在训', ?, 1)
+        ON CONFLICT(project, athlete_id, training_date) DO UPDATE
+          SET plan_json = excluded.plan_json, plan_version = strength_day_statuses.plan_version + 1
+          WHERE strength_day_statuses.status = '在训' AND strength_day_statuses.plan_json IS NULL`);
+      for (const { athleteId, date, firstRow, actions } of plans.values()) {
+        const saved = insertPlan.run(selectedProject, athleteId, date, JSON.stringify([...actions.values()]));
+        if (!saved.changes)
+          return res.status(409).json({ message: `第 ${firstRow} 行的日期已安排计划或已登记为非在训，整批未导入。` });
+      }
+      db.exec('COMMIT');
+      return res.json({ imported: plans.size, sets: rows.length });
+    } finally {
+      if (db.isTransaction) db.exec('ROLLBACK');
+    }
+  });
 
   app.get(planPath, requireAuth, (req, res) => {
     const id = athleteIdSchema.safeParse(req.params.athleteId);
