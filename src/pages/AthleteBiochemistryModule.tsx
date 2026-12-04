@@ -35,6 +35,29 @@ export function AthleteBiochemistryModule({ athleteId, canEdit }: {
   const historyScroll = useRef<HTMLDivElement>(null);
   const closeHistoryButton = useRef<HTMLButtonElement>(null);
   const [historyAtEnd, setHistoryAtEnd] = useState(false);
+
+  useEffect(() => {
+    const dialog = historyDialog.current;
+    const scroll = historyScroll.current;
+    if (!dialog || !scroll) return;
+
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || !event.cancelable || event.deltaY === 0) return;
+      const { left, right, top, bottom } = dialog.getBoundingClientRect();
+      // 原生模态弹窗会收到遮罩上的滚轮事件，按坐标区分弹窗和页面。
+      if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) return;
+
+      event.preventDefault();
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? scroll.clientHeight
+        : event.deltaMode === WheelEvent.DOM_DELTA_LINE ? parseFloat(getComputedStyle(scroll).lineHeight) || 16
+        : 1;
+      scroll.scrollTop += event.deltaY * unit;
+    };
+
+    dialog.addEventListener('wheel', onWheel, { passive: false });
+    return () => dialog.removeEventListener('wheel', onWheel);
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
