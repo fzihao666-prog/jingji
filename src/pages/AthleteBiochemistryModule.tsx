@@ -2,7 +2,7 @@ import { History, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   biochemistryMetrics, testosteroneCortisolRatio,
-  type BiochemistryHistory, type ReferenceMetric,
+  type BiochemistryHistory,
 } from '../../shared/athlete-biochemistry';
 import { api } from '../api';
 import { EChart } from '../components/EChart';
@@ -55,9 +55,6 @@ export function AthleteBiochemistryModule({ athleteId, canEdit }: {
 
   const records = data?.records ?? [];
   const filtered = records.filter(({ date }) => (!from || date >= from) && (!to || date <= to));
-  const openReference = (metric: ReferenceMetric) => setAction({
-    kind: 'reference', metric, reference: data?.references.find((reference) => reference.metric === metric),
-  });
   return (
     <section className="biochemistry-module personal-profile-section app-card" aria-labelledby="biochemistry-heading" aria-busy={loading}>
       <div className="biochemistry-toolbar biochemistry-module-header">
@@ -93,8 +90,6 @@ export function AthleteBiochemistryModule({ athleteId, canEdit }: {
               <AppCard key={metric} className="biochemistry-chart-card">
                 <div className="biochemistry-toolbar">
                   <h3>{title}</h3>
-                  {canEdit && (metric === 'urea' || metric === 'ck') &&
-                    <button type="button" className="secondary-button" aria-label={`配置${title}参考范围`} disabled={loading || !!error} onClick={() => openReference(metric)}>参考范围</button>}
                 </div>
                 <div className="biochemistry-chart">
                   <EChart label={`${title}检测趋势`} option={biochemistryChart(filtered, metric, reference)} />
