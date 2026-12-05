@@ -463,6 +463,23 @@ export type InjuryRtpWorkflow = {
   updatedAt: string | null;
 };
 
+export type InjuryFeedback = {
+  id: number;
+  athleteId: number;
+  athleteName: string;
+  recordType: 'feedback';
+  injuryName: string;
+  bodyPart: string;
+  side: InjuryRecord['side'];
+  status: InjuryStatus;
+  painScore: number | null;
+  onsetDate: string;
+  reviewDate: string;
+  restrictions: string;
+  createdAt: string;
+  workflowStatus: 'pending';
+};
+
 export type SpecialTestResult = {
   id: number;
   rank: number;
@@ -1110,6 +1127,7 @@ export type OverviewPayload = {
     createdAt: string;
     isDemo: boolean;
   }>;
+  pendingFeedback: InjuryFeedback[];
   meta: {
     project: string;
     from: string;

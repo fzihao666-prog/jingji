@@ -846,6 +846,26 @@ function readLatestInjuries(athleteIds: number[], asOf?: string) {
     .all(...athleteIds, ...(asOf ? [asOf] : []));
 }
 
+function readPendingInjuryFeedback(athleteIds: number[]) {
+  if (!athleteIds.length) return [];
+  const placeholders = athleteIds.map(() => '?').join(',');
+  return db.prepare(`
+    SELECT ir.id, ir.athlete_id AS athleteId, a.name AS athleteName,
+      ir.record_type AS recordType, ir.injury_name AS injuryName, ir.body_part AS bodyPart,
+      ir.side, ir.status, ir.pain_score AS painScore, ir.onset_date AS onsetDate,
+      ir.review_date AS reviewDate, ir.restrictions, ir.created_at AS createdAt,
+      COALESCE(w.status, 'pending') AS workflowStatus
+    FROM injury_records ir
+    JOIN athletes a ON a.id = ir.athlete_id
+    LEFT JOIN injury_feedback_workflows w ON w.feedback_record_id = ir.id
+    WHERE ir.athlete_id IN (${placeholders})
+      AND ir.record_type = 'feedback'
+      AND COALESCE(ir.note, '') NOT LIKE '%模拟数据%'
+      AND COALESCE(w.status, 'pending') = 'pending'
+    ORDER BY datetime(ir.created_at) DESC, ir.id DESC
+  `).all(...athleteIds);
+}
+
 export function buildSpecialTrainingPayload(input: {
   athleteIds: number[];
   teamAthleteIds?: number[];
@@ -866,6 +886,7 @@ export function buildSpecialTrainingPayload(input: {
       selectedAthlete: null,
       specialTestComparison: null,
       injuries: [],
+      pendingFeedback: [],
       injuryIndividual: Boolean(input.athleteId) || input.individual,
     };
   const teamSessions = readOverviewSessions({
@@ -990,6 +1011,7 @@ export function buildOverviewPayload(input: {
       physiologyRecords: [],
       profiles: [],
       injuries: [],
+      pendingFeedback: [],
       meta: {
         project: input.project,
         from: input.from,
@@ -1275,6 +1297,7 @@ export function buildOverviewPayload(input: {
   });
 
   const injuries = readLatestInjuries(input.athleteIds, input.individual ? input.to : undefined);
+  const pendingFeedback = readPendingInjuryFeedback(input.athleteIds);
 
   const measurementRows = db
     .prepare(
@@ -1440,6 +1463,7 @@ export function buildOverviewPayload(input: {
     physiologyRecords: input.individual ? selectProfilePhysiologyRecords(measurementRows, input.from, input.to) : [],
     profiles,
     injuries,
+    pendingFeedback,
     meta: {
       project: input.project,
       from: input.from,

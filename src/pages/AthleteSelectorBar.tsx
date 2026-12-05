@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { formatAthleteNumber, matchesAthleteNumber } from '../../shared/athlete-number';
 import type { Athlete } from '../types';
+import './AthleteSelectorBar.css';
 
 export function AthleteSelectorBar({
   athletes,

@@ -1,4 +1,14 @@
 .injury-management-page .page-supporting-text { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.injury-scope-controls { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; padding: 7px; border: 1px solid #d7e2e5; border-radius: 12px; background: rgb(255 255 255 / 72%); box-shadow: 0 8px 24px rgb(18 61 74 / 4%); }
+.injury-scope-controls > .date-toolbar { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.injury-scope-controls > .profile-picker { flex: 1 1 auto; min-width: 0; margin: 0; gap: 6px 8px; }
+.injury-scope-controls .profile-picker > label { white-space: nowrap; }
+.injury-scope-controls .profile-picker-search,
+.injury-scope-controls .profile-picker > select,
+.injury-scope-controls .profile-picker-navigation :is(.secondary-button, .primary-button) { block-size: 34px; min-block-size: 34px; }
+.injury-scope-controls .profile-picker-search { flex: 1 1 190px; }
+.injury-scope-controls .profile-picker > select { flex: 1 1 180px; }
+.injury-scope-controls .profile-picker-navigation { margin-inline-start: 0; }
 .injury-management-scope { margin: 0 0 16px; padding: 11px 14px; border: 1px solid #d6e5e5; color: #155d64; background: #f1f8f7; display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .injury-management-scope small { margin-left: auto; color: #70878b; }
 .injury-kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
@@ -62,6 +72,7 @@
 .injury-action-list button > svg { color: #5f8588; }
 .injury-action-list .is-due, .injury-action-list .pain-up { color: #c9433d; font-weight: 600; }
 .injury-action-list .pain-down { color: #168b7f; font-weight: 600; }
+@media (max-width: 1100px) { .injury-scope-controls { align-items: flex-start; flex-wrap: wrap; } .injury-scope-controls > .date-toolbar, .injury-scope-controls > .profile-picker { flex: 1 1 100%; } }
 @media (max-width: 900px) { .injury-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .injury-management-scope small { display: none; } }
 @media (max-width: 900px) { .injury-analytics-grid { grid-template-columns: 1fr; } }
 @media (max-width: 900px) { .injury-action-grid { grid-template-columns: 1fr; } }

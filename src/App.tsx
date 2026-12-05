@@ -567,9 +567,22 @@ export default function App() {
         {page === 'injury-management' && (
           <InjuryManagementPage
             project={project}
+            projects={shared.projects}
             teamId={teamId}
             teams={teams}
             athletes={projectAthletes}
+            athleteId={athleteId}
+            from={from}
+            to={to}
+            onRangeChange={shared.onRangeChange}
+            onProjectChange={shared.onProjectChange}
+            onTeamChange={(id) => {
+              if (id !== teamId && navigationGuard.current && !navigationGuard.current()) return;
+              setTeamSelection(id === null ? null : { project, id });
+              setAthleteId(null);
+              setRecords([]);
+            }}
+            onAthleteChange={setAthleteId}
             user={user}
             onOpenProfile={(athlete) => {
               if (!changePage('personal')) return;

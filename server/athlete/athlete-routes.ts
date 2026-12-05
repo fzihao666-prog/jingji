@@ -1255,6 +1255,12 @@ export function registerAthleteRoutes(app: Express) {
         formalId,
         JSON.stringify({ athleteId, sourceFeedbackId: source.id, status })
       );
+      db.prepare(`
+        INSERT INTO injury_feedback_workflows (feedback_record_id, status, formal_record_id, processed_by, processed_at)
+        VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(feedback_record_id) DO UPDATE SET status = excluded.status,
+          formal_record_id = excluded.formal_record_id, processed_by = excluded.processed_by, processed_at = CURRENT_TIMESTAMP
+      `).run(source.id, parsed.data.action === 'no_restriction' ? 'no_restriction' : 'confirmed', formalId, user.id);
       return res.status(201).json({ message: parsed.data.action === 'no_restriction' ? '反馈已处理为无需训练限制。' : '反馈已确认并建立正式伤病记录。', record: injuryRecordById(formalId) });
     }
   );
@@ -1366,6 +1372,12 @@ export function registerAthleteRoutes(app: Express) {
         user.id
       );
     const recordId = Number(result.lastInsertRowid);
+    if (isAthleteFeedback) {
+      db.prepare(`
+        INSERT INTO injury_feedback_workflows (feedback_record_id, status)
+        VALUES (?, 'pending') ON CONFLICT(feedback_record_id) DO NOTHING
+      `).run(recordId);
+    }
     db.prepare(
       'INSERT INTO audit_logs (user_id, action, entity_type, entity_id, detail) VALUES (?, ?, ?, ?, ?)'
     ).run(

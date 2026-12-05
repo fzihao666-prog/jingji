@@ -12,9 +12,11 @@ import {
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { api } from '../api';
 import { AppCard, ContentState, PageContainer, PageHeader, SectionHeader } from '../components/PageLayout';
+import { DateToolbar } from '../components/DateToolbar';
 import { EChart } from '../components/EChart';
 import { InjuryRecoveryModule } from '../components/InjuryRecoveryModule';
-import type { Athlete, InjuryRecord, PainTrend, Project, ProjectTeam, User } from '../types';
+import { AthleteSelectorBar } from './AthleteSelectorBar';
+import type { Athlete, InjuryFeedback, InjuryRecord, PainTrend, Project, ProjectTeam, User } from '../types';
 import type { EChartsOption } from 'echarts';
 import { addDays, formatDate, toIsoDate } from '../utils';
 
@@ -47,9 +49,17 @@ const sideLabels: Record<InjuryRecord['side'], string> = {
 
 type Props = {
   project: Project;
+  projects: Project[];
   teamId: number | null;
   teams: ProjectTeam[];
   athletes: Athlete[];
+  athleteId: number | null;
+  from: string;
+  to: string;
+  onRangeChange: (from: string, to: string) => void;
+  onProjectChange: (project: Project) => void;
+  onTeamChange: (id: number | null) => void;
+  onAthleteChange: (id: number) => void;
   user: User;
   onOpenProfile: (athlete: Athlete) => void;
   onOpenTestModule?: (kind: 'strength' | 'special', athlete: Athlete) => void;
@@ -57,14 +67,16 @@ type Props = {
 
 type PainChange = InjuryRow & { previousPainScore: number | null; change: number };
 
-export function InjuryManagementPage({ project, teamId, teams, athletes, user, onOpenProfile, onOpenTestModule }: Props) {
+export function InjuryManagementPage({ project, projects, teamId, teams, athletes, athleteId, from, to, onRangeChange, onProjectChange, onTeamChange, onAthleteChange, user, onOpenProfile, onOpenTestModule }: Props) {
   const [rows, setRows] = useState<InjuryRow[]>([]);
+  const [pendingFeedbackRows, setPendingFeedbackRows] = useState<InjuryFeedback[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [status, setStatus] = useState<'all' | InjuryRecord['status']>('all');
   const [bodyPart, setBodyPart] = useState('all');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Athlete | null>(null);
+  const [selectedRecordId, setSelectedRecordId] = useState<number | undefined>();
   const [newRecordOpen, setNewRecordOpen] = useState(false);
   const [newAthleteId, setNewAthleteId] = useState(athletes[0]?.id ?? 0);
   const [painTrends, setPainTrends] = useState<PainTrend[]>([]);
@@ -72,13 +84,13 @@ export function InjuryManagementPage({ project, teamId, teams, athletes, user, o
   const load = () => {
     setLoading(true);
     setError('');
-    api.overview(addDays(toIsoDate(new Date()), -365), toIsoDate(new Date()), null, project, teamId)
-      .then(({ overview }) => setRows(overview.injuries.map((item) => ({ ...item }))))
+    api.overview(addDays(toIsoDate(new Date()), -365), toIsoDate(new Date()), athleteId, project, teamId)
+      .then(({ overview }) => { setRows(overview.injuries.map((item) => ({ ...item }))); setPendingFeedbackRows(overview.pendingFeedback ?? []); })
       .catch((reason) => setError(reason instanceof Error ? reason.message : '伤病数据加载失败。'))
       .finally(() => setLoading(false));
   };
 
-  useEffect(load, [project, teamId]);
+  useEffect(load, [project, teamId, athleteId]);
 
   const active = useMemo(() => rows.filter((row) => row.status !== 'healthy'), [rows]);
   const parts = useMemo(() => [...new Set(active.map((row) => row.bodyPart))].sort(), [active]);
@@ -92,7 +104,7 @@ export function InjuryManagementPage({ project, teamId, teams, athletes, user, o
   const due = active.filter((row) => row.reviewDate && row.reviewDate <= addDays(today, 7));
   const recent = active.filter((row) => row.onsetDate >= addDays(today, -7));
   const athleteById = useMemo(() => new Map(athletes.map((athlete) => [athlete.id, athlete])), [athletes]);
-  const teamName = teamId ? teams.find((team) => team.id === teamId)?.name : '全部队伍';
+  const selectedAthlete = athleteId ? athleteById.get(athleteId) ?? null : null;
 
   useEffect(() => {
     let activeRequest = true;
@@ -117,7 +129,6 @@ export function InjuryManagementPage({ project, teamId, teams, athletes, user, o
     series: [{ type: 'bar', barMaxWidth: 34, data: bodyPartSummary.map(([, count]) => count) }],
   }), [bodyPartSummary]);
   const rehabRows = active.filter((row) => row.status === 'rehab');
-  const pendingFeedback = active.filter((row) => row.recordType === 'feedback');
   const reviewTasks = active.filter((row) => row.reviewDate).sort((a, b) => a.reviewDate.localeCompare(b.reviewDate));
   const restrictedRows = active.filter((row) => row.status === 'restricted' || row.status === 'suspended');
   const painChanges = useMemo<PainChange[]>(() => {
@@ -138,7 +149,7 @@ export function InjuryManagementPage({ project, teamId, teams, athletes, user, o
   }, [active, painTrends]);
 
   const openNewRecord = () => {
-    setNewAthleteId(athletes[0]?.id ?? 0);
+    setNewAthleteId(selectedAthlete?.id ?? athletes[0]?.id ?? 0);
     setNewRecordOpen(true);
   };
 
@@ -151,11 +162,27 @@ export function InjuryManagementPage({ project, teamId, teams, athletes, user, o
         actions={<button type="button" className="primary-button" onClick={openNewRecord}><ClipboardPlus size={16} aria-hidden="true" />新增伤病记录</button>}
       />
 
-      <section className="injury-management-scope" aria-label="当前数据范围">
-        <HeartPulse size={17} aria-hidden="true" />
-        <span>{project} · {teamName}</span>
-        <small>当前显示授权范围内最近一年的伤病记录</small>
-      </section>
+      <div className="injury-scope-controls">
+        <DateToolbar
+          project={project}
+          projects={projects}
+          onProjectChange={onProjectChange}
+          teams={teams}
+          teamId={teamId}
+          onTeamChange={onTeamChange}
+          from={from}
+          to={to}
+          onRangeChange={onRangeChange}
+          layout="scope-first"
+          showDates={false}
+        />
+        <AthleteSelectorBar
+          key={`${project}:${teamId ?? ''}`}
+          athletes={athletes}
+          selected={selectedAthlete}
+          onChange={onAthleteChange}
+        />
+      </div>
 
       {loading ? <ContentState kind="loading" title="正在读取伤病数据" icon={<LoaderCircle className="spin" size={22} />} /> : error ? (
         <ContentState kind="error" title="伤病数据加载失败" description={error} action={<button type="button" className="secondary-button" onClick={load}>重试</button>} />
@@ -186,10 +213,10 @@ export function InjuryManagementPage({ project, teamId, teams, athletes, user, o
             })}</tbody></table></div> : <ContentState kind="empty" title="暂无符合条件的伤病记录" description="可以调整筛选条件，或新增一条伤病记录。" />}
           </AppCard>
           <section className="injury-action-grid">
-            <ActionList title="待确认疼痛反馈" description="运动员提交、尚未形成正式伤病判断的记录" empty="暂无待确认反馈" rows={pendingFeedback} renderRow={(row) => <><div><strong>{row.athleteName}</strong><small>{row.bodyPart} · 疼痛 {row.painScore == null ? '未提供' : `${row.painScore}/10`}</small></div><span>首次出现：{formatDate(row.onsetDate)}</span></>} onSelect={(row) => { const athlete = athleteById.get(row.athleteId); if (athlete) setSelected(athlete); }} />
-            <ActionList title="复查任务" description="按复查日期排序，包含逾期和未来7天任务" empty="暂无复查任务" rows={reviewTasks.slice(0, 8)} renderRow={(row) => <><div><strong>{row.athleteName}</strong><small>{row.bodyPart} · {statusMeta[row.status].label}</small></div><span className={row.reviewDate <= today ? 'is-due' : ''}>{row.reviewDate <= today ? (row.reviewDate === today ? '今天复查' : `已逾期 ${Math.max(1, Math.round((Date.parse(`${today}T12:00:00`) - Date.parse(`${row.reviewDate}T12:00:00`)) / 86400000))}天`) : `${formatDate(row.reviewDate)}复查`}</span></>} onSelect={(row) => { const athlete = athleteById.get(row.athleteId); if (athlete) setSelected(athlete); }} />
-            <ActionList title="训练限制名单" description="暂停或限制训练的当前人员" empty="暂无训练限制" rows={restrictedRows} renderRow={(row) => <><div><strong>{row.athleteName}</strong><small>{row.bodyPart} · {statusMeta[row.status].label}</small></div><span>{row.restrictions || '未填写具体限制'}</span></>} onSelect={(row) => { const athlete = athleteById.get(row.athleteId); if (athlete) setSelected(athlete); }} />
-            <ActionList title="疼痛变化人员" description="最近两次有效评分出现变化" empty="暂无可比较的疼痛变化" rows={painChanges} renderRow={(row) => <><div><strong>{row.athleteName}</strong><small>{row.bodyPart} · {row.previousPainScore}/10 → {row.painScore}/10</small></div><span className={row.change > 0 ? 'pain-up' : 'pain-down'}>{row.change > 0 ? `上升 ${row.change}` : `下降 ${Math.abs(row.change)}`}</span></>} onSelect={(row) => { const athlete = athleteById.get(row.athleteId); if (athlete) setSelected(athlete); }} />
+            <ActionList title="待确认疼痛反馈" description="运动员提交、尚未形成正式伤病判断的全部记录" empty="暂无待确认反馈" rows={pendingFeedbackRows} renderRow={(row) => <><div><strong>{row.athleteName}</strong><small>{row.bodyPart} · 疼痛 {row.painScore == null ? '未提供' : `${row.painScore}/10`}</small></div><span>提交于：{formatDate(row.createdAt)}</span></>} onSelect={(row) => { const athlete = athleteById.get(row.athleteId); if (athlete) { setSelectedRecordId(row.id); setSelected(athlete); } }} />
+            <ActionList title="复查任务" description="按复查日期排序，包含逾期和未来7天任务" empty="暂无复查任务" rows={reviewTasks.slice(0, 8)} renderRow={(row) => <><div><strong>{row.athleteName}</strong><small>{row.bodyPart} · {statusMeta[row.status].label}</small></div><span className={row.reviewDate <= today ? 'is-due' : ''}>{row.reviewDate <= today ? (row.reviewDate === today ? '今天复查' : `已逾期 ${Math.max(1, Math.round((Date.parse(`${today}T12:00:00`) - Date.parse(`${row.reviewDate}T12:00:00`)) / 86400000))}天`) : `${formatDate(row.reviewDate)}复查`}</span></>} onSelect={(row) => { const athlete = athleteById.get(row.athleteId); if (athlete) { setSelectedRecordId(undefined); setSelected(athlete); } }} />
+            <ActionList title="训练限制名单" description="暂停或限制训练的当前人员" empty="暂无训练限制" rows={restrictedRows} renderRow={(row) => <><div><strong>{row.athleteName}</strong><small>{row.bodyPart} · {statusMeta[row.status].label}</small></div><span>{row.restrictions || '未填写具体限制'}</span></>} onSelect={(row) => { const athlete = athleteById.get(row.athleteId); if (athlete) { setSelectedRecordId(undefined); setSelected(athlete); } }} />
+            <ActionList title="疼痛变化人员" description="最近两次有效评分出现变化" empty="暂无可比较的疼痛变化" rows={painChanges} renderRow={(row) => <><div><strong>{row.athleteName}</strong><small>{row.bodyPart} · {row.previousPainScore}/10 → {row.painScore}/10</small></div><span className={row.change > 0 ? 'pain-up' : 'pain-down'}>{row.change > 0 ? `上升 ${row.change}` : `下降 ${Math.abs(row.change)}`}</span></>} onSelect={(row) => { const athlete = athleteById.get(row.athleteId); if (athlete) { setSelectedRecordId(undefined); setSelected(athlete); } }} />
           </section>
           <section className="injury-analytics-grid">
             <AppCard>
@@ -205,7 +232,7 @@ export function InjuryManagementPage({ project, teamId, teams, athletes, user, o
         </>
       )}
 
-      {selected && <div className="injury-drawer-overlay" role="presentation" onPointerDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><aside className="injury-drawer" role="dialog" aria-modal="true" aria-labelledby="injury-drawer-title"><header><div><span>运动员伤病详情</span><h2 id="injury-drawer-title">{selected.name}</h2></div><button type="button" className="icon-button" onClick={() => setSelected(null)} aria-label="关闭详情"><X size={18} /></button></header><div className="injury-drawer-body"><InjuryRecoveryModule athlete={selected} user={user} onSaved={load} onOpenTestModule={(kind) => onOpenTestModule?.(kind, selected)} /><button type="button" className="secondary-button injury-profile-button" onClick={() => onOpenProfile(selected)}>查看完整运动员档案</button></div></aside></div>}
+      {selected && <div className="injury-drawer-overlay" role="presentation" onPointerDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><aside className="injury-drawer" role="dialog" aria-modal="true" aria-labelledby="injury-drawer-title"><header><div><span>运动员伤病详情</span><h2 id="injury-drawer-title">{selected.name}</h2></div><button type="button" className="icon-button" onClick={() => setSelected(null)} aria-label="关闭详情"><X size={18} /></button></header><div className="injury-drawer-body"><InjuryRecoveryModule athlete={selected} user={user} focusRecordId={selectedRecordId} onSaved={load} onOpenTestModule={(kind) => onOpenTestModule?.(kind, selected)} /><button type="button" className="secondary-button injury-profile-button" onClick={() => onOpenProfile(selected)}>查看完整运动员档案</button></div></aside></div>}
       {newRecordOpen && <div className="injury-picker-overlay" role="presentation"><section className="injury-picker" role="dialog" aria-modal="true" aria-labelledby="injury-picker-title"><header><h2 id="injury-picker-title">选择运动员</h2><button type="button" className="icon-button" onClick={() => setNewRecordOpen(false)} aria-label="关闭"><X size={18} /></button></header><label><span>运动员</span><select value={newAthleteId} onChange={(event) => setNewAthleteId(Number(event.target.value))}>{athletes.map((athlete) => <option value={athlete.id} key={athlete.id}>{athlete.name} · {athlete.athleteNumber || athlete.id}</option>)}</select></label><footer><button type="button" className="secondary-button" onClick={() => setNewRecordOpen(false)}>取消</button><button type="button" className="primary-button" onClick={() => { const athlete = athleteById.get(newAthleteId); if (athlete) setSelected(athlete); setNewRecordOpen(false); }}>继续</button></footer></section></div>}
     </PageContainer>
   );

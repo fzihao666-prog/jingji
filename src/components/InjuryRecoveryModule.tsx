@@ -13,7 +13,7 @@ import { api } from '../api';
 import type { Athlete, InjuryRecord, InjuryRtpWorkflow, InjuryStatus, User } from '../types';
 import { formatDate, toIsoDate } from '../utils';
 
-type Props = { athlete: Athlete; user: User; asOfDate?: string; onSaved?: () => void; onOpenTestModule?: (kind: 'strength' | 'special') => void };
+type Props = { athlete: Athlete; user: User; asOfDate?: string; focusRecordId?: number; onSaved?: () => void; onOpenTestModule?: (kind: 'strength' | 'special') => void };
 
 const statusMeta: Record<InjuryStatus, { label: string; color: string; description: string }> = {
   healthy: { label: '健康', color: '#16978d', description: '当前没有训练限制' },
@@ -72,7 +72,7 @@ const rtpStageLabels: Record<InjuryRtpWorkflow['stage'], string> = {
   initial: '初步处理', rehab: '康复训练', function: '功能恢复', sport: '专项恢复', rtp: '复出评估',
 };
 
-export function InjuryRecoveryModule({ athlete, user, asOfDate, onSaved, onOpenTestModule }: Props) {
+export function InjuryRecoveryModule({ athlete, user, asOfDate, focusRecordId, onSaved, onOpenTestModule }: Props) {
   const [records, setRecords] = useState<InjuryRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -89,7 +89,7 @@ export function InjuryRecoveryModule({ athlete, user, asOfDate, onSaved, onOpenT
   const isAthlete = user.role === 'ATL';
   const canManageActions = !isAthlete && user.role !== 'OBS';
   const current = records.find(
-    (record) => (!asOfDate || record.onsetDate <= asOfDate) && !record.note.includes('模拟数据')
+    (record) => (!asOfDate || record.onsetDate <= asOfDate) && !record.note.includes('模拟数据') && (focusRecordId ? record.id === focusRecordId : true)
   ) ?? null;
   const currentMeta = statusMeta[current?.status || 'healthy'];
   const visibleRecords = expanded ? records : records.slice(0, 4);

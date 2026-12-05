@@ -272,6 +272,17 @@ export function initializeDatabase(
     FOREIGN KEY (updated_by) REFERENCES users(id)
   );
 
+  CREATE TABLE IF NOT EXISTS injury_feedback_workflows (
+    feedback_record_id INTEGER PRIMARY KEY,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'no_restriction')),
+    formal_record_id INTEGER,
+    processed_by INTEGER,
+    processed_at TEXT,
+    FOREIGN KEY (feedback_record_id) REFERENCES injury_records(id) ON DELETE CASCADE,
+    FOREIGN KEY (formal_record_id) REFERENCES injury_records(id) ON DELETE SET NULL,
+    FOREIGN KEY (processed_by) REFERENCES users(id)
+  );
+
   CREATE TABLE IF NOT EXISTS special_test_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     test_date TEXT NOT NULL,
