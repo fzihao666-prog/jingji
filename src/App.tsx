@@ -48,6 +48,9 @@ const SpecialTestsPage = lazy(() =>
 const PersonalPage = lazy(() =>
   import('./pages/PersonalPage').then((module) => ({ default: module.PersonalPage }))
 );
+const InjuryManagementPage = lazy(() =>
+  import('./pages/InjuryManagementPage').then((module) => ({ default: module.InjuryManagementPage }))
+);
 const AthleteManagementPage = lazy(() =>
   import('./pages/AthleteManagementPage').then((module) => ({
     default: module.AthleteManagementPage,
@@ -551,6 +554,20 @@ export default function App() {
             {...shared}
             user={user}
             onChanged={() => setRefreshKey((key) => key + 1)}
+          />
+        )}
+        {page === 'injury-management' && (
+          <InjuryManagementPage
+            project={project}
+            teamId={teamId}
+            teams={teams}
+            athletes={projectAthletes}
+            user={user}
+            onOpenProfile={(athlete) => {
+              if (!changePage('personal')) return;
+              setTeamSelection(athlete.teamId ? { project, id: athlete.teamId } : null);
+              setAthleteId(athlete.id);
+            }}
           />
         )}
       </>

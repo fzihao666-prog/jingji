@@ -15,6 +15,7 @@ const pageKeys: PageKey[] = [
   'physiology-biochemistry',
   'athletes',
   'personal',
+  'injury-management',
   'coaches',
   'teams',
   'regions',

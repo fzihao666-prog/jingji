@@ -22,6 +22,7 @@ import {
   ClipboardList,
   HardDrive,
   FlaskConical,
+  HeartPulse,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api } from '../api';
@@ -50,6 +51,7 @@ export type PageKey =
   | 'physiology-biochemistry'
   | 'athletes'
   | 'personal'
+  | 'injury-management'
   | 'coaches'
   | 'teams'
   | 'regions'
@@ -73,6 +75,7 @@ const directNavItems: Array<{
   { key: 'overview', label: '训练总览', icon: ChartNoAxesCombined },
   { key: 'physiology-biochemistry', label: '生理生化', icon: FlaskConical },
   { key: 'personal', label: '运动员档案', icon: UserRound },
+  { key: 'injury-management', label: '伤病管理', icon: HeartPulse },
 ];
 
 const organizationGroups: Array<{
