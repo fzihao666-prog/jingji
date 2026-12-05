@@ -511,7 +511,15 @@ export default function App() {
           />
         )}
         {page === 'physiology-biochemistry' && (
-          <PhysiologyBiochemistryPage filters={trainingFilters} project={project} from={from} to={to} />
+          <PhysiologyBiochemistryPage
+            filters={trainingFilters}
+            project={project}
+            from={from}
+            to={to}
+            teamId={teamId}
+            athletes={projectAthletes}
+            user={user}
+          />
         )}
         {page === 'data-import' && user.role !== 'ATL' && (
           <DataImportPage

@@ -9,6 +9,7 @@ import {
   ComposedChart,
   Legend,
   Line,
+  LineChart,
   Pie,
   PieChart,
   ReferenceLine,
@@ -273,7 +274,7 @@ const physiologyStatusMeta = {
   MISSING: { label: '未监测', color: '#e7edef' },
 } as const;
 
-function PhysiologyBiochemistryHeatmap({
+export function PhysiologyBiochemistryHeatmap({
   data,
   dates,
 }: {
@@ -366,6 +367,91 @@ function PhysiologyBiochemistryHeatmap({
         </div>
       )}
       {isPlaceholder && <p className="app-chart-example-note">暂无生理生化数据</p>}
+    </div>
+  );
+}
+
+const physiologyStatusLabel: Record<string, string> = {
+  NORMAL: '正常',
+  FLUCTUATION: '波动',
+  ATTENTION: '关注',
+  ABNORMAL: '异常',
+  MISSING: '未监测',
+};
+
+function physiologyValue(value: number | null, unit: string) {
+  return value === null ? '—' : `${formatNumber(value, unit === 'U/L' ? 0 : 1)} ${unit}`;
+}
+
+export function PhysiologyBiochemistryOverview({ data }: { data: PhysiologyHeatmap }) {
+  const metrics = data.metrics;
+  return (
+    <div className="physiology-overview" aria-label="生理生化重点指标趋势">
+      <div className="physiology-overview-grid">
+        {metrics.map((metric) => {
+          const latest = metric.summary.latest;
+          const previous = metric.trend.length > 1 ? metric.trend[metric.trend.length - 2] : null;
+          const change = latest && previous ? latest.value - previous.value : null;
+          const chartData: Array<{ date: string; label: string; value: number | null; status: string }> = metric.trend.length
+            ? metric.trend.map((point) => ({ ...point, label: point.date.slice(5).replace('-', '/') }))
+            : [{ date: 'empty', label: '—', value: null, status: 'MISSING' }];
+          const status = latest?.status ?? 'MISSING';
+          const trendText = metric.summary.trendDirection === 'up'
+            ? '较前次上升'
+            : metric.summary.trendDirection === 'down'
+              ? '较前次下降'
+              : '暂无明显变化';
+          return (
+            <article className={`physiology-overview-card ${status.toLowerCase()}`} key={metric.code}>
+              <header>
+                <div>
+                  <h3>{metric.label}</h3>
+                  <small>{metric.unit} · 最近 {metric.summary.dataDays} 个有效日</small>
+                </div>
+                <span className="physiology-status-pill">{physiologyStatusLabel[status]}</span>
+              </header>
+              <div className="physiology-overview-value">
+                <strong>{physiologyValue(latest?.value ?? null, metric.unit)}</strong>
+                <span>{latest ? latest.date : '暂无有效检测'}</span>
+              </div>
+              <div className="physiology-overview-chart" aria-label={`${metric.label}${trendText}`}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={chartData} margin={{ top: 8, right: 4, bottom: 2, left: 4 }}>
+                    <XAxis dataKey="label" hide />
+                    <YAxis hide domain={['auto', 'auto']} />
+                    <Tooltip
+                      labelFormatter={(label) => `${label}`}
+                      formatter={(value) => [physiologyValue(typeof value === 'number' ? value : null, metric.unit), metric.label]}
+                      contentStyle={chartTooltipStyle}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="value"
+                      name={metric.label}
+                      stroke="#168d86"
+                      strokeWidth={2.5}
+                      dot={{ r: 2.5, fill: '#fff', stroke: '#168d86', strokeWidth: 1.5 }}
+                      activeDot={{ r: 4, fill: '#168d86', stroke: '#fff', strokeWidth: 2 }}
+                      connectNulls={false}
+                      isAnimationActive={false}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+              <footer>
+                <span>{trendText}{change === null ? '' : ` ${change >= 0 ? '↑' : '↓'} ${physiologyValue(Math.abs(change), metric.unit)}`}</span>
+                <span>近7日均值 {physiologyValue(metric.summary.avgValue, metric.unit)}</span>
+              </footer>
+              <table className="visually-hidden">
+                <caption>{metric.label}趋势数据</caption>
+                <thead><tr><th>日期</th><th>数值</th><th>状态</th></tr></thead>
+                <tbody>{metric.trend.map((point) => <tr key={point.date}><th>{point.date}</th><td>{physiologyValue(point.value, metric.unit)}</td><td>{physiologyStatusLabel[point.status] || point.status}</td></tr>)}</tbody>
+              </table>
+            </article>
+          );
+        })}
+      </div>
+      {!metrics.some((metric) => metric.summary.latest) && <p className="analysis-empty-note">暂无当前周期真实生理生化数据</p>}
     </div>
   );
 }

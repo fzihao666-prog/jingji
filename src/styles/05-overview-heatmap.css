@@ -5,6 +5,124 @@
   min-height: 360px;
 }
 
+.physiology-overview {
+  min-width: 0;
+}
+
+.physiology-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.physiology-overview-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #dce7e9;
+  border-top: 3px solid #7cb9a9;
+  border-radius: 10px;
+  display: grid;
+  gap: 8px;
+  background: #fff;
+}
+
+.physiology-overview-card.fluctuation { border-top-color: #d8ad59; }
+.physiology-overview-card.attention { border-top-color: #d47d4f; }
+.physiology-overview-card.abnormal { border-top-color: #b74e4e; }
+
+.physiology-overview-card header,
+.physiology-overview-card footer,
+.physiology-overview-value {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.physiology-overview-card header > div {
+  min-width: 0;
+}
+
+.physiology-overview-card h3 {
+  overflow: hidden;
+  color: #173f49;
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.physiology-overview-card header small,
+.physiology-overview-card footer {
+  color: #71858b;
+  font-size: var(--text-caption);
+}
+
+.physiology-status-pill {
+  flex: 0 0 auto;
+  padding: 3px 6px;
+  border-radius: 5px;
+  color: #286b61;
+  background: #e8f5f1;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
+}
+
+.fluctuation .physiology-status-pill { color: #7f621b; background: #fbf3df; }
+.attention .physiology-status-pill { color: #914d2e; background: #fce9df; }
+.abnormal .physiology-status-pill { color: #8f3535; background: #f9e2e2; }
+
+.physiology-overview-value strong {
+  color: #123f4a;
+  font: var(--weight-bold) var(--text-subheading) Bahnschrift, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.physiology-overview-value span {
+  color: #71858b;
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.physiology-overview-chart {
+  height: 78px;
+  min-width: 0;
+}
+
+.physiology-overview-card footer {
+  align-items: flex-start;
+  line-height: var(--leading-body);
+}
+
+.physiology-overview-card footer span:first-child {
+  color: #286b61;
+  font-weight: var(--weight-bold);
+}
+
+.physiology-heatmap-details {
+  margin-top: 14px;
+  border-top: 1px solid #e1eaeb;
+  padding-top: 10px;
+}
+
+.physiology-heatmap-details summary {
+  color: #536d75;
+  cursor: pointer;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
+}
+
+.physiology-heatmap-details[open] .physiology-heatmap {
+  margin-top: 12px;
+}
+
+@media (width <= 820px) {
+  .physiology-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (width <= 520px) {
+  .physiology-overview-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 .physiology-heatmap {
   container-type: inline-size;
   min-height: 0;
