@@ -13,6 +13,28 @@
   background: #fff;
 }
 
+.personal-page-sticky-header {
+  /* 定位与吸顶层级 */
+  position: sticky;
+  top: 0;
+  z-index: 20;
+
+  /* 外边距：顶部保留原负边距抵消，底部与下方卡片间距 16px */
+  margin-block-start: -34px;
+  margin-block-end: 16px;
+
+  /* 内边距：顶部留白补偿，左右向内缩进 24px，底部留白 20px */
+  padding-block-start: 34px;
+  padding-inline: 24px;
+  padding-block-end: 20px;
+
+  /* 卡片视觉：纯白底色、四边细边框、四角圆角、底部柔和阴影 */
+  background: #fff;
+  border: 1px solid var(--line, #e2e8ec);
+  border-radius: 16px;
+  box-shadow: 0 8px 18px rgb(18 61 74 / 8%);
+}
+
 .personal-page > .personal-page-heading.app-page-header-with-filters {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
