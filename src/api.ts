@@ -53,6 +53,7 @@ import type {
   DataImportBatchSummary,
   ErgometerChampionModelPayload,
   InjuryRecord,
+  InjuryRtpWorkflow,
   InjuryStatus,
   PainTrend,
   OverviewPayload,
@@ -667,6 +668,41 @@ export const api = {
   },
   async painTrend(athleteId: number, days = 30) {
     return request<PainTrend>(`/api/athletes/${athleteId}/injuries/pain-trend?days=${days}`);
+  },
+  async confirmInjuryFeedback(
+    athleteId: number,
+    recordId: number,
+    input: {
+      action: 'formal' | 'no_restriction';
+      status?: InjuryStatus;
+      injuryName?: string;
+      restrictions: string;
+      rehabPlan: string;
+      reviewDate: string;
+      note: string;
+    }
+  ) {
+    return request<{ message: string; record: InjuryRecord }>(
+      `/api/athletes/${athleteId}/injuries/${recordId}/confirm`,
+      { method: 'POST', body: JSON.stringify(input) }
+    );
+  },
+  async resolveInjuryRecord(athleteId: number, recordId: number, note: string) {
+    return request<{ message: string; record: InjuryRecord }>(
+      `/api/athletes/${athleteId}/injuries/${recordId}/resolve`,
+      { method: 'POST', body: JSON.stringify({ note }) }
+    );
+  },
+  async injuryRtpWorkflow(athleteId: number, recordId: number) {
+    return request<{ workflow: InjuryRtpWorkflow | null }>(
+      `/api/athletes/${athleteId}/injuries/${recordId}/rtp-workflow`
+    );
+  },
+  async saveInjuryRtpWorkflow(athleteId: number, recordId: number, workflow: Omit<InjuryRtpWorkflow, 'injuryRecordId' | 'updatedBy' | 'updatedAt'>) {
+    return request<{ message: string; workflow: InjuryRtpWorkflow }>(
+      `/api/athletes/${athleteId}/injuries/${recordId}/rtp-workflow`,
+      { method: 'PUT', body: JSON.stringify(workflow) }
+    );
   },
   async createInjuryRecord(
     athleteId: number,

@@ -255,6 +255,23 @@ export function initializeDatabase(
   CREATE INDEX IF NOT EXISTS idx_injury_records_athlete_created
     ON injury_records (athlete_id, created_at DESC, id DESC);
 
+  CREATE TABLE IF NOT EXISTS injury_rtp_workflows (
+    injury_record_id INTEGER PRIMARY KEY,
+    stage TEXT NOT NULL DEFAULT 'initial' CHECK (stage IN ('initial', 'rehab', 'function', 'sport', 'rtp')),
+    stage_goal TEXT NOT NULL DEFAULT '',
+    pain_reviewed INTEGER NOT NULL DEFAULT 0 CHECK (pain_reviewed IN (0, 1)),
+    training_restriction_reviewed INTEGER NOT NULL DEFAULT 0 CHECK (training_restriction_reviewed IN (0, 1)),
+    strength_test_reviewed INTEGER NOT NULL DEFAULT 0 CHECK (strength_test_reviewed IN (0, 1)),
+    special_test_reviewed INTEGER NOT NULL DEFAULT 0 CHECK (special_test_reviewed IN (0, 1)),
+    rehab_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (rehab_confirmed IN (0, 1)),
+    conditioning_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (conditioning_confirmed IN (0, 1)),
+    head_coach_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (head_coach_confirmed IN (0, 1)),
+    updated_by INTEGER,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (injury_record_id) REFERENCES injury_records(id) ON DELETE CASCADE,
+    FOREIGN KEY (updated_by) REFERENCES users(id)
+  );
+
   CREATE TABLE IF NOT EXISTS special_test_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     test_date TEXT NOT NULL,

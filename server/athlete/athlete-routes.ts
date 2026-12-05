@@ -34,6 +34,7 @@ import {
 import { db, upsertAthleteOrigin } from '../core/db.ts';
 import { resolveAthleteParent } from '../core/athlete-parent.ts';
 import { buildPainTrend, painTrendWindow, type PainTrendRow } from '../core/pain-trend.ts';
+import { beijingDate } from '../core/coach-daily-todos.ts';
 import { canManageRole } from '../../shared/access.ts';
 import {
   athletePhotoRoot,
@@ -1103,6 +1104,208 @@ export function registerAthleteRoutes(app: Express) {
       .all(athleteId);
     res.json({ records });
   });
+  const injuryFeedbackConfirmationSchema = z.strictObject({
+    action: z.enum(['formal', 'no_restriction']),
+    status: z.enum(['observation', 'restricted', 'rehab', 'suspended']).optional(),
+    injuryName: z.string().trim().min(1).max(80).optional(),
+    restrictions: z.string().trim().max(500),
+    rehabPlan: z.string().trim().max(500),
+    reviewDate: z.string().trim().max(10),
+    note: z.string().trim().max(800),
+  });
+  const injuryRtpWorkflowSchema = z.strictObject({
+    stage: z.enum(['initial', 'rehab', 'function', 'sport', 'rtp']),
+    stageGoal: z.string().trim().max(300),
+    painReviewed: z.boolean(),
+    trainingRestrictionReviewed: z.boolean(),
+    strengthTestReviewed: z.boolean(),
+    specialTestReviewed: z.boolean(),
+    rehabConfirmed: z.boolean(),
+    conditioningConfirmed: z.boolean(),
+    headCoachConfirmed: z.boolean(),
+  });
+  const readRtpWorkflow = (recordId: number) => {
+    const row = db.prepare(`
+      SELECT injury_record_id AS injuryRecordId, stage, stage_goal AS stageGoal,
+        pain_reviewed AS painReviewed, training_restriction_reviewed AS trainingRestrictionReviewed,
+        strength_test_reviewed AS strengthTestReviewed, special_test_reviewed AS specialTestReviewed,
+        rehab_confirmed AS rehabConfirmed, conditioning_confirmed AS conditioningConfirmed,
+        head_coach_confirmed AS headCoachConfirmed, u.display_name AS updatedBy, updated_at AS updatedAt
+      FROM injury_rtp_workflows w LEFT JOIN users u ON u.id = w.updated_by
+      WHERE injury_record_id = ?
+    `).get(recordId) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return {
+      ...row,
+      painReviewed: Boolean(row.painReviewed),
+      trainingRestrictionReviewed: Boolean(row.trainingRestrictionReviewed),
+      strengthTestReviewed: Boolean(row.strengthTestReviewed),
+      specialTestReviewed: Boolean(row.specialTestReviewed),
+      rehabConfirmed: Boolean(row.rehabConfirmed),
+      conditioningConfirmed: Boolean(row.conditioningConfirmed),
+      headCoachConfirmed: Boolean(row.headCoachConfirmed),
+    };
+  };
+  app.get('/api/athletes/:id/injuries/:recordId/rtp-workflow', requireAuth, (req, res) => {
+    const athleteId = Number(req.params.id || 0);
+    const recordId = Number(req.params.recordId || 0);
+    if (!athleteId || !recordId || !hasAthleteAccess(req.authUser!, athleteId)) {
+      return res.status(403).json({ message: '无权查看该运动员的复出评估。' });
+    }
+    const record = db.prepare('SELECT id, status FROM injury_records WHERE id = ? AND athlete_id = ?').get(recordId, athleteId) as { id: number; status: string } | undefined;
+    if (!record) return res.status(404).json({ message: '伤病记录不存在。' });
+    res.json({ workflow: readRtpWorkflow(recordId) });
+  });
+  app.put('/api/athletes/:id/injuries/:recordId/rtp-workflow', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {
+    const user = req.authUser!;
+    const athleteId = Number(req.params.id || 0);
+    const recordId = Number(req.params.recordId || 0);
+    if (!athleteId || !recordId || !hasAthleteAccess(user, athleteId)) {
+      return res.status(403).json({ message: '无权更新该运动员的复出评估。' });
+    }
+    const parsed = injuryRtpWorkflowSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: '复出评估信息格式不正确。' });
+    const record = db.prepare(`
+      SELECT id, status FROM injury_records WHERE id = ? AND athlete_id = ?
+        AND record_type = 'formal' AND status IN ('restricted', 'rehab', 'suspended')
+    `).get(recordId, athleteId) as { id: number; status: string } | undefined;
+    if (!record) return res.status(400).json({ message: '只有有效的正式康复记录才能更新复出评估。' });
+    const latest = db.prepare('SELECT id FROM injury_records WHERE athlete_id = ? ORDER BY datetime(created_at) DESC, id DESC LIMIT 1').get(athleteId) as { id: number } | undefined;
+    if (!latest || latest.id !== recordId) return res.status(409).json({ message: '该记录已有更新，请刷新后重试。' });
+    const value = parsed.data;
+    db.prepare(`
+      INSERT INTO injury_rtp_workflows (
+        injury_record_id, stage, stage_goal, pain_reviewed, training_restriction_reviewed,
+        strength_test_reviewed, special_test_reviewed, rehab_confirmed, conditioning_confirmed,
+        head_coach_confirmed, updated_by, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(injury_record_id) DO UPDATE SET
+        stage = excluded.stage, stage_goal = excluded.stage_goal,
+        pain_reviewed = excluded.pain_reviewed, training_restriction_reviewed = excluded.training_restriction_reviewed,
+        strength_test_reviewed = excluded.strength_test_reviewed, special_test_reviewed = excluded.special_test_reviewed,
+        rehab_confirmed = excluded.rehab_confirmed, conditioning_confirmed = excluded.conditioning_confirmed,
+        head_coach_confirmed = excluded.head_coach_confirmed, updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP
+    `).run(recordId, value.stage, value.stageGoal, Number(value.painReviewed), Number(value.trainingRestrictionReviewed), Number(value.strengthTestReviewed), Number(value.specialTestReviewed), Number(value.rehabConfirmed), Number(value.conditioningConfirmed), Number(value.headCoachConfirmed), user.id);
+    db.prepare('INSERT INTO audit_logs (user_id, action, entity_type, entity_id, detail) VALUES (?, ?, ?, ?, ?)').run(user.id, 'UPDATE_INJURY_RTP_WORKFLOW', 'injury_record', recordId, JSON.stringify(value));
+    return res.json({ message: '复出评估已保存。', workflow: readRtpWorkflow(recordId) });
+  });
+  app.post(
+    '/api/athletes/:id/injuries/:recordId/confirm',
+    requireAuth,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
+    (req, res) => {
+      const user = req.authUser!;
+      const athleteId = Number(req.params.id || 0);
+      const recordId = Number(req.params.recordId || 0);
+      if (!athleteId || !recordId || !hasAthleteAccess(user, athleteId)) {
+        return res.status(403).json({ message: '无权确认该运动员的疼痛反馈。' });
+      }
+      const parsed = injuryFeedbackConfirmationSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: '确认信息格式不正确。' });
+      if (parsed.data.action === 'formal' && !parsed.data.status) {
+        return res.status(400).json({ message: '请先选择正式伤病状态。' });
+      }
+      if (parsed.data.reviewDate && !/^\d{4}-\d{2}-\d{2}$/.test(parsed.data.reviewDate)) {
+        return res.status(400).json({ message: '复查日期格式错误。' });
+      }
+      const source = db.prepare(`
+        SELECT id, athlete_id AS athleteId, record_type AS recordType, injury_name AS injuryName,
+          body_part AS bodyPart, side, pain_score AS painScore, onset_date AS onsetDate
+        FROM injury_records WHERE id = ? AND athlete_id = ?
+      `).get(recordId, athleteId) as {
+        id: number; athleteId: number; recordType: string; injuryName: string; bodyPart: string;
+        side: string; painScore: number | null; onsetDate: string;
+      } | undefined;
+      if (!source || source.recordType !== 'feedback') {
+        return res.status(404).json({ message: '待确认的疼痛反馈不存在。' });
+      }
+      const latest = db.prepare(
+        'SELECT id FROM injury_records WHERE athlete_id = ? ORDER BY datetime(created_at) DESC, id DESC LIMIT 1'
+      ).get(athleteId) as { id: number } | undefined;
+      if (!latest || latest.id !== source.id) {
+        return res.status(409).json({ message: '该反馈已有更新记录，请刷新后再处理。' });
+      }
+      const status = parsed.data.action === 'no_restriction' ? 'healthy' : parsed.data.status!;
+      const result = db.prepare(`
+        INSERT INTO injury_records
+          (athlete_id, record_type, injury_name, body_part, side, status, pain_score,
+           onset_date, restrictions, rehab_plan, review_date, note, created_by)
+        VALUES (?, 'formal', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        athleteId,
+        parsed.data.injuryName || source.injuryName,
+        source.bodyPart,
+        source.side,
+        status,
+        source.painScore,
+        source.onsetDate,
+        parsed.data.restrictions,
+        parsed.data.rehabPlan,
+        parsed.data.reviewDate,
+        parsed.data.note || `已确认运动员反馈 #${source.id}`,
+        user.id
+      );
+      const formalId = Number(result.lastInsertRowid);
+      db.prepare(
+        'INSERT INTO audit_logs (user_id, action, entity_type, entity_id, detail) VALUES (?, ?, ?, ?, ?)'
+      ).run(
+        user.id,
+        parsed.data.action === 'no_restriction' ? 'RESOLVE_INJURY_FEEDBACK' : 'CONFIRM_INJURY_FEEDBACK',
+        'injury_record',
+        formalId,
+        JSON.stringify({ athleteId, sourceFeedbackId: source.id, status })
+      );
+      return res.status(201).json({ message: parsed.data.action === 'no_restriction' ? '反馈已处理为无需训练限制。' : '反馈已确认并建立正式伤病记录。', record: injuryRecordById(formalId) });
+    }
+  );
+  const injuryResolveSchema = z.strictObject({ note: z.string().trim().min(1).max(800) });
+  app.post(
+    '/api/athletes/:id/injuries/:recordId/resolve',
+    requireAuth,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
+    (req, res) => {
+      const user = req.authUser!;
+      const athleteId = Number(req.params.id || 0);
+      const recordId = Number(req.params.recordId || 0);
+      if (!athleteId || !recordId || !hasAthleteAccess(user, athleteId)) {
+        return res.status(403).json({ message: '无权确认该运动员恢复训练。' });
+      }
+      const parsed = injuryResolveSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: '恢复训练说明格式不正确。' });
+      const source = db.prepare(`
+        SELECT id, record_type AS recordType, injury_name AS injuryName, body_part AS bodyPart,
+          side, pain_score AS painScore, status
+        FROM injury_records WHERE id = ? AND athlete_id = ?
+      `).get(recordId, athleteId) as { id: number; recordType: string; injuryName: string; bodyPart: string; side: string; painScore: number | null; status: string } | undefined;
+      if (!source || source.recordType !== 'formal' || !['restricted', 'rehab', 'suspended'].includes(source.status)) {
+        return res.status(400).json({ message: '当前记录不能执行恢复训练确认。' });
+      }
+      const latest = db.prepare(
+        'SELECT id FROM injury_records WHERE athlete_id = ? ORDER BY datetime(created_at) DESC, id DESC LIMIT 1'
+      ).get(athleteId) as { id: number } | undefined;
+      if (!latest || latest.id !== source.id) return res.status(409).json({ message: '该记录已有更新，请刷新后重试。' });
+      const result = db.prepare(`
+        INSERT INTO injury_records
+          (athlete_id, record_type, injury_name, body_part, side, status, pain_score,
+           onset_date, restrictions, rehab_plan, review_date, note, created_by)
+        VALUES (?, 'formal', ?, ?, ?, 'healthy', ?, ?, '', '', '', ?, ?)
+      `).run(
+        athleteId,
+        source.injuryName,
+        source.bodyPart,
+        source.side,
+        null,
+        beijingDate(new Date()),
+        parsed.data.note || `确认恢复训练，结案自伤病记录 #${source.id}`,
+        user.id
+      );
+      const resolvedId = Number(result.lastInsertRowid);
+      db.prepare(
+        'INSERT INTO audit_logs (user_id, action, entity_type, entity_id, detail) VALUES (?, ?, ?, ?, ?)'
+      ).run(user.id, 'RESOLVE_INJURY_RECORD', 'injury_record', resolvedId, JSON.stringify({ athleteId, sourceRecordId: source.id }));
+      return res.status(201).json({ message: '已确认恢复训练。', record: injuryRecordById(resolvedId) });
+    }
+  );
   app.post('/api/athletes/:id/injuries', requireAuth, (req, res) => {
     const user = req.authUser!;
     const athleteId = Number(req.params.id || 0);

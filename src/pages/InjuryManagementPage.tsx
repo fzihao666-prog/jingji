@@ -52,11 +52,12 @@ type Props = {
   athletes: Athlete[];
   user: User;
   onOpenProfile: (athlete: Athlete) => void;
+  onOpenTestModule?: (kind: 'strength' | 'special', athlete: Athlete) => void;
 };
 
 type PainChange = InjuryRow & { previousPainScore: number | null; change: number };
 
-export function InjuryManagementPage({ project, teamId, teams, athletes, user, onOpenProfile }: Props) {
+export function InjuryManagementPage({ project, teamId, teams, athletes, user, onOpenProfile, onOpenTestModule }: Props) {
   const [rows, setRows] = useState<InjuryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -204,7 +205,7 @@ export function InjuryManagementPage({ project, teamId, teams, athletes, user, o
         </>
       )}
 
-      {selected && <div className="injury-drawer-overlay" role="presentation" onPointerDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><aside className="injury-drawer" role="dialog" aria-modal="true" aria-labelledby="injury-drawer-title"><header><div><span>运动员伤病详情</span><h2 id="injury-drawer-title">{selected.name}</h2></div><button type="button" className="icon-button" onClick={() => setSelected(null)} aria-label="关闭详情"><X size={18} /></button></header><div className="injury-drawer-body"><InjuryRecoveryModule athlete={selected} user={user} onSaved={load} /><button type="button" className="secondary-button injury-profile-button" onClick={() => onOpenProfile(selected)}>查看完整运动员档案</button></div></aside></div>}
+      {selected && <div className="injury-drawer-overlay" role="presentation" onPointerDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><aside className="injury-drawer" role="dialog" aria-modal="true" aria-labelledby="injury-drawer-title"><header><div><span>运动员伤病详情</span><h2 id="injury-drawer-title">{selected.name}</h2></div><button type="button" className="icon-button" onClick={() => setSelected(null)} aria-label="关闭详情"><X size={18} /></button></header><div className="injury-drawer-body"><InjuryRecoveryModule athlete={selected} user={user} onSaved={load} onOpenTestModule={(kind) => onOpenTestModule?.(kind, selected)} /><button type="button" className="secondary-button injury-profile-button" onClick={() => onOpenProfile(selected)}>查看完整运动员档案</button></div></aside></div>}
       {newRecordOpen && <div className="injury-picker-overlay" role="presentation"><section className="injury-picker" role="dialog" aria-modal="true" aria-labelledby="injury-picker-title"><header><h2 id="injury-picker-title">选择运动员</h2><button type="button" className="icon-button" onClick={() => setNewRecordOpen(false)} aria-label="关闭"><X size={18} /></button></header><label><span>运动员</span><select value={newAthleteId} onChange={(event) => setNewAthleteId(Number(event.target.value))}>{athletes.map((athlete) => <option value={athlete.id} key={athlete.id}>{athlete.name} · {athlete.athleteNumber || athlete.id}</option>)}</select></label><footer><button type="button" className="secondary-button" onClick={() => setNewRecordOpen(false)}>取消</button><button type="button" className="primary-button" onClick={() => { const athlete = athleteById.get(newAthleteId); if (athlete) setSelected(athlete); setNewRecordOpen(false); }}>继续</button></footer></section></div>}
     </PageContainer>
   );

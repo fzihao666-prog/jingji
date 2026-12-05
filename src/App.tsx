@@ -576,6 +576,10 @@ export default function App() {
               setTeamSelection(athlete.teamId ? { project, id: athlete.teamId } : null);
               setAthleteId(athlete.id);
             }}
+            onOpenTestModule={(kind, athlete) => {
+              setAthleteId(athlete.id);
+              changePage(kind === 'strength' ? 'strength-overview' : 'special-overview');
+            }}
           />
         )}
       </>

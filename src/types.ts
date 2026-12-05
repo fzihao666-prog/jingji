@@ -448,6 +448,21 @@ export type PainTrend = {
   parts: PainTrendPart[];
 };
 
+export type InjuryRtpWorkflow = {
+  injuryRecordId: number;
+  stage: 'initial' | 'rehab' | 'function' | 'sport' | 'rtp';
+  stageGoal: string;
+  painReviewed: boolean;
+  trainingRestrictionReviewed: boolean;
+  strengthTestReviewed: boolean;
+  specialTestReviewed: boolean;
+  rehabConfirmed: boolean;
+  conditioningConfirmed: boolean;
+  headCoachConfirmed: boolean;
+  updatedBy: string | null;
+  updatedAt: string | null;
+};
+
 export type SpecialTestResult = {
   id: number;
   rank: number;
