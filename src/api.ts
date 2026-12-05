@@ -54,6 +54,7 @@ import type {
   ErgometerChampionModelPayload,
   InjuryRecord,
   InjuryStatus,
+  PainTrend,
   OverviewPayload,
   ProfileComparisonPayload,
   ProfileTrainingStatusPayload,
@@ -663,6 +664,9 @@ export const api = {
   },
   async injuryRecords(athleteId: number) {
     return request<{ records: InjuryRecord[] }>(`/api/athletes/${athleteId}/injuries`);
+  },
+  async painTrend(athleteId: number, days = 30) {
+    return request<PainTrend>(`/api/athletes/${athleteId}/injuries/pain-trend?days=${days}`);
   },
   async createInjuryRecord(
     athleteId: number,

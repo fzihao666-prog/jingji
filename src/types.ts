@@ -432,6 +432,22 @@ export type InjuryRecord = {
   createdAt: string;
 };
 
+export type PainTrendPoint = { date: string; painScore: number; recordType: string };
+export type PainTrendPart = {
+  bodyPart: string;
+  latestPainScore: number;
+  latestStatus: string;
+  latestRecordAt: string;
+  series: PainTrendPoint[];
+};
+export type PainTrend = {
+  athleteId: number;
+  days: number;
+  startDate: string;
+  endDate: string;
+  parts: PainTrendPart[];
+};
+
 export type SpecialTestResult = {
   id: number;
   rank: number;
@@ -1067,6 +1083,7 @@ export type OverviewPayload = {
   injuries: Array<{
     athleteId: number;
     athleteName: string;
+    recordType: InjuryRecord['recordType'];
     injuryName: string;
     bodyPart: string;
     side: 'left' | 'right' | 'bilateral' | 'center' | 'unspecified';
@@ -1074,6 +1091,8 @@ export type OverviewPayload = {
     painScore: number | null;
     onsetDate: string;
     reviewDate: string;
+    restrictions: string;
+    createdAt: string;
     isDemo: boolean;
   }>;
   meta: {

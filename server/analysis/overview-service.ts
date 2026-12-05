@@ -827,8 +827,9 @@ function readLatestInjuries(athleteIds: number[], asOf?: string) {
     .prepare(
       `
     SELECT ir.athlete_id AS athleteId, a.name AS athleteName,
-      ir.injury_name AS injuryName, ir.body_part AS bodyPart, ir.side, ir.status,
+      ir.record_type AS recordType, ir.injury_name AS injuryName, ir.body_part AS bodyPart, ir.side, ir.status,
       ir.pain_score AS painScore, ir.onset_date AS onsetDate, ir.review_date AS reviewDate,
+      ir.restrictions, ir.created_at AS createdAt,
       CASE WHEN ir.note LIKE '%模拟数据%' THEN 1 ELSE 0 END AS isDemo
     FROM injury_records ir
     JOIN athletes a ON a.id = ir.athlete_id
