@@ -35,11 +35,18 @@ export function ManagementTable({
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [page, setPage] = useState(0);
+  const activeSelection = selected.map((value, index) =>
+    filters[index]?.options.some(([option]) => option === value) ? value : ''
+  );
+  if (selected.some((value, index) => value !== activeSelection[index])) {
+    setSelected(activeSelection);
+    setPage(0);
+  }
   const keyword = search.trim().normalize('NFKC').toLowerCase();
   const results = rows.filter(
     (row) =>
       row.searchable.some((value) => value.normalize('NFKC').toLowerCase().includes(keyword)) &&
-      selected.every((value, index) => !value || row.filters?.[index]?.includes(value))
+      activeSelection.every((value, index) => !value || row.filters?.[index]?.includes(value))
   );
 
   const pageSize = 30;
@@ -73,9 +80,9 @@ export function ManagementTable({
           <label key={label}>
             {label}
             <select
-              value={selected[index] ?? ''}
+              value={activeSelection[index] ?? ''}
               onChange={(event) => {
-                const next = [...selected];
+                const next = [...activeSelection];
                 next[index] = event.target.value;
                 setSelected(next);
                 setPage(0);

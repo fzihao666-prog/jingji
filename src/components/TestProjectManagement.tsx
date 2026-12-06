@@ -108,7 +108,9 @@ export function TestProjectManagement() {
     }
   }
 
-  const abilities = [...new Set(directory?.projects.flatMap((item) => item.source ? [item.source.ability] : []))];
+  const projects = directory?.projects ?? [];
+  const categories = [...new Set(projects.map((item) => item.category))];
+  const abilities = [...new Set(projects.flatMap((item) => item.source ? [item.source.ability] : []))];
   return (
     <>
       <div role="status">{message}</div>
@@ -138,7 +140,7 @@ export function TestProjectManagement() {
         filters={[
           {
             label: '分类',
-            options: (directory?.categories ?? []).map((category) => [
+            options: categories.map((category) => [
               category,
               metricDomainLabel(category),
             ]),
@@ -199,7 +201,7 @@ export function TestProjectManagement() {
           </>
         }
         rowActions={Boolean(directory?.projects.some((item) => item.editable))}
-        rows={(directory?.projects ?? []).map((item) => ({
+        rows={projects.map((item) => ({
           key: item.id,
           cells: [
             item.name,
