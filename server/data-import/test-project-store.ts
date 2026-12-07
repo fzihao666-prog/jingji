@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { normalizeMetricName } from '../../shared/import-metric-choice.ts';
 import { convertMeasurementUnit } from '../../shared/measurement-normalization.ts';
+import type { Project } from '../../shared/projects.ts';
 import {
   TEST_MEASUREMENT_MODES,
   TEST_TRIAL_MODES,
@@ -11,7 +12,6 @@ import {
   type TestProjectInput,
   type TestTemplateMetric,
 } from '../../shared/test-template.ts';
-import type { Project } from '../../shared/projects.ts';
 import { metricInputSchema, saveMetricDefinition } from './data-management-store.ts';
 import { ImportRequestError } from './import-request-error.ts';
 import { readTestProjectSources } from './test-project-library.ts';
@@ -161,8 +161,13 @@ export function testProjectDirectory(db: DatabaseSync, scope: Scope): TestProjec
     ].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
     metrics: catalog.filter((metric) => !metric.testProjectName && metric.testType !== 'FMS测试'),
     canManageProject: scope.canManageProject,
+    // 现有分类 + 新增分类 + 现有指标的领域
     categories: [
-      ...new Set(['fitness', 'special', ...definitions.filter((metric) => !metric.groupKey).map((metric) => metric.domain)]),
+      ...new Set([
+        'fitness',
+        'special',
+        ...definitions.filter((metric) => !metric.groupKey).map((metric) => metric.domain),
+      ]),
     ],
   };
 }
