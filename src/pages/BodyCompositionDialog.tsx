@@ -89,42 +89,44 @@ export function BodyCompositionDialog({ athlete, history, defaultDate, onClose, 
           <h2 id={titleId}>修改身体成分</h2>
           <p>{athlete.name}</p>
         </header>
-        <fieldset className="body-composition-dialog-fields" disabled={saving}>
-          <label>
-            测量日期
-            <input
-              type="date"
-              required
-              value={date}
-              onChange={(event) => {
-                setDate(event.target.value);
-                setError('');
-              }}
-            />
-          </label>
-          {bodyCompositionFields.map(([key, , min, max, label]) => (
-            <label key={key}>
-              {label}
+        <div className="body-composition-dialog-scroll">
+          <fieldset className="body-composition-dialog-fields" disabled={saving}>
+            <label>
+              测量日期
               <input
-                type="number"
-                step="any"
-                min={draft[key] === undefined ? undefined : min}
-                max={draft[key] === undefined ? undefined : max}
-                value={draft[key] ?? record?.[key] ?? ''}
-                onChange={(event) => edit(key, event.target.value)}
+                type="date"
+                required
+                value={date}
+                onChange={(event) => {
+                  setDate(event.target.value);
+                  setError('');
+                }}
               />
             </label>
-          ))}
-          <label className="body-composition-dialog-note">
-            备注
-            <textarea
-              maxLength={300}
-              rows={2}
-              value={draft.note ?? record?.note ?? ''}
-              onChange={(event) => edit('note', event.target.value)}
-            />
-          </label>
-        </fieldset>
+            {bodyCompositionFields.map(([key, , min, max, label]) => (
+              <label key={key}>
+                {label}
+                <input
+                  type="number"
+                  step="any"
+                  min={draft[key] === undefined ? undefined : min}
+                  max={draft[key] === undefined ? undefined : max}
+                  value={draft[key] ?? record?.[key] ?? ''}
+                  onChange={(event) => edit(key, event.target.value)}
+                />
+              </label>
+            ))}
+            <label className="body-composition-dialog-note">
+              备注
+              <textarea
+                maxLength={300}
+                rows={2}
+                value={draft.note ?? record?.note ?? ''}
+                onChange={(event) => edit('note', event.target.value)}
+              />
+            </label>
+          </fieldset>
+        </div>
         <footer>
           <p role="alert">{error}</p>
           <div className="body-composition-dialog-actions">

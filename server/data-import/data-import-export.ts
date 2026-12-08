@@ -1,4 +1,5 @@
 import { athleteProfilePosition } from '../../shared/athlete-profile-position.ts';
+import { resolveTrainingStartMonth } from '../../shared/training-years.ts';
 import { formatAthleteNumber } from '../../shared/athlete-number.ts';
 import { normalizeProject } from '../../shared/projects.ts';
 import ExcelJS from 'exceljs';
@@ -41,7 +42,7 @@ export async function buildUnifiedDataExport(project: string, athleteIds: number
       ap.education, ap.technical_level, ap.position, ap.health_status, ap.best_result, ap.native_place,
       ap.home_address, ap.athlete_status, ap.start_sport_date, ap.training_venue, ap.current_event,
       ap.training_phase, ap.camp_period, ap.origin_place, ap.origin_unit, ap.origin_coach, ap.specialties, ap.notes,
-      ap.event_item, ap.representative_unit, ap.training_years, ap.best_result_event, ap.best_result_date
+      ap.event_item, ap.representative_unit, ap.training_start_year, ap.best_result_event, ap.best_result_date
     FROM athletes a LEFT JOIN athlete_profiles ap ON ap.athlete_id = a.id
     LEFT JOIN project_teams pt ON pt.id = a.team_id LEFT JOIN athlete_origins ao ON ao.athlete_id = a.id
     WHERE a.id IN (${placeholders}) AND a.project = ? AND a.active = 1 ORDER BY pt.name, a.name
@@ -76,7 +77,7 @@ export async function buildUnifiedDataExport(project: string, athleteIds: number
       row.native_place,
       row.home_address,
       row.athlete_status,
-      row.start_sport_date,
+      resolveTrainingStartMonth(row.start_sport_date, row.training_start_year),
       row.training_venue,
       row.current_event,
       row.training_phase,
@@ -88,7 +89,6 @@ export async function buildUnifiedDataExport(project: string, athleteIds: number
       row.notes,
       row.event_item,
       row.representative_unit,
-      row.training_years,
       row.best_result_event,
       row.best_result_date,
     ])
@@ -399,6 +399,8 @@ export function buildBasicDataExport(project: string, athleteIds: number[]) {
       技术等级: String(row.technical_level ?? ''), 最好成绩: String(row.best_result ?? ''),
       最好成绩对应赛事: String(row.best_result_event ?? ''), 成绩日期: date(row.best_result_date),
       备战赛事: String(row.current_event ?? ''), 当前训练限制: /^当前训练限制：(.+)$/m.exec(notes)?.[1] ?? '',
+      初始训练时间: resolveTrainingStartMonth(row.start_sport_date, row.training_start_year),
+      优势项: String(row.specialties ?? ''),
     });
   });
   const tests = db.prepare(`SELECT s.athlete_id,s.test_date,s.protocol,m.metric_code,md.label AS metric_label,m.value_num,m.unit,m.note

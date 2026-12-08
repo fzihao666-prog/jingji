@@ -35,11 +35,18 @@ export function ManagementTable({
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [page, setPage] = useState(0);
+  const activeSelection = selected.map((value, index) =>
+    filters[index]?.options.some(([option]) => option === value) ? value : ''
+  );
+  if (selected.some((value, index) => value !== activeSelection[index])) {
+    setSelected(activeSelection);
+    setPage(0);
+  }
   const keyword = search.trim().normalize('NFKC').toLowerCase();
   const results = rows.filter(
     (row) =>
       row.searchable.some((value) => value.normalize('NFKC').toLowerCase().includes(keyword)) &&
-      selected.every((value, index) => !value || row.filters?.[index]?.includes(value))
+      activeSelection.every((value, index) => !value || row.filters?.[index]?.includes(value))
   );
 
   const pageSize = 30;
@@ -73,9 +80,9 @@ export function ManagementTable({
           <label key={label}>
             {label}
             <select
-              value={selected[index] ?? ''}
+              value={activeSelection[index] ?? ''}
               onChange={(event) => {
-                const next = [...selected];
+                const next = [...activeSelection];
                 next[index] = event.target.value;
                 setSelected(next);
                 setPage(0);
@@ -195,9 +202,11 @@ export function ManagementDrawer({
   children,
   close,
   wide = false,
+  centered = false,
 }: {
   title: string;
   wide?: boolean;
+  centered?: boolean;
   children: ReactNode;
   close: () => void;
 }) {
@@ -223,7 +232,7 @@ export function ManagementDrawer({
   return (
     <dialog
       ref={ref}
-      className={`management-drawer${wide ? ' management-drawer-wide' : ''}`}
+      className={`management-drawer${wide ? ' management-drawer-wide' : ''}${centered ? ' management-drawer-centered' : ''}`}
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
@@ -234,7 +243,7 @@ export function ManagementDrawer({
         <h2 ref={heading} id={titleId} tabIndex={-1}>
           {title}
         </h2>
-        <button className="secondary-button" type="button" aria-label="关闭详情" onClick={dismiss}>
+        <button className="secondary-button" type="button" aria-label={centered ? '关闭弹窗' : '关闭详情'} onClick={dismiss}>
           <X size={16} aria-hidden="true" />
         </button>
       </header>

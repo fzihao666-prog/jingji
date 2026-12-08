@@ -26,3 +26,16 @@ export type StrengthActualSet = {
   actualReps: number | null;
   actualWeightKg: number | null;
 };
+
+export type StrengthDayPlanMissingAthlete = { name: string; rows: number[] };
+
+export type StrengthDayPlanImportPreview = {
+  teamId: number;
+  plans: number;
+  sets: number;
+  missingAthletes?: StrengthDayPlanMissingAthlete[];
+};
+
+export type StrengthDayPlanImportResult =
+  | { imported: number; sets: number; createdAthletes?: number }
+  | { missingAthletes: StrengthDayPlanMissingAthlete[] };

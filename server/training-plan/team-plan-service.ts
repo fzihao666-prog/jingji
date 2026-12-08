@@ -1,4 +1,4 @@
-import { planWeekPeriod, planWeekSlotKey, weekDate, weekStart } from '../../shared/team-plan-week.ts';
+import { planWeekPeriod, planWeekSlotKey, planWeekTextLimits, weekDate, weekStart } from '../../shared/team-plan-week.ts';
 import { trainingContext } from '../../shared/training-context.ts';
 import { resolveTeamPlanSessions as effectiveSessions } from '../../shared/team-plan.ts';
 import type { DatabaseSync } from 'node:sqlite';
@@ -18,7 +18,7 @@ const fields = {
   intensitySystem: z.string().trim().max(40).optional(),
   rulesVersion: z.string().trim().max(80).optional(),
   period: z.string().max(80).default(''),
-  content: z.string().trim().min(1).max(4000),
+  content: z.string().trim().min(1).max(planWeekTextLimits.content),
   durationMin: metric,
   distanceKm: metric,
   intensity: z.string().max(200).default(''),
@@ -69,18 +69,21 @@ const changes = z
   .strict();
 export const teamPlanInput = z
   .object({
-    title: z.string().trim().min(1).max(100),
+    title: z.string().trim().min(1).max(planWeekTextLimits.title),
     startDate: date,
     endDate: date,
     data: z
       .object({
         goal: z.string().max(4000).default(''),
-        focus: z.string().max(4000).default(''),
+        focus: z.string().max(planWeekTextLimits.focus).default(''),
         week: z.strictObject({
-          phase: z.string().trim().max(100),
-          phaseWeek: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable(),
-          location: z.string().trim().max(200),
-          coach: z.string().trim().max(100),
+          phase: z.string().trim().max(planWeekTextLimits.phase),
+          phaseWeek: z.union([
+            z.string().trim().max(planWeekTextLimits.phaseWeek).transform(value => value || null),
+            z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+          ]).nullable(),
+          location: z.string().trim().max(planWeekTextLimits.location),
+          coach: z.string().trim().max(planWeekTextLimits.coach),
           countsTowardExecution: z.literal(true).optional(),
           slots: z.record(z.string().max(30), z.enum(['rest', 'unscheduled']))
             .transform(slots => Object.fromEntries(Object.entries(slots).filter(([, status]) => status === 'rest'))),
@@ -142,22 +145,30 @@ export const teamPlanInput = z
       keys.add(key);
     }
   });
-export function readTeamPlans(db: DatabaseSync, teamId?: number): TeamPlan[] {
-  // 兼容缺省 ai_metadata 列的旧库/测试表（生产迁移会补列）。
-  const hasAiMetadata = (
-    db.prepare('PRAGMA table_info(training_plans)').all() as { name: string }[]
-  ).some((column) => column.name === 'ai_metadata');
+export function readTeamPlans(
+  db: DatabaseSync,
+  teamId?: number,
+  weekRange?: { from: string; to: string }
+): TeamPlan[] {
+  const columns = new Set((db.prepare('PRAGMA table_info(training_plans)').all() as { name: string }[])
+    .map(column => column.name));
+  const importedWeek = columns.has('plan_date') ? `
+    (p.plan_date LIKE 'week-import:%' OR EXISTS (SELECT 1 FROM training_plans imported
+      WHERE imported.model='team' AND imported.root_id=p.root_id AND imported.plan_date LIKE 'week-import:%'))` : '0';
   const rows = db
     .prepare(
-      `SELECT p.id,p.root_id AS rootId,p.version,p.revision,p.status,p.team_id AS teamId,t.project,t.name AS team,p.title,p.start_date AS startDate,p.end_date AS endDate,p.plan_data AS data,${hasAiMetadata ? 'p.ai_metadata AS aiMetadata' : 'NULL AS aiMetadata'},p.published_at AS publishedAt,p.archived_at AS archivedAt FROM training_plans p JOIN project_teams t ON t.id=p.team_id WHERE p.model='team' ${teamId === undefined ? '' : 'AND p.team_id=?'} ORDER BY p.start_date DESC,p.version DESC`
+      `SELECT p.id,p.root_id AS rootId,p.version,p.revision,p.status,p.team_id AS teamId,t.project,t.name AS team,p.title,p.start_date AS startDate,p.end_date AS endDate,p.plan_data AS data,${columns.has('ai_metadata') ? 'p.ai_metadata AS aiMetadata' : 'NULL AS aiMetadata'},p.published_at AS publishedAt,p.archived_at AS archivedAt,
+       ${importedWeek} AS importedWeek
+       FROM training_plans p JOIN project_teams t ON t.id=p.team_id WHERE p.model='team' ${teamId === undefined ? '' : 'AND p.team_id=?'} ${weekRange ? "AND p.status<>'archived' AND p.end_date>=? AND p.start_date<=?" : ''} ORDER BY p.start_date DESC,p.version DESC,p.id DESC`
     )
-    .all(...(teamId === undefined ? [] : [teamId])) as unknown as Array<
+    .all(...(teamId === undefined ? [] : [teamId]), ...(weekRange ? [weekRange.from, weekRange.to] : [])) as unknown as Array<
     Omit<TeamPlan, 'data' | 'aiMetadata'> & {
       data: string;
+      importedWeek: number;
       aiMetadata: string | null;
     }
   >;
-  return rows.map((row) => {
+  return rows.map(({ importedWeek, data: rawData, ...row }) => {
     let aiMetadata: TeamPlan['aiMetadata'] = null;
     if (row.aiMetadata) {
       try {
@@ -166,7 +177,14 @@ export function readTeamPlans(db: DatabaseSync, teamId?: number): TeamPlan[] {
         aiMetadata = null;
       }
     }
-    return { ...row, data: JSON.parse(row.data) as TeamPlanData, aiMetadata };
+    const data = JSON.parse(rawData) as TeamPlanData;
+    if (importedWeek && typeof data.focus === 'string') {
+      // 历史 Excel 把时段占位抄到了重点里。休息已保存在对应周课表单元格。
+      data.focus = data.focus.split(/\r?\n/u).filter(line =>
+        !/^\d{4}-\d{2}-\d{2}\s+(?:早操|上午|下午|晚上)[：:]\s*(?:休息|调整)[。！! ]*$/u.test(line.trim())
+      ).join('\n').trim();
+    }
+    return { ...row, data, aiMetadata };
   });
 }
 export function readTeamPlansForAthlete(

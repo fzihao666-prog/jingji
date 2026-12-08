@@ -13,11 +13,13 @@ import type { TeamPlan, TeamPlanInput, TeamPlanSession } from '../../shared/team
 import {
   emptyPlanWeek,
   naturalWeek,
+  planPhaseWeekText,
   planWeekdays,
   planWeekPeriod,
   planWeekPeriods,
   planWeekSlotKey,
   planWeekSlotLabel,
+  planWeekTextLimits,
   weekDate,
   weekStart,
   type PlanWeekPeriod,
@@ -53,16 +55,18 @@ type Props = {
   teamId: number | null;
   teamName?: string;
   onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
+  onPlanSaved?: (plan: TeamPlan) => void;
 };
 
 const chinaDate = () =>
   new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
 const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败，请重试。');
 
-function activePlan(plans: TeamPlan[]) {
+function activePlan(plans: TeamPlan[], editing = false) {
   const rootIds = new Set(plans.map((plan) => plan.rootId));
   if (rootIds.size !== 1) return undefined;
-  return [...plans].sort((a, b) => b.version - a.version)[0];
+  const ordered = [...plans].sort((a, b) => b.version - a.version);
+  return ordered.find(plan => editing ? plan.status === 'draft' || plan.status === 'pending' : plan.status === 'published') ?? ordered[0];
 }
 
 export function SpecialWeekPlan(props: Props) {
@@ -83,6 +87,7 @@ function WeekPlanCard({
   teamId,
   teamName,
   onNavigationGuardChange,
+  onPlanSaved,
 }: Props & { teamId: number }) {
   const currentWeek = weekStart(chinaDate());
   const [week, setWeek] = useState(currentWeek);
@@ -122,6 +127,7 @@ function WeekPlanCard({
   }, [project, teamId, week, reload]);
 
   const dirty = !!edit && weekPlanHasChanges(edit.original, edit.input);
+  const canSave = dirty || (!!edit?.base && edit.base.status !== 'published');
   const importChanges = edit?.imported
     ? getWeekPlanImportChanges(edit.original, edit.input)
     : undefined;
@@ -145,10 +151,12 @@ function WeekPlanCard({
 
   const loaded = result?.week === week ? result : undefined;
   const planned = activePlan(loaded?.plans ?? []);
+  const editable = activePlan(loaded?.plans ?? [], true);
   const hasConflict = (loaded?.plans.length ?? 0) > 0 && !planned;
   const canEdit = !!loaded?.canEdit && !hasConflict && !loadError;
   const displayed = edit?.input ?? planned;
   const weekInfo = displayed?.data.week ?? emptyPlanWeek();
+  const phaseWeekText = planPhaseWeekText(weekInfo.phaseWeek);
   const coaching = loaded?.coachNames ?? [];
   const end = weekDate(week, 6);
   const days = planWeekdays.map((label, index) => ({ label, date: weekDate(week, index) }));
@@ -181,14 +189,14 @@ function WeekPlanCard({
     const defaultWeek = { ...emptyPlanWeek(), coach: coaching.length === 1 ? coaching[0] : '' };
     setError('');
     const input: TeamPlanInput = {
-      title: planned?.title ?? '',
+      title: editable?.title ?? '',
       startDate: week,
       endDate: end,
-      data: planned
-        ? { ...planned.data, week: planned.data.week ?? defaultWeek }
+      data: editable
+        ? { ...editable.data, week: editable.data.week ?? defaultWeek }
         : { goal: '', focus: '', overrides: [], sessions: [], week: defaultWeek },
     };
-    setEdit({ base: planned, input, original: input });
+    setEdit({ base: editable, input, original: input });
   }
 
   function retry() {
@@ -198,6 +206,7 @@ function WeekPlanCard({
   }
 
   function saved(plan: TeamPlan) {
+    onPlanSaved?.(plan);
     setEdit(undefined);
     setStale(false);
     window.requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
@@ -213,7 +222,7 @@ function WeekPlanCard({
   }
 
   async function save() {
-    if (!edit || !dirty || busy || stale || !form.current?.reportValidity()) return;
+    if (!edit || !canSave || busy || stale || !form.current?.reportValidity()) return;
     if (!edit.input.title.trim()) {
       focusPoint.current?.setCustomValidity('请填写周计划名称。');
       focusPoint.current?.reportValidity();
@@ -267,7 +276,7 @@ function WeekPlanCard({
         )
       )
         throw new Error('该周计划刚刚发生变化，请重新上传预览。');
-      const base = activePlan(snapshot.plans);
+      const base = activePlan(snapshot.plans, true);
       if (snapshot.plans.length && !base) throw new Error('该周有多份计划，请先处理冲突。');
       const original: TeamPlanInput = base
         ? {
@@ -377,7 +386,7 @@ function WeekPlanCard({
       <button
         type="button"
         className="primary-button"
-        disabled={busy || stale || !dirty}
+        disabled={busy || stale || !canSave}
         onClick={() => void save()}
       >
         保存
@@ -491,12 +500,12 @@ function WeekPlanCard({
               : '编辑周计划'
             : displayed?.title || (loaded && !hasConflict ? '本周暂无计划' : '')}
         </h3>
-        {displayed && (
+        {((!edit && planned) || (edit && dirty)) && (
           <span
             className="week-plan-status"
-            data-published={!edit && planned?.status === 'published'}
+            data-published={!edit}
           >
-            {edit && dirty ? '未保存' : planned?.status === 'published' ? '已生效' : '尚未生效'}
+            {edit && dirty ? '未保存' : '已生效'}
           </span>
         )}
       </div>
@@ -511,13 +520,13 @@ function WeekPlanCard({
         </span>
         {!edit && (
           <>
-            {(weekInfo.phase || weekInfo.phaseWeek !== null) && (
+            {(weekInfo.phase || phaseWeekText) && (
               <span className="week-plan-meta-item week-plan-phase">
                 <span>阶段</span>
                 <strong>
                   {weekInfo.phase}
-                  {weekInfo.phase && weekInfo.phaseWeek !== null && ' '}
-                  {weekInfo.phaseWeek !== null && `第${weekInfo.phaseWeek}周`}
+                  {weekInfo.phase && phaseWeekText && ' '}
+                  {phaseWeekText}
                 </strong>
               </span>
             )}
@@ -551,7 +560,7 @@ function WeekPlanCard({
                 type="text"
                 ref={focusPoint}
                 required
-                maxLength={100}
+                maxLength={planWeekTextLimits.title}
                 value={edit.input.title}
                 onChange={(event) => {
                   event.target.setCustomValidity('');
@@ -561,9 +570,9 @@ function WeekPlanCard({
             </label>
             {(
               [
-                { field: 'phase', label: '训练阶段', limit: 100 },
-                { field: 'location', label: '地点', limit: 200 },
-                { field: 'coach', label: '教练', limit: 100 },
+                { field: 'phase', label: '训练阶段', limit: planWeekTextLimits.phase },
+                { field: 'location', label: '地点', limit: planWeekTextLimits.location },
+                { field: 'coach', label: '教练', limit: planWeekTextLimits.coach },
               ] as const
             ).map(({ field, label, limit }) => (
               <label key={field}>
@@ -598,10 +607,10 @@ function WeekPlanCard({
             <label>
               阶段周次
               <input
-                type="number"
-                min={1}
-                max={Number.MAX_SAFE_INTEGER}
-                value={weekInfo.phaseWeek ?? ''}
+                type="text"
+                maxLength={planWeekTextLimits.phaseWeek}
+                placeholder="例如第一周"
+                value={phaseWeekText}
                 onChange={(event) =>
                   setEdit({
                     ...edit,
@@ -611,7 +620,7 @@ function WeekPlanCard({
                         ...edit.input.data,
                         week: {
                           ...weekInfo,
-                          phaseWeek: event.target.value ? event.target.valueAsNumber : null,
+                          phaseWeek: event.target.value || null,
                         },
                       },
                     },
@@ -623,7 +632,7 @@ function WeekPlanCard({
               本周重点
               <textarea
                 rows={2}
-                maxLength={4000}
+                maxLength={planWeekTextLimits.focus}
                 value={edit.input.data.focus}
                 onChange={(event) =>
                   setEdit({

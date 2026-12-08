@@ -5,13 +5,17 @@ import express from 'express';
 import type { Server } from 'node:http';
 import type { TeamPlan, TeamPlanInput } from '../../shared/team-plan.ts';
 import ExcelJS from 'exceljs';
+import { buildWeekPlanWorkbook, readWeekPlanWorkbook } from './team-plan-week-workbook.ts';
 const fixture = vi.hoisted(() => ({ db: null as DatabaseSync | null, ids: [1, 2], role: 'SCC' }));
 vi.mock('../core/db.ts', () => ({
   get db() {
     return fixture.db;
   },
 }));
-vi.mock('../core/permissions.ts', () => ({ accessibleAthleteIds: () => fixture.ids }));
+vi.mock('../core/permissions.ts', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../core/permissions.ts')>(),
+  accessibleAthleteIds: () => fixture.ids,
+}));
 vi.mock('../core/auth.ts', () => ({
   requireAuth: (req: express.Request, _res: express.Response, next: express.NextFunction) => {
     Object.assign(req, { authUser: { id: 1, role: fixture.role, athleteId: 1 } });
@@ -29,6 +33,7 @@ let base: string;
 beforeAll(async () => {
   const db = new DatabaseSync(':memory:');
   fixture.db = db;
+  db.exec('CREATE TABLE user_area_permissions(user_id INTEGER,area_level TEXT,province TEXT,city TEXT,county TEXT)');
   db.exec(
     `CREATE TABLE audit_logs(user_id INTEGER,action TEXT,entity_type TEXT,entity_id INTEGER,detail TEXT);CREATE TABLE users(id INTEGER PRIMARY KEY,display_name TEXT,role TEXT,active INTEGER);INSERT INTO users VALUES(1,'教练甲','SCC',1);CREATE TABLE user_team_permissions(user_id INTEGER,project TEXT,team TEXT);INSERT INTO user_team_permissions VALUES(1,'赛艇','队伍');CREATE TABLE user_project_permissions(user_id INTEGER,project TEXT);INSERT INTO user_project_permissions VALUES(1,'赛艇');CREATE TABLE project_teams(id INTEGER PRIMARY KEY,project TEXT,name TEXT,active INTEGER);INSERT INTO project_teams VALUES(1,'赛艇','队伍',1);CREATE TABLE athletes(id INTEGER PRIMARY KEY,name TEXT,team_id INTEGER,project TEXT,active INTEGER);INSERT INTO athletes VALUES(1,'甲',1,'赛艇',1),(2,'乙',1,'赛艇',1);CREATE TABLE training_plans(id INTEGER PRIMARY KEY,athlete_id INTEGER NOT NULL,plan_date TEXT,start_date TEXT,end_date TEXT,title TEXT,plan_data TEXT,created_by INTEGER,updated_by INTEGER,updated_at TEXT,UNIQUE(athlete_id,plan_date));`
   );
@@ -221,6 +226,36 @@ it('计划接口按队伍项目拒绝不适用活动，合法上下文保留且�
   }
 });
 
+it.each(['激流', '激流回旋'])('整周计划将「%s」识别为激流项目', async (projectName) => {
+  const team = { project: 'CANOE_SLALOM', name: '合成激流队' };
+  const book = buildWeekPlanWorkbook('2026-12-07', team);
+  const sheet = book.getWorksheet(1)!;
+  sheet.getCell('B1').value = '冬训计划';
+  sheet.getCell('B3').value = projectName;
+  sheet.getCell('C11').value = '专项技术练习';
+
+  const bytes = Buffer.from(await book.xlsx.writeBuffer());
+  expect(readWeekPlanWorkbook(bytes, team).data.sessions).toHaveLength(1);
+  expect(() => readWeekPlanWorkbook(bytes, { ...team, project: 'CANOE_SPRINT' })).toThrow('B3「项目」与当前选择不一致');
+});
+
+it.each([
+  ['B1', '', 'B1「周计划名称」必填'],
+  ['B2', '2026-12-08', 'B2「周一日期」'],
+  ['B4', '其他队伍', 'B4「队伍」与当前选择不一致'],
+  ['B6', '周'.repeat(101), 'B6「阶段周次」最多填写 100 字'],
+  ['C11', '练'.repeat(4001), 'C11「周一上午」单项训练内容不能超过 4000 字'],
+  ['F12', '误填到空隔列', 'F12 是分隔列'],
+] as const)('周模板导入错误指出 %s 和原因', async (address, value, expected) => {
+  const team = { project: 'CANOE_SLALOM', name: '合成激流队' };
+  const book = buildWeekPlanWorkbook('2026-12-07', team);
+  const sheet = book.getWorksheet(1)!;
+  sheet.getCell('B1').value = '冬训计划';
+  sheet.getCell(address).value = value;
+  const bytes = Buffer.from(await book.xlsx.writeBuffer());
+  expect(() => readWeekPlanWorkbook(bytes, team)).toThrow(expected);
+});
+
 it('周模板只预览，周计划按整队授权并拒绝重复或过期保存，发布保留旧版本', async () => {
   fixture.role = 'SCC';
   fixture.ids = [1, 2];
@@ -235,12 +270,18 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   expect(['A10', 'B10', 'C10', 'D10', 'E10'].map(cell => sheet.getCell(cell).value))
     .toEqual(['星期', '早操', '上午', '下午', '晚上']);
   expect(JSON.stringify(sheet.getCell('C10').note)).toContain('时长：30');
+  expect(sheet.getCell('G1').value).toBe('填写规则');
+  expect(JSON.stringify(sheet.getCell('B6').note)).toContain('第一周');
+  expect(sheet.getCell('B6').dataValidation).toMatchObject({
+    type: 'textLength', operator: 'lessThanOrEqual', formulae: [100], showErrorMessage: true,
+  });
   expect(sheet.getCell('G10').value).toBe('填写示例（不导入）');
   expect(sheet.getCell('H11').value).toBe('专项技术练习\n时长：30\nRPE：5');
   expect(sheet.getCell('H16').value).toBe('起动技术练习\n放松拉伸');
   expect([11, 12, 13, 14, 15, 16, 17].map(row => sheet.getCell(row, 1).value))
     .toEqual(['周一', '周二', '周三', '周四', '周五', '周六', '周日']);
   sheet.getCell('B1').value = '冬训计划';
+  sheet.getCell('B6').value = '第一周';
   sheet.getCell('B9').value = '训练重点\n恢复';
   sheet.getCell('B11').value = '休息';
   sheet.getCell('C11').value = '技术\n时长：20\nPRE：3\n节奏练习\n时长（分钟）：30\nRPE：5';
@@ -272,7 +313,7 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
         { date: '2026-12-10', period: 'evening', content: '放松拉伸', durationMin: null, intensity: '' },
         { date: '2026-12-13', period: 'evening', content: '训练复盘\nRPE：11', intensity: '' },
       ],
-      week: { slots: { '2026-12-07:早操': 'rest' } },
+      week: { phaseWeek: '第一周', slots: { '2026-12-07:早操': 'rest' } },
     } },
   });
   expect((await call('?' + target, undefined, 'GET')).plans).toEqual([]);
@@ -293,7 +334,7 @@ it('周模板只预览，周计划按整队授权并拒绝重复或过期保存�
   sheet.getCell('F12').value = '误填到空隔列';
   expect((await upload()).status).toBe(400);
   sheet.getCell('F12').value = null;
-  const input = { ...preview.input, teamId: 1, publishConfirmed: true };
+  const input = { ...preview.input, teamId: 1 };
   const saves = await Promise.all([call('', input), call('', input)]);
   expect(saves.map(result => result.status).sort()).toEqual([200, 409]);
   const saved = saves.find(result => result.status === 200)!;
@@ -333,18 +374,15 @@ it('旧待发布的周计划可直接保存生效，空周和单日计划可以�
   expect(published.plan.status).toBe('published');
 
   const input = {
-    teamId: 1, title: '周计划', startDate, endDate: '2026-12-20', publishConfirmed: true,
+    teamId: 1, title: '周计划', startDate, endDate: '2026-12-20',
     data: { sessions: [], overrides: [], week: { phase: '', phaseWeek: null, coach: '', location: '', slots: {} } },
   };
   const target = '?week=2026-12-14&teamId=1&project=赛艇';
-  const oldDraft = await call('', { ...input, publishConfirmed: false });
-  const oldPending = await call('/' + oldDraft.plan.id + '/transition', { revision: oldDraft.plan.revision, action: 'submit' });
-  expect(oldPending.plan.status).toBe('pending');
-  expect((await call('/' + oldPending.plan.id, {
-    ...input, revision: oldPending.plan.revision, publishConfirmed: false,
-  }, 'PUT')).status).toBe(409);
-  const weekly = await call('/' + oldPending.plan.id, {
-    ...input, revision: oldPending.plan.revision, title: '调整后的周计划',
+  const saved = await call('', { ...input, publishConfirmed: false });
+  expect(saved.plan.status).toBe('published');
+  fixture.db!.prepare("UPDATE training_plans SET status='pending',published_at=NULL WHERE id=?").run(saved.plan.id);
+  const weekly = await call('/' + saved.plan.id, {
+    ...input, revision: saved.plan.revision, title: '调整后的周计划',
   }, 'PUT');
   expect(weekly.plan.status).toBe('published');
   expect((await call(target, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([weekly.plan.id]);
@@ -399,4 +437,119 @@ it('通过周表修订旧整周执行计划时，保留执行统计资格', asyn
   });
   expect(execution.athletes[0]).toMatchObject({ plannedSessions: 1, completionRate: 1 });
   expect(execution.athletes[0].lessonExecution.map(lesson => lesson.planId)).toEqual([refreshed.plan.id]);
+});
+
+it('计划分析按所选队伍和日期查询最新发布版本，省略周外数据与草稿', async () => {
+  fixture.role = 'SCC';
+  fixture.ids = [1, 2];
+  const range = '?project=赛艇&teamId=1&from=2027-01-05&to=2027-01-13';
+  const week = { phase: '', phaseWeek: null, location: '', coach: '', slots: {} };
+  const session = (id: string, date: string) => ({
+    id, date, category: 'special', period: 'morning', content: '专项练习', intensity: 'RPE 5', durationMin: 30,
+  });
+  const firstWeek = {
+    teamId: 1, title: '第一周', startDate: '2027-01-04', endDate: '2027-01-10', publishConfirmed: true,
+    data: { week, sessions: [session('first-outside', '2027-01-04'), session('first-inside', '2027-01-07')], overrides: [] },
+  };
+  const original = await call('', {
+    ...firstWeek,
+    data: { ...firstWeek.data, sessions: [{ ...session('old', '2027-01-07'), durationMin: 50 }] },
+  });
+  const revised = await call('/' + original.plan.id, { ...firstWeek, revision: original.plan.revision }, 'PUT');
+  expect(revised.plan.status).toBe('published');
+  await call('', {
+    teamId: 1, title: '第二周', startDate: '2027-01-11', endDate: '2027-01-17', publishConfirmed: true,
+    data: { week, sessions: [session('second-inside', '2027-01-12'), session('second-outside', '2027-01-14')], overrides: [] },
+  });
+  await call('', {
+    teamId: 1, title: '第三周草稿', startDate: '2027-01-18', endDate: '2027-01-24',
+    data: { sessions: [session('draft', '2027-01-18')], overrides: [] },
+  });
+  const query = async (search = range) => {
+    const response = await fetch(base + '/api/team-plans' + search);
+    return { status: response.status, body: await response.json() };
+  };
+  const expected = [
+    { date: '2027-01-07', period: 'morning', durationMin: 30, intensity: 'RPE 5' },
+    { date: '2027-01-12', period: 'morning', durationMin: 30, intensity: 'RPE 5' },
+  ];
+  expect(await query()).toEqual({ status: 200, body: { sessions: expected } });
+  expect(await query(range.replace('01-13', '01-18'))).toEqual({
+    status: 200, body: { sessions: [
+      ...expected, { date: '2027-01-14', period: 'morning', durationMin: 30, intensity: 'RPE 5' },
+    ] },
+  });
+  expect((await query(range.replace('teamId=1', 'teamId=2'))).status).toBe(403);
+  expect((await query(range.replace('01-13', '01-04'))).status).toBe(400);
+});
+
+it('管理员可以读取授权空队伍的计划分析，仍须有队员才能创建计划', async () => {
+  fixture.role = 'DMD';
+  fixture.db!.exec(`
+    INSERT INTO project_teams VALUES (30,'赛艇','空队伍',1),(31,'赛艇','未授权队伍',1);
+    INSERT INTO user_team_permissions VALUES (1,'赛艇','空队伍');
+  `);
+  const period = '&from=2027-01-04&to=2027-01-10';
+  try {
+    const response = await fetch(`${base}/api/team-plans?project=赛艇&teamId=30${period}`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ sessions: [] });
+    expect((await call(`?project=赛艇&teamId=31${period}`, undefined, 'GET')).status).toBe(403);
+    expect((await call(`?project=激流&teamId=30${period}`, undefined, 'GET')).status).toBe(403);
+    expect((await call('', {
+      teamId: 30, title: '空队伍计划', startDate: '2027-01-04', endDate: '2027-01-10',
+      data: { sessions: [], overrides: [], week: { phase: '', phaseWeek: null, location: '', coach: '', slots: {} } },
+    })).status).toBe(403);
+  } finally {
+    fixture.role = 'SCC';
+  }
+});
+
+it('已存的历史周课表可直接使用，时段备注不会混入周重点', async () => {
+  const db = fixture.db!;
+  const oldPlan = db.prepare(`INSERT INTO training_plans (athlete_id,plan_date,start_date,end_date,title,plan_data,
+    created_by,updated_by,updated_at,model,team_id,status,published_at,version,root_id)
+    VALUES (1,?,'2027-02-08','2027-02-14','旧 Excel',?,1,1,CURRENT_TIMESTAMP,'team',1,?,?,?,?)`);
+  let rootId: number | null = null;
+  for (const [status, duration] of [['published', 30], ['draft', 50]] as const) {
+    const result: { lastInsertRowid: number | bigint } = oldPlan.run(status === 'published' ? 'week-import:100:2027-02-08' : 'fixture-revision', JSON.stringify({
+      focus: '改进技术动作\n2027-02-08 下午：休息\n2027-02-09 上午：调整\n2027-02-10 下午：加强技术训练',
+      week: { phase: '', phaseWeek: null, coach: '', location: '', slots: { '2027-02-08:afternoon': 'rest' } },
+      sessions: [{ id: 'am', date: '2027-02-08', period: 'morning', category: 'special', content: '专项技术', durationMin: duration, intensity: 'RPE 5' }],
+      overrides: [],
+    }), status, status === 'published' ? '2027-02-07T09:00:00.000Z' : null, rootId ? 2 : 1, rootId);
+    if (rootId === null) {
+      rootId = Number(result.lastInsertRowid);
+      db.prepare('UPDATE training_plans SET root_id=id WHERE id=?').run(rootId);
+    }
+  }
+  const week = '?project=赛艇&teamId=1&week=2027-02-08';
+  const weekly = await call(week, undefined, 'GET');
+  expect(weekly.plans).toHaveLength(2);
+  const official = weekly.plans.find(plan => plan.status === 'published')!;
+  const draft = weekly.plans.find(plan => plan.status === 'draft')!;
+  expect(official.data.sessions[0].durationMin).toBe(30);
+  expect(draft.data.sessions[0].durationMin).toBe(50);
+  expect(official.rootId).toBe(draft.rootId);
+  expect(official.data.focus).toBe('改进技术动作\n2027-02-10 下午：加强技术训练');
+  expect(draft.data.focus).toBe(official.data.focus);
+  expect(official.data.week?.slots).toEqual({ '2027-02-08:afternoon': 'rest' });
+  fixture.role = 'ATL';
+  try {
+    expect((await call(week, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([official.id]);
+  } finally {
+    fixture.role = 'SCC';
+  }
+  const range = '?project=赛艇&teamId=1&from=2027-02-08&to=2027-02-14';
+  expect(await call(range, undefined, 'GET')).toMatchObject({
+    status: 200, sessions: [{ date: '2027-02-08', durationMin: 30, intensity: 'RPE 5' }],
+  });
+  db.prepare("UPDATE training_plans SET status='archived' WHERE id=?").run(official.id);
+  expect((await call(week, undefined, 'GET')).plans.map(plan => plan.id)).toEqual([draft.id]);
+  expect(await call(range, undefined, 'GET')).toMatchObject({
+    status: 200, sessions: [{ date: '2027-02-08', durationMin: 50, intensity: 'RPE 5' }],
+  });
+  expect(await call('/' + draft.id, draft, 'PUT')).toMatchObject({
+    status: 200, plan: { status: 'published', publishedAt: expect.any(String) },
+  });
 });

@@ -35,18 +35,19 @@ export function EChart({
   option,
   label,
   isPlaceholder = false,
+  preserveTrendGaps = false,
   onChartClick,
 }: {
   option: EChartsOption;
   label: string;
   isPlaceholder?: boolean;
+  preserveTrendGaps?: boolean;
   onChartClick?: (event: unknown) => void;
 }) {
   const element = useRef<HTMLDivElement>(null);
   const chart = useRef<EChartsType | null>(null);
-  const displayOption = isPlaceholder
-    ? emptyChartOption(connectTrendLines(option))
-    : connectTrendLines(option);
+  const trendOption = preserveTrendGaps ? option : connectTrendLines(option);
+  const displayOption = isPlaceholder ? emptyChartOption(trendOption) : trendOption;
   const currentOption = useRef(displayOption);
   const clickHandler = useRef(onChartClick);
   clickHandler.current = onChartClick;

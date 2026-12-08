@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { BasicSubmissionReport } from '../../shared/submission-report.ts';
 import { projectLabel, type Project } from '../../shared/projects.ts';
+import { formatTrainingYears, resolveTrainingStartMonth, trainingYearsFromMonth } from '../../shared/training-years.ts';
 import { beijingDate } from '../core/coach-daily-todos.ts';
 import { isValidIsoDate } from '../core/date-utils.ts';
 import { allowsTeam } from '../core/permission-scope.ts';
@@ -50,7 +51,7 @@ export function buildBasicSubmissionReport(db: DatabaseSync, { projects, permiss
     const scope = [projectLabel(team.project), team.name];
     const athletes = db.prepare(`
       SELECT a.id,a.name,a.gender,a.birth_date AS birthDate,p.education,p.native_place AS nativePlace,
-        p.training_years AS trainingYears,p.start_sport_date AS startDate,p.best_result AS bestResult,p.event_item AS eventItem,p.representative_unit AS representativeUnit,
+        p.training_start_year AS trainingStartYear,p.start_sport_date AS startDate,p.best_result AS bestResult,p.event_item AS eventItem,p.representative_unit AS representativeUnit,
         (SELECT height_cm FROM athlete_body_measurements b WHERE b.athlete_id=a.id AND b.measurement_date<=? AND b.height_cm IS NOT NULL
           AND b.is_demo=0 AND b.quality IN ('valid','partial') ORDER BY b.measurement_date DESC,b.id DESC LIMIT 1) AS height,
         (SELECT weight_kg FROM athlete_body_measurements b WHERE b.athlete_id=a.id AND b.measurement_date<=? AND b.weight_kg IS NOT NULL
@@ -105,7 +106,7 @@ export function buildBasicSubmissionReport(db: DatabaseSync, { projects, permiss
     let partialProfiles = 0;
     for (const athlete of athletes) {
       const values = [documentedText(athlete.gender), yearsSince(athlete.birthDate, asOf), cell(athlete.height), cell(athlete.weight),
-        cell(athlete.trainingYears) === '' ? yearsSince(athlete.startDate, asOf) : cell(athlete.trainingYears),
+        formatTrainingYears(trainingYearsFromMonth(resolveTrainingStartMonth(athlete.startDate, athlete.trainingStartYear), asOf)) ?? '',
         documentedText(athlete.bestResult), documentedText(athlete.nativePlace), documentedText(athlete.representativeUnit), documentedText(athlete.education),
         documentedText(athlete.eventItem), documentedText(athlete.injury)];
       const missing = PROFILE_COLUMNS.filter((_, index) => values[index] === '');

@@ -437,7 +437,10 @@ it('观察员在原档案页读取训练与测试，跳过医疗请求并隐藏�
   const view = await page.loadPageData({ user: { role: 'OBS' }, selectedAthleteId: 1,
     athletes: [person], project: 'ROWING', from: '2026-10-01', to: '2026-10-31' }, () => true);
   expect(view.athleteName).toBe(athlete.name);
-  expect(view.moreCells.find(cell => cell.label === '训练年限').value).toBe('6年');
+  const [year, month] = dateModule.todayBeijing().split('-').map(Number);
+  const months = (year - 2020) * 12 + month - 10;
+  expect(view.moreCells.find(cell => cell.label === '训练年限').value)
+    .toBe(`${Math.floor(months / 12)}年${months % 12 ? `${months % 12}个月` : ''}`);
   expect(view.primaryCells.find(cell => cell.label === '项目').value).toBe('赛艇 · 女子双桨');
   expect([...view.primaryCells, ...view.moreCells].some(cell => cell.label === '当前小项')).toBe(false);
   expect(view.primaryCells.find(cell => cell.label === '负责教练').value).toBe('体能教练甲');

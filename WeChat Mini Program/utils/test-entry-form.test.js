@@ -42,8 +42,10 @@ const {
 } = testEntryForm;
 
 describe('体能测试录入表单', () => {
-  it('指标字段与字典一一对应，默认值全部留空', () => {
-    expect(STRENGTH_FIELDS.map((field) => field.key)).toEqual(Object.keys(formatData.strengthMetrics));
+  it('实测字段与字典对应，自动计算的训练年限不出现在录入表单', () => {
+    const { trainingYears, ...measuredMetrics } = formatData.strengthMetrics;
+    expect(trainingYears).toBeDefined();
+    expect(STRENGTH_FIELDS.map((field) => field.key)).toEqual(Object.keys(measuredMetrics));
     STRENGTH_FIELDS.forEach((field) => {
       expect(field.label).toBe(formatData.strengthMetrics[field.key][0]);
       expect(field.unit).toBe(formatData.strengthMetrics[field.key][1]);
@@ -51,6 +53,7 @@ describe('体能测试录入表单', () => {
     const form = defaultStrengthForm();
     expect(form.testDate).toBe('');
     expect(form.notes).toBe('');
+    expect(form).not.toHaveProperty('trainingYears');
     STRENGTH_FIELDS.forEach((field) => expect(form[field.key]).toBe(''));
   });
 

@@ -83,6 +83,13 @@ describe('简化导入模板', () => {
       data.getRow(3).eachCell((cell) => expect(String(cell.value)).toContain('例：'));
     }
   });
+  it('专项成绩模板的项目下拉允许填写激流全称和简称', () => {
+    const sheet = buildSpecialImportWorkbook().getWorksheet('专项训练成绩')!;
+    const column = importTemplateFields('专项训练成绩').findIndex(field => field.key === '项目') + 1;
+    expect(sheet.getCell(4, column).dataValidation.formulae).toEqual([
+      '"赛艇,皮划艇,激流,激流回旋"',
+    ]);
+  });
   it('已装饰与旧表头均能稳定提取字段名', () => {
     expect(templateHeaderKey('实际重量kg\n必填｜kg｜例：60')).toBe('实际重量kg');
     expect(templateHeaderKey('实际重量kg')).toBe('实际重量kg');

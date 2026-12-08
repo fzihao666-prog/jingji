@@ -131,8 +131,11 @@ NODE_ENV=production
 HOST=0.0.0.0
 PORT=8787
 DATABASE_PATH=/app/data/training-monitor.db
+ATHLETE_PHOTO_ROOT=/app/data/uploads/athlete-photos
 JWT_SECRET=替换为足够长的随机密钥
 ```
+
+默认照片目录通过 `./data:/app/data` 保存在服务器宿主机。已有自定义照片目录的环境继续使用原路径和持久化挂载。备份与服务器迁移时同时保留数据库和照片目录。
 
 生成随机密钥的示例（将输出复制到 `.env`，不要把输出发送到聊天或提交 Git）：
 

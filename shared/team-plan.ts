@@ -30,6 +30,8 @@ export interface TeamPlanSession {
   // 训练课内容项（热身/主训练/整理放松等），可选；缺省时按整节训练课管理。
   items?: TeamPlanItem[];
 }
+export type TeamPlanChartSession = Pick<TeamPlanSession, 'date' | 'period' | 'durationMin' | 'intensity'>;
+
 export interface TeamPlanOverride {
   athleteId: number;
   sessionId: string;

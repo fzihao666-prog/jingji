@@ -16,7 +16,7 @@ export function readTestProjectFields(db: DatabaseSync, projects: readonly strin
       `
     SELECT g.project, g.name AS projectName, c.value AS code
     FROM test_template_groups g, json_each(g.codes_json) c
-    WHERE g.team_id IS NULL AND g.project IN (SELECT value FROM json_each(?))
+    WHERE g.team_id IS NULL AND (g.project='*' OR g.project IN (SELECT value FROM json_each(?)))
     ORDER BY g.name, c.key
   `
     )
@@ -31,7 +31,7 @@ export function readTestProjectFields(db: DatabaseSync, projects: readonly strin
   const owned = new Set(db.prepare('SELECT metric_code FROM test_template_metric_details WHERE group_key IS NOT NULL')
     .all().map(row => String(row.metric_code)));
   return (project: string, code: string, label: string, original?: string): TestProjectField[] => {
-    const names = fields.get(JSON.stringify([project, code])) ?? [];
+    const names = fields.get(JSON.stringify([project, code])) ?? fields.get(JSON.stringify(['*', code])) ?? [];
     if (original && owned.has(code)) return [{ projectName: original, field: label }];
     if (original) {
       const base = names.find((name) => label.startsWith(name));

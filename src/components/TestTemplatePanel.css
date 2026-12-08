@@ -227,3 +227,225 @@
   flex: none;
   gap: 4px;
 }
+
+.test-template-diy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.template-preview-sheet th.test-template-search-cell {
+  min-width: 214px;
+  background: var(--paper);
+}
+
+.test-template-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.test-template-search svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.test-template-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid #82959b;
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.test-template-search input:focus-visible {
+  outline: 2px solid var(--river);
+  outline-offset: 2px;
+}
+
+.test-template-suggestions {
+  justify-self: end;
+  width: min(100%, 340px);
+  border: 1px solid #82959b;
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.test-template-suggestions ul {
+  max-height: min(28dvh, 224px);
+  overflow: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+
+.test-template-suggestions li {
+  display: grid;
+  gap: 3px;
+  padding: 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.test-template-suggestions li[aria-selected='true'],
+.test-template-suggestions li:hover {
+  background: var(--mist);
+}
+
+.test-template-suggestions small {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
+.test-template-suggestions p {
+  margin: 0;
+  padding: 8px 12px;
+}
+
+.test-template-workspace {
+  width: min(1040px, calc(100% - 24px));
+}
+
+.template-preview-subtitle {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.template-preview-footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px clamp(12px, 3vw, 24px);
+  border-block-start: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.test-template-count,
+.test-template-project-label small,
+.test-template-feedback {
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.test-template-config {
+  display: grid;
+  gap: 12px;
+}
+
+.test-template-config-heading,
+.test-template-project-heading,
+.test-template-project-actions,
+.test-template-project-options li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.test-template-config-heading,
+.test-template-project-heading,
+.test-template-project-options li {
+  justify-content: space-between;
+}
+
+.test-template-config-heading {
+  flex-wrap: wrap;
+}
+
+.test-template-config-heading h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.test-template-selected-projects {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  max-height: min(280px, 38dvh);
+  overflow: auto;
+  margin: 0;
+  padding: 2px;
+  list-style: none;
+}
+
+.test-template-selected-projects > li {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.test-template-project-label {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.test-template-project-actions {
+  flex: none;
+  gap: 4px;
+}
+
+.test-template-project-actions .secondary-button {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 6px;
+}
+
+.test-template-project-options summary {
+  width: fit-content;
+  padding-block: 6px 2px;
+  color: var(--action-hover);
+  cursor: pointer;
+  font-size: var(--text-caption);
+}
+
+.test-template-project-options ul {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 4px 0 0;
+  border-block-start: 1px solid var(--line);
+  list-style: none;
+}
+
+.test-template-project-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 40px;
+  overflow-wrap: anywhere;
+}
+
+.test-template-project-options input[type="checkbox"] {
+  flex: none;
+  accent-color: var(--action-fill);
+}
+
+.test-template-workspace .template-preview-sheet caption {
+  background: var(--paper);
+}
+
+.test-template-workspace .template-preview-sheet th:not(.test-template-search-cell) {
+  font-size: var(--text-caption);
+}
+
+.test-template-feedback:empty {
+  margin-block-start: -12px;
+}
+
+@media (max-width: 480px) {
+  .test-template-project-actions .secondary-button {
+    min-width: 32px;
+    min-height: 36px;
+  }
+}

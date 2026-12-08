@@ -1,4 +1,4 @@
-import { trainingYearsFromDate } from '../../shared/training-years';
+import { resolveTrainingStartMonth, trainingYearsFromMonth } from '../../shared/training-years';
 import { scaleBand, scaleLinear } from 'd3-scale';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
@@ -67,7 +67,6 @@ function compositionBand(value: number | null, lower: number, upper: number): Co
   return '目标范围';
 }
 
-const sportYears = trainingYearsFromDate;
 
 function bodyCompositionStatus(profile: OverviewAthleteProfile) {
   const heightM = profile.heightCm === null ? null : profile.heightCm / 100;
@@ -253,6 +252,12 @@ export function AthleteProfileOverview({
       return { label, ...counts, sample };
     }
   );
+  const trainedAthletes = profiles
+    .map((profile) => trainingYearsFromMonth(
+      profile.trainingStartMonth ?? resolveTrainingStartMonth(profile.startSportDate),
+      asOf
+    ))
+    .filter((value): value is number => value !== null);
   const trainingYearsBands = [
     { label: '≤2年', phase: '新秀期', matches: (years: number) => years <= 2 },
     { label: '3～5年', phase: '成长期', matches: (years: number) => years > 2 && years < 6 },
@@ -260,14 +265,8 @@ export function AthleteProfileOverview({
     { label: '≥9年', phase: '资深期', matches: (years: number) => years >= 9 },
   ].map((band) => ({
     ...band,
-    athletes: profiles.filter((profile) => {
-      const years = sportYears(profile.startSportDate, asOf);
-      return years !== null && band.matches(years);
-    }).length,
+    athletes: trainedAthletes.filter(band.matches).length,
   }));
-  const trainedAthletes = profiles
-    .map((profile) => sportYears(profile.startSportDate, asOf))
-    .filter((value): value is number => value !== null);
   const trainingYearsTotal = trainingYearsBands.reduce((sum, item) => sum + item.athletes, 0);
   const trainingYearsData: TrainingYearsBand[] = trainingYearsBands.map((band, index) => ({
     ...band,

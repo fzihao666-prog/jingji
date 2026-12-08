@@ -8,8 +8,12 @@ export function dataImportPersonKey(item: {
     : normalizeImportPersonName(item.rawAthleteName);
 }
 
+export function stripImportPersonNameWhitespace(value: string): string {
+  return value.replace(/\s/g, '');
+}
+
 export function normalizeImportPersonName(value: string): string {
-  return value.trim().normalize('NFKC').replaceAll('⾬', '雨').replace(/[\s·•]/g, '');
+  return stripImportPersonNameWhitespace(value.trim().normalize('NFKC').replaceAll('⾬', '雨').replace(/[·•]/g, ''));
 }
 
 export const UNMATCHED_IMPORT_PERSON = '未匹配到队员，请在人员名单中关联已有档案、确认新建或排除。';

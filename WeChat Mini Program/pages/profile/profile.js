@@ -60,6 +60,9 @@ function trainingExperience(startDate, asOfDate) {
 function profileView(athlete, injuryRecords, overview, benchmark, period) {
   const age = ageAt(athlete.birthDate, period.to);
   const eventItem = athlete.eventItem?.trim();
+  const today = todayBeijing();
+  const startMonth = athlete.trainingStartMonth || athlete.startSportDate?.slice(0, 7) ||
+    (athlete.trainingStartYear ? `${athlete.trainingStartYear}-01` : '');
   const sport = [athlete.project && projectLabel(athlete.project), eventItem].filter(Boolean).join(' · ');
   const cells = [
     ['项目', sport || '--'],
@@ -74,7 +77,7 @@ function profileView(athlete, injuryRecords, overview, benchmark, period) {
     ['技术等级', athlete.technicalLevel || '--'],
     ['运动员位置', athlete.athletePosition || '--'],
     ['代表单位', athlete.representativeUnit || '--'],
-    ['训练年限', trainingExperience(athlete.startSportDate, period.to)],
+    ['训练年限', trainingExperience(startMonth && `${startMonth}-01`, today)],
     ['训练阶段', athlete.trainingPhase || '--'],
     ['健康状态', athlete.healthStatus || '--'],
     ['最好成绩', athlete.bestResult || '--'],
@@ -85,7 +88,6 @@ function profileView(athlete, injuryRecords, overview, benchmark, period) {
   const primaryCells = cells.filter((item) => primaryLabels.has(item.label));
   const moreCells = cells.filter((item) => !primaryLabels.has(item.label));
 
-  const today = todayBeijing();
   const injuries = [...(injuryRecords || [])].sort((a, b) => String(b.createdAt || b.onsetDate).localeCompare(String(a.createdAt || a.onsetDate))).slice(0, 8).map((item) => {
     const reviewLabel = reviewCountdown(item.reviewDate, item.status, today);
     return {

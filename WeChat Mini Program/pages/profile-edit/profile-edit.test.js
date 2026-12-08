@@ -43,13 +43,13 @@ describe('运动员个人资料编辑', () => {
     });
     const page = {
       ...definition,
-      data: { ...definition.data, loaded: true, form: { name: '测试姓名', gender: '女', birthDate: '2006-09-03' } },
+      data: { ...definition.data, loaded: true, form: { name: '测试姓名', gender: '女', birthDate: '2006-09-03', trainingStartMonth: '' } },
       setData(values) {
         const { 'form.birthDate': birthDate, ...rest } = values;
         Object.assign(this.data, rest);
         if (birthDate !== undefined) this.data.form.birthDate = birthDate;
       },
-      loadPage() {},
+      loadPage() { this._originalTrainingStartMonth = this.data.form.trainingStartMonth; },
     };
     page.onLoad();
     expect(page.data.today).toBe('2026-10-12');
@@ -176,7 +176,6 @@ describe('教练及上级编辑运动员闭环', () => {
   it('本人仍走本人接口，组织字段无法经输入事件修改', async () => {
     const { page, calls } = managedEditor('ATL');
     await page.loadPage();
-    page.onManagedProjectChange({ detail: { value: 1 } });
     page.onFieldInput({ currentTarget: { dataset: { field: 'team' } }, detail: { value: 'B队' } });
     expect(page.data.form.team).toBe('A队');
     await page.save();
@@ -184,15 +183,15 @@ describe('教练及上级编辑运动员闭环', () => {
     expect(calls[0].payload).not.toHaveProperty('team');
     expect(calls[0].payload).not.toHaveProperty('region');
   });
-  it('管理者只能从权限内队伍选择，切换项目后必须明确选择新队伍', async () => {
-    const { page, calls, app } = managedEditor();
+  it('管理者编辑档案时保留原项目、队伍和身体状态', async () => {
+    const { page, calls } = managedEditor();
     await page.loadPage();
-    page.onManagedProjectChange({ detail: { value: 1 } });
-    expect(page.data.form.team).toBe('');
-    await page.save(); expect(calls).toHaveLength(0); expect(page.data.error).toContain('有权管理');
-    page.onManagedTeamChange({ detail: { value: 1 } }); await page.save();
-    expect(calls[0].payload).toMatchObject({ project: 'CANOE', team: 'C队' });
-    expect(app.globalData.pendingProject).toBe('CANOE');
+    page.onFieldInput({ currentTarget: { dataset: { field: 'team' } }, detail: { value: 'B队' } });
+    page.onHealthChange({ detail: { value: 2 } });
+    await page.save();
+    expect(calls[0].payload).toMatchObject({ project: 'ROWING', team: 'A队', healthStatus: '健康' });
+    expect(templateSource).not.toContain('bindchange="onManagedProjectChange"');
+    expect(templateSource).not.toContain('bindchange="onManagedTeamChange"');
   });
   it.each(['SCC', 'ATL'])('%s 不能编辑 URL 中的越权 ID', async (role) => {
     const { page, calls } = managedEditor(role);

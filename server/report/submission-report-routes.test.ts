@@ -8,6 +8,7 @@ import jwt from 'jsonwebtoken';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { initializeDatabase } from '../core/db-initialize.ts';
 import type { BasicSubmissionReport, SubmissionReport } from '../../shared/submission-report.ts';
+import { formatTrainingYears, trainingYearsFromMonth } from '../../shared/training-years.ts';
 
 const fixture = vi.hoisted(() => ({ db: null as DatabaseSync | null }));
 vi.mock('../core/db.ts', () => ({
@@ -132,8 +133,8 @@ it('基本信息检查一次导出授权队伍并按队伍汇总四类正式填�
     INSERT INTO athletes(id,name,project,team,team_id,gender,birth_date)
       SELECT 9310,'检查用合成队员','ROWING',name,id,'女','2000-01-01' FROM project_teams WHERE name='合成一队';
     INSERT INTO athletes(id,name,project,team) VALUES (9312,'待填合成队员','ROWING','合成一队');
-    INSERT INTO athlete_profiles(athlete_id,training_years,best_result,native_place,education,event_item)
-      VALUES(9310,0,'6:50.0','合成籍贯','本科','双桨');
+    INSERT INTO athlete_profiles(athlete_id,training_years,training_start_year,best_result,native_place,education,event_item)
+      VALUES(9310,0,2020,'6:50.0','合成籍贯','本科','双桨');
     INSERT INTO athlete_body_measurements(athlete_id,measurement_date,height_cm,weight_kg,is_demo)
       VALUES(9310,'2025-12-01',175,68,0),(9310,'2025-12-02',193,90,1);
     INSERT INTO test_sessions(id,athlete_id,test_date,test_type,protocol,project_code,project_status)
@@ -178,7 +179,8 @@ it('基本信息检查一次导出授权队伍并按队伍汇总四类正式填�
     ['赛艇', '合成一队', '每日训练', 1, 0, 1],
   ]);
   expect(rows('运动员档案').find(row => row[3] === '检查用合成队员')).toEqual([
-    '赛艇', '合成一队', 9310, '检查用合成队员', '部分填写', '代表队伍', '女', expect.any(Number), 175, 68, 0,
+    '赛艇', '合成一队', 9310, '检查用合成队员', '部分填写', '代表队伍', '女', expect.any(Number), 175, 68,
+    formatTrainingYears(trainingYearsFromMonth('2020-01', report.asOf)),
     '6:50.0', '合成籍贯', '', '本科', '双桨', '合成伤病（康复中）',
   ]);
   expect(rows('体能与专项测试')).toContainEqual(['赛艇', '合成一队', 9310, '检查用合成队员', '已填写', 1, '2025-12-01']);

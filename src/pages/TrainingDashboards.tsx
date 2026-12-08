@@ -40,6 +40,8 @@ import {
   useStrengthOverviewCalendar,
 } from './StrengthOverviewCalendar';
 import { StrengthPeriodPlan, StrengthPeriodSummary, useStrengthPeriodSummary } from './StrengthPeriodSummary';
+import { StrengthDayPlanImport } from './StrengthDayPlanImport';
+import { StrengthPlanTrend } from './StrengthPlanTrend';
 import { StrengthWorkbench } from './StrengthWorkbench';
 
 const strengthTooltipStyle = {
@@ -70,6 +72,7 @@ type StrengthProps = {
   athletes: Athlete[];
   project: Project;
   canEditDailyStatus?: boolean;
+  onRosterChanged?: () => void;
 };
 
 type StrengthAnalysisTab = 'analysis' | 'ability' | 'champion' | 'plan';
@@ -409,6 +412,7 @@ export function StrengthTrainingDashboard({
   athletes,
   project,
   canEditDailyStatus = false,
+  onRosterChanged,
 }: StrengthProps) {
   const { today, date, from, to, period, chooseDate, toolbar, renderCalendar, calendarFrom, calendarTo } =
     useStrengthOverviewCalendar();
@@ -466,6 +470,7 @@ export function StrengthTrainingDashboard({
   const [tests, setTests] = useState<StrengthTest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [loadedScope, setLoadedScope] = useState('');
   const [factsRevision, setFactsRevision] = useState(0);
   const [headerScrolled, setHeaderScrolled] = useState(false);
   const [analysisTab, setAnalysisTab] = useState<StrengthAnalysisTab>('analysis');
@@ -485,6 +490,7 @@ export function StrengthTrainingDashboard({
     revision: factsRevision,
   });
   const athleteKey = athletes.map((item) => item.id).join(',');
+  const sessionScope = JSON.stringify([project, teamId, athleteKey, from, to]);
   useEffect(() => {
     let ignored = false;
     setLoading(true);
@@ -506,12 +512,15 @@ export function StrengthTrainingDashboard({
         }
       })
       .finally(() => {
-        if (!ignored) setLoading(false);
+        if (!ignored) {
+          setLoadedScope(sessionScope);
+          setLoading(false);
+        }
       });
     return () => {
       ignored = true;
     };
-  }, [athleteKey, from, to, factsRevision]);
+  }, [athleteKey, from, to, factsRevision, sessionScope]);
   const periodSessions = useMemo(
     () => sessions.filter((item) => item.trainingDate >= from && item.trainingDate <= to),
     [sessions, from, to]
@@ -537,7 +546,22 @@ export function StrengthTrainingDashboard({
   );
 
   function renderAnalysis(tab: StrengthAnalysisTab) {
-    if (tab === 'plan') return planPanel;
+    if (tab === 'plan') {
+      return (
+        <>
+          {planPanel}
+          <StrengthPlanTrend
+            from={from}
+            to={to}
+            days={periodSummary.result?.days}
+            actualLoads={periodSummary.result?.actualLoads}
+            planError={Boolean(periodSummary.error)}
+            sessions={loadedScope === sessionScope && !loading && !error ? analysisSessions : undefined}
+            sessionsError={loadedScope === sessionScope && !loading && error}
+          />
+        </>
+      );
+    }
     if (tab === 'champion') {
       return <PhysicalChampionModel project={project} from={from} to={to} teamId={teamId} />;
     }
@@ -589,6 +613,7 @@ export function StrengthTrainingDashboard({
           project={project}
           date={date}
           canEdit={canEditDailyStatus}
+          revision={factsRevision}
           canEditStatus={canEditDailyStatus && period === 'day'}
           days={dailyStatus.result?.days}
           loadError={dailyStatus.result?.error}
@@ -717,6 +742,12 @@ export function StrengthTrainingDashboard({
         to={to}
         period={period}
         summary={periodSummary}
+        actions={canEditDailyStatus && <StrengthDayPlanImport project={project} teamId={teamId ?? null} teamName={teamName}
+          onImported={(createdAthletes) => {
+            if (createdAthletes) onRosterChanged?.();
+            dailyStatus.refresh();
+            setFactsRevision((value) => value + 1);
+          }} />}
         overview={(attendanceCard, loadCard) =>
           loading ? (
             <ContentState

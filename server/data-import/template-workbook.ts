@@ -71,6 +71,7 @@ export function buildImportWorkbook(sheetNames = UNIFIED_IMPORT_HEADERS.map(([na
           ? 18
           : 16;
       if (/日期/.test(header)) column.numFmt = 'yyyy-mm-dd';
+      if (header === '初始训练时间') column.numFmt = '@';
     });
     sheet.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: headers.length } };
   }

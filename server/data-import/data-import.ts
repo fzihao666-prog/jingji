@@ -1,3 +1,4 @@
+import { createMinimalImportAthlete } from '../athlete/athlete-import-profile.ts';
 import { testTemplateMetricContext, testTemplateIdentityHeaders, TEST_TEMPLATE_IDENTITY_HEADERS } from '../../shared/test-template.ts';
 import { exerciseResolver, findStrengthSet } from '../core/exercise-catalog.ts';
 import { canConvertMeasurementUnit, convertMeasurementUnit, parseMeasurementNumber } from '../../shared/measurement-normalization.ts';
@@ -16,8 +17,9 @@ import {
   type TestTemplateDownload,
 } from './test-template-store.ts';
 import { isLegacyAthletePosition } from '../../shared/athlete-profile-position.ts';
+import { mergeAthleteProfileNotes, readAthleteProfileNotes } from '../../shared/athlete-profile-notes.ts';
 import { ATHLETE_PROFILE_HEADERS, ATHLETE_PROFILE_SHEET, BASIC_PROFILE_HEADERS, BASIC_PROFILE_SHEET, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET } from './basic-profile-workbook.ts';
-import { parseTrainingYears } from '../../shared/training-years.ts';
+import { parseTrainingStartMonth, parseTrainingYears, resolveTrainingStartMonth } from '../../shared/training-years.ts';
 import { saveSubmissionProvenance } from '../report/submission-provenance.ts';
 import { assertImportWorkbookSize } from './import-workbook-limits.ts';
 import { isIdentityField } from '../core/identity-removal.ts';
@@ -57,7 +59,7 @@ import {
 } from '../../shared/strength-training.ts';
 
 // 解析版本绑定项目规则；旧草稿须重解析，已入库回执仍保留。
-export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v41-data-foundation-' + SPORT_RULES_VERSION;
+export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v42-data-foundation-' + SPORT_RULES_VERSION;
 
 export type DataImportItemType =
   | 'athlete_profile'
@@ -960,12 +962,32 @@ function testTemplateColumnMapping(
   };
 }
 
+function formattedPercentage(cell: XLSX.CellObject | undefined): number | null | undefined {
+  if (cell?.t !== 'n' || typeof cell.v !== 'number' || typeof cell.z !== 'string' || !cell.z.includes('%'))
+    return undefined;
+  const marker = '\uE000';
+  // 给真正参与缩放的百分号加标记，区分引号、转义中的百分号及未生效的格式段。
+  const tagged = cell.z.replace(/"[^"]*"|[\\_*].|\[[^\]]*\]|%/g, token =>
+    token === '%' ? `%"${marker}"` : token
+  );
+  if (tagged === cell.z) return undefined;
+  if (cell.z.includes(marker)) return null;
+  try {
+    if (!XLSX.SSF.format(tagged, cell.v).includes(marker)) return undefined;
+  } catch {
+    return null;
+  }
+  const [digits, exponent = '0'] = String(cell.v).split('e');
+  return Number(`${digits}e${Number(exponent) + 2}`);
+}
+
 function parseTestTemplateSheet(
   matrix: Matrix,
   snapshot: TestTemplateDownload,
   team: string,
   athletes: ImportAthlete[],
   sheet: string,
+  worksheet: XLSX.WorkSheet,
 ) {
   const identityHeaders = testTemplateIdentityHeaders(snapshot.columns);
   const { positions, units } = testTemplateColumnMapping(matrix[0] ?? [], snapshot, identityHeaders, sheet);
@@ -1011,23 +1033,27 @@ function parseTestTemplateSheet(
         return;
       }
       const sourceUnit = units.get(columnIndex) ?? column.unit;
-      const value = column.valueKind === 'time' && convertMeasurementUnit(1, sourceUnit, 's') === 1
-        ? templateTimeValue(raw) : parseMeasurementNumber(raw);
+      const sourceAddress = cellAddress(rowIndex, columnIndex);
+      const cell = sourceUnit === '%' ? worksheet[sourceAddress] : undefined;
+      const percentage = formattedPercentage(cell);
+      const value = percentage !== undefined ? percentage
+        : column.valueKind === 'time' && convertMeasurementUnit(1, sourceUnit, 's') === 1
+          ? templateTimeValue(raw) : parseMeasurementNumber(raw);
+      const sourceValue = percentage != null && cell?.w ? cell.w : rawValue;
       const body = column.bodyField ? BODY_TEMPLATE_FIELDS.find(([, field]) => field === column.bodyField) : undefined;
       const unit = body?.[4] ?? column.unit;
       const valueNum = value === null ? null : convertMeasurementUnit(value, sourceUnit, unit);
-      const sourceAddress = cellAddress(rowIndex, columnIndex);
       items.push(itemBase({
         itemType: body ? 'body_measurement' : 'test_measurement', eventDate, rawAthleteName,
         sourceSheet: sheet, sourceAddress,
         testType: body ? '身体测量' : column.testType, metricCode: body ? 'body_composition' : column.code,
         metricLabel: column.label, unit, side: column.side ?? 'center',
-        valueNum: valueNum !== null && Number.isFinite(valueNum) ? valueNum : null, rawValue,
+        valueNum: valueNum !== null && Number.isFinite(valueNum) ? valueNum : null, rawValue: sourceValue,
         payload: {
           athleteCode, team, projectCode: snapshot.project, protocol: column.protocol,
           protocolVersion: column.protocolVersion, rawDate: text(date), dateAddress: cellAddress(rowIndex, positions[3]),
           sourceMetricName: text(matrix[0][columnIndex]),
-          sourceMeasurement: { sourceValue: rawValue, sourceUnit, standardUnit: unit },
+          sourceMeasurement: { sourceValue, sourceUnit, standardUnit: unit },
           testTemplateColumn: column, attemptOrder,
           ...(body ? { [body[1]]: valueNum } : {}),
           ...((column.templateProjectName || column.testProjectName) ? { rawTestProjectName: column.templateProjectName || column.testProjectName } : {}),
@@ -1145,6 +1171,7 @@ function parseStandardSheet(
   }
   const items: ParsedImportItem[] = [];
   const metricCatalog = sheet === '测试指标' ? testTemplateCatalog(db, project) : [];
+  const standaloneMetrics = metricCatalog.filter(metric => !metric.sharedProject);
   const basicProjects = basicTest ? basicTestProjects(db, project, metricCatalog) : [];
   const aliasRules = sheet === '测试指标' ? readMetricAliases(db) : [];
   const resolveExercise = sheet === '力量训练组次' ? exerciseResolver(db) : undefined;
@@ -1198,9 +1225,10 @@ function parseStandardSheet(
     };
     if (basicProfile) {
       const rowProject = standardText(row, header.columns, '运动项目');
+      const rowProjectCode = normalizeProject(rowProject);
       const rowTeam = standardText(row, header.columns, '所属队伍');
       const scopeErrors = [
-        rowProject && normalizeProject(rowProject) !== project ? '运动项目与当前选择不一致' : '',
+        rowProject && (!rowProjectCode || rowProjectCode !== normalizeProject(project)) ? '运动项目与当前选择不一致' : '',
         rowTeam && rowTeam !== selectedTeam ? '所属队伍与当前选择不一致' : '',
       ].filter(Boolean);
       if (scopeErrors.length) {
@@ -1327,6 +1355,8 @@ function parseStandardSheet(
         businessKey: `${rawName}|${rowDate}|body`,
       }));
     } else if (sheet === '运动员信息') {
+      const rowProject = standardText(row, header.columns, '运动项目');
+      const rowProjectCode = normalizeProject(rowProject);
       const gender = standardText(row, header.columns, '性别');
       const rawBirthDate = standardValue(row, header.columns, '出生日期');
       const parsedBirthDate = parseImportBirthDate(rawBirthDate);
@@ -1336,12 +1366,13 @@ function parseStandardSheet(
       const trainingYears = parseTrainingYears(rawTrainingYears);
       const rawBestResultDate = standardValue(row, header.columns, '成绩日期');
       const rawStartSportDate = standardValue(row, header.columns, '开始运动日期');
+      const rawTrainingStartMonth = standardValue(row, header.columns, '初始训练时间');
       const legacyEventOrPosition = standardText(row, header.columns, '小项／场上位置');
       const legacyPosition = isLegacyAthletePosition(project, legacyEventOrPosition);
       if (gender && !['男', '女'].includes(gender)) messages.push('错误：性别只能填写男或女');
       const payload = {
         ...base.payload,
-        project: basicProfile ? project : standardText(row, header.columns, '运动项目') || project,
+        project: basicProfile ? project : (rowProjectCode ?? (rowProject || project)),
         team: standardText(row, header.columns, '所属队伍'),
         gender,
         birthDate,
@@ -1376,7 +1407,9 @@ function parseStandardSheet(
         originPlace: standardText(row, header.columns, '输送地'),
         originUnit: standardText(row, header.columns, '输送单位'),
         originCoach: standardText(row, header.columns, '输送教练'),
-        trainingStartYear: standardText(row, header.columns, '初始训练时间'),
+        trainingStartMonth: rawTrainingStartMonth instanceof Date
+          ? dateToIso(rawTrainingStartMonth).slice(0, 7)
+          : text(rawTrainingStartMonth),
         specialties: String(standardValue(row, header.columns, '优势项') ?? '').trim(),
         notes: standardText(row, header.columns, '备注'),
         birthMonth: athleteProfile ? standardText(row, header.columns, '出生年月') : '',
@@ -1386,7 +1419,7 @@ function parseStandardSheet(
         payload.education, payload.originUnit, payload.bestResult, payload.notes, payload.eventItem,
         payload.representativeUnit, payload.trainingYears, payload.bestResultEvent, payload.bestResultDate,
         payload.technicalLevel, payload.position, payload.startSportDate, payload.birthMonth, payload.currentEvent,
-        payload.trainingRestriction, payload.trainingStartYear, payload.specialties].some(isProvided);
+        payload.trainingRestriction, payload.trainingStartMonth, payload.specialties].some(isProvided);
       if (!basicProfile || !existingProfileName || hasProfileData ||
           (athleteCode && resolvePerson({ name: rawName, project, team: selectedTeam, athleteCode }, athletes).kind !== 'matched')) items.push(
         itemBase({
@@ -1766,7 +1799,7 @@ function parseStandardSheet(
       const grouped = basicProjects.filter(entry => normalizedText(entry.projectName) === normalizedText(projectName));
       const options = grouped.length
         ? grouped.map(({ field, metric }) => ({ ...metric, label: field }))
-        : metricCatalog;
+        : standaloneMetrics;
       const lookupName = grouped.length ? field || (grouped.length === 1 ? grouped[0].field : '') : projectName;
       const sameProtocol = basicTest && protocol ? options.filter(metric => metric.protocol === protocol) : [];
       const sideText = standardText(row, header.columns, '侧别');
@@ -1780,9 +1813,14 @@ function parseStandardSheet(
         if (basicTest && !grouped.length && field && normalizedText(field) !== normalizedText(projectName))
           return { error: '错误：测试项目与指标未在系统中配对，请在「指标与标准」中新建项目与指标，或核对名称。' };
         if (!basicTest) {
-          const original = resolveImportMetricName(projectName, providedUnit, metricCatalog);
+          const original = resolveImportMetricName(projectName, providedUnit, standaloneMetrics);
           return resolvedProjectName !== projectName && original.error?.startsWith('错误：未识别测试项目')
-            ? resolveImportMetricName(resolvedProjectName, providedUnit, metricCatalog) : original;
+            ? resolveImportMetricName(resolvedProjectName, providedUnit, standaloneMetrics) : original;
+        }
+        // 基础表只填名称时，保留已有标准指标口径。填写指标或协议可选用共享项目。
+        if (!field && !protocol && grouped.length && grouped.every(entry => entry.shared)) {
+          const standard = resolveImportMetricName(projectName, providedUnit, standaloneMetrics);
+          if (standard.metric) return standard;
         }
         const preferred = resolveImportMetricName(lookupName, providedUnit, sameProtocol);
         return preferred.metric ? preferred : resolveImportMetricName(lookupName, providedUnit, options);
@@ -2666,10 +2704,10 @@ function detectItemConflict(item: DataImportItemView): DataImportConflict {
       )
       .get(item.athleteId) as Record<string, unknown> | undefined;
     if (!athlete) return empty;
-    const noteLines = String(athlete.notes ?? '').split(/\r?\n/);
-    const noteValue = (label: string) => noteLines.find(line => line.startsWith(`${label}：`))?.slice(label.length + 1) ?? '';
+    const { birthMonth, trainingRestriction } = readAthleteProfileNotes(String(athlete.notes ?? ''));
     const fields = databaseConflictFields(item, {
-      ...athlete, birthMonth: noteValue('出生年月'), trainingRestriction: noteValue('当前训练限制'),
+      ...athlete, birthMonth, trainingRestriction,
+      trainingStartMonth: resolveTrainingStartMonth(athlete.start_sport_date, athlete.training_start_year),
     });
     return {
       exists: true,
@@ -2737,10 +2775,12 @@ function detectItemConflict(item: DataImportItemView): DataImportConflict {
     if (!session) return empty;
     const raw = p.fmsObservation as FmsObservation | undefined;
     const previousRaw = raw ? storedFmsObservation(session.id, item.metricCode) : undefined;
+    const priorScore = item.testType === 'FMS测试' && existing?.quality === 'insufficient'
+      ? null : existing?.value_num;
     const rawFields = raw ? fmsInputFields(item.metricCode, item.metricLabel).map(({ key, header }) =>
       conflictField(`fmsObservation.${key}`, header, previousRaw?.[key], raw[key])) : [];
     const fields = push([
-      ...(existing ? [conflictField('valueNum', item.metricLabel || item.metricCode, existing.value_num, item.valueNum), conflictField('targetValue', '目标值', existing.target_value, p.targetValue), conflictField('unit', '单位', existing.unit, item.unit), conflictField('note', '备注', existing.note, p.note)] : []),
+      ...(existing ? [conflictField('valueNum', item.metricLabel || item.metricCode, priorScore, item.valueNum), conflictField('targetValue', '目标值', existing.target_value, p.targetValue), conflictField('unit', '单位', existing.unit, item.unit), conflictField('note', '备注', existing.note, p.note)] : []),
       ...rawFields,
       conflictField('protocol', '测试协议', session.protocol, p.protocol),
       conflictField('durationMin', '测试时长分钟', session.durationMin, p.durationMin),
@@ -2984,7 +3024,7 @@ export function analyzeDataImport(input: {
     type: 'buffer',
     cellDates: true,
     cellFormula: true,
-    cellNF: false,
+    cellNF: true,
     cellStyles: false,
   });
   if (workbook.SheetNames.length > 100) throw new Error('工作表数量超过100张，已拒绝解析。');
@@ -3006,6 +3046,12 @@ export function analyzeDataImport(input: {
       if (cellCount > 1_000_000) throw new Error('工作簿单元格范围合计超过 100 万，已拒绝解析。');
     }
     ranges.set(name, range);
+    // 仅保留需要判别缩放的数值格式，避免 SheetJS 把继承日期样式的表头文本转成日期。
+    for (const [address, cell] of Object.entries(workbook.Sheets[name])) {
+      if (!address.startsWith('!') && (cell.t !== 'n' || typeof cell.z !== 'string' || !cell.z.includes('%'))) {
+        delete cell.z;
+      }
+    }
     matrices.set(name, matrixForSheet(workbook, name, range));
   }
   const sheetTypes = new Map(workbook.SheetNames.map(name => [name, recognizeImportSheet(matrices.get(name)!, name) ?? name]));
@@ -3104,7 +3150,7 @@ export function analyzeDataImport(input: {
       note = '同一课次的多行按现有课次规则归并';
     } else if (testTemplate && sheetName === testSheetName) {
       if (!range || range.s.r !== 0 || range.s.c !== 0) throw new Error('测试模板表头须从 A1 开始。');
-      const result = parseTestTemplateSheet(matrix, testTemplate, team, input.athletes, sheetName);
+      const result = parseTestTemplateSheet(matrix, testTemplate, team, input.athletes, sheetName, workbook.Sheets[sheetName]);
       parsed = result.items;
       unfilledRows += result.unfilledRows;
       type = '动态测试成绩';
@@ -3832,7 +3878,12 @@ function validateImportItem(
     if (isProvided(payload.trainingStartYear)) {
       const year = text(payload.trainingStartYear);
       if (/^[1-9]\d{3}$/.test(year)) payload.trainingStartYear = Number(year);
-      else profileError('初始训练时间', '只填四位年份，例如 2018');
+      else profileError('初始训练时间', '旧年份须为四位数字，例如 2018');
+    }
+    if (isProvided(payload.trainingStartMonth)) {
+      const month = parseTrainingStartMonth(payload.trainingStartMonth);
+      if (month) payload.trainingStartMonth = month;
+      else profileError('初始训练时间', '请填写年月（如 2018-09）或四位年份（如 2018，按一月）');
     }
     if (isProvided(payload.trainingYears)) {
       const years = parseTrainingYears(payload.trainingYears);
@@ -4076,7 +4127,7 @@ const PAYLOAD_EDITABLE: Record<DataImportItemType, Set<string>> = {
     'city',
     'county',
     'technicalLevel',
-    'bestResult', 'eventItem', 'representativeUnit', 'trainingYears', 'trainingStartYear', 'specialties', 'bestResultEvent', 'bestResultDate',
+    'bestResult', 'eventItem', 'representativeUnit', 'trainingYears', 'trainingStartYear', 'trainingStartMonth', 'specialties', 'bestResultEvent', 'bestResultDate',
   ]),
   wellness: new Set([...WELLNESS_NUMBER_FIELDS, 'status', 'note']),
   training_session: new Set([
@@ -4955,24 +5006,27 @@ function upsertTestItem(
     durationMin, quality: item.quality === 'warning' ? 'partial' : 'valid', createdBy: userId });
   const existing = db
     .prepare(
-      'SELECT id, value_num AS valueNum, target_value AS targetValue, unit, note FROM test_measurements WHERE test_session_id = ? AND metric_code = ? AND side = ?'
+      'SELECT id, value_num AS valueNum, target_value AS targetValue, unit, note, quality FROM test_measurements WHERE test_session_id = ? AND metric_code = ? AND side = ?'
     )
     .get(session.id, item.metricCode, item.side) as
-    | { id: number; valueNum: number | null; targetValue: number | null; unit: string; note: string }
+    | { id: number; valueNum: number | null; targetValue: number | null; unit: string; note: string; quality: string }
     | undefined;
   const note = text(item.payload.note);
   if (existing) {
+    const missingFmsScore = item.testType === 'FMS测试' && existing.quality === 'insufficient';
+    const prior = missingFmsScore ? { ...existing, valueNum: null } : existing;
     const proposed = { valueNum: item.valueNum, targetValue: optionalNumber(item.payload.targetValue), unit: item.unit, note };
     const keys = ['valueNum', 'targetValue', 'unit', 'note'] as const;
-    const changed = keys.filter(key => isProvided(proposed[key]) && !importReviewValuesEqual(proposed[key], existing[key])
-      && (policy === 'update' || !isProvided(existing[key])));
+    const changed = keys.filter(key => isProvided(proposed[key]) && !importReviewValuesEqual(proposed[key], prior[key])
+      && (policy === 'update' || !isProvided(prior[key])));
     if (!changed.length) return { skipped: !durationChanged, entityId: existing.id, created: false, filled: durationFilled, overwritten: durationOverwritten };
     const next = { ...existing };
     for (const key of changed) Object.assign(next, { [key]: proposed[key] });
     db.prepare(`UPDATE test_measurements SET value_num = ?, target_value = ?, unit = ?, note = ?, quality = ?, source = 'file_import', is_demo = 0,
       data_import_batch_id = ?, source_ref = ? WHERE id = ?`).run(next.valueNum, next.targetValue, next.unit, next.note,
-      item.quality === 'warning' ? 'partial' : 'valid', batchId, `${item.sourceSheet}!${item.sourceAddress}`, existing.id);
-    const filled = changed.filter(key => !isProvided(existing[key])).length;
+      missingFmsScore && !changed.includes('valueNum') ? 'insufficient' : item.quality === 'warning' ? 'partial' : 'valid',
+      batchId, `${item.sourceSheet}!${item.sourceAddress}`, existing.id);
+    const filled = changed.filter(key => !isProvided(prior[key])).length;
     return { skipped: false, entityId: existing.id, created: false, filled: filled + durationFilled, overwritten: changed.length - filled + durationOverwritten };
   }
   const inserted = db
@@ -5148,17 +5202,22 @@ const PROFILE_DETAIL_FIELDS: Array<[string, string, string]> = [
 ];
 
 function importedProfileNotes(payload: Record<string, unknown>, existing: unknown) {
-  const fields = [['出生年月', text(payload.birthMonth)], ['当前训练限制', text(payload.trainingRestriction)]];
-  const provided = fields.filter(([, value]) => value);
-  if (!provided.length) return text(payload.notes);
-  const prior = text(payload.notes) || String(existing ?? '').trim();
-  const lines = prior ? prior.split(/\r?\n/) : [];
-  return [...lines.filter(line => !provided.some(([label]) => line.startsWith(`${label}：`))),
-    ...provided.map(([label, value]) => `${label}：${value}`)].join('\n');
+  const birthMonth = text(payload.birthMonth);
+  const trainingRestriction = text(payload.trainingRestriction);
+  const notes = text(payload.notes);
+  if (!birthMonth && !trainingRestriction) return notes;
+  return mergeAthleteProfileNotes(notes || String(existing ?? ''), {
+    birthMonth: birthMonth || undefined,
+    trainingRestriction: trainingRestriction || undefined,
+  });
 }
 
 function importedProfileValue(payload: Record<string, unknown>, key: string, existingNotes?: unknown) {
   if (key === 'notes') return importedProfileNotes(payload, existingNotes);
+  if (key === 'startSportDate') {
+    const month = parseTrainingStartMonth(payload.trainingStartMonth);
+    if (month) return `${month}-01`;
+  }
   if (key === 'specialties') return String(payload[key] ?? '').trim();
   return text(payload[key]);
 }
@@ -5238,9 +5297,13 @@ function upsertAthleteProfileItem(
     const newValue = importedProfileValue(p, key, details?.notes);
     if (!isProvided(newValue)) continue;
     const currentValue = details?.[column];
+    const priorMonth = key === 'startSportDate' && p.trainingStartMonth
+      ? resolveTrainingStartMonth(currentValue, details?.training_start_year)
+      : null;
+    if (priorMonth && priorMonth === p.trainingStartMonth) continue;
     const current = currentValue === null || currentValue === undefined ? '' : String(currentValue);
     if (current === newValue) continue;
-    if (!current) {
+    if (!current && !priorMonth) {
       filled += 1;
       detailSets.push(`${column} = ?`);
       detailParams.push(newValue);
@@ -5850,35 +5913,9 @@ function resolvePendingAthletes(input: {
       throw new Error(
         `请先在人员确认中为“${candidate.name}”选择所属队伍（${candidate.project}下未找到“${candidate.team}”）。`
       );
-    // 最小建档：仅姓名、项目、队伍与可选性别；不伪造生日等身份信息，不创建登录账号。
-    const result = db
-      .prepare(
-        `INSERT INTO athletes (
-      name, project, team, team_id, gender, region, city, county, profile_status, source, data_import_batch_id, active
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'incomplete', 'file_import', ?, 1)`
-      )
-      .run(
-        candidate.name,
-        candidate.project,
-        candidate.team,
-        team.id,
-        candidate.gender || null,
-        candidate.region || '未设置',
-        candidate.city || '未设置',
-        candidate.county || '未设置',
-        input.batch.id
-      );
-    const athlete = { id: Number(result.lastInsertRowid) };
+    const athlete = createMinimalImportAthlete({ ...candidate, teamId: team.id, batchId: input.batch.id });
     createdHere.add(athlete.id);
     teamNames?.set(personName, [{ id: athlete.id, active: 1 }]);
-    db.prepare(
-      `INSERT INTO athlete_origins (athlete_id, province, city, county, source, quality, is_demo)
-      VALUES (?, ?, ?, ?, 'file_import', 'valid', 0)`
-    ).run(athlete.id, candidate.region, candidate.city, candidate.county);
-    db.prepare(`INSERT INTO athlete_profiles (athlete_id, notes) VALUES (?, ?)`).run(
-      athlete.id,
-      '由数据导入最小建档创建，无登录账号；出生日期等资料可稍后在运动员档案中补充。'
-    );
     createdCount += 1;
     db.prepare(
       `UPDATE data_import_athlete_candidates SET status = 'created', created_athlete_id = ?, matched_athlete_id = NULL WHERE id = ?`

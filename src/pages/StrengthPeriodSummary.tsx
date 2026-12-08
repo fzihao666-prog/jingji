@@ -45,8 +45,9 @@ type PeriodProps = {
   summary: ReturnType<typeof useStrengthPeriodSummary>;
 };
 
-export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, athletes, from, to, period, summary, overview }: Omit<SummaryScope, 'revision'> & PeriodProps & {
+export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, athletes, from, to, period, summary, overview, actions }: Omit<SummaryScope, 'revision'> & PeriodProps & {
   teamName?: string;
+  actions?: ReactNode;
   overview: (attendanceCard: ReactNode, loadCard: ReactNode) => ReactNode;
 }) {
   const { result, error } = summary;
@@ -56,7 +57,7 @@ export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, at
       <SectionHeader className="strength-summary-heading" title={<>
         <span>整体体能指标概览</span>
         <small className="strength-summary-scope">{scopeName} · {strengthOverviewPeriodLabel[period]}</small>
-      </>} />
+      </>} actions={actions} />
       {overview(athleteId === null ? (
         <StrengthTeamAttendanceCard project={project} teamId={teamId} from={from} to={to}
           attendance={result?.attendance} loadError={error} />

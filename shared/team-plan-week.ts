@@ -12,6 +12,16 @@ export type PlanWeekPeriod = (typeof planWeekPeriods)[number]['code'];
 // unscheduled 兼容旧计划，新增的空时段以缺省值表示。
 export type PlanWeekSlot = 'rest' | 'unscheduled';
 
+export const planWeekTextLimits = {
+  title: 100,
+  phase: 100,
+  phaseWeek: 100,
+  location: 200,
+  coach: 100,
+  focus: 4000,
+  content: 4000,
+} as const;
+
 export function planWeekSlotLabel(status?: PlanWeekSlot) {
   return status === 'rest' ? '休息' : '未安排';
 }
@@ -36,12 +46,16 @@ export function parsePlanWeekRpe(value: string) {
 
 export interface TeamPlanWeek {
   phase: string;
-  phaseWeek: number | null;
+  phaseWeek: string | number | null;
   location: string;
   coach: string;
   slots: Record<string, PlanWeekSlot>;
   // 旧整周执行计划补充周表信息后仍参与执行统计。
   countsTowardExecution?: true;
+}
+
+export function planPhaseWeekText(value: TeamPlanWeek['phaseWeek']) {
+  return typeof value === 'number' ? `第${value}周` : value ?? '';
 }
 
 export function isScheduleOnlyTeamPlan(data: { week?: TeamPlanWeek }) {
