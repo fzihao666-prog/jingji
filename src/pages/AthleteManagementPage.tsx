@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ROLE_META } from '../../shared/access';
+import { ageAtDate } from '../../shared/age';
 import { projectLabel } from '../../shared/projects';
 import { api } from '../api';
 import { pageRange } from '../utils/pagination';
@@ -34,17 +35,9 @@ const ATHLETE_STATUS_OPTIONS = ['在训', '集训', '休整', '离队'];
 const TECHNICAL_LEVELS = ALL_TECHNICAL_LEVELS;
 
 function ageFromBirthDate(value: string | null) {
-  if (!value) return '—';
-  const birth = new Date(value);
-  if (Number.isNaN(birth.getTime())) return '—';
   const today = new Date();
-  let age = today.getFullYear() - birth.getFullYear();
-  if (
-    today.getMonth() < birth.getMonth() ||
-    (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate())
-  )
-    age -= 1;
-  return age >= 0 ? String(age) : '—';
+  const target = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  return ageAtDate(value, target)?.toString() || '—';
 }
 
 function monthKey(value: string) {

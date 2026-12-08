@@ -5,6 +5,8 @@ import jwt from 'jsonwebtoken';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bodyCompositionFields } from '../../shared/body-composition.ts';
 import type { FmsEditSession } from '../../shared/fms-edit.ts';
+import type { BiochemistryHistory } from '../../shared/athlete-biochemistry.ts';
+import { initializeAthleteBiochemistry } from '../core/athlete-biochemistry-migration.ts';
 import type { AuthUser } from '../core/shared-server.ts';
 
 const fixture = vi.hoisted(() => ({ db: null as DatabaseSync | null }));
@@ -69,6 +71,7 @@ beforeAll(async () => {
       quality TEXT NOT NULL DEFAULT 'valid', is_demo INTEGER NOT NULL DEFAULT 0,
       UNIQUE (athlete_id, measurement_date)
     );
+    CREATE TABLE injury_records (id INTEGER PRIMARY KEY, athlete_id INTEGER, status TEXT, created_at TEXT);
     CREATE TABLE athlete_profiles (athlete_id INTEGER PRIMARY KEY, ethnicity TEXT, phone TEXT,
       blood_type TEXT, emergency_contact TEXT, emergency_phone TEXT, education TEXT, technical_level TEXT,
       position TEXT, health_status TEXT, best_result TEXT, native_place TEXT, home_address TEXT,
@@ -76,6 +79,8 @@ beforeAll(async () => {
       camp_period TEXT, origin_place TEXT, origin_unit TEXT, origin_coach TEXT, specialties TEXT, notes TEXT,
       training_start_year INTEGER, updated_at TEXT);
   `);
+  initializeAthleteBiochemistry(database);
+  initializeAthleteBiochemistry(database);
   const { registerAthleteRoutes } = await import('./athlete-routes.ts');
   secret = (await import('../core/auth.ts')).jwtSecret;
   accessibleAthleteIds = (await import('../core/permissions.ts')).accessibleAthleteIds;
@@ -94,8 +99,9 @@ beforeEach(() =>
   DELETE FROM users; DELETE FROM user_area_permissions; DELETE FROM user_project_permissions;
   DELETE FROM user_team_permissions; DELETE FROM account_profiles; DELETE FROM audit_logs;
   DELETE FROM training_sessions; DELETE FROM project_teams; DELETE FROM athletes; DELETE FROM athlete_origins; DELETE FROM athlete_profiles;
-  DELETE FROM athlete_body_measurements;
-  DELETE FROM test_sessions; DELETE FROM test_measurements; DELETE FROM fms_import_observations; DELETE FROM data_import_items;
+  DELETE FROM athlete_body_measurements; DELETE FROM injury_records;
+  DELETE FROM athlete_biochemistry_records; DELETE FROM athlete_biochemistry_references;
+  DELETE FROM test_measurements; DELETE FROM test_sessions; DELETE FROM fms_import_observations; DELETE FROM data_import_items;
   INSERT INTO users (id, username, display_name, role, athlete_id) VALUES
     (1,'manager','管理者','DMD',NULL),(2,'old','原队教练','SCC',NULL),
     (3,'new','新队教练','SCC',NULL),(4,'athlete','测试队员','ATL',101),(5,'regional','区域管理','REG',NULL);
@@ -145,6 +151,68 @@ function coach(id: number): AuthUser {
     sessionVersion: 0,
   };
 }
+
+describe('生理生化档案', () => {
+  const record = {
+    date: '2026-10-20', testosterone: null, cortisol: null, urea: 5, ck: null,
+    hemoglobin: null, note: '测试记录',
+  };
+  const reference = { metric: 'ck', lower: 1, upper: 3, unit: 'µkat/L', institution: '测试机构', population: '测试人群' };
+
+  function call(actor: number, method = 'GET', suffix = '', input?: object, athleteId = 101) {
+    return fetch(`${baseUrl}/api/athletes/${athleteId}/biochemistry${suffix}`, {
+      method,
+      headers: { Authorization: `Bearer ${jwt.sign({ id: actor, sessionVersion: 0 }, secret)}`, 'Content-Type': 'application/json' },
+      body: input ? JSON.stringify(input) : undefined,
+    });
+  }
+  async function history() {
+    const response = await call(4);
+    expect(response.status).toBe(200);
+    return await response.json() as BiochemistryHistory;
+  }
+
+  it('独立录入、保留同日记录、排序、编辑及删除，阻止越权读写', async () => {
+    database.exec(`INSERT INTO athletes SELECT 102,'另一测试队员','CANOE',team,team_id,active,gender,birth_date,region,city,county,profile_status,source FROM athletes WHERE id=101`);
+    expect((await call(4, 'POST', '', { ...record, urea: -1 })).status).toBe(400);
+    expect((await call(4, 'POST', '', { ...record, urea: null })).status).toBe(400);
+    expect((await call(4, 'POST', '', record)).status).toBe(201);
+    expect((await call(4, 'POST', '', { ...record, urea: 6 })).status).toBe(201);
+    expect((await call(4, 'POST', '', { ...record, date: '2026-10-19' })).status).toBe(201);
+    const { records } = await history();
+    expect(records.map(({ date, urea }) => [date, urea]))
+      .toEqual([['2026-10-20', 6], ['2026-10-20', 5], ['2026-10-19', 5]]);
+    const path = `/records/${records[0].id}`;
+    expect((await call(4, 'GET', '', undefined, 102)).status).toBe(403);
+    expect((await call(1, 'PUT', path, record, 102)).status).toBe(404);
+    expect((await call(1, 'DELETE', path, undefined, 102)).status).toBe(404);
+    expect((await call(4, 'PUT', path, { ...record, urea: 0 })).status).toBe(200);
+    expect((await history()).records[0].urea).toBe(0);
+    expect((await call(4, 'DELETE', path)).status).toBe(200);
+    expect((await history()).records).toHaveLength(2);
+    database.exec("INSERT INTO users (id, username, display_name, role) VALUES (6,'test-observer','测试观察员','OBS')");
+    expect((await call(6)).status).toBe(403);
+    expect((await call(6, 'POST', '', record)).status).toBe(403);
+  });
+
+  it('只返回同单位的有效测试库实测，并保存、校验和移除参考范围', async () => {
+    database.exec(`
+      INSERT INTO test_sessions (id, athlete_id, test_date, quality, is_demo) VALUES (1,101,'2026-10-18','valid',0),(2,101,'2026-10-21','valid',1);
+      INSERT INTO test_measurements (test_session_id, metric_code, value_num, unit, quality, is_demo, side) VALUES
+        (1,'hemoglobin_g_l',140,'g/L','valid',0,'center'),
+        (1,'creatine_kinase_u_l',5,'µkat/L','valid',0,'center'),
+        (2,'hemoglobin_g_l',150,'g/L','valid',0,'center');
+    `);
+    const { records } = await history();
+    expect(records).toEqual([expect.objectContaining({ id: -1, imported: true, hemoglobin: 140, ck: null })]);
+    expect((await call(4, 'DELETE', '/records/-1')).status).toBe(404);
+    expect((await call(4, 'PUT', '/references', { ...reference, lower: 4 })).status).toBe(400);
+    expect((await call(4, 'PUT', '/references', reference)).status).toBe(200);
+    expect((await history()).references).toEqual([reference]);
+    expect((await call(4, 'DELETE', '/references/ck')).status).toBe(200);
+    expect((await history()).references).toEqual([]);
+  });
+});
 
 describe('身体成分保存', () => {
   const measurementDate = '2026-10-22';
@@ -238,63 +306,31 @@ describe('运动员档案初始训练年份', () => {
   });
 });
 
-describe('运动员转队真实 PUT 路由', () => {
-  it('转队原子重算父级与账号范围，新旧队教练可见性立即变化', async () => {
+describe('档案编辑的归属和身体状态锁定', () => {
+  it('拒绝在档案编辑中转队，保留父级和账号范围', async () => {
+    const response = await update();
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ message: expect.stringContaining('队伍管理') });
+    expect(database.prepare('SELECT team, team_id FROM athletes WHERE id=101').get())
+      .toEqual({ team: 'A队', team_id: 10 });
+    expect(database.prepare('SELECT parent_user_id FROM account_profiles WHERE user_id=4').get())
+      .toEqual({ parent_user_id: 2 });
+    expect(database.prepare('SELECT team FROM user_team_permissions WHERE user_id=4').get())
+      .toEqual({ team: 'A队' });
     expect(accessibleAthleteIds(coach(2))).toEqual([101]);
     expect(accessibleAthleteIds(coach(3))).toEqual([]);
-    expect((await update()).status).toBe(200);
-    expect(
-      database.prepare('SELECT parent_user_id FROM account_profiles WHERE user_id=4').get()
-    ).toEqual({ parent_user_id: 1 });
-    expect(
-      database.prepare('SELECT team FROM user_team_permissions WHERE user_id=4').get()
-    ).toEqual({ team: 'B队' });
-    expect(accessibleAthleteIds(coach(2))).toEqual([]);
-    expect(accessibleAthleteIds(coach(3))).toEqual([101]);
-    expect(
-      database.prepare("SELECT action FROM audit_logs WHERE action='UPDATE_ATHLETE_PARENT'").all()
-    ).toEqual([{ action: 'UPDATE_ATHLETE_PARENT' }]);
+    expect(database.prepare('SELECT action FROM audit_logs').all()).toEqual([]);
   });
-  it('旧父级覆盖新队伍时保留，即使教练区域与队员不同', async () => {
-    database.prepare("INSERT INTO user_team_permissions VALUES (2,'ROWING','B队',1)").run();
-    expect((await update()).status).toBe(200);
-    expect(
-      database.prepare('SELECT parent_user_id FROM account_profiles WHERE user_id=4').get()
-    ).toEqual({ parent_user_id: 2 });
-    expect(
-      database.prepare("SELECT action FROM audit_logs WHERE action='UPDATE_ATHLETE_PARENT'").all()
-    ).toEqual([]);
-  });
-  it('旧父级不覆盖新队伍时，操作者可接管生源地待完善的成员', async () => {
-    expect(
-      (
-        await update(
-          { ...payload, name: '修改队员', region: '未设置', city: '未设置', county: '未设置' },
-          5
-        )
-      ).status
-    ).toBe(200);
-    expect(
-      database.prepare('SELECT name, team, team_id, region FROM athletes WHERE id=101').get()
-    ).toEqual({ name: '修改队员', team: 'B队', team_id: 11, region: '未设置' });
-    expect(
-      database
-        .prepare('SELECT province, city, county FROM athlete_origins WHERE athlete_id=101')
-        .get()
-    ).toEqual({ province: '未设置', city: '未设置', county: '未设置' });
-    expect(database.prepare('SELECT display_name FROM users WHERE id=4').get()).toEqual({
-      display_name: '修改队员',
-    });
-    expect(
-      database.prepare('SELECT parent_user_id FROM account_profiles WHERE user_id=4').get()
-    ).toEqual({ parent_user_id: 5 });
-    expect(
-      database.prepare('SELECT team FROM user_team_permissions WHERE user_id=4').get()
-    ).toEqual({ team: 'B队' });
-    expect(database.prepare('SELECT athlete_id FROM athlete_profiles').all()).toEqual([{ athlete_id: 101 }]);
-    expect(database.prepare('SELECT action FROM audit_logs ORDER BY rowid').all()).toEqual([
-      { action: 'UPDATE_ATHLETE_PARENT' }, { action: 'UPDATE_ATHLETE_PROFILE' },
-    ]);
+
+  it('拒绝修改身体状态，保留伤病模块同步的状态', async () => {
+    database.exec("INSERT INTO injury_records VALUES (1,101,'rehab','2026-10-22')");
+    const profile = { ...payload, team: 'A队', name: '修改队员' };
+    const response = await update({ ...profile, healthStatus: '健康' }, 2);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ message: expect.stringContaining('伤病模块') });
+    expect((await update({ ...profile, healthStatus: '康复中' }, 2)).status).toBe(200);
+    expect(database.prepare('SELECT name, team FROM athletes WHERE id=101').get())
+      .toEqual({ name: '修改队员', team: 'A队' });
   });
 });
 

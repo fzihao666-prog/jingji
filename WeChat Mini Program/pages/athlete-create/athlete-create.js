@@ -1,13 +1,13 @@
 const api = require('../../services/api');
 const { personalProfilePayload } = require('../../utils/profile-payload');
 const { projectOptions } = require('../../utils/project-label');
-const { todayBeijing } = require('../../utils/date');
+const { ageAt, todayBeijing } = require('../../utils/date');
 const MANAGER_ROLES = ['SCC', 'REG', 'TD', 'DMD'];
 
 Page({
   data: {
     loading: true, saving: false, saved: false, allowed: false, error: '', fieldErrors: {},
-    name: '', gender: '', birthDate: '', notes: '', project: '', teamId: 0,
+    name: '', gender: '', birthDate: '', age: '', notes: '', project: '', teamId: 0,
     projectItems: [], projectIndex: 0, teamItems: [], teamIndex: 0,
     genderItems: ['暂不填写', '男', '女'], genderIndex: 0,
     today: '',
@@ -74,7 +74,8 @@ Page({
   },
   birthDateChange(event) {
     if (this.data.saving || this.data.saved) return;
-    this.setData({ birthDate: event.detail.value });
+    const birthDate = event.detail.value;
+    this.setData({ birthDate, age: ageAt(birthDate, this.data.today) ?? '' });
     this.markDirty();
   },
   projectChange(event) {

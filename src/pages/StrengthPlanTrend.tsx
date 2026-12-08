@@ -47,7 +47,7 @@ export function StrengthPlanTrend({ from, to, days, actualLoads, sessions, planE
   const loading = ((!days || !actualLoads) && !planError) || (!sessions && !sessionsError);
 
   return (
-    <ChartCard title="体能训练量趋势" description="每日计划与实际负荷（kg）及整体 SRPE 负荷（AU）"
+    <ChartCard title="计划与实际负荷趋势" description="每日计划与实际负荷（kg）及整体 SRPE 负荷（AU）"
       className="strength-plan-trend">
       {planError && <p role="alert">计划与实际负荷读取失败。</p>}
       {sessionsError && <p role="alert">整体 SRPE 负荷读取失败。</p>}

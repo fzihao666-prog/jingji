@@ -455,3 +455,188 @@
   line-height: var(--leading-body);
 }
 
+.injury-action-panel {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid #cfe4e1;
+  background: #f0f9f7;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.injury-action-panel > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.injury-action-panel strong {
+  color: #155f60;
+  font-size: var(--text-caption);
+}
+
+.injury-action-panel span {
+  color: #6a8587;
+  font-size: var(--text-caption);
+}
+
+.injury-action-panel > div:last-child {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.injury-resolve-panel {
+  border-color: #eadbb8;
+  background: #fffaf0;
+}
+
+.injury-resolve-panel strong {
+  color: #8a6818;
+}
+
+.injury-confirm-dialog {
+  width: min(760px, 100%);
+}
+
+.injury-rtp-panel {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid #d7e1ee;
+  background: #f6f9fd;
+}
+
+.injury-rtp-heading,
+.injury-rtp-controls,
+.injury-rtp-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.injury-rtp-heading strong,
+.injury-rtp-heading span,
+.injury-rtp-heading small {
+  display: block;
+}
+
+.injury-rtp-heading strong {
+  color: #2e5d83;
+  font-size: var(--text-caption);
+}
+
+.injury-rtp-heading span,
+.injury-rtp-heading small,
+.injury-rtp-footer span {
+  color: #718594;
+  font-size: var(--text-caption);
+}
+
+.injury-rtp-heading span {
+  margin-top: 4px;
+}
+
+.injury-rtp-controls {
+  margin-top: 12px;
+  align-items: end;
+}
+
+.injury-rtp-controls label {
+  display: block;
+  min-width: 150px;
+}
+
+.injury-rtp-controls label > span {
+  display: block;
+  margin-bottom: 5px;
+  color: #617981;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
+}
+
+.injury-rtp-controls select,
+.injury-rtp-controls input {
+  width: 100%;
+  height: 38px;
+  border: 1px solid #cbdadd;
+  padding: 0 10px;
+  color: #103b48;
+  background: #fff;
+}
+
+.injury-rtp-goal {
+  flex: 1;
+}
+
+.injury-rtp-checklist {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #dce6e8;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 16px;
+}
+
+.injury-rtp-checklist label {
+  color: #46636c;
+  font-size: var(--text-caption);
+}
+
+.injury-rtp-checklist input {
+  margin-right: 7px;
+  accent-color: #397da6;
+}
+
+.injury-rtp-footer {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #dce6e8;
+}
+
+.injury-rtp-footer > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.injury-rtp-links > span {
+  color: #718594;
+  font-size: var(--text-caption);
+}
+
+@media (max-width: 760px) {
+  .injury-rtp-heading,
+  .injury-rtp-controls,
+  .injury-rtp-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .injury-rtp-footer > div {
+    flex-wrap: wrap;
+  }
+
+  .injury-rtp-controls label,
+  .injury-rtp-goal {
+    width: 100%;
+  }
+
+  .injury-rtp-checklist {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .injury-action-panel {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .injury-action-panel > div:last-child {
+    flex-direction: column;
+  }
+}
+

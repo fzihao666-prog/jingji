@@ -64,7 +64,7 @@ export function StrengthPersonalAttendanceCard({ period, attendance, loadError }
             <strong className={`strength-personal-attendance-status ${statusTone[attendance.dayStatus]}`}>
               {attendance.dayStatus}
             </strong>
-            {attendance.isRestDay && <em>休整日</em>}
+            {attendance.isRestDay && <em>休息日</em>}
           </div>
         ) : <AttendancePie period={attendance.period} />}
     </AppCard>

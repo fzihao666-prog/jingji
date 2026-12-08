@@ -1,11 +1,11 @@
-import { Trophy, UserRound, UsersRound } from 'lucide-react';
+import { PencilLine, Trophy, UserRound, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { formatAthleteNumber } from '../../shared/athlete-number';
 import { readAthleteProfileNotes } from '../../shared/athlete-profile-notes';
 import {
-  currentTrainingDate,
   formatTrainingYears,
   resolveTrainingStartMonth,
+  trainingYearsFromDate,
   trainingYearsFromMonth,
 } from '../../shared/training-years';
 import { projectLabel } from '../../shared/projects';
@@ -48,12 +48,16 @@ export function AthleteProfileSnapshot({
   athlete,
   observer,
   age,
+  asOf,
+  onEdit,
   positionEditor,
   overview,
 }: {
   athlete: Athlete;
   observer: boolean;
   age: number | null;
+  asOf: string;
+  onEdit?: (athlete: Athlete) => void;
   positionEditor?: ReactNode;
   overview: ProfileResult<{ overview: OverviewPayload }>;
 }) {
@@ -65,11 +69,13 @@ export function AthleteProfileSnapshot({
   const teamName = athlete.teamId ? athlete.team?.trim() : undefined;
   const coach = athlete.coaches?.trim() || athlete.headCoaches?.trim();
   const measurements = profile?.recordedAnthropometrics;
-  const trainingYears = trainingYearsFromMonth(
-    athlete.trainingStartMonth ??
-      resolveTrainingStartMonth(athlete.startSportDate, athlete.trainingStartYear),
-    currentTrainingDate()
-  );
+  const trainingYears =
+    trainingYearsFromDate(athlete.startSportDate, asOf) ??
+    trainingYearsFromMonth(
+      athlete.trainingStartMonth ??
+        resolveTrainingStartMonth(athlete.startSportDate, athlete.trainingStartYear),
+      asOf
+    );
   const birthMonth =
     !observer && !athlete.birthDate ? readAthleteProfileNotes(athlete.notes ?? '').birthMonth : '';
   const best = athlete.bestResult?.trim()
@@ -105,6 +111,16 @@ export function AthleteProfileSnapshot({
                   <span className="visually-hidden">运动员编号 </span>
                   {athlete.athleteNumber || formatAthleteNumber(athlete.id)}
                 </span>
+                {onEdit && (
+                  <button
+                    type="button"
+                    className="primary-button profile-basic-info-edit"
+                    onClick={() => onEdit(athlete)}
+                  >
+                    <PencilLine size={16} aria-hidden="true" />
+                    基础信息编辑
+                  </button>
+                )}
               </div>
               <p className="profile-identity-project">{projectEvent}</p>
             </div>

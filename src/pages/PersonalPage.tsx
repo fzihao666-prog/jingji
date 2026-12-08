@@ -15,7 +15,6 @@ import { AppCard, ContentState, PageContainer, PageHeader } from '../components/
 import type { Athlete, Project, User } from '../types';
 import { previousProfilePeriod, type ProfileResult } from './athlete-profile-snapshot';
 import { AthleteProfileSnapshot } from './AthleteProfileSnapshot';
-import { AthleteProfileEditor } from './AthleteProfileEditor';
 import { AthleteSelectorBar } from './AthleteSelectorBar';
 import { BodyCompositionDialog } from './BodyCompositionDialog';
 import { FmsEditDialog } from './FmsEditDialog';
@@ -28,6 +27,11 @@ const BodyCompositionModelOverview = lazy(() =>
 const InjuryRecoveryModule = lazy(() =>
   import('../components/InjuryRecoveryModule').then((module) => ({
     default: module.InjuryRecoveryModule,
+  }))
+);
+const AthleteBiochemistryModule = lazy(() =>
+  import('./AthleteBiochemistryModule').then((module) => ({
+    default: module.AthleteBiochemistryModule,
   }))
 );
 const TrainingReport = lazy(() =>
@@ -53,6 +57,7 @@ type Props = {
   teamId: number | null;
   refreshKey: number;
   onAthleteChange: (athleteId: number | null) => void;
+  onEditProfile?: (athlete: Athlete) => void;
   project: Project;
   onChanged: () => void;
 };
@@ -108,7 +113,6 @@ function ageAtDate(birthDate: string | null, date: string) {
 
 export function PersonalPage(props: Props) {
   const [reportAthleteId, setReportAthleteId] = useState<number | null>(null);
-  const [editingAthlete, setEditingAthlete] = useState<Athlete | null>(null);
   const [fmsEditorId, setFmsEditorId] = useState<number | null>(null);
   const canSwitchAthlete = props.user.role !== 'ATL';
   const canEditProfile = canSwitchAthlete && props.user.role !== 'OBS';
@@ -230,47 +234,40 @@ export function PersonalPage(props: Props) {
 
   return (
     <PageContainer className="personal-page">
-      <PageHeader
-        title="运动员档案"
-        className="personal-page-heading"
-        filters={props.filters}
-        actions={
-          selectedAthlete && (
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => {
-                const report = reportRef.current;
-                if (!report) return;
-                setReportAthleteId(selectedAthlete.id);
-                report.open = true;
-                report.scrollIntoView({ block: 'start' });
-                report.querySelector('summary')?.focus({ preventScroll: true });
-              }}
-            >
-              训练报告
-            </button>
-          )
-        }
-      />
-
-      {canSwitchAthlete && (
-        <AthleteSelectorBar
-          key={`${project}:${props.teamId ?? ''}`}
-          athletes={roster}
-          selected={selectedAthlete}
-          onChange={onAthleteChange}
-          onEdit={canEditProfile ? setEditingAthlete : undefined}
+      <div className="personal-page-sticky-header">
+        <PageHeader
+          title="运动员档案"
+          className="personal-page-heading"
+          filters={props.filters}
+          actions={
+            selectedAthlete && (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => {
+                  const report = reportRef.current;
+                  if (!report) return;
+                  setReportAthleteId(selectedAthlete.id);
+                  report.open = true;
+                  report.scrollIntoView({ block: 'start' });
+                  report.querySelector('summary')?.focus({ preventScroll: true });
+                }}
+              >
+                训练报告
+              </button>
+            )
+          }
         />
-      )}
 
-      {canEditProfile && editingAthlete && (
-        <AthleteProfileEditor
-          athlete={editingAthlete}
-          onClose={() => setEditingAthlete(null)}
-          onSaved={props.onChanged}
-        />
-      )}
+        {canSwitchAthlete && (
+          <AthleteSelectorBar
+            key={`${project}:${props.teamId ?? ''}`}
+            athletes={roster}
+            selected={selectedAthlete}
+            onChange={onAthleteChange}
+          />
+        )}
+      </div>
 
       {!selectedAthlete ? (
         <ContentState
@@ -290,6 +287,8 @@ export function PersonalPage(props: Props) {
             athlete={selectedAthlete}
             observer={props.user.role === 'OBS'}
             age={ageAtDate(selectedAthlete.birthDate, to)}
+            asOf={to}
+            onEdit={props.onEditProfile}
             overview={overview}
             positionEditor={
               canEditOwnPosition && (
@@ -463,6 +462,16 @@ export function PersonalPage(props: Props) {
               </DeferredProfileContent>
             </div>
           </section>
+
+          {props.user.role !== 'OBS' && (
+            <DeferredProfileContent label="生理生化指标">
+              <AthleteBiochemistryModule
+                key={bodyCompositionEditorKey}
+                athleteId={selectedAthlete.id}
+                canEdit={canEditBodyComposition}
+              />
+            </DeferredProfileContent>
+          )}
 
           {props.user.role !== 'OBS' && (
             <div id="profile-injury-records" tabIndex={-1} role="region" aria-label="伤病与恢复">

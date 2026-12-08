@@ -17,7 +17,7 @@ function createPage(overrides = {}, options = {}) {
   vm.runInNewContext(readFileSync(new URL('./athlete-create.js', import.meta.url), 'utf8'), {
     Page: (value) => { definition = value; }, wx, getApp: () => app,
     require: (path) => path.includes('services/api') ? api : path.includes('profile-payload') ? payloadModule.exports
-      : path.includes('project-label') ? { projectOptions: (codes) => codes.map((code) => ({ code, label: code })) } : { todayBeijing: () => '2026-10-19' },
+      : path.includes('project-label') ? { projectOptions: (codes) => codes.map((code) => ({ code, label: code })) } : { todayBeijing: () => '2026-10-19', ageAt: (birthDate) => birthDate ? 19 : null },
   });
   const page = { ...definition, data: JSON.parse(JSON.stringify(definition.data)),
     setData(patch) { Object.assign(this.data, patch); },

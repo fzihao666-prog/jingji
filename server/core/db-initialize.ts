@@ -22,6 +22,7 @@ import { COACH_CATEGORIES, DEFAULT_COACH_CATEGORY } from '../../shared/coach-cat
 import { PROVINCES } from '../../shared/regions.ts';
 import { PROJECT_META, normalizeProject } from '../../shared/projects.ts';
 import { OVERVIEW_METRICS } from '../../shared/overview-metrics.ts';
+import { initializeAthleteBiochemistry } from './athlete-biochemistry-migration.ts';
 import { preserveLegacySpecialChampionModels } from './db-migrations.ts';
 import { backfillExercises } from './exercise-catalog.ts';
 import { initializeSystemData } from './db-system-data.ts';
@@ -197,7 +198,7 @@ export function initializeDatabase(
     project TEXT NOT NULL,
     athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
     training_date TEXT NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('在训', '集训', '休整', '离队')),
+    status TEXT NOT NULL CHECK(status IN ('在训', '休息日', '伤病限制', '康复训练', '缺席', '临时调整', '未安排训练', '训练数据未录入')),
     plan_json TEXT,
     plan_version INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (project, athlete_id, training_date)
@@ -253,6 +254,34 @@ export function initializeDatabase(
 
   CREATE INDEX IF NOT EXISTS idx_injury_records_athlete_created
     ON injury_records (athlete_id, created_at DESC, id DESC);
+
+  CREATE TABLE IF NOT EXISTS injury_rtp_workflows (
+    injury_record_id INTEGER PRIMARY KEY,
+    stage TEXT NOT NULL DEFAULT 'initial' CHECK (stage IN ('initial', 'rehab', 'function', 'sport', 'rtp')),
+    stage_goal TEXT NOT NULL DEFAULT '',
+    pain_reviewed INTEGER NOT NULL DEFAULT 0 CHECK (pain_reviewed IN (0, 1)),
+    training_restriction_reviewed INTEGER NOT NULL DEFAULT 0 CHECK (training_restriction_reviewed IN (0, 1)),
+    strength_test_reviewed INTEGER NOT NULL DEFAULT 0 CHECK (strength_test_reviewed IN (0, 1)),
+    special_test_reviewed INTEGER NOT NULL DEFAULT 0 CHECK (special_test_reviewed IN (0, 1)),
+    rehab_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (rehab_confirmed IN (0, 1)),
+    conditioning_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (conditioning_confirmed IN (0, 1)),
+    head_coach_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (head_coach_confirmed IN (0, 1)),
+    updated_by INTEGER,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (injury_record_id) REFERENCES injury_records(id) ON DELETE CASCADE,
+    FOREIGN KEY (updated_by) REFERENCES users(id)
+  );
+
+  CREATE TABLE IF NOT EXISTS injury_feedback_workflows (
+    feedback_record_id INTEGER PRIMARY KEY,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'no_restriction')),
+    formal_record_id INTEGER,
+    processed_by INTEGER,
+    processed_at TEXT,
+    FOREIGN KEY (feedback_record_id) REFERENCES injury_records(id) ON DELETE CASCADE,
+    FOREIGN KEY (formal_record_id) REFERENCES injury_records(id) ON DELETE SET NULL,
+    FOREIGN KEY (processed_by) REFERENCES users(id)
+  );
 
   CREATE TABLE IF NOT EXISTS special_test_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -375,6 +404,48 @@ export function initializeDatabase(
   }
   if (!hasColumn('strength_day_statuses', 'plan_version')) {
     db.exec('ALTER TABLE strength_day_statuses ADD COLUMN plan_version INTEGER NOT NULL DEFAULT 0');
+  }
+
+  // strength_day_statuses 旧 status 只有「在训/集训/休整/离队」，无法区分休息日、伤病限制等非训练原因。
+  // 重建表扩展 CHECK，并将存量状态映射到新口径：集训→在训、休整→休息日、离队→缺席。
+  if (tableExists('strength_day_statuses')) {
+    const statusSql = String(
+      (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'strength_day_statuses'").get() as { sql: string } | undefined)?.sql || ''
+    );
+    if (statusSql.includes("'集训'")) {
+      db.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;');
+      try {
+        db.exec(`
+          ALTER TABLE strength_day_statuses RENAME TO strength_day_statuses_legacy_status;
+          CREATE TABLE strength_day_statuses (
+            project TEXT NOT NULL,
+            athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+            training_date TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('在训', '休息日', '伤病限制', '康复训练', '缺席', '临时调整', '未安排训练', '训练数据未录入')),
+            plan_json TEXT,
+            plan_version INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (project, athlete_id, training_date)
+          );
+          INSERT INTO strength_day_statuses (project, athlete_id, training_date, status, plan_json, plan_version)
+          SELECT project, athlete_id, training_date,
+            CASE status
+              WHEN '集训' THEN '在训'
+              WHEN '休整' THEN '休息日'
+              WHEN '离队' THEN '缺席'
+              ELSE status
+            END,
+            plan_json, plan_version
+          FROM strength_day_statuses_legacy_status;
+          DROP TABLE strength_day_statuses_legacy_status;
+        `);
+        db.exec('COMMIT');
+      } catch (error) {
+        if (db.isTransaction) db.exec('ROLLBACK');
+        throw error;
+      } finally {
+        db.exec('PRAGMA foreign_keys = ON;');
+      }
+    }
   }
 
   // 空数据库首次启动时 data_import_batches 尚未创建；已有库才执行该兼容列迁移。
@@ -5757,6 +5828,7 @@ export function initializeDatabase(
   updateSchema(migrateMetricAliases);
   migrateMultiSportFacts(db, databaseExistedBeforeStartup && databasePath !== ':memory:'
     ? join(dirname(databasePath), 'backups', `before-multi-sport-${randomUUID()}.db`) : undefined);
+  initializeAthleteBiochemistry(db);
   migrateNullableSrpe(db, databaseExistedBeforeStartup && databasePath !== ':memory:' ? join(dirname(databasePath), 'backups', `before-nullable-srpe-${randomUUID()}.db`) : undefined);
   db.exec('BEGIN IMMEDIATE');
   try {

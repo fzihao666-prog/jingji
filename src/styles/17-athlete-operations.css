@@ -791,7 +791,20 @@
   box-shadow: 0 0 0 3px rgb(27 157 149 / 8%);
 }
 
-.athlete-injury-grid .wide {
+.athlete-readonly-field output {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 39px;
+  padding: 0 10px;
+  color: #173f49;
+  background: #f6fafb;
+  border: 1px solid #cbd9dc;
+  border-radius: 7px;
+}
+
+.athlete-injury-grid .wide,
+.athlete-form-grid .wide {
   grid-column: 1 / -1;
 }
 

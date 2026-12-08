@@ -1,5 +1,6 @@
 import { Pencil, Save, Upload, UserRound } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { ageAtDate } from '../../shared/age';
 import { formatAthleteNumber } from '../../shared/athlete-number';
 import {
   mergeAthleteProfileNotes,
@@ -165,6 +166,9 @@ export function AthleteProfileEditor({
   const [measurements, setMeasurements] = useState<BodyCompositionRecord[] | null>(null);
   const [measurementsLoading, setMeasurementsLoading] = useState(false);
   const [measurementsError, setMeasurementsError] = useState('');
+  const [height, setHeight] = useState('');
+  const [weight, setWeight] = useState('');
+  const age = ageAtDate(form.birthDate, currentTrainingDate());
   const teams = availableTeams ?? loadedTeams;
   const selectedFormTeam = teams?.find(
     (team) => team.name === form.team && team.project === form.project
@@ -177,7 +181,7 @@ export function AthleteProfileEditor({
   }, []);
 
   useEffect(() => {
-    if (availableTeams) return;
+    if (availableTeams || editingAthlete) return;
     let active = true;
     api.adminTeams().then(
       ({ teams }) => {
@@ -190,7 +194,7 @@ export function AthleteProfileEditor({
     return () => {
       active = false;
     };
-  }, [availableTeams]);
+  }, [availableTeams, editingAthlete]);
 
   useEffect(() => {
     if (photoPreview) return () => URL.revokeObjectURL(photoPreview);
@@ -225,7 +229,7 @@ export function AthleteProfileEditor({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving || measurementsLoading) return;
-    if (!selectedFormTeam) {
+    if (!editingAthlete && !selectedFormTeam) {
       setSaveError('请选择有效的所属队伍。');
       return;
     }
@@ -246,8 +250,8 @@ export function AthleteProfileEditor({
       : '';
     const payload = {
       ...profile,
-      project: selectedFormTeam.project,
-      team: selectedFormTeam.name,
+      project: selectedFormTeam?.project ?? form.project,
+      team: selectedFormTeam?.name ?? form.team,
       notes: mergeAthleteProfileNotes(notesChanged ? profile.notes : storedNotes, {
         birthMonth:
           notesChanged || birthMonth !== originalNotes.birthMonth ? birthMonth : undefined,
@@ -267,17 +271,30 @@ export function AthleteProfileEditor({
       : form.createAccount
         ? '运动员及登录账号已创建。'
         : '运动员档案已创建，暂未创建登录账号。';
-    let athleteId: number;
+    let athleteId: number | undefined;
     try {
       if (editingAthlete) {
         athleteId = editingAthlete.id;
         await api.updateAthlete(athleteId, payload);
       } else {
         athleteId = (await api.createAthlete(payload)).id;
+        if (height || weight) {
+          await api.saveBodyComposition(athleteId, {
+            measurementDate: currentTrainingDate(),
+            heightCm: height ? Number(height) : undefined,
+            weightKg: weight ? Number(weight) : undefined,
+          });
+        }
       }
       if (photoFile) await api.uploadAthletePhoto(athleteId, photoFile);
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : '运动员资料保存失败。');
+      const detail = error instanceof Error ? error.message : '运动员资料保存失败。';
+      if (!editingAthlete && athleteId !== undefined) {
+        dismiss();
+        onSaved({ athleteId, message: `${message} 补充资料保存失败。${detail}`, openProfile });
+        return;
+      }
+      setSaveError(detail);
       setSaving(false);
       return;
     }
@@ -339,6 +356,36 @@ export function AthleteProfileEditor({
                       onChange={(event) => setForm({ ...form, birthDate: event.target.value })}
                     />
                   </label>
+                  <label className="athlete-readonly-field">
+                    <span>年龄</span>
+                    <output aria-live="polite">{age === null ? '—' : `${age} 岁`}</output>
+                  </label>
+                  {!editingAthlete && (
+                    <>
+                      <label>
+                        <span>身高（cm）</span>
+                        <input
+                          type="number"
+                          min="80"
+                          max="260"
+                          step="any"
+                          value={height}
+                          onChange={(event) => setHeight(event.target.value)}
+                        />
+                      </label>
+                      <label>
+                        <span>体重（kg）</span>
+                        <input
+                          type="number"
+                          min="20"
+                          max="220"
+                          step="any"
+                          value={weight}
+                          onChange={(event) => setWeight(event.target.value)}
+                        />
+                      </label>
+                    </>
+                  )}
                   {(!form.birthDate || form.birthMonth) && (
                     <label>
                       <span>出生年月</span>
@@ -411,35 +458,46 @@ export function AthleteProfileEditor({
             <section>
               <h3>队伍与训练</h3>
               <div className="athlete-form-grid">
-                <label className="athlete-editor-span-two">
-                  <span>所属队伍与运动项目*</span>
-                  <select
-                    value={selectedFormTeam?.id || ''}
-                    disabled={!teams}
-                    onChange={(event) => {
-                      const team = teams?.find((team) => team.id === Number(event.target.value));
-                      setForm({
-                        ...form,
-                        team: team?.name || '',
-                        project: team?.project || '',
-                      });
-                    }}
-                    required
-                  >
-                    <option value="">{teams || teamError ? '请选择队伍' : '正在读取队伍…'}</option>
-                    {teams?.map((team) => (
-                      <option key={team.id} value={team.id}>
-                        {team.name}（{projectLabel(team.project)}）
+                {editingAthlete ? (
+                  <label className="athlete-editor-span-two athlete-readonly-field">
+                    <span>所属队伍与运动项目</span>
+                    <output>
+                      {[form.team, projectLabel(editingAthlete.project)]
+                        .filter(Boolean)
+                        .join(' · ') || '未记录'}
+                    </output>
+                  </label>
+                ) : (
+                  <label className="athlete-editor-span-two">
+                    <span>所属队伍与运动项目*</span>
+                    <select
+                      value={selectedFormTeam?.id || ''}
+                      disabled={!teams}
+                      onChange={(event) => {
+                        const team = teams?.find((team) => team.id === Number(event.target.value));
+                        setForm({
+                          ...form,
+                          team: team?.name || '',
+                          project: team?.project || '',
+                        });
+                      }}
+                      required
+                    >
+                      <option value="">
+                        {teams || teamError ? '请选择队伍' : '正在读取队伍…'}
                       </option>
-                    ))}
-                  </select>
-                </label>
+                      {teams?.map((team) => (
+                        <option key={team.id} value={team.id}>
+                          {team.name}（{projectLabel(team.project)}）
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <div className="athlete-editor-team-coach">
                   <span>负责教练</span>
                   <p>
-                    {editingAthlete &&
-                    form.project === editingAthlete.project &&
-                    form.team === editingAthlete.team
+                    {editingAthlete
                       ? editingAthlete.coaches || editingAthlete.headCoaches || '暂无负责教练'
                       : '随所属队伍确定'}
                   </p>
@@ -492,22 +550,29 @@ export function AthleteProfileEditor({
                     ))}
                   </select>
                 </label>
-                <label>
-                  <span>身体状态</span>
-                  <select
-                    value={form.healthStatus}
-                    onChange={(event) =>
-                      setForm({
-                        ...form,
-                        healthStatus: event.target.value,
-                      })
-                    }
-                  >
-                    {HEALTH_OPTIONS.map((status) => (
-                      <option key={status}>{status}</option>
-                    ))}
-                  </select>
-                </label>
+                {editingAthlete ? (
+                  <label className="athlete-readonly-field">
+                    <span>身体状态</span>
+                    <output>{form.healthStatus || '健康'}</output>
+                  </label>
+                ) : (
+                  <label>
+                    <span>身体状态</span>
+                    <select
+                      value={form.healthStatus}
+                      onChange={(event) =>
+                        setForm({
+                          ...form,
+                          healthStatus: event.target.value,
+                        })
+                      }
+                    >
+                      {HEALTH_OPTIONS.map((status) => (
+                        <option key={status}>{status}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label>
                   <span>技术等级</span>
                   <select
@@ -790,7 +855,7 @@ export function AthleteProfileEditor({
           <button
             type="submit"
             className={editingAthlete ? 'primary-button' : 'secondary-button'}
-            disabled={saving || measurementsLoading || !teams}
+            disabled={saving || measurementsLoading || (!editingAthlete && !teams)}
           >
             <Save size={16} aria-hidden="true" />
             {saving ? '保存中…' : editingAthlete ? '保存' : '保存资料'}

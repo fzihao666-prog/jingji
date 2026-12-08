@@ -15,8 +15,6 @@ it.each([
     project: 'ROWING', teamId, teamName, athleteId, athletes: [{ id: 2, name: '测试运动员' }],
     from: '2026-12-01', to: '2026-12-02', period, summary: { result: undefined, error: '', retry() {} },
     overview: (attendanceCard, loadCard) => createElement(Fragment, null, attendanceCard, loadCard),
-    onSelect() {},
-    children: null,
   }));
   expect(html).toContain(`<h2><span>整体体能指标概览</span><small class="strength-summary-scope">${scope}</small></h2>`);
   expect(html).toContain('class="strength-metric-heading">参训情况</span>');

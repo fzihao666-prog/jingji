@@ -8,6 +8,7 @@
       <view class="form-field"><label for="athlete-name" class="field-label">姓名（必填）</label><input id="athlete-name" class="input" value="{{name}}" maxlength="20" disabled="{{saving}}" data-field="name" bindinput="input" placeholder="请输入姓名" aria-label="姓名，必填" /><text wx:if="{{fieldErrors.name}}" class="field-error" aria-role="alert">{{fieldErrors.name}}</text></view>
       <view class="form-field"><view class="field-label">性别</view><picker mode="selector" range="{{genderItems}}" value="{{genderIndex}}" disabled="{{saving}}" bindchange="genderChange" aria-label="选择性别"><view class="input create-picker">{{gender || '暂不填写'}}<text>⌄</text></view></picker></view>
       <view class="form-field"><view class="field-label">出生日期</view><picker mode="date" value="{{birthDate}}" end="{{today}}" disabled="{{saving}}" bindchange="birthDateChange" aria-label="选择出生日期"><view class="input create-picker">{{birthDate || '选择年月日（可暂不填写）'}}<text>⌄</text></view></picker><text wx:if="{{fieldErrors.birthDate}}" class="field-error" aria-role="alert">{{fieldErrors.birthDate}}</text></view>
+      <view class="form-field"><view class="field-label">年龄</view><view class="input readonly-value" aria-live="polite">{{age ? age + ' 岁' : '根据出生日期自动计算'}}</view></view>
     </view>
     <view class="card">
       <view class="card-head-title">组织归属</view>

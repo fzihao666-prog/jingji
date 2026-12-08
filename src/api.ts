@@ -1,63 +1,70 @@
-import type { TeamPlan, TeamPlanChartSession, TeamPlanInput } from '../shared/team-plan';
-import type { AbilityModel, AbilityModelDraft, AbilityModelSync, AbilityModelsPayload, AbilityResult, AbilityTeamEditorData, AbilityTeamSummary } from '../shared/ability-model';
-import type { EvaluationStandard, ExerciseReferences, ImportMappingIssue, MetricDefinition, MetricReferences } from '../shared/data-management';
-import type { ExerciseDefinition } from '../shared/exercise-catalog';
-import type { TrainingRecordTemplate } from '../shared/training-record-template';
-import type { DailyTrainingData } from '../shared/daily-training';
-import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance } from '../shared/strength-day-status';
-import type { StrengthActualSet, StrengthDayPlan, StrengthDayPlanImportPreview, StrengthDayPlanImportResult } from '../shared/strength-day-plan';
-import type { CustomTestTrend } from '../shared/custom-test-trend';
-import type { ProjectCatalogSettings, ProjectNameCatalog, ProjectNameMapping } from '../shared/project-name-catalog';
-import type { TestTemplateField, NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestProjectLibraryImport, TestTemplatePreview } from '../shared/test-template';
-import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
-import type { TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod, TeamTrainingBoard } from '../shared/team-training-stats';
-import type { AiManagementData, AiSettings } from '../shared/ai-management';
-import type { EnodeImportResult, EnodePersonDecision, EnodePreview, EnodeQuery, EnodeData } from '../shared/enode';
-import type { WeeklyGenerationInput } from '../shared/team-weekly-generation';
-import type { ImportStatistics } from '../shared/import-statistics';
-import type { FmsCreateInput, FmsEditInput, FmsEditSession } from '../shared/fms-edit';
-import {
-  reportPreviewSchema,
-  reportCommentarySchema,
-  savedReportSchema,
-  reportHistorySchema,
-  type ReportRange,
-  type ReportCommentary,
-} from '../shared/training-report';
-import {
-  resetAccountPasswordSchema,
-  resetAccountPasswordResponseSchema,
-} from '../shared/account-password';
-import { LOGIN_ERROR_MESSAGES } from '../shared/login-errors';
-import { profilePhysiologyRecordSchema } from '../shared/profile-physiology';
 import { z } from 'zod';
+import type { AbilityModel, AbilityModelDraft, AbilityModelSync, AbilityModelsPayload, AbilityResult, AbilityTeamEditorData, AbilityTeamSummary } from '../shared/ability-model';
+import {
+  resetAccountPasswordResponseSchema,
+  resetAccountPasswordSchema,
+} from '../shared/account-password';
+import type { AiManagementData, AiSettings } from '../shared/ai-management';
+import type { BiochemistryHistory, BiochemistryInput } from '../shared/athlete-biochemistry';
+import type { CoachCategory } from '../shared/coach-categories';
+import type { CoachWorkStatus, CoachWorkStatusRecord } from '../shared/coach-work-status';
+import type { CustomTestTrend } from '../shared/custom-test-trend';
+import type { DailyTrainingData } from '../shared/daily-training';
+import type { EvaluationStandard, ExerciseReferences, ImportMappingIssue, MetricDefinition, MetricReferences } from '../shared/data-management';
+import type { EnodeData, EnodeImportResult, EnodePersonDecision, EnodePreview, EnodeQuery } from '../shared/enode';
+import type { ExerciseDefinition } from '../shared/exercise-catalog';
+import type { FmsCreateInput, FmsEditInput, FmsEditSession } from '../shared/fms-edit';
+import type { ImportStatistics } from '../shared/import-statistics';
+import { LOGIN_ERROR_MESSAGES } from '../shared/login-errors';
 import { physicalChampionPayloadSchema } from '../shared/physical-champion';
+import { profilePhysiologyRecordSchema } from '../shared/profile-physiology';
+import type { ProjectCatalogSettings, ProjectNameCatalog, ProjectNameMapping } from '../shared/project-name-catalog';
+import type { RowingPeriodAnalysis } from '../shared/rowing-model';
 import type {
   SpecialTestComparison,
   SpecialTrainingAnalytics,
   SpecialTrainingAthlete,
 } from '../shared/special-training';
+import type { SPORT_MODULES, SportRules } from '../shared/sport-rules';
+import type { StrengthActualSet, StrengthDayPlan, StrengthDayPlanImportPreview, StrengthDayPlanImportResult } from '../shared/strength-day-plan';
+import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance, StrengthWorkbenchMember } from '../shared/strength-day-status';
+import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
+import type { TeamPlan, TeamPlanChartSession, TeamPlanInput } from '../shared/team-plan';
+import type { TeamTrainingBoard, TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod } from '../shared/team-training-stats';
+import type { WeeklyGenerationInput } from '../shared/team-weekly-generation';
+import type { NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestProjectLibraryImport, TestTemplateField, TestTemplatePreview } from '../shared/test-template';
+import type { TrainingRecordTemplate } from '../shared/training-record-template';
+import {
+  reportCommentarySchema,
+  reportHistorySchema,
+  reportPreviewSchema,
+  savedReportSchema,
+  type ReportCommentary,
+  type ReportRange,
+} from '../shared/training-report';
 import type {
   AccessPayload,
+  AerobicEndurancePayload,
   AreaPermission,
   Athlete,
   AuditLog,
   BodyCompositionRecord,
-  AerobicEndurancePayload,
-  WellnessTrendsPayload,
-  ProfileComparisonPayload,
-  ProfileTrainingStatusPayload,
   ChampionBenchmarkPayload,
   DataImportBatch,
   DataImportBatchSummary,
+  ErgometerChampionModelPayload,
   InjuryRecord,
+  InjuryRtpWorkflow,
   InjuryStatus,
+  PainTrend,
   OverviewPayload,
+  ProfileComparisonPayload,
+  ProfileTrainingStatusPayload,
   Project,
   ProjectTeam,
   RegistrationRequest,
-  SpecialChampionModelPayload,
   Role,
+  SpecialChampionModelPayload,
   SpecialTestEvent,
   SpecialTestImportPreview,
   StrengthTest,
@@ -65,12 +72,8 @@ import type {
   TeamPermission,
   TrainingRecord,
   User,
-  ErgometerChampionModelPayload,
+  WellnessTrendsPayload,
 } from './types';
-import type { RowingPeriodAnalysis } from '../shared/rowing-model';
-import type { SportRules, SPORT_MODULES } from '../shared/sport-rules';
-import type { CoachWorkStatus, CoachWorkStatusRecord } from '../shared/coach-work-status';
-import type { CoachCategory } from '../shared/coach-categories';
 
 const TOKEN_KEY = 'training-monitor-token';
 
@@ -210,6 +213,19 @@ function teamPlanWeekQuery({ project, teamId, week }: TeamPlanWeekQuery) {
 }
 
 export const api = {
+  athleteBiochemistry(id: number, signal?: AbortSignal) {
+    return request<BiochemistryHistory>(`/api/athletes/${id}/biochemistry`, { signal });
+  },
+  saveAthleteBiochemistry(id: number, body: BiochemistryInput, recordId?: number) {
+    const path = `/api/athletes/${id}/biochemistry`;
+    return request<{ message: string }>(recordId === undefined ? path : `${path}/records/${recordId}`, {
+      method: recordId === undefined ? 'POST' : 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+  deleteAthleteBiochemistry(id: number, recordId: number) {
+    return request<{ message: string }>(`/api/athletes/${id}/biochemistry/records/${recordId}`, { method: 'DELETE' });
+  },
   submissionReport(signal?: AbortSignal) {
     return request<SubmissionReport>('/api/reports/submissions', { signal, timeoutMs: 35_000 });
   },
@@ -666,6 +682,44 @@ export const api = {
   async injuryRecords(athleteId: number) {
     return request<{ records: InjuryRecord[] }>(`/api/athletes/${athleteId}/injuries`);
   },
+  async painTrend(athleteId: number, days = 30) {
+    return request<PainTrend>(`/api/athletes/${athleteId}/injuries/pain-trend?days=${days}`);
+  },
+  async confirmInjuryFeedback(
+    athleteId: number,
+    recordId: number,
+    input: {
+      action: 'formal' | 'no_restriction';
+      status?: InjuryStatus;
+      injuryName?: string;
+      restrictions: string;
+      rehabPlan: string;
+      reviewDate: string;
+      note: string;
+    }
+  ) {
+    return request<{ message: string; record: InjuryRecord }>(
+      `/api/athletes/${athleteId}/injuries/${recordId}/confirm`,
+      { method: 'POST', body: JSON.stringify(input) }
+    );
+  },
+  async resolveInjuryRecord(athleteId: number, recordId: number, note: string) {
+    return request<{ message: string; record: InjuryRecord }>(
+      `/api/athletes/${athleteId}/injuries/${recordId}/resolve`,
+      { method: 'POST', body: JSON.stringify({ note }) }
+    );
+  },
+  async injuryRtpWorkflow(athleteId: number, recordId: number) {
+    return request<{ workflow: InjuryRtpWorkflow | null }>(
+      `/api/athletes/${athleteId}/injuries/${recordId}/rtp-workflow`
+    );
+  },
+  async saveInjuryRtpWorkflow(athleteId: number, recordId: number, workflow: Omit<InjuryRtpWorkflow, 'injuryRecordId' | 'updatedBy' | 'updatedAt'>) {
+    return request<{ message: string; workflow: InjuryRtpWorkflow }>(
+      `/api/athletes/${athleteId}/injuries/${recordId}/rtp-workflow`,
+      { method: 'PUT', body: JSON.stringify(workflow) }
+    );
+  },
   async createInjuryRecord(
     athleteId: number,
     input: {
@@ -964,6 +1018,7 @@ export const api = {
       entries: (Omit<StrengthDayPlan, 'version'> & { date: string; athleteId: number; status: string })[];
       attendance: StrengthTeamAttendance | null;
       personalAttendance: StrengthPersonalAttendance | null;
+      workbench?: StrengthWorkbenchMember[];
     }>(
       `/api/strength-day-summary?${params}`, { signal });
   },

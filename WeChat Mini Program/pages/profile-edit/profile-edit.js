@@ -1,8 +1,8 @@
 const api = require('../../services/api');
 const { loadContext } = require('../../utils/context');
 const { personalProfilePayload } = require('../../utils/profile-payload');
-const { todayBeijing } = require('../../utils/date');
-const { projectLabel, projectOptions } = require('../../utils/project-label');
+const { ageAt, todayBeijing } = require('../../utils/date');
+const { projectLabel } = require('../../utils/project-label');
 
 const { provinces = [] } = require('../../data/register-data');
 const MANAGER_ROLES = ['SCC', 'REG', 'TD', 'DMD'];
@@ -51,10 +51,10 @@ Page({
     loaded: false,
     saved: false,
     editingManaged: false,
-    projectItems: [], projectIndex: 0, teamItems: [], teamIndex: 0,
     error: '',
     athleteId: 0,
     form: {},
+    age: '',
     body: {},
     genderOptions: ['暂不填写', '男', '女'],
     genderIndex: 0,
@@ -121,11 +121,9 @@ Page({
       }
       const athlete = context.athletes.find((item) => Number(item.id) === Number(athleteId));
       if (!athlete) throw new Error('运动员不存在或不在可管理范围内。');
-      let projectItems = [];
       if (editingManaged) {
         const options = await api.athleteCreateOptions();
         this._teams = options.teams || [];
-        projectItems = projectOptions([...new Set(this._teams.map((team) => team.project))]);
         if (!this._teams.some((team) => team.project === athlete.project && team.name === athlete.team)) {
           throw new Error('当前账号无权维护该运动员所属队伍。');
         }
@@ -134,43 +132,17 @@ Page({
       this._originalTrainingStartMonth = form.trainingStartMonth;
       const photoUrl = athlete.photoUrl ? await api.downloadAthletePhoto(athlete.id) : '';
       this.setData({
-        athleteId: athlete.id, form, editingManaged, projectItems,
-        projectIndex: Math.max(0, projectItems.findIndex((item) => item.code === athlete.project)),
+        athleteId: athlete.id, form, editingManaged,
+        age: ageAt(form.birthDate, this.data.today) ?? '',
         projectLabel: projectLabel(athlete.project), body: bodyForm(athlete),
         genderIndex: Math.max(0, ['暂不填写', '男', '女'].indexOf(athlete.gender || '暂不填写')),
         healthIndex: Math.max(0, ['健康', '观察', '训练受限', '康复中'].indexOf(athlete.healthStatus || '健康')),
         statusIndex: Math.max(0, ['在训', '集训', '休整', '离队'].indexOf(athlete.athleteStatus || '在训')),
         photoUrl, loaded: true,
       });
-      if (editingManaged) this.updateTeamItems(athlete.team);
     } catch (error) {
       this.setData({ error: error.message || '运动员资料加载失败。' });
     } finally { this.setData({ loading: false }); }
-  },
-
-  updateTeamItems(preferredTeam) {
-    const teamItems = [{ id: 0, name: '请选择队伍' }].concat((this._teams || []).filter((team) => team.project === this.data.form.project));
-    const teamIndex = Math.max(0, teamItems.findIndex((team) => team.name === preferredTeam));
-    this.setData({ teamItems, teamIndex, 'form.team': teamIndex > 0 ? teamItems[teamIndex].name : '' });
-  },
-
-  onManagedProjectChange(event) {
-    if (!this.data.editingManaged || this.data.saving || this.data.saved) return;
-    const projectIndex = Number(event.detail.value);
-    const item = this.data.projectItems[projectIndex];
-    if (!item || item.code === this.data.form.project) return;
-    this.setData({ projectIndex, 'form.project': item.code, projectLabel: item.label });
-    this.updateTeamItems('');
-    this.markDirty();
-  },
-
-  onManagedTeamChange(event) {
-    if (!this.data.editingManaged || this.data.saving || this.data.saved) return;
-    const teamIndex = Number(event.detail.value);
-    const team = this.data.teamItems[teamIndex];
-    if (!team) return;
-    this.setData({ teamIndex, 'form.team': team.name });
-    this.markDirty();
   },
 
   onManagedAreaChange(event) {
@@ -191,6 +163,7 @@ Page({
   onFieldInput(event) {
     const field = event.currentTarget.dataset.field;
     if (this.data.saving || this.data.saved || !Object.prototype.hasOwnProperty.call(this.data.form, field) || ['project', 'team', 'region', 'city', 'county'].includes(field)) return;
+    if (this.data.editingManaged && field === 'healthStatus') return;
     this.setData({ [`form.${field}`]: event.detail.value });
     this.markDirty();
   },
@@ -205,7 +178,8 @@ Page({
   onBirthDateChange(event) {
     if (this.data.saving || this.data.saved) return;
     this.markDirty();
-    this.setData({ 'form.birthDate': event.detail.value });
+    const birthDate = event.detail.value;
+    this.setData({ 'form.birthDate': birthDate, age: ageAt(birthDate, this.data.today) ?? '' });
   },
 
   onGenderChange(event) {
@@ -217,7 +191,7 @@ Page({
   },
 
   onHealthChange(event) {
-    if (this.data.saving || this.data.saved) return;
+    if (this.data.editingManaged || this.data.saving || this.data.saved) return;
     this.markDirty();
     const healthIndex = Number(event.detail.value) || 0;
     this.setData({ healthIndex, 'form.healthStatus': this.data.healthOptions[healthIndex] });

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -195,7 +195,7 @@ async function checkAttendanceBaseline(token, project) {
     const insertPersonalPlan = database.prepare(`INSERT OR REPLACE INTO strength_day_statuses
       (project, athlete_id, training_date, status, plan_json) VALUES (?, ?, ?, ?, ?)`);
     for (const offset of [-6, -5, -4, -3, -2, -1, 0, 1]) {
-      insertPersonalPlan.run(project, newcomer, on(offset), offset === -1 ? '休整' : '在训', plan);
+      insertPersonalPlan.run(project, newcomer, on(offset), offset === -1 ? '休息日' : '在训', plan);
     }
     const record = database.prepare(`INSERT INTO training_sessions
       (athlete_id, session_date, session_order, training_type, structure_type, intensity_zone,
@@ -258,6 +258,52 @@ async function checkAttendanceBaseline(token, project) {
     assert.deepEqual(teamResult.days, [{ date: to, plannedLoad: 1, actualLoad: 200 }]);
     assert.deepEqual((await summary({ athleteId: Number(newcomer) })).actualLoads, [{ date: from, load: 300 }, { date: to, load: 200 }]);
     assert.deepEqual((await summary({}, coach.token)).actualLoads, []);
+    const actor = database.prepare("SELECT id FROM users WHERE username = 'admin01'").get().id;
+    const injury = database.prepare(`INSERT INTO injury_records
+      (athlete_id, record_type, injury_name, body_part, status, onset_date, note, created_by)
+      VALUES (?, 'formal', '验证伤病', '膝', ?, ?, ?, ?)`);
+    injury.run(newcomer, 'rehab', on(0), '', actor);
+    injury.run(newcomer, 'suspended', on(1), '', actor);
+    injury.run(newcomer, 'restricted', on(0), '模拟数据', actor);
+    record.run(other, on(0), 1, project, 'physical', 'valid', 1, 'manual');
+    const workbench = (range = {}, auth = token) => jsonRequest(
+      `/api/strength-day-summary?${new URLSearchParams({ ...setup, from: on(0), to: on(0), ...range })}`,
+      {}, auth,
+    ).then(result => result.workbench);
+    const members = await workbench();
+    assert.equal(members.length, 3);
+    assert.deepEqual(members.find(member => member.id === Number(newcomer)), {
+      id: Number(newcomer), name: '新增成员', injuryStatus: 'rehab', hasPhysicalSession: true,
+    });
+    assert.equal(members.find(member => member.id === Number(other)).hasPhysicalSession, false);
+    assert.equal(members.some(member => member.id === Number(original)), false);
+    assert.deepEqual(await workbench({ project: differentProject }), []);
+    assert.deepEqual(await workbench({}, coach.token), []);
+    assert.equal(await workbench({ from: on(-1) }), undefined);
+    assert.equal(await workbench({ athleteId: Number(newcomer) }), undefined);
+    await assert.rejects(workbench({}, ''), /401/);
+
+    const uri = `/api/athletes/${other}/strength-day-plan`;
+    const payload = { project, date: on(0), version: 0, actions: [{
+      id: randomUUID(), name: '深蹲',
+      sets: [{ id: randomUUID(), plannedReps: 6, plannedWeightKg: 60 }],
+    }] };
+    const savePlan = (body, auth = token) => jsonRequest(uri, { method: 'PUT', body: JSON.stringify(body) }, auth);
+    const readStatus = () => database.prepare(`SELECT status, plan_version AS version
+      FROM strength_day_statuses WHERE project = ? AND athlete_id = ? AND training_date = ?`).get(project, other, on(0));
+    assert.equal(readStatus(), undefined);
+    await assert.rejects(savePlan({ ...payload, version: 5 }), /409/);
+    await assert.rejects(savePlan(payload, coach.token), /403/);
+    assert.equal(readStatus(), undefined);
+    const [firstSave, retrySave] = await Promise.all([savePlan(payload), savePlan(payload)]);
+    assert.equal(firstSave.version, 1);
+    assert.deepEqual(retrySave, firstSave);
+    assert.deepEqual({ ...readStatus() }, { status: '在训', version: 1 });
+    await jsonRequest(`/api/athletes/${other}/strength-day-statuses`, {
+      method: 'PUT', body: JSON.stringify({ project, date: on(0), status: '休息日' }),
+    }, token);
+    await assert.rejects(savePlan({ ...payload, version: 1 }), /409/);
+    assert.deepEqual({ ...readStatus() }, { status: '休息日', version: 1 });
   } finally {
     database.close();
   }
@@ -312,14 +358,14 @@ async function checkPlanWorkbook(token, coachToken, project, teamId, athleteId, 
   const restDate = '2090-01-07';
   const statusPath = `/api/athletes/${athleteId}/strength-day-statuses`;
   await jsonRequest(statusPath, {
-    method: 'PUT', body: JSON.stringify({ project, date: restDate, status: '休整' }),
+    method: 'PUT', body: JSON.stringify({ project, date: restDate, status: '休息日' }),
   }, token);
   sheet.getCell('B3').value = restDate;
   sheet.getCell('E3').value = 6;
   await assert.rejects(submit(await book.xlsx.writeBuffer()), /409.*第 3 行.*非在训/);
   assert.deepEqual(await read('2090-01-06'), { version: 0, actions: [], actual: [] });
   const { days } = await jsonRequest(`${statusPath}?${new URLSearchParams({ project, from: restDate, to: restDate })}`, {}, token);
-  assert.equal(days[0].status, '休整');
+  assert.equal(days[0].status, '休息日');
 }
 
 try {

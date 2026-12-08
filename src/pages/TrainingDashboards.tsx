@@ -1,6 +1,17 @@
 import { Activity, Check, ChevronDown, Search, X } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  Legend,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { filterAnalysisAthletes } from '../../shared/athlete-analysis-filter';
 import { metricAppliesToProject } from '../../shared/import-metric-choice';
 import type { StrengthPlannedAction } from '../../shared/strength-day-plan';
@@ -28,9 +39,21 @@ import {
   strengthOverviewPeriodLabel,
   useStrengthOverviewCalendar,
 } from './StrengthOverviewCalendar';
-import { StrengthPeriodSummary, useStrengthPeriodSummary } from './StrengthPeriodSummary';
+import { StrengthPeriodPlan, StrengthPeriodSummary, useStrengthPeriodSummary } from './StrengthPeriodSummary';
 import { StrengthDayPlanImport } from './StrengthDayPlanImport';
 import { StrengthPlanTrend } from './StrengthPlanTrend';
+import { StrengthWorkbench } from './StrengthWorkbench';
+
+const strengthTooltipStyle = {
+  borderRadius: 12,
+  border: '1px solid var(--line)',
+  padding: '12px 16px',
+  background: 'var(--surface, white)',
+  color: 'var(--ink)',
+  fontSize: 12,
+  boxShadow: '0 8px 24px rgb(18 61 74 / 12%)',
+  lineHeight: 1.8,
+};
 
 type CurrentMetric = {
   key: StrengthMetricKey;
@@ -51,6 +74,15 @@ type StrengthProps = {
   canEditDailyStatus?: boolean;
   onRosterChanged?: () => void;
 };
+
+type StrengthAnalysisTab = 'analysis' | 'ability' | 'champion' | 'plan';
+
+const strengthAnalysisTabs: Array<{ id: StrengthAnalysisTab; label: string }> = [
+  { id: 'plan', label: '计划情况' },
+  { id: 'analysis', label: '训练分析' },
+  { id: 'ability', label: '能力与测试' },
+  { id: 'champion', label: '冠军模型' },
+];
 
 function configuredMetrics(project: Project) {
   return STRENGTH_METRICS.filter((metric) => metricAppliesToProject(metric, project));
@@ -276,6 +308,103 @@ function TrainingStructure({
   );
 }
 
+function TrainingLoadTrend({ sessions }: { sessions: StrengthTrainingSession[] }) {
+  const data = [
+    ...new Map(sessions.map((session) => [session.trainingDate, session.trainingDate])).keys(),
+  ]
+    .sort()
+    .map((date) => {
+      const items = sessions.filter((session) => session.trainingDate === date);
+      const loads = items.filter((item) => item.srpe != null);
+      const durations = items.filter((item) => item.durationReported !== false);
+      return {
+        date,
+        duration: durations.length
+          ? durations.reduce((sum, item) => sum + item.durationMin, 0)
+          : null,
+        load: loads.length ? loads.reduce((sum, item) => sum + (item.srpe ?? 0), 0) : null,
+      };
+    });
+  const isPlaceholder = data.length === 0;
+  const hasLoad = data.some((item) => item.load !== null);
+  const chartData: Array<{ date: string; duration: number | null; load: number | null }> =
+    data.length ? data : [{ date: '', duration: null, load: null }];
+  return (
+    <div className="physical-chart-canvas">
+      {isPlaceholder && <span className="app-chart-example">暂无数据</span>}
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={chartData} margin={{ top: 18, right: 18, left: -12, bottom: 0 }}>
+          <CartesianGrid
+            yAxisId="duration"
+            stroke="var(--line)"
+            strokeDasharray="3 6"
+            vertical={false}
+          />
+          <XAxis
+            dataKey="date"
+            tick={{ fontSize: 11, fill: 'var(--muted)' }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <YAxis
+            allowDataOverflow={isPlaceholder}
+            domain={isPlaceholder ? [0, 1] : undefined}
+            ticks={isPlaceholder ? [0, 0.25, 0.5, 0.75, 1] : undefined}
+            yAxisId="duration"
+            tick={{ fontSize: 11, fill: 'var(--muted)' }}
+            axisLine={false}
+            tickLine={false}
+            unit=" min"
+          />
+          <YAxis
+            allowDataOverflow={!hasLoad}
+            domain={!hasLoad ? [0, 1] : undefined}
+            ticks={!hasLoad ? [0, 0.25, 0.5, 0.75, 1] : undefined}
+            yAxisId="load"
+            orientation="right"
+            tick={{ fontSize: 11, fill: 'var(--muted)' }}
+            axisLine={false}
+            tickLine={false}
+            unit=" AU"
+          />
+          <Legend
+            verticalAlign="top"
+            iconType="circle"
+            iconSize={8}
+            wrapperStyle={{ fontSize: 12, paddingBottom: 12 }}
+          />
+          <Tooltip
+            contentStyle={strengthTooltipStyle}
+            cursor={{ fill: 'var(--line)', fillOpacity: 0.25 }}
+            labelFormatter={(label) => `${label}`}
+          />
+          <Bar
+            yAxisId="duration"
+            dataKey="duration"
+            name="训练时长 min"
+            fill="var(--teal)"
+            fillOpacity={0.75}
+            radius={[6, 6, 0, 0]}
+            maxBarSize={28}
+          />
+          <Line
+            yAxisId="load"
+            type="monotone"
+            dataKey="load"
+            name="SRPE 训练负荷 AU"
+            stroke="var(--amber)"
+            strokeWidth={3}
+            dot={{ r: 3, fill: 'var(--surface, white)', strokeWidth: 2 }}
+            activeDot={{ r: 6 }}
+            connectNulls={false}
+          />
+        </ComposedChart>
+      </ResponsiveContainer>
+      {isPlaceholder && <p className="app-chart-example-note">暂无当前周期真实数据</p>}
+    </div>
+  );
+}
+
 export function StrengthTrainingDashboard({
   renderFilters,
   teamId,
@@ -285,7 +414,7 @@ export function StrengthTrainingDashboard({
   canEditDailyStatus = false,
   onRosterChanged,
 }: StrengthProps) {
-  const { date, from, to, period, chooseDate, toolbar, renderCalendar, calendarFrom, calendarTo } =
+  const { today, date, from, to, period, chooseDate, toolbar, renderCalendar, calendarFrom, calendarTo } =
     useStrengthOverviewCalendar();
   const trainingDateLabel = period === 'day' ? date : `${from} 至 ${to}`;
   const [selection, setSelection] = useState<{
@@ -315,6 +444,11 @@ export function StrengthTrainingDashboard({
   const trainingTitle =
     `${selectedAthlete?.name ?? teamName ?? ''} ${strengthOverviewPeriodLabel[period]}训练计划情况`.trimStart();
   const dailyStatus = useStrengthDayStatuses(athleteId, project, calendarFrom, calendarTo);
+  const planMessage = useRef<HTMLDialogElement>(null);
+  const [planMessageText, setPlanMessageText] = useState('');
+  useEffect(() => {
+    if (planMessageText) planMessage.current?.showModal();
+  }, [planMessageText]);
   const athleteOptions = filterAnalysisAthletes(teamId == null ? [] : athletes, query);
   useEffect(() => {
     setSelection(null);
@@ -339,6 +473,8 @@ export function StrengthTrainingDashboard({
   const [loadedScope, setLoadedScope] = useState('');
   const [factsRevision, setFactsRevision] = useState(0);
   const [headerScrolled, setHeaderScrolled] = useState(false);
+  const [analysisTab, setAnalysisTab] = useState<StrengthAnalysisTab>('analysis');
+  const analysisId = useId();
   useEffect(() => {
     const update = () => setHeaderScrolled(window.scrollY > 0);
     update();
@@ -408,6 +544,101 @@ export function StrengthTrainingDashboard({
     () => metricsFromTests(selectedTests, project),
     [selectedTests, project]
   );
+
+  function renderAnalysis(tab: StrengthAnalysisTab) {
+    if (tab === 'plan') {
+      return (
+        <>
+          {planPanel}
+          <StrengthPlanTrend
+            from={from}
+            to={to}
+            days={periodSummary.result?.days}
+            actualLoads={periodSummary.result?.actualLoads}
+            planError={Boolean(periodSummary.error)}
+            sessions={loadedScope === sessionScope && !loading && !error ? analysisSessions : undefined}
+            sessionsError={loadedScope === sessionScope && !loading && error}
+          />
+        </>
+      );
+    }
+    if (tab === 'champion') {
+      return <PhysicalChampionModel project={project} from={from} to={to} teamId={teamId} />;
+    }
+    if (loading) return <ContentState kind="loading" title="正在同步分析数据" />;
+    if (error) {
+      return <ContentState kind="error" title="分析数据加载失败" description="请刷新页面重试。" />;
+    }
+    if (tab === 'analysis') {
+      return (
+        <div className="physical-dashboard-grid strength-analysis-columns">
+          <ChartCard title="体能训练结构" description="按当前范围内各训练分类的计划组数统计">
+            <TrainingStructure entries={periodSummary.result?.entries} error={periodSummary.error} />
+          </ChartCard>
+          <ChartCard title="体能训练量趋势" description="柱状为总训练时长；折线为已有 SRPE 训练负荷">
+            <TrainingLoadTrend sessions={analysisSessions} />
+          </ChartCard>
+        </div>
+      );
+    }
+    return (
+      <div className="physical-dashboard-grid strength-analysis-columns strength-ability-columns">
+        <ChartCard
+          title={athleteId ? '体能能力画像' : '团队体能能力画像'}
+          description={athleteId ? '各指标最近有效实测与目标达成率' : '各指标按每名运动员最近有效实测汇总'}
+        >
+          <AbilityProfile metrics={displayMetrics} athleteId={athleteId} />
+        </ChartCard>
+        <PhysicalTestModule tests={periodTests} project={project} from={from} to={to}
+          athleteId={athleteId} athletes={athletes} />
+      </div>
+    );
+  }
+
+  const planPanel = (
+    <StrengthPeriodPlan teamId={teamId ?? null} athleteId={athleteId} athletes={athletes}
+      from={from} to={to} period={period} summary={periodSummary}
+      onSelect={(day, memberId) => {
+        chooseDate(day);
+        if (memberId !== undefined) chooseAthlete(memberId);
+      }}
+    >
+      {selectedAthlete ? (
+        <StrengthDayStatusPanel
+          title={trainingTitle}
+          dateLabel={trainingDateLabel}
+          key={`${project}:${selectedAthlete.id}:${date}`}
+          athleteId={selectedAthlete.id}
+          name={selectedAthlete.name}
+          project={project}
+          date={date}
+          canEdit={canEditDailyStatus}
+          revision={factsRevision}
+          canEditStatus={canEditDailyStatus && period === 'day'}
+          days={dailyStatus.result?.days}
+          loadError={dailyStatus.result?.error}
+          showPlanMessage={setPlanMessageText}
+          refresh={() => {
+            dailyStatus.refresh();
+            setFactsRevision((value) => value + 1);
+          }}
+        />
+      ) : (
+        <ChartCard
+          title={teamId == null ? { day: '当日训练', week: '当周训练', month: '当月训练' }[period] : trainingTitle}
+          description={<span className="strength-training-period">{trainingDateLabel}</span>}
+          className="strength-day-status"
+          variant="compact"
+          actions={<button type="button" className="primary-button"
+            onClick={() => setPlanMessageText(teamId == null
+              ? '请先选择队伍，再添加训练计划。' : '请先选择运动员，再添加训练计划。')}>添加计划</button>}
+        >
+          {teamId == null ? <p>请先选择队伍</p> : athletes.length === 0 && <p>当前队伍暂无可查看的运动员。</p>}
+        </ChartCard>
+      )}
+    </StrengthPeriodPlan>
+  );
+
   return (
     <PageContainer className="professional-overview training-dashboard-page strength-dashboard-page">
       <PageHeader variant="dashboard" className="overview-page-heading" title="体能训练" />
@@ -496,6 +727,10 @@ export function StrengthTrainingDashboard({
         {renderCalendar(dailyStatus.result?.days ?? null)}
       </div>
 
+      {canEditDailyStatus && athleteId === null && period === 'day' && date === today && (
+        <StrengthWorkbench key={`${project}:${teamId}:${date}`} project={project} teamName={teamName}
+          date={date} summary={periodSummary} onSaved={() => setFactsRevision(value => value + 1)} />
+      )}
       <StrengthPeriodSummary
         key={`${project}:${teamId}:${athleteId}:${from}:${to}`}
         project={project}
@@ -534,93 +769,67 @@ export function StrengthTrainingDashboard({
             />
           )
         }
-        onSelect={(day, memberId) => {
-          chooseDate(day);
-          if (memberId !== undefined) chooseAthlete(memberId);
-        }}
-      >
-        {teamId == null ? (
-          <ChartCard
-            title={{ day: '当日训练', week: '当周训练', month: '当月训练' }[period]}
-            variant="compact"
-          >
-            <p>请先选择队伍</p>
-          </ChartCard>
-        ) : selectedAthlete ? (
-          <StrengthDayStatusPanel
-            title={trainingTitle}
-            dateLabel={trainingDateLabel}
-            key={`${project}:${selectedAthlete.id}:${date}`}
-            athleteId={selectedAthlete.id}
-            name={selectedAthlete.name}
-            project={project}
-            date={date}
-            canEdit={canEditDailyStatus}
-            revision={factsRevision}
-            canEditStatus={canEditDailyStatus && period === 'day'}
-            days={dailyStatus.result?.days}
-            loadError={dailyStatus.result?.error}
-            refresh={() => {
-              dailyStatus.refresh();
-              setFactsRevision((value) => value + 1);
-            }}
-          />
-        ) : (
-          <ChartCard
-            title={trainingTitle}
-            description={<span className="strength-training-period">{trainingDateLabel}</span>}
-            variant="compact"
-          >
-            {athletes.length === 0 && <p>当前队伍暂无可查看的运动员。</p>}
-          </ChartCard>
-        )}
-      </StrengthPeriodSummary>
-      <StrengthPlanTrend
-        from={from}
-        to={to}
-        days={periodSummary.result?.days}
-        actualLoads={periodSummary.result?.actualLoads}
-        planError={Boolean(periodSummary.error)}
-        sessions={loadedScope === sessionScope && !loading && !error ? analysisSessions : undefined}
-        sessionsError={loadedScope === sessionScope && !loading && error}
       />
+      <dialog ref={planMessage} className="strength-plan-dialog" aria-label="添加计划提示" aria-describedby="strength-plan-message"
+        onClose={() => setPlanMessageText('')}>
+        <form method="dialog">
+          <div className="strength-plan-dialog-body">
+            <p className="message-banner" id="strength-plan-message">{planMessageText}</p>
+          </div>
+          <footer className="strength-plan-dialog-actions">
+            <button type="submit" className="primary-button">确定</button>
+          </footer>
+        </form>
+      </dialog>
 
-      <hr className="strength-overview-divider" aria-label="体能训练数据分析" />
+      <section className="strength-analysis-section" aria-label="体能训练分析">
+        <div className="strength-analysis-tabs">
+          <div role="tablist" aria-label="体能分析模块">
+            {strengthAnalysisTabs.map((tab, index) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                className="strength-analysis-tab"
+                aria-selected={analysisTab === tab.id}
+                aria-controls={`${analysisId}-panel-${tab.id}`}
+                id={`${analysisId}-tab-${tab.id}`}
+                tabIndex={analysisTab === tab.id ? 0 : -1}
+                onClick={() => setAnalysisTab(tab.id)}
+                onKeyDown={(event) => {
+                  const count = strengthAnalysisTabs.length;
+                  let next: number;
+                  switch (event.key) {
+                    case 'ArrowLeft': next = (index - 1 + count) % count; break;
+                    case 'ArrowRight': next = (index + 1) % count; break;
+                    case 'Home': next = 0; break;
+                    case 'End': next = count - 1; break;
+                    default: return;
+                  }
+                  event.preventDefault();
+                  event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
-      {!loading && !error && (
-        <>
-          <section className="training-dashboard-grid physical-dashboard-grid">
-            <ChartCard
-              title={athleteId ? '体能能力画像' : '团队体能能力画像'}
-              description={
-                athleteId ? '各指标最近有效实测与目标达成率' : '各指标按每名运动员最近有效实测汇总'
-              }
-              className="dashboard-span-5"
-            >
-              <AbilityProfile metrics={displayMetrics} athleteId={athleteId} />
-            </ChartCard>
-            <ChartCard
-              title="体能训练结构"
-              description="按当前范围内各训练分类的计划组数统计"
-              className="dashboard-span-7"
-            >
-              <TrainingStructure
-                entries={periodSummary.result?.entries}
-                error={periodSummary.error}
-              />
-            </ChartCard>
-          </section>
-          <PhysicalChampionModel project={project} from={from} to={to} teamId={teamId} />
-          <PhysicalTestModule
-            tests={periodTests}
-            project={project}
-            from={from}
-            to={to}
-            athleteId={athleteId}
-            athletes={athletes}
-          />
-        </>
-      )}
+        {strengthAnalysisTabs.map(({ id }) => (
+          <div
+            key={id}
+            id={`${analysisId}-panel-${id}`}
+            role="tabpanel"
+            aria-labelledby={`${analysisId}-tab-${id}`}
+            tabIndex={0}
+            hidden={analysisTab !== id}
+            className="strength-analysis-panel"
+          >
+            {analysisTab === id && renderAnalysis(id)}
+          </div>
+        ))}
+      </section>
     </PageContainer>
   );
 }
