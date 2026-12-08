@@ -389,9 +389,33 @@ export function registerAthleteRoutes(app: Express) {
       const athleteId = Number(req.params.id);
       if (!hasAthleteAccess(currentUser, athleteId))
         return res.status(404).json({ message: '运动员不存在或不在可管理范围内。' });
+      const currentAthlete = db
+        .prepare(`
+          SELECT a.project, COALESCE(t.name, a.team, '') AS team,
+            COALESCE((SELECT CASE ir.status
+              WHEN 'healthy' THEN '健康'
+              WHEN 'observation' THEN '观察'
+              WHEN 'rehab' THEN '康复中'
+              ELSE '训练受限'
+            END
+            FROM injury_records ir
+            WHERE ir.athlete_id = a.id
+            ORDER BY datetime(ir.created_at) DESC, ir.id DESC LIMIT 1), ap.health_status, '健康') AS healthStatus
+          FROM athletes a
+          LEFT JOIN project_teams t ON t.id = a.team_id
+          LEFT JOIN athlete_profiles ap ON ap.athlete_id = a.id
+          WHERE a.id = ?
+        `)
+        .get(athleteId) as { project: string; team: string; healthStatus: string } | undefined;
+      if (!currentAthlete)
+        return res.status(404).json({ message: '运动员不存在或不在可管理范围内。' });
       const parsed = adminAthleteProfileSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: '运动员资料格式无效。' });
       const payload = readAthleteAdminPayload(parsed.data);
+      if (payload.project !== currentAthlete.project || payload.team !== currentAthlete.team)
+        return res.status(400).json({ message: '所属队伍由队伍管理维护，不能在此修改。' });
+      if (payload.healthStatus !== currentAthlete.healthStatus)
+        return res.status(400).json({ message: '身体状态由伤病模块维护，不能在此修改。' });
       const errors = athletePayloadErrors(payload);
       const permissions = {
         areas: [

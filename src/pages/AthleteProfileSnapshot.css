@@ -155,6 +155,12 @@
   font-size: var(--text-caption);
 }
 
+.profile-basic-info-edit {
+  flex: none;
+  padding: 7px 12px;
+  font-size: var(--text-caption);
+}
+
 .profile-identity-project {
   margin: 0;
   font-size: var(--text-body);

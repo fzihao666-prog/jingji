@@ -262,7 +262,6 @@ export function PersonalPage(props: Props) {
             athletes={roster}
             selected={selectedAthlete}
             onChange={onAthleteChange}
-            onEdit={props.onEditProfile}
           />
         )}
       </div>
@@ -285,6 +284,8 @@ export function PersonalPage(props: Props) {
             athlete={selectedAthlete}
             observer={props.user.role === 'OBS'}
             age={ageAtDate(selectedAthlete.birthDate, to)}
+            asOf={to}
+            onEdit={props.onEditProfile}
             overview={overview}
             positionEditor={
               canEditOwnPosition && (
