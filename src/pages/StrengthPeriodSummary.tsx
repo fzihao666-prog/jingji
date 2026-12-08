@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { strengthDayStatusLabel } from '../../shared/strength-day-status';
 import { api } from '../api';
 import { SectionHeader } from '../components/PageLayout';
 import type { Project } from '../types';
@@ -38,12 +39,37 @@ export function useStrengthPeriodSummary({ project, teamId, athleteId, from, to,
   return { result: current?.result, error: current?.error ?? '', retry: () => setRetry(value => value + 1) };
 }
 
-export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, athletes, from, to, period, summary, overview, onSelect, children }: Omit<SummaryScope, 'revision'> & {
-  teamName?: string;
+type PeriodProps = {
   athletes: ReadonlyArray<{ id: number; name: string }>;
   period: StrengthOverviewPeriod;
   summary: ReturnType<typeof useStrengthPeriodSummary>;
+};
+
+export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, athletes, from, to, period, summary, overview }: Omit<SummaryScope, 'revision'> & PeriodProps & {
+  teamName?: string;
   overview: (attendanceCard: ReactNode, loadCard: ReactNode) => ReactNode;
+}) {
+  const { result, error } = summary;
+  const scopeName = (athleteId === null ? teamName : athletes.find(athlete => athlete.id === athleteId)?.name) ?? '全部队伍';
+  return (
+    <section aria-label="整体体能指标" className="strength-period-summary">
+      <SectionHeader className="strength-summary-heading" title={<>
+        <span>整体体能指标概览</span>
+        <small className="strength-summary-scope">{scopeName} · {strengthOverviewPeriodLabel[period]}</small>
+      </>} />
+      {overview(athleteId === null ? (
+        <StrengthTeamAttendanceCard project={project} teamId={teamId} from={from} to={to}
+          attendance={result?.attendance} loadError={error} />
+      ) : (
+        <StrengthPersonalAttendanceCard period={period}
+          attendance={result?.personalAttendance} loadError={error} />
+      ), <StrengthLoadCard days={result?.days} loadError={error} />)}
+    </section>
+  );
+}
+
+export function StrengthPeriodPlan({ teamId, athleteId, athletes, from, to, period, summary, onSelect, children }:
+  Omit<SummaryScope, 'project' | 'revision'> & PeriodProps & {
   onSelect: (date: string, athleteId?: number) => void;
   children: ReactNode;
 }) {
@@ -52,41 +78,25 @@ export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, at
   for (let day = from; day <= to; day = addDays(day, 1)) dates.push(day);
   const detailIndex = new Map((result?.entries ?? []).map(entry => [`${entry.date}:${entry.athleteId}`, entry]));
   const visibleAthletes = athleteId === null ? athletes : athletes.filter(athlete => athlete.id === athleteId);
-  const scopeName = (athleteId === null ? teamName : visibleAthletes[0]?.name) ?? '全部队伍';
   const entries = dates.flatMap(day => visibleAthletes.map(athlete => {
     const entry = detailIndex.get(`${day}:${athlete.id}`);
     return {
       date: day,
       athleteId: athlete.id,
       athleteName: athlete.name,
-      status: entry?.status ?? '未记录',
+      status: strengthDayStatusLabel(entry?.status),
       actions: entry ? withActual(entry) : [],
     };
   }));
 
   return (
-    <>
-      <section aria-label="整体体能指标" className="strength-period-summary">
-        <SectionHeader className="strength-summary-heading" title={<>
-          <span>整体体能指标概览</span>
-          <small className="strength-summary-scope">{scopeName} · {strengthOverviewPeriodLabel[period]}</small>
-        </>} />
-        {overview(athleteId === null ? (
-          <StrengthTeamAttendanceCard project={project} teamId={teamId} from={from} to={to}
-            attendance={result?.attendance} loadError={error} />
-        ) : (
-          <StrengthPersonalAttendanceCard period={period}
-            attendance={result?.personalAttendance} loadError={error} />
-        ), <StrengthLoadCard days={result?.days} loadError={error} />)}
-      </section>
-      <section className="strength-plan-section" aria-label="训练计划区">
+    <section className="strength-plan-section" aria-label="训练计划区">
         {children}
         {teamId !== null && (error ? <div role="alert"><p>{error}</p><button type="button" className="secondary-button"
           onClick={retry}>重试</button></div>
           : !result ? <p role="status">正在读取训练计划…</p>
           : entries.length > 0 && <StrengthDayPlanTable entries={entries} showDate={period !== 'day'}
             team={athleteId === null} athleteIds={athletes.map(athlete => athlete.id)} onSelect={onSelect} />)}
-      </section>
-    </>
+    </section>
   );
 }

@@ -17,4 +17,11 @@ describe('小程序北京时间日期', () => {
     expect(date.todayBeijing()).toBe('2026-09-24');
     expect(date.periodFor('week')).toEqual({ from: '2026-09-18', to: '2026-09-24' });
   });
+
+  it('按出生日期计算周岁，生日未到时少一岁', () => {
+    const date = loadDate('2026-12-08T00:00:00Z');
+    expect(date.ageAt('2006-12-09', '2026-12-08')).toBe(19);
+    expect(date.ageAt('2006-12-08', '2026-12-08')).toBe(20);
+    expect(date.ageAt('', '2026-12-08')).toBeNull();
+  });
 });

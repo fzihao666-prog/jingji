@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ROLE_META } from '../../shared/access';
+import { ageAtDate } from '../../shared/age';
 import { projectLabel } from '../../shared/projects';
 import { PROVINCES, PROVINCE_CITIES } from '../../shared/regions';
 import { api } from '../api';
@@ -39,6 +40,8 @@ type AthleteForm = {
   name: string;
   gender: string;
   birthDate: string;
+  heightCm: string;
+  weightKg: string;
   ethnicity: string;
   phone: string;
   bloodType: string;
@@ -80,6 +83,8 @@ const blankForm: AthleteForm = {
   name: '',
   gender: '',
   birthDate: '',
+  heightCm: '',
+  weightKg: '',
   ethnicity: '汉族',
   phone: '',
   bloodType: '',
@@ -129,18 +134,14 @@ function formFromAthlete(athlete: Athlete): AthleteForm {
   } as AthleteForm;
 }
 
+function beijingToday() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+}
+
 function ageFromBirthDate(value: string | null) {
-  if (!value) return '—';
-  const birth = new Date(value);
-  if (Number.isNaN(birth.getTime())) return '—';
   const today = new Date();
-  let age = today.getFullYear() - birth.getFullYear();
-  if (
-    today.getMonth() < birth.getMonth() ||
-    (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate())
-  )
-    age -= 1;
-  return age >= 0 ? String(age) : '—';
+  const target = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  return ageAtDate(value, target)?.toString() || '—';
 }
 
 function monthKey(value: string) {
@@ -484,14 +485,36 @@ export function AthleteManagementPage({
     setMessage('');
     try {
       if (!selectedFormTeam) throw new Error('请选择有效的所属队伍。');
+      const { heightCm: heightDraft, weightKg: weightDraft, ...profileForm } = form;
       const payload = {
-        ...form,
+        ...profileForm,
         project: selectedFormTeam.project,
         team: selectedFormTeam.name,
       };
       let athleteId = editingAthlete?.id || 0;
       if (editingAthlete) await api.updateAthlete(editingAthlete.id, payload);
       else athleteId = (await api.createAthlete(payload)).id;
+      const bodyCompositionInput: {
+        measurementDate: string;
+        heightCm?: number;
+        weightKg?: number;
+      } = { measurementDate: beijingToday() };
+      const heightCm = heightDraft.trim() ? Number(heightDraft) : null;
+      const weightKg = weightDraft.trim() ? Number(weightDraft) : null;
+      if (
+        heightCm !== null &&
+        Number.isFinite(heightCm) &&
+        (!editingAthlete || heightCm !== editingAthlete.heightCm)
+      )
+        bodyCompositionInput.heightCm = heightCm;
+      if (
+        weightKg !== null &&
+        Number.isFinite(weightKg) &&
+        (!editingAthlete || weightKg !== editingAthlete.weightKg)
+      )
+        bodyCompositionInput.weightKg = weightKg;
+      if (Object.keys(bodyCompositionInput).length > 1)
+        await api.saveBodyComposition(athleteId, bodyCompositionInput);
       if (photoFile) await api.uploadAthletePhoto(athleteId, photoFile);
       await load();
       onChanged();
@@ -1346,6 +1369,32 @@ export function AthleteManagementPage({
                           onChange={(event) => setForm({ ...form, birthDate: event.target.value })}
                         />
                       </label>
+                      <label>
+                        <span>身高（cm）</span>
+                        <input
+                          type="number"
+                          min="80"
+                          max="260"
+                          step="any"
+                          value={form.heightCm}
+                          onChange={(event) => setForm({ ...form, heightCm: event.target.value })}
+                        />
+                      </label>
+                      <label>
+                        <span>体重（kg）</span>
+                        <input
+                          type="number"
+                          min="20"
+                          max="220"
+                          step="any"
+                          value={form.weightKg}
+                          onChange={(event) => setForm({ ...form, weightKg: event.target.value })}
+                        />
+                      </label>
+                      <label className="athlete-readonly-field">
+                        <span>年龄</span>
+                        <output aria-live="polite">{ageFromBirthDate(form.birthDate)}{form.birthDate ? ' 岁' : ''}</output>
+                      </label>
                     </div>
                   </section>
                   <section>
@@ -1353,44 +1402,47 @@ export function AthleteManagementPage({
                       <b>02</b>训练归属
                     </h3>
                     <div className="athlete-form-grid">
-                      <label>
-                        <span>所属队伍*</span>
-                        <select
-                          value={selectedFormTeam?.id || ''}
-                          onChange={(event) => {
-                            const team = teams.find(
-                              (team) => team.id === Number(event.target.value)
-                            );
-                            setForm({
-                              ...form,
-                              team: team?.name || '',
-                              project: team?.project || '',
-                            });
-                          }}
-                          required
-                        >
-                          <option value="">请选择队伍</option>
-                          {teams.map((team) => (
-                            <option key={team.id} value={team.id}>
-                              {team.name}（{projectLabel(team.project)}）
-                            </option>
-                          ))}
-                        </select>
-                        <small>运动项目由所属队伍自动确定，无需填写。</small>
-                      </label>
-                      <label>
+                      {editingAthlete ? (
+                        <label className="athlete-readonly-field">
+                          <span>所属队伍*</span>
+                          <output>{form.team || '未记录'}</output>
+                          <small>所属队伍由队伍管理维护，如需调整请前往队伍管理。</small>
+                        </label>
+                      ) : (
+                        <label>
+                          <span>所属队伍*</span>
+                          <select
+                            value={selectedFormTeam?.id || ''}
+                            onChange={(event) => {
+                              const team = teams.find(
+                                (team) => team.id === Number(event.target.value)
+                              );
+                              setForm({
+                                ...form,
+                                team: team?.name || '',
+                                project: team?.project || '',
+                              });
+                            }}
+                            required
+                          >
+                            <option value="">请选择队伍</option>
+                            {teams.map((team) => (
+                              <option key={team.id} value={team.id}>
+                                {team.name}（{projectLabel(team.project)}）
+                              </option>
+                            ))}
+                          </select>
+                          <small>运动项目由所属队伍自动确定，无需填写。</small>
+                        </label>
+                      )}
+                      <label className="athlete-readonly-field">
                         <span>负责教练</span>
-                        <input
-                          value={
-                            editingAthlete &&
-                            form.project === editingAthlete.project &&
-                            form.team === editingAthlete.team
-                              ? editingAthlete.coaches || '暂无负责教练'
-                              : '保存后按所属队伍自动确定'
-                          }
-                          readOnly
-                        />
-                        <small>负责运动员由负责队伍自动确定</small>
+                        <output>
+                          {editingAthlete
+                            ? editingAthlete.coaches || '暂无负责教练'
+                            : '保存后按所属队伍自动确定'}
+                        </output>
+                        <small>负责教练根据所属队伍自动确定。</small>
                       </label>
                       <label>
                         <span>位置/号位</span>
@@ -1423,22 +1475,30 @@ export function AthleteManagementPage({
                           ))}
                         </select>
                       </label>
-                      <label>
-                        <span>身体状态</span>
-                        <select
-                          value={form.healthStatus}
-                          onChange={(event) =>
-                            setForm({
-                              ...form,
-                              healthStatus: event.target.value,
-                            })
-                          }
-                        >
-                          {HEALTH_OPTIONS.map((status) => (
-                            <option key={status}>{status}</option>
-                          ))}
-                        </select>
-                      </label>
+                      {editingAthlete ? (
+                        <label className="athlete-readonly-field">
+                          <span>身体状态</span>
+                          <output>{form.healthStatus || '健康'}</output>
+                          <small>身体状态根据伤病模块记录同步，请前往伤病模块维护。</small>
+                        </label>
+                      ) : (
+                        <label>
+                          <span>身体状态</span>
+                          <select
+                            value={form.healthStatus}
+                            onChange={(event) =>
+                              setForm({
+                                ...form,
+                                healthStatus: event.target.value,
+                              })
+                            }
+                          >
+                            {HEALTH_OPTIONS.map((status) => (
+                              <option key={status}>{status}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
                       <label>
                         <span>训练状态</span>
                         <select

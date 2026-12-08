@@ -1,7 +1,8 @@
-import { Trophy, UserRound, UsersRound } from 'lucide-react';
+import { PencilLine, Trophy, UserRound, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { formatAthleteNumber } from '../../shared/athlete-number';
 import { projectLabel } from '../../shared/projects';
+import { trainingYearsFromDate } from '../../shared/training-years';
 import ProtectedAthletePhoto from '../components/ProtectedAthletePhoto';
 import type { Athlete, OverviewPayload } from '../types';
 import { formatNumber } from '../utils';
@@ -16,6 +17,15 @@ function display(value: string | number | null | undefined) {
 
 function quantity(value: number | null, unit: string, digits = 1) {
   return value === null ? '未记录' : `${formatNumber(value, digits)} ${unit}`;
+}
+
+function trainingExperience(startDate: string | null, asOf: string) {
+  const years = trainingYearsFromDate(startDate, asOf);
+  if (years === null) return '未记录';
+  const months = Math.round(years * 12);
+  return months % 12
+    ? `${Math.floor(months / 12)}年${months % 12}个月`
+    : `${Math.floor(months / 12)}年`;
 }
 
 function dataMessage(status: ProfileResult<unknown>['status'], empty = '暂无数据') {
@@ -41,12 +51,16 @@ export function AthleteProfileSnapshot({
   athlete,
   observer,
   age,
+  asOf,
+  onEdit,
   positionEditor,
   overview,
 }: {
   athlete: Athlete;
   observer: boolean;
   age: number | null;
+  asOf: string;
+  onEdit?: (athlete: Athlete) => void;
   positionEditor?: ReactNode;
   overview: ProfileResult<{ overview: OverviewPayload }>;
 }) {
@@ -92,6 +106,16 @@ export function AthleteProfileSnapshot({
                   <span className="visually-hidden">运动员编号 </span>
                   {athlete.athleteNumber || formatAthleteNumber(athlete.id)}
                 </span>
+                {onEdit && (
+                  <button
+                    type="button"
+                    className="primary-button profile-basic-info-edit"
+                    onClick={() => onEdit(athlete)}
+                  >
+                    <PencilLine size={16} aria-hidden="true" />
+                    基础信息编辑
+                  </button>
+                )}
               </div>
               <p className="profile-identity-project">{projectEvent}</p>
             </div>
@@ -120,6 +144,7 @@ export function AthleteProfileSnapshot({
               rows={[
                 { label: '性别', value: display(athlete.gender) },
                 { label: '年龄', value: age === null ? '未记录' : `${age} 岁` },
+                { label: '训练年限', value: trainingExperience(athlete.startSportDate, asOf) },
                 { label: '所属队伍', value: display(teamName) },
                 ...(
                   [

@@ -624,33 +624,112 @@ function buildPhysiologyHeatmap(athleteIds: number[], from: string, to: string) 
   const measurements = db
     .prepare(
       `
-    SELECT ts.test_date AS date, tm.metric_code AS code, tm.value_num AS value, tm.is_demo AS isDemo, tm.source
+    SELECT ts.test_date AS date, ts.athlete_id AS athleteId, a.name AS athleteName, tm.id AS measurementId,
+      tm.metric_code AS code, tm.value_num AS value, tm.unit, tm.quality, tm.is_demo AS isDemo, tm.source AS source,
+      ts.quality AS sessionQuality, ts.is_demo AS sessionDemo
     FROM test_measurements tm JOIN test_sessions ts ON ts.id = tm.test_session_id
+      JOIN athletes a ON a.id = ts.athlete_id
     WHERE ts.athlete_id IN (${placeholders}) AND ts.test_date BETWEEN ? AND ? AND tm.metric_code IN (${metricPlaceholders})
       AND ts.project_status='confirmed' AND ts.project_code=(SELECT project FROM athletes WHERE id=ts.athlete_id)
   `
     )
     .all(...athleteIds, from, to, ...metricCodes) as Array<{
     date: string;
+    athleteId: number;
+    athleteName: string;
+    measurementId: number;
     code: PhysiologyMetricCode;
     value: number;
+    unit: string;
+    quality: string;
     isDemo: number;
     source: string;
+    sessionQuality: string;
+    sessionDemo: number;
   }>;
   const restingHeartRates = db
     .prepare(
       `
-    SELECT wellness_date AS date, morning_pulse AS value, is_demo AS isDemo, source
-    FROM daily_wellness
-    WHERE athlete_id IN (${placeholders}) AND wellness_date BETWEEN ? AND ? AND morning_pulse IS NOT NULL
+    SELECT wellness_date AS date, athlete_id AS athleteId, a.name AS athleteName, daily_wellness.id AS measurementId,
+      morning_pulse AS value, 'bpm' AS unit, daily_wellness.quality, daily_wellness.is_demo AS isDemo, daily_wellness.source AS source,
+      daily_wellness.quality AS sessionQuality, daily_wellness.is_demo AS sessionDemo
+    FROM daily_wellness JOIN athletes a ON a.id = daily_wellness.athlete_id
+    WHERE daily_wellness.athlete_id IN (${placeholders}) AND wellness_date BETWEEN ? AND ? AND morning_pulse IS NOT NULL
+      AND daily_wellness.quality='valid' AND daily_wellness.is_demo=0
+    ORDER BY wellness_date, daily_wellness.id
   `
     )
     .all(...athleteIds, from, to) as Array<{
     date: string;
+    athleteId: number;
+    athleteName: string;
+    measurementId: number;
     value: number;
+    unit: string;
+    quality: string;
     isDemo: number;
     source: string;
+    sessionQuality: string;
+    sessionDemo: number;
   }>;
+  // 波形图不受页面日期筛选影响，读取全部历史有效记录后取最近两个测试日期。
+  const waveformMeasurements = db
+    .prepare(
+      `
+    SELECT ts.test_date AS date, ts.athlete_id AS athleteId, a.name AS athleteName, tm.id AS measurementId,
+      tm.metric_code AS code, tm.value_num AS value, tm.unit, tm.quality, tm.is_demo AS isDemo, tm.source AS source,
+      ts.quality AS sessionQuality, ts.is_demo AS sessionDemo
+    FROM test_measurements tm JOIN test_sessions ts ON ts.id = tm.test_session_id
+      JOIN athletes a ON a.id = ts.athlete_id
+    WHERE ts.athlete_id IN (${placeholders}) AND tm.metric_code IN (${metricPlaceholders})
+      AND ts.project_status='confirmed' AND ts.project_code=(SELECT project FROM athletes WHERE id=ts.athlete_id)
+    ORDER BY ts.test_date, tm.id
+  `
+    )
+    .all(...athleteIds, ...metricCodes) as Array<{
+    date: string;
+    athleteId: number;
+    athleteName: string;
+    measurementId: number;
+    code: PhysiologyMetricCode;
+    value: number;
+    unit: string;
+    quality: string;
+    isDemo: number;
+    source: string;
+    sessionQuality: string;
+    sessionDemo: number;
+  }>;
+  const waveformRestingHeartRates = db
+    .prepare(
+      `
+    SELECT wellness_date AS date, athlete_id AS athleteId, a.name AS athleteName, daily_wellness.id AS measurementId,
+      morning_pulse AS value, 'bpm' AS unit, daily_wellness.quality, daily_wellness.is_demo AS isDemo, daily_wellness.source AS source,
+      daily_wellness.quality AS sessionQuality, daily_wellness.is_demo AS sessionDemo
+    FROM daily_wellness JOIN athletes a ON a.id = daily_wellness.athlete_id
+    WHERE daily_wellness.athlete_id IN (${placeholders}) AND morning_pulse IS NOT NULL
+      AND daily_wellness.quality='valid' AND daily_wellness.is_demo=0
+    ORDER BY wellness_date, daily_wellness.id
+  `
+    )
+    .all(...athleteIds) as Array<{
+    date: string;
+    athleteId: number;
+    athleteName: string;
+    measurementId: number;
+    value: number;
+    unit: string;
+    quality: string;
+    isDemo: number;
+    source: string;
+    sessionQuality: string;
+    sessionDemo: number;
+  }>;
+  waveformMeasurements.push(...waveformRestingHeartRates.map((row) => ({ ...row, code: 'resting_heart_rate_bpm' as const })));
+  const athleteNames = new Map(
+    (db.prepare(`SELECT id, name FROM athletes WHERE id IN (${placeholders})`).all(...athleteIds) as Array<{ id: number; name: string }>)
+      .map((row) => [row.id, row.name] as const),
+  );
   for (const row of restingHeartRates)
     measurements.push({ ...row, code: 'resting_heart_rate_bpm' });
   const demoScope = measurements.some(
@@ -753,6 +832,38 @@ function buildPhysiologyHeatmap(athleteIds: number[], from: string, to: string) 
               ? 'down'
               : 'stable'
           : 'stable';
+      const actualRows = waveformMeasurements
+        .filter((row) => row.code === definition.code && row.quality === 'valid' && row.sessionQuality === 'valid' && !row.isDemo && !row.sessionDemo && !/seed|demo|estimated|synthetic|simulation/i.test(row.source))
+        .sort((left, right) => left.date.localeCompare(right.date) || left.measurementId - right.measurementId);
+      const latestByDate = new Map<string, Map<number, { athleteId: number; athleteName: string; value: number }>>();
+      for (const row of actualRows) {
+        const values = latestByDate.get(row.date) || new Map<number, { athleteId: number; athleteName: string; value: number }>();
+        values.set(row.athleteId, { athleteId: row.athleteId, athleteName: row.athleteName, value: row.value });
+        latestByDate.set(row.date, values);
+      }
+      const waveformBatches = [...latestByDate.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .slice(-2)
+        .map(([date, values]) => {
+          const points = [...values.values()].sort((left, right) => left.athleteName.localeCompare(right.athleteName, 'zh-CN'));
+          return { date, average: round(points.reduce((sum, point) => sum + point.value, 0) / points.length, 1) ?? 0, values: points };
+        });
+      const simulatedWaveformBatches = [0, 1].map((batchIndex) => {
+        const values = athleteIds.map((athleteId) => {
+          const seed = [...`${definition.code}|${athleteId}|${batchIndex}`].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+          const shift = ((seed % 9) - 4) / 100;
+          const value = round(definition.baseline * (1 + shift + batchIndex * 0.015), definition.unit === 'U/L' ? 0 : 1) ?? definition.baseline;
+          return { athleteId, athleteName: athleteNames.get(athleteId) || `运动员${athleteId}`, value };
+        }).sort((left, right) => left.athleteName.localeCompare(right.athleteName, 'zh-CN'));
+        return {
+          date: batchIndex === 0 ? '模拟上次' : '模拟本次',
+          average: round(values.reduce((sum, point) => sum + point.value, 0) / Math.max(1, values.length), 1) ?? definition.baseline,
+          values,
+        };
+      });
+      const waveform = waveformBatches.length === 2
+        ? { previous: waveformBatches[0], current: waveformBatches[1], isSimulated: false }
+        : { previous: simulatedWaveformBatches[0], current: simulatedWaveformBatches[1], isSimulated: true };
       return {
         code: definition.code,
         label: definition.label,
@@ -762,6 +873,7 @@ function buildPhysiologyHeatmap(athleteIds: number[], from: string, to: string) 
         baseline: definition.baseline,
         days,
         trend: trendPoints,
+        waveform,
         summary: {
           latest,
           trendDirection,
@@ -827,8 +939,9 @@ function readLatestInjuries(athleteIds: number[], asOf?: string) {
     .prepare(
       `
     SELECT ir.athlete_id AS athleteId, a.name AS athleteName,
-      ir.injury_name AS injuryName, ir.body_part AS bodyPart, ir.side, ir.status,
+      ir.record_type AS recordType, ir.injury_name AS injuryName, ir.body_part AS bodyPart, ir.side, ir.status,
       ir.pain_score AS painScore, ir.onset_date AS onsetDate, ir.review_date AS reviewDate,
+      ir.restrictions, ir.created_at AS createdAt,
       CASE WHEN ir.note LIKE '%模拟数据%' THEN 1 ELSE 0 END AS isDemo
     FROM injury_records ir
     JOIN athletes a ON a.id = ir.athlete_id
@@ -843,6 +956,26 @@ function readLatestInjuries(athleteIds: number[], asOf?: string) {
   `
     )
     .all(...athleteIds, ...(asOf ? [asOf] : []));
+}
+
+function readPendingInjuryFeedback(athleteIds: number[]) {
+  if (!athleteIds.length) return [];
+  const placeholders = athleteIds.map(() => '?').join(',');
+  return db.prepare(`
+    SELECT ir.id, ir.athlete_id AS athleteId, a.name AS athleteName,
+      ir.record_type AS recordType, ir.injury_name AS injuryName, ir.body_part AS bodyPart,
+      ir.side, ir.status, ir.pain_score AS painScore, ir.onset_date AS onsetDate,
+      ir.review_date AS reviewDate, ir.restrictions, ir.created_at AS createdAt,
+      COALESCE(w.status, 'pending') AS workflowStatus
+    FROM injury_records ir
+    JOIN athletes a ON a.id = ir.athlete_id
+    LEFT JOIN injury_feedback_workflows w ON w.feedback_record_id = ir.id
+    WHERE ir.athlete_id IN (${placeholders})
+      AND ir.record_type = 'feedback'
+      AND COALESCE(ir.note, '') NOT LIKE '%模拟数据%'
+      AND COALESCE(w.status, 'pending') = 'pending'
+    ORDER BY datetime(ir.created_at) DESC, ir.id DESC
+  `).all(...athleteIds);
 }
 
 export function buildSpecialTrainingPayload(input: {
@@ -865,6 +998,7 @@ export function buildSpecialTrainingPayload(input: {
       selectedAthlete: null,
       specialTestComparison: null,
       injuries: [],
+      pendingFeedback: [],
       injuryIndividual: Boolean(input.athleteId) || input.individual,
     };
   const teamSessions = readOverviewSessions({
@@ -989,6 +1123,7 @@ export function buildOverviewPayload(input: {
       physiologyRecords: [],
       profiles: [],
       injuries: [],
+      pendingFeedback: [],
       meta: {
         project: input.project,
         from: input.from,
@@ -1274,6 +1409,7 @@ export function buildOverviewPayload(input: {
   });
 
   const injuries = readLatestInjuries(input.athleteIds, input.individual ? input.to : undefined);
+  const pendingFeedback = readPendingInjuryFeedback(input.athleteIds);
 
   const measurementRows = db
     .prepare(
@@ -1439,6 +1575,7 @@ export function buildOverviewPayload(input: {
     physiologyRecords: input.individual ? selectProfilePhysiologyRecords(measurementRows, input.from, input.to) : [],
     profiles,
     injuries,
+    pendingFeedback,
     meta: {
       project: input.project,
       from: input.from,

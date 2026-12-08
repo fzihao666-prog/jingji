@@ -2,17 +2,16 @@ import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { formatAthleteNumber, matchesAthleteNumber } from '../../shared/athlete-number';
 import type { Athlete } from '../types';
+import './AthleteSelectorBar.css';
 
 export function AthleteSelectorBar({
   athletes,
   selected,
   onChange,
-  onEdit,
 }: {
   athletes: Athlete[];
   selected: Athlete | null;
   onChange: (id: number) => void;
-  onEdit?: (athlete: Athlete) => void;
 }) {
   const [query, setQuery] = useState('');
   const searchId = useId();
@@ -106,16 +105,6 @@ export function AthleteSelectorBar({
           下一位
           <ChevronRight size={16} aria-hidden="true" />
         </button>
-        {selected && onEdit && (
-          <button
-            type="button"
-            className="primary-button"
-            aria-label="编辑运动员资料"
-            onClick={() => onEdit(selected)}
-          >
-            编辑
-          </button>
-        )}
       </div>
       <p
         className={search && !matching.length ? 'profile-picker-feedback' : 'visually-hidden'}

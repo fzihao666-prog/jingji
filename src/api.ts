@@ -26,8 +26,9 @@ import type {
 } from '../shared/special-training';
 import type { SPORT_MODULES, SportRules } from '../shared/sport-rules';
 import type { StrengthActualSet, StrengthDayPlan } from '../shared/strength-day-plan';
-import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance } from '../shared/strength-day-status';
+import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance, StrengthWorkbenchMember } from '../shared/strength-day-status';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
+import type { TeamPlan, TeamPlanInput } from '../shared/team-plan';
 import type { TeamTrainingBoard, TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod } from '../shared/team-training-stats';
 import type { WeeklyGenerationInput } from '../shared/team-weekly-generation';
 import type { NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestTemplateField, TestTemplatePreview } from '../shared/test-template';
@@ -52,7 +53,9 @@ import type {
   DataImportBatchSummary,
   ErgometerChampionModelPayload,
   InjuryRecord,
+  InjuryRtpWorkflow,
   InjuryStatus,
+  PainTrend,
   OverviewPayload,
   ProfileComparisonPayload,
   ProfileTrainingStatusPayload,
@@ -663,6 +666,44 @@ export const api = {
   async injuryRecords(athleteId: number) {
     return request<{ records: InjuryRecord[] }>(`/api/athletes/${athleteId}/injuries`);
   },
+  async painTrend(athleteId: number, days = 30) {
+    return request<PainTrend>(`/api/athletes/${athleteId}/injuries/pain-trend?days=${days}`);
+  },
+  async confirmInjuryFeedback(
+    athleteId: number,
+    recordId: number,
+    input: {
+      action: 'formal' | 'no_restriction';
+      status?: InjuryStatus;
+      injuryName?: string;
+      restrictions: string;
+      rehabPlan: string;
+      reviewDate: string;
+      note: string;
+    }
+  ) {
+    return request<{ message: string; record: InjuryRecord }>(
+      `/api/athletes/${athleteId}/injuries/${recordId}/confirm`,
+      { method: 'POST', body: JSON.stringify(input) }
+    );
+  },
+  async resolveInjuryRecord(athleteId: number, recordId: number, note: string) {
+    return request<{ message: string; record: InjuryRecord }>(
+      `/api/athletes/${athleteId}/injuries/${recordId}/resolve`,
+      { method: 'POST', body: JSON.stringify({ note }) }
+    );
+  },
+  async injuryRtpWorkflow(athleteId: number, recordId: number) {
+    return request<{ workflow: InjuryRtpWorkflow | null }>(
+      `/api/athletes/${athleteId}/injuries/${recordId}/rtp-workflow`
+    );
+  },
+  async saveInjuryRtpWorkflow(athleteId: number, recordId: number, workflow: Omit<InjuryRtpWorkflow, 'injuryRecordId' | 'updatedBy' | 'updatedAt'>) {
+    return request<{ message: string; workflow: InjuryRtpWorkflow }>(
+      `/api/athletes/${athleteId}/injuries/${recordId}/rtp-workflow`,
+      { method: 'PUT', body: JSON.stringify(workflow) }
+    );
+  },
   async createInjuryRecord(
     athleteId: number,
     input: {
@@ -960,6 +1001,7 @@ export const api = {
       entries: (Omit<StrengthDayPlan, 'version'> & { date: string; athleteId: number; status: string })[];
       attendance: StrengthTeamAttendance | null;
       personalAttendance: StrengthPersonalAttendance | null;
+      workbench?: StrengthWorkbenchMember[];
     }>(
       `/api/strength-day-summary?${params}`, { signal });
   },

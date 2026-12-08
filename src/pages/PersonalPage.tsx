@@ -231,39 +231,40 @@ export function PersonalPage(props: Props) {
 
   return (
     <PageContainer className="personal-page">
-      <PageHeader
-        title="运动员档案"
-        className="personal-page-heading"
-        filters={props.filters}
-        actions={
-          selectedAthlete && (
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => {
-                const report = reportRef.current;
-                if (!report) return;
-                setReportAthleteId(selectedAthlete.id);
-                report.open = true;
-                report.scrollIntoView({ block: 'start' });
-                report.querySelector('summary')?.focus({ preventScroll: true });
-              }}
-            >
-              训练报告
-            </button>
-          )
-        }
-      />
-
-      {canSwitchAthlete && (
-        <AthleteSelectorBar
-          key={`${project}:${props.teamId ?? ''}`}
-          athletes={roster}
-          selected={selectedAthlete}
-          onChange={onAthleteChange}
-          onEdit={props.onEditProfile}
+      <div className="personal-page-sticky-header">
+        <PageHeader
+          title="运动员档案"
+          className="personal-page-heading"
+          filters={props.filters}
+          actions={
+            selectedAthlete && (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => {
+                  const report = reportRef.current;
+                  if (!report) return;
+                  setReportAthleteId(selectedAthlete.id);
+                  report.open = true;
+                  report.scrollIntoView({ block: 'start' });
+                  report.querySelector('summary')?.focus({ preventScroll: true });
+                }}
+              >
+                训练报告
+              </button>
+            )
+          }
         />
-      )}
+
+        {canSwitchAthlete && (
+          <AthleteSelectorBar
+            key={`${project}:${props.teamId ?? ''}`}
+            athletes={roster}
+            selected={selectedAthlete}
+            onChange={onAthleteChange}
+          />
+        )}
+      </div>
 
       {!selectedAthlete ? (
         <ContentState
@@ -283,6 +284,8 @@ export function PersonalPage(props: Props) {
             athlete={selectedAthlete}
             observer={props.user.role === 'OBS'}
             age={ageAtDate(selectedAthlete.birthDate, to)}
+            asOf={to}
+            onEdit={props.onEditProfile}
             overview={overview}
             positionEditor={
               canEditOwnPosition && (

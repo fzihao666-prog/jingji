@@ -1592,6 +1592,7 @@
   .special-dashboard-page .ergometer-model-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
 }
 
 @media (width <= 640px) {

@@ -48,6 +48,9 @@ const SpecialTestsPage = lazy(() =>
 const PersonalPage = lazy(() =>
   import('./pages/PersonalPage').then((module) => ({ default: module.PersonalPage }))
 );
+const InjuryManagementPage = lazy(() =>
+  import('./pages/InjuryManagementPage').then((module) => ({ default: module.InjuryManagementPage }))
+);
 const AthleteManagementPage = lazy(() =>
   import('./pages/AthleteManagementPage').then((module) => ({
     default: module.AthleteManagementPage,
@@ -508,7 +511,15 @@ export default function App() {
           />
         )}
         {page === 'physiology-biochemistry' && (
-          <PhysiologyBiochemistryPage filters={trainingFilters} project={project} from={from} to={to} />
+          <PhysiologyBiochemistryPage
+            filters={trainingFilters}
+            project={project}
+            from={from}
+            to={to}
+            teamId={teamId}
+            athletes={projectAthletes}
+            user={user}
+          />
         )}
         {page === 'data-import' && user.role !== 'ATL' && (
           <DataImportPage
@@ -551,6 +562,37 @@ export default function App() {
             {...shared}
             user={user}
             onChanged={() => setRefreshKey((key) => key + 1)}
+          />
+        )}
+        {page === 'injury-management' && (
+          <InjuryManagementPage
+            project={project}
+            projects={shared.projects}
+            teamId={teamId}
+            teams={teams}
+            athletes={projectAthletes}
+            athleteId={athleteId}
+            from={from}
+            to={to}
+            onRangeChange={shared.onRangeChange}
+            onProjectChange={shared.onProjectChange}
+            onTeamChange={(id) => {
+              if (id !== teamId && navigationGuard.current && !navigationGuard.current()) return;
+              setTeamSelection(id === null ? null : { project, id });
+              setAthleteId(null);
+              setRecords([]);
+            }}
+            onAthleteChange={setAthleteId}
+            user={user}
+            onOpenProfile={(athlete) => {
+              if (!changePage('personal')) return;
+              setTeamSelection(athlete.teamId ? { project, id: athlete.teamId } : null);
+              setAthleteId(athlete.id);
+            }}
+            onOpenTestModule={(kind, athlete) => {
+              setAthleteId(athlete.id);
+              changePage(kind === 'strength' ? 'strength-overview' : 'special-overview');
+            }}
           />
         )}
       </>

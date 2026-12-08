@@ -1,7 +1,7 @@
 const api = require('../../services/api');
 const { loadContext } = require('../../utils/context');
 const { personalProfilePayload } = require('../../utils/profile-payload');
-const { todayBeijing } = require('../../utils/date');
+const { ageAt, todayBeijing } = require('../../utils/date');
 const { projectLabel, projectOptions } = require('../../utils/project-label');
 
 const { provinces = [] } = require('../../data/register-data');
@@ -53,6 +53,7 @@ Page({
     error: '',
     athleteId: 0,
     form: {},
+    age: '',
     body: {},
     genderOptions: ['暂不填写', '男', '女'],
     genderIndex: 0,
@@ -132,6 +133,7 @@ Page({
       const photoUrl = athlete.photoUrl ? await api.downloadAthletePhoto(athlete.id) : '';
       this.setData({
         athleteId: athlete.id, form, editingManaged, projectItems,
+        age: ageAt(form.birthDate, this.data.today) ?? '',
         projectIndex: Math.max(0, projectItems.findIndex((item) => item.code === athlete.project)),
         projectLabel: projectLabel(athlete.project), body: bodyForm(athlete),
         genderIndex: Math.max(0, ['暂不填写', '男', '女'].indexOf(athlete.gender || '暂不填写')),
@@ -202,7 +204,8 @@ Page({
   onBirthDateChange(event) {
     if (this.data.saving || this.data.saved) return;
     this.markDirty();
-    this.setData({ 'form.birthDate': event.detail.value });
+    const birthDate = event.detail.value;
+    this.setData({ 'form.birthDate': birthDate, age: ageAt(birthDate, this.data.today) ?? '' });
   },
 
   onGenderChange(event) {

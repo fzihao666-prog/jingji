@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ATHLETE_TRAINING_STATUSES, type AthleteTrainingStatus, type StrengthDayStatus } from '../../shared/strength-day-status';
+import { useEffect, useRef, useState } from 'react';
+import { STRENGTH_DAY_STATUSES, strengthDayStatusLabel, type StrengthDayStatusValue, type StrengthDayStatus } from '../../shared/strength-day-status';
 import { api } from '../api';
 import { ChartCard } from '../components/PageLayout';
 import type { Project } from '../types';
@@ -32,7 +32,7 @@ export function useStrengthDayStatuses(athleteId: number | null, project: Projec
 }
 
 export function StrengthDayStatusPanel({
-  athleteId, name, project, date, dateLabel, canEdit, days, loadError, refresh, title, canEditStatus,
+  athleteId, name, project, date, dateLabel, canEdit, days, loadError, refresh, title, canEditStatus, showPlanMessage,
 }: {
   athleteId: number;
   name: string;
@@ -45,6 +45,7 @@ export function StrengthDayStatusPanel({
   days?: StrengthDayStatus[];
   loadError?: string;
   refresh: () => void;
+  showPlanMessage: (message: string) => void;
 }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -53,7 +54,9 @@ export function StrengthDayStatusPanel({
   const [planRevision, setPlanRevision] = useState(0);
   const [editingPlan, setEditingPlan] = useState<StrengthDayPlan | null>(null);
   const [recordingActual, setRecordingActual] = useState<StrengthDayPlan | null>(null);
-  const status = days?.find((day) => day.date === date)?.status;
+  const planCheck = useRef<AbortController | null>(null);
+  const status = strengthDayStatusLabel(days?.find((day) => day.date === date)?.status);
+  useEffect(() => () => planCheck.current?.abort(), []);
   useEffect(() => {
     const controller = new AbortController();
     api.strengthDayPlan(athleteId, project, date, controller.signal)
@@ -70,6 +73,35 @@ export function StrengthDayStatusPanel({
     return () => controller.abort();
   }, [athleteId, project, date, planRevision]);
 
+  async function openPlan() {
+    if (saving) {
+      showPlanMessage('训练状态正在保存，请稍后再试。');
+      return;
+    }
+    planCheck.current?.abort();
+    const controller = new AbortController();
+    planCheck.current = controller;
+    try {
+      const { days: currentDays } = await api.strengthDayStatuses(athleteId, project, date, date, controller.signal);
+      if (controller.signal.aborted) return;
+      const currentStatus = strengthDayStatusLabel(currentDays.find((day) => day.date === date)?.status);
+      if (currentStatus !== '在训') {
+        showPlanMessage(`当日训练状态为「${currentStatus}」。添加计划前请先调整为「在训」。`);
+        return;
+      }
+      if (!canEdit) {
+        showPlanMessage('当前账号没有添加训练计划的权限。');
+        return;
+      }
+      const currentPlan = await api.strengthDayPlan(athleteId, project, date, controller.signal);
+      if (!controller.signal.aborted) setEditingPlan(currentPlan);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        showPlanMessage(error instanceof Error ? error.message : '无法核对当日训练状态和计划，请重试。');
+      }
+    }
+  }
+
   async function savePlan(actions: StrengthPlannedAction[]) {
     if (!editingPlan) return;
     try {
@@ -82,7 +114,8 @@ export function StrengthDayStatusPanel({
     }
   }
 
-  async function changeStatus(nextStatus: AthleteTrainingStatus) {
+  async function changeStatus(nextStatus: StrengthDayStatusValue) {
+    planCheck.current?.abort();
     setSaving(true);
     setSaveError('');
     try {
@@ -108,18 +141,19 @@ export function StrengthDayStatusPanel({
   }
 
   const hint = status === '在训' ? plan?.actions.length ? '在训，已保存每日训练计划。' : '在训，请添加训练计划。'
-    : status ? `${status}，无需填写训练计划。` : '未记录当天的训练情况。';
+    : `${status}，无需添加训练计划。`;
   return (
     <ChartCard title={title ?? '当日训练'} description={<>
       <span className="strength-training-period">{dateLabel}</span>{!title && ` · ${name}`}
     </>} className="strength-day-status" variant="compact"
-      actions={canEdit && status === '在训' && plan && !planError && (
+      actions={(
         <>
-          <button type="button" className={plan.actions.length ? 'secondary-button' : 'primary-button'} onClick={() => setEditingPlan(plan)}>
-            {plan.actions.length ? '编辑计划' : '添加计划'}
-          </button>
-          {plan.actions.length > 0 && (
-            <button type="button" className="primary-button" onClick={() => setRecordingActual(plan)}>记录实际完成</button>
+          <button type="button" className="primary-button" onClick={openPlan}>添加计划</button>
+          {canEdit && status === '在训' && plan && !planError && plan.actions.length > 0 && (
+            <>
+              <button type="button" className="secondary-button" onClick={() => setEditingPlan(plan)}>编辑计划</button>
+              <button type="button" className="primary-button" onClick={() => setRecordingActual(plan)}>记录实际完成</button>
+            </>
           )}
         </>
       )}>
@@ -133,13 +167,12 @@ export function StrengthDayStatusPanel({
         {canEditStatus && (
           <label className="strength-day-status-field">
             <span>训练状态</span>
-            <select aria-label="训练状态" value={status ?? ''} disabled={saving || !days}
+            <select aria-label="训练状态" value={status} disabled={saving || !days}
               onChange={(event) => {
-                const nextStatus = ATHLETE_TRAINING_STATUSES.find((option) => option === event.target.value);
+                const nextStatus = STRENGTH_DAY_STATUSES.find(option => option === event.target.value);
                 if (nextStatus) void changeStatus(nextStatus);
               }}>
-              <option value="" disabled>未记录</option>
-              {ATHLETE_TRAINING_STATUSES.map((option) => <option key={option}>{option}</option>)}
+              {STRENGTH_DAY_STATUSES.map(option => <option key={option}>{option}</option>)}
             </select>
           </label>
         )}

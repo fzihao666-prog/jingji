@@ -432,6 +432,54 @@ export type InjuryRecord = {
   createdAt: string;
 };
 
+export type PainTrendPoint = { date: string; painScore: number; recordType: string };
+export type PainTrendPart = {
+  bodyPart: string;
+  latestPainScore: number;
+  latestStatus: string;
+  latestRecordAt: string;
+  series: PainTrendPoint[];
+};
+export type PainTrend = {
+  athleteId: number;
+  days: number;
+  startDate: string;
+  endDate: string;
+  parts: PainTrendPart[];
+};
+
+export type InjuryRtpWorkflow = {
+  injuryRecordId: number;
+  stage: 'initial' | 'rehab' | 'function' | 'sport' | 'rtp';
+  stageGoal: string;
+  painReviewed: boolean;
+  trainingRestrictionReviewed: boolean;
+  strengthTestReviewed: boolean;
+  specialTestReviewed: boolean;
+  rehabConfirmed: boolean;
+  conditioningConfirmed: boolean;
+  headCoachConfirmed: boolean;
+  updatedBy: string | null;
+  updatedAt: string | null;
+};
+
+export type InjuryFeedback = {
+  id: number;
+  athleteId: number;
+  athleteName: string;
+  recordType: 'feedback';
+  injuryName: string;
+  bodyPart: string;
+  side: InjuryRecord['side'];
+  status: InjuryStatus;
+  painScore: number | null;
+  onsetDate: string;
+  reviewDate: string;
+  restrictions: string;
+  createdAt: string;
+  workflowStatus: 'pending';
+};
+
 export type SpecialTestResult = {
   id: number;
   rank: number;
@@ -989,6 +1037,11 @@ export type OverviewPayload = {
         isEstimated: boolean;
       }>;
       trend: Array<{ date: string; value: number; status: string }>;
+      waveform: {
+        previous: { date: string; average: number; values: Array<{ athleteId: number; athleteName: string; value: number }> };
+        current: { date: string; average: number; values: Array<{ athleteId: number; athleteName: string; value: number }> };
+        isSimulated: boolean;
+      } | null;
       summary: {
         latest: { date: string; value: number; status: string } | null;
         trendDirection: 'up' | 'down' | 'stable';
@@ -1067,6 +1120,7 @@ export type OverviewPayload = {
   injuries: Array<{
     athleteId: number;
     athleteName: string;
+    recordType: InjuryRecord['recordType'];
     injuryName: string;
     bodyPart: string;
     side: 'left' | 'right' | 'bilateral' | 'center' | 'unspecified';
@@ -1074,8 +1128,11 @@ export type OverviewPayload = {
     painScore: number | null;
     onsetDate: string;
     reviewDate: string;
+    restrictions: string;
+    createdAt: string;
     isDemo: boolean;
   }>;
+  pendingFeedback: InjuryFeedback[];
   meta: {
     project: string;
     from: string;
