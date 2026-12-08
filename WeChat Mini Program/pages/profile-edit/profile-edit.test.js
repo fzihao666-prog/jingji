@@ -36,7 +36,7 @@ describe('运动员个人资料编辑', () => {
       require(path) {
         if (path === '../../services/api') return api;
         if (path === '../../utils/profile-payload') return payloadModule.exports;
-        if (path === '../../utils/date') return { todayBeijing() { return '2026-10-12'; } };
+        if (path === '../../utils/date') return { todayBeijing() { return '2026-10-12'; }, ageAt(value) { return value ? 19 : null; } };
         if (path === '../../utils/context') return { async loadContext() { return {}; } };
         return {};
       },
@@ -84,7 +84,7 @@ describe('运动员个人资料编辑', () => {
     };
     vm.runInNewContext(pageSource, {
       Page(value) { definition = value; }, wx, getApp: () => ({ globalData: { user: { role: 'ATL' } } }),
-      require(path) { return path === '../../utils/date' ? { todayBeijing() { return '2026-10-12'; } } : {}; },
+      require(path) { return path === '../../utils/date' ? { todayBeijing() { return '2026-10-12'; }, ageAt(value) { return value ? 19 : null; } } : {}; },
     });
     const page = { ...definition, data: { ...definition.data }, setData(values) { Object.assign(this.data, values); }, loadPage() {} };
     page.onLoad();
@@ -144,7 +144,7 @@ function managedEditor(role = 'SCC', overrides = {}) {
       if (path.includes('services/api')) return api;
       if (path.includes('profile-payload')) return payloadModule.exports;
       if (path.includes('context')) return { loadContext: async () => ({ user: { role, athleteId: role === 'ATL' ? 101 : null }, athletes: [athlete], selectedAthleteId: 101 }) };
-      if (path.includes('date')) return { todayBeijing: () => '2026-10-19' };
+      if (path.includes('date')) return { todayBeijing: () => '2026-10-19', ageAt: (value) => value ? 19 : null };
       if (path.includes('project-label')) return { projectLabel: (code) => code, projectOptions: (codes) => codes.map((code) => ({ code, label: code })) };
       return {};
     },
