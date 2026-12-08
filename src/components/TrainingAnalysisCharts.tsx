@@ -456,6 +456,71 @@ export function PhysiologyBiochemistryOverview({ data }: { data: PhysiologyHeatm
   );
 }
 
+export function PhysiologyBiochemistryWaveforms({ data }: { data: PhysiologyHeatmap }) {
+  return (
+    <div className="physiology-waveforms" aria-label="生理生化最近两次测试个人值对比">
+      <div className="physiology-waveforms-grid">
+        {data.metrics.map((metric) => {
+          const waveform = metric.waveform;
+          if (!waveform) return null;
+          const athleteIds = new Set<number>();
+          waveform.previous.values.forEach((point) => athleteIds.add(point.athleteId));
+          waveform.current.values.forEach((point) => athleteIds.add(point.athleteId));
+          const previous = new Map(waveform.previous.values.map((point) => [point.athleteId, point.value]));
+          const current = new Map(waveform.current.values.map((point) => [point.athleteId, point.value]));
+          const names = new Map([
+            ...waveform.previous.values.map((point) => [point.athleteId, point.athleteName] as const),
+            ...waveform.current.values.map((point) => [point.athleteId, point.athleteName] as const),
+          ]);
+          const chartData = [...athleteIds]
+            .sort((left, right) => (names.get(left) || '').localeCompare(names.get(right) || '', 'zh-CN'))
+            .map((athleteId) => ({
+              athleteId,
+              athleteName: names.get(athleteId) || String(athleteId),
+              previous: previous.get(athleteId) ?? null,
+              current: current.get(athleteId) ?? null,
+            }));
+          return (
+            <article className="physiology-waveform-card" key={metric.code}>
+              <header>
+                <div><h3>{metric.label}</h3><small>{metric.unit}</small></div>
+                <div className="physiology-waveform-legend">
+                  <span className="previous"><i />上次 {waveform.previous.date}</span>
+                  <span className="current"><i />本次 {waveform.current.date}</span>
+                </div>
+              </header>
+              <div className="physiology-waveform-chart" aria-label={`${metric.label}最近两次测试个人值波形图`}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={chartData} margin={{ top: 16, right: 10, bottom: 12, left: 4 }}>
+                    <CartesianGrid stroke="#e5edef" strokeDasharray="3 5" vertical={false} />
+                    <XAxis dataKey="athleteName" tick={{ fontSize: 10, fill: '#62767d' }} interval={0} tickLine={false} axisLine={false} />
+                    <YAxis domain={['auto', 'auto']} tick={{ fontSize: 10, fill: '#62767d' }} tickLine={false} axisLine={false} width={42} />
+                    <Tooltip contentStyle={chartTooltipStyle} formatter={(value, name) => [`${value ?? '—'} ${metric.unit}`, name === 'previous' ? '上次测试' : '本次测试']} />
+                    <ReferenceLine y={waveform.previous.average} stroke="#e58b32" strokeDasharray="5 4" strokeWidth={1.5} />
+                    <ReferenceLine y={waveform.current.average} stroke="#168d86" strokeDasharray="5 4" strokeWidth={1.5} />
+                    <Line type="monotone" dataKey="previous" name="previous" stroke="#e58b32" strokeWidth={2.5} connectNulls={false} dot={{ r: 3, fill: '#fff', stroke: '#e58b32', strokeWidth: 2 }} isAnimationActive={false} />
+                    <Line type="monotone" dataKey="current" name="current" stroke="#168d86" strokeWidth={2.5} connectNulls={false} dot={{ r: 3, fill: '#fff', stroke: '#168d86', strokeWidth: 2 }} isAnimationActive={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+              {waveform.isSimulated && <p className="physiology-waveform-simulated">模拟数据：当前无两次真实有效测试，仅用于展示图表结构。</p>}
+              <footer>
+                <span>橙色均值 {formatNumber(waveform.previous.average, metric.unit === 'U/L' ? 0 : 1)} {metric.unit}</span>
+                <span>绿色均值 {formatNumber(waveform.current.average, metric.unit === 'U/L' ? 0 : 1)} {metric.unit}</span>
+              </footer>
+              <table className="visually-hidden">
+                <caption>{metric.label}最近两次测试个人值</caption>
+                <thead><tr><th>运动员</th><th>上次测试</th><th>本次测试</th></tr></thead>
+                <tbody>{chartData.map((row) => <tr key={row.athleteId}><th>{row.athleteName}</th><td>{row.previous === null ? '—' : `${row.previous} ${metric.unit}`}</td><td>{row.current === null ? '—' : `${row.current} ${metric.unit}`}</td></tr>)}</tbody>
+              </table>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function TrainingVolumeDashboard({
   data,
   physiology,

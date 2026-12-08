@@ -1037,6 +1037,11 @@ export type OverviewPayload = {
         isEstimated: boolean;
       }>;
       trend: Array<{ date: string; value: number; status: string }>;
+      waveform: {
+        previous: { date: string; average: number; values: Array<{ athleteId: number; athleteName: string; value: number }> };
+        current: { date: string; average: number; values: Array<{ athleteId: number; athleteName: string; value: number }> };
+        isSimulated: boolean;
+      } | null;
       summary: {
         latest: { date: string; value: number; status: string } | null;
         trendDirection: 'up' | 'down' | 'stable';

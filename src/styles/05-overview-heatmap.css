@@ -5,6 +5,85 @@
   min-height: 360px;
 }
 
+.physiology-waveforms-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.physiology-waveform-card {
+  min-width: 0;
+  padding: 12px 13px 9px;
+  border: 1px solid #dce7e9;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.physiology-waveform-card > header,
+.physiology-waveform-card > footer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.physiology-waveform-card h3 {
+  color: #173f49;
+  font-size: var(--text-caption);
+}
+
+.physiology-waveform-card header small,
+.physiology-waveform-card footer {
+  color: #71858b;
+  font-size: var(--text-caption);
+}
+
+.physiology-waveform-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 10px;
+}
+
+.physiology-waveform-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.physiology-waveform-legend i {
+  width: 15px;
+  border-top: 2px solid currentcolor;
+}
+
+.physiology-waveform-legend .previous { color: #e58b32; }
+.physiology-waveform-legend .current { color: #168d86; }
+
+.physiology-waveform-chart {
+  height: 235px;
+  min-width: 0;
+  margin-top: 5px;
+}
+
+.physiology-waveform-card > footer {
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.physiology-waveform-card > footer span:first-child { color: #c47120; }
+.physiology-waveform-card > footer span:last-child { color: #14776f; }
+
+.physiology-waveform-simulated {
+  margin: 2px 0 0;
+  color: #8a6b2b;
+  font-size: var(--text-caption);
+}
+
+@media (width <= 820px) {
+  .physiology-waveforms-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 .physiology-overview {
   min-width: 0;
 }
@@ -67,9 +146,20 @@
   font-weight: var(--weight-bold);
 }
 
-.fluctuation .physiology-status-pill { color: #7f621b; background: #fbf3df; }
-.attention .physiology-status-pill { color: #914d2e; background: #fce9df; }
-.abnormal .physiology-status-pill { color: #8f3535; background: #f9e2e2; }
+.fluctuation .physiology-status-pill {
+  color: #7f621b;
+  background: #fbf3df;
+}
+
+.attention .physiology-status-pill {
+  color: #914d2e;
+  background: #fce9df;
+}
+
+.abnormal .physiology-status-pill {
+  color: #8f3535;
+  background: #f9e2e2;
+}
 
 .physiology-overview-value strong {
   color: #123f4a;

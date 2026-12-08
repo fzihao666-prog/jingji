@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { ChartCard, ContentState, PageContainer, PageHeader } from '../components/PageLayout';
-import { PhysiologyBiochemistryHeatmap, PhysiologyBiochemistryOverview } from '../components/TrainingAnalysisCharts';
+import { PhysiologyBiochemistryHeatmap, PhysiologyBiochemistryWaveforms } from '../components/TrainingAnalysisCharts';
 import type { Athlete, OverviewPayload, Project, User } from '../types';
 import { addDays } from '../utils';
 import { projectLabel } from '../../shared/projects';
@@ -89,17 +89,22 @@ export function PhysiologyBiochemistryPage({ filters, project, from, to, teamId,
             <button type="button" className="secondary-button" onClick={() => setRevision((value) => value + 1)}>重试</button>
           </div>}
           {!loading && !error && (
-            <article className="training-analytics-chart physiology-heatmap-card">
-              <header>
-                <div><h3>重点指标趋势</h3></div>
-                <small>最新值 · 变化 · 近7日均值</small>
-              </header>
-              <PhysiologyBiochemistryOverview data={heatmap ?? { metrics: [] }} />
-              <details className="physiology-heatmap-details">
-                <summary>查看团队每日状态分布</summary>
+            <>
+              <article className="training-analytics-chart physiology-heatmap-card physiology-waveform-panel">
+                <header>
+                  <div><h3>最近两次测试个人值</h3></div>
+                  <small>按运动员对比 · 团队平均值</small>
+                </header>
+                <PhysiologyBiochemistryWaveforms data={heatmap ?? { metrics: [] }} />
+              </article>
+              <article className="training-analytics-chart physiology-heatmap-card physiology-daily-status-panel">
+                <header>
+                  <div><h3>每日状态分布</h3></div>
+                  <small>团队正常、波动、关注与异常人数</small>
+                </header>
                 <PhysiologyBiochemistryHeatmap data={heatmap ?? { metrics: [] }} dates={dates} />
-              </details>
-            </article>
+              </article>
+            </>
           )}
         </ChartCard>
         {user.role !== 'OBS' && (
