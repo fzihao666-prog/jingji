@@ -1,4 +1,5 @@
 import { athleteProfilePosition } from '../../shared/athlete-profile-position.ts';
+import { readAthleteProfileNotes } from '../../shared/athlete-profile-notes.ts';
 import { resolveTrainingStartMonth } from '../../shared/training-years.ts';
 import { formatAthleteNumber } from '../../shared/athlete-number.ts';
 import { normalizeProject } from '../../shared/projects.ts';
@@ -387,20 +388,19 @@ export function buildBasicDataExport(project: string, athleteIds: number[]) {
     });
   };
   profiles.forEach((row, index) => {
-    const notes = String(row.notes ?? '');
+    const { birthMonth } = readAthleteProfileNotes(String(row.notes ?? ''));
     const { eventItem, position } = athleteProfilePosition(String(row.project), String(row.event_item ?? ''), String(row.position ?? ''));
     write(ATHLETE_PROFILE_SHEET, index + 4, {
       姓名: String(row.name), 性别: String(row.gender ?? ''),
-      出生年月: /^出生年月：(.+)$/m.exec(notes)?.[1] ?? String(row.birth_date ?? '').slice(0, 7),
+      出生日期: String(row.birth_date || birthMonth || ''),
       '身高（cm）': row.height_cm == null ? null : Number(row.height_cm),
       '体重（kg）': row.weight_kg == null ? null : Number(row.weight_kg),
-      运动项目: String(row.project), 代表队伍: String(row.representative_unit ?? ''),
+      代表单位: String(row.representative_unit ?? ''), 输送单位: String(row.origin_unit ?? ''),
       具体小项: eventItem, 位置号位: position,
       技术等级: String(row.technical_level ?? ''), 最好成绩: String(row.best_result ?? ''),
       最好成绩对应赛事: String(row.best_result_event ?? ''), 成绩日期: date(row.best_result_date),
-      备战赛事: String(row.current_event ?? ''), 当前训练限制: /^当前训练限制：(.+)$/m.exec(notes)?.[1] ?? '',
+      备战赛事: String(row.current_event ?? ''), 备战阶段: String(row.training_phase ?? ''),
       初始训练时间: resolveTrainingStartMonth(row.start_sport_date, row.training_start_year),
-      优势项: String(row.specialties ?? ''),
     });
   });
   const tests = db.prepare(`SELECT s.athlete_id,s.test_date,s.protocol,m.metric_code,md.label AS metric_label,m.value_num,m.unit,m.note

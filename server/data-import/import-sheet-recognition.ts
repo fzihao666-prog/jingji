@@ -17,6 +17,7 @@ const templateDefinitions: WorkbookHeaderTemplate[] = [
   { name: DAILY_TRAINING_SHEET, headers: LEGACY_DAILY_TRAINING_HEADERS },
   { name: BASIC_PROFILE_SHEET, headers: BASIC_PROFILE_HEADERS },
   { name: ATHLETE_PROFILE_SHEET, headers: ATHLETE_PROFILE_HEADERS },
+  { name: ATHLETE_PROFILE_SHEET, headers: ATHLETE_PROFILE_HEADERS.filter(header => header !== '运动员编号' && header !== '身体测量日期') },
   { name: ATHLETE_PROFILE_SHEET, headers: LEGACY_ATHLETE_PROFILE_HEADERS },
   { name: ATHLETE_PROFILE_SHEET, headers: LEGACY_ATHLETE_PROFILE_HEADERS.filter(header => header !== '运动员编号' && header !== '身体测量日期') },
   { name: BASIC_TEST_SHEET, headers: BASIC_TEST_HEADERS },

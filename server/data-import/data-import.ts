@@ -18,7 +18,7 @@ import {
 } from './test-template-store.ts';
 import { isLegacyAthletePosition } from '../../shared/athlete-profile-position.ts';
 import { mergeAthleteProfileNotes, readAthleteProfileNotes } from '../../shared/athlete-profile-notes.ts';
-import { ATHLETE_PROFILE_HEADERS, ATHLETE_PROFILE_SHEET, BASIC_PROFILE_HEADERS, BASIC_PROFILE_SHEET, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET } from './basic-profile-workbook.ts';
+import { ATHLETE_PROFILE_DOWNLOAD_HEADERS, ATHLETE_PROFILE_HEADERS, ATHLETE_PROFILE_SHEET, BASIC_PROFILE_HEADERS, BASIC_PROFILE_SHEET, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET } from './basic-profile-workbook.ts';
 import { parseTrainingStartMonth, parseTrainingYears, resolveTrainingStartMonth } from '../../shared/training-years.ts';
 import { saveSubmissionProvenance } from '../report/submission-provenance.ts';
 import { assertImportWorkbookSize } from './import-workbook-limits.ts';
@@ -1162,7 +1162,7 @@ function parseStandardSheet(
     }
   }
   if (basicProfile) {
-    const knownHeaders = new Set([...BASIC_PROFILE_HEADERS, ...ATHLETE_PROFILE_HEADERS, '小项／场上位置', '位置/号位', '场上位置', '编号', '所属队伍']
+    const knownHeaders = new Set([...BASIC_PROFILE_HEADERS, ...ATHLETE_PROFILE_HEADERS, ...ATHLETE_PROFILE_DOWNLOAD_HEADERS, '小项／场上位置', '位置/号位', '场上位置', '编号', '所属队伍']
       .filter(label => label !== '录入检查').map(normalizedText));
     if (athleteProfile) knownHeaders.delete(normalizedText('身体测量日期'));
     for (const label of header.columns.keys()) {
@@ -1360,8 +1360,11 @@ function parseStandardSheet(
       const gender = standardText(row, header.columns, '性别');
       const rawBirthDate = standardValue(row, header.columns, '出生日期');
       const parsedBirthDate = parseImportBirthDate(rawBirthDate);
+      const birthDateText = text(rawBirthDate).normalize('NFKC');
+      const hasBirthMonthOnly = athleteProfile && /^\d{4}-\d{2}$/.test(birthDateText) &&
+        Boolean(parseImportBirthDate(`${birthDateText}-01`));
       // 非法生日保留原始文本在校验中报错，避免修正后被静默丢失；合法时存规范值。
-      const birthDate = parsedBirthDate || text(rawBirthDate);
+      const birthDate = hasBirthMonthOnly ? '' : parsedBirthDate || text(rawBirthDate);
       const rawTrainingYears = standardValue(row, header.columns, '训练年限');
       const trainingYears = parseTrainingYears(rawTrainingYears);
       const rawBestResultDate = standardValue(row, header.columns, '成绩日期');
@@ -1412,13 +1415,13 @@ function parseStandardSheet(
           : text(rawTrainingStartMonth),
         specialties: String(standardValue(row, header.columns, '优势项') ?? '').trim(),
         notes: standardText(row, header.columns, '备注'),
-        birthMonth: athleteProfile ? standardText(row, header.columns, '出生年月') : '',
+        birthMonth: hasBirthMonthOnly ? birthDateText : athleteProfile ? standardText(row, header.columns, '出生年月') : '',
         trainingRestriction: athleteProfile ? standardText(row, header.columns, '当前训练限制') : '',
       };
       const hasProfileData = [payload.gender, payload.birthDate, payload.nativePlace,
         payload.education, payload.originUnit, payload.bestResult, payload.notes, payload.eventItem,
         payload.representativeUnit, payload.trainingYears, payload.bestResultEvent, payload.bestResultDate,
-        payload.technicalLevel, payload.position, payload.startSportDate, payload.birthMonth, payload.currentEvent,
+        payload.technicalLevel, payload.position, payload.startSportDate, payload.birthMonth, payload.currentEvent, payload.trainingPhase,
         payload.trainingRestriction, payload.trainingStartMonth, payload.specialties].some(isProvided);
       if (!basicProfile || !existingProfileName || hasProfileData ||
           (athleteCode && resolvePerson({ name: rawName, project, team: selectedTeam, athleteCode }, athletes).kind !== 'matched')) items.push(
@@ -3871,7 +3874,9 @@ function validateImportItem(
     const birthDate = text(payload.birthDate);
     if (birthDate && (!validIsoDate(birthDate) ||
         (isProfileSheet(importTemplateSheet(item)) && !parseImportBirthDate(birthDate))))
-      profileError('出生日期', '请填写完整的年月日，且不能晚于今天');
+      profileError('出生日期', importTemplateSheet(item) === ATHLETE_PROFILE_SHEET
+        ? '请填写 YYYY-MM-DD 或 YYYY-MM，且不能晚于今天'
+        : '请填写完整的年月日，且不能晚于今天');
     const birthMonth = text(payload.birthMonth);
     if (birthMonth && (!/^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(birthMonth) || !parseImportBirthDate(`${birthMonth}-01`)))
       profileError('出生年月', '请按 YYYY-MM 填写，且不能晚于当前月份');

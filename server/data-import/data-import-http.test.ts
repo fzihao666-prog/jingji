@@ -122,7 +122,12 @@ it('模板按授权队伍预填，拒绝越权和非法范围，空队伍返回�
         expect(rows[0]).toEqual([...BASIC_DOWNLOAD_SHEETS[0][1]]);
         const styled = new ExcelJS.Workbook();
         await styled.xlsx.load(buffer);
-        expect(styled.getWorksheet(ATHLETE_PROFILE_SHEET)?.getColumn(rows[0].indexOf('出生年月') + 1).numFmt).toBe('@');
+        expect(rows[0]).toContain('出生日期');
+        expect(rows[0]).toContain('输送单位');
+        expect(rows[0]).toContain('备战阶段');
+        expect(rows[0]).not.toContain('年龄');
+        expect(rows[0]).not.toContain('训练年限');
+        expect(styled.getWorksheet(ATHLETE_PROFILE_SHEET)?.getColumn(rows[0].indexOf('出生日期') + 1).numFmt).toBe('@');
         expect(rows[1][0]).toContain('新队员由系统分配编号');
         expect(rows[2][0]).toBe('示例：示例甲');
         expect(rows[3][0]).toBe('模板虚构队员');
@@ -710,10 +715,25 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
   }
 });
 
+it('运动员档案支持单独补录备战阶段并校验出生日期精度', async () => {
+  const branch = await upload(
+    [['姓名', '备战阶段'], ['虚构队员', '专项准备期']], ATHLETE_PROFILE_SHEET, 'HTTP甲队',
+  );
+  expect(branch.items).toHaveLength(1);
+  expect(branch.items[0].payload.trainingPhase).toBe('专项准备期');
+  const invalid = await upload(
+    [['姓名', '出生日期'], ['虚构队员', '2004-02-30']], ATHLETE_PROFILE_SHEET, 'HTTP甲队',
+  );
+  expect(invalid.items.flatMap(item => item.messages).join(' ')).toContain('B2 出生日期');
+});
+
 it('基础数据工作簿一次导入档案、测试与FMS，复用同批人员并忽略公式总分', async () => {
   const book = XLSX.utils.book_new();
   for (const [sheet, headers, rows] of [
-    [ATHLETE_PROFILE_SHEET, BASIC_DOWNLOAD_SHEETS[0][1], [{ 姓名: '整表虚构新人', 出生年月: '2004-08', 备战赛事: '虚构杯' }]],
+    [ATHLETE_PROFILE_SHEET, BASIC_DOWNLOAD_SHEETS[0][1], [
+      { 姓名: '整表虚构新人', 出生日期: '2004-08', 备战赛事: '虚构杯', 备战阶段: '专项准备期', 输送单位: '虚构体校' },
+      { 姓名: '虚构队员', 出生日期: '2000-08-22' },
+    ]],
     [BASIC_TEST_SHEET, BASIC_DOWNLOAD_SHEETS[1][1], [
       { 姓名: '虚构队员', 测试日期: '2026-10-23', 测试项目: '引体向上', 实测值: 0, '备注／未测原因': '实测为零' },
       { 姓名: '整表虚构新人', 测试日期: '2026-10-23', 测试项目: '引体向上', 实测值: 5 },
@@ -736,7 +756,7 @@ it('基础数据工作簿一次导入档案、测试与FMS，复用同批人员�
   expect(preview.status, JSON.stringify(preview.body)).toBe(200);
   const batch = preview.body.batch!;
   expect(batch.errorCount, JSON.stringify(batch.items.map(item => item.messages))).toBe(0);
-  expect(batch.items).toHaveLength(10);
+  expect(batch.items).toHaveLength(11);
   expect(batch.athleteCandidates).toHaveLength(2);
   expect(batch.items.find(item => item.metricCode === 'fms_shoulder_mobility')).toMatchObject({
     sourceSheet: BASIC_SCREENING_SHEET, valueNum: 0,
@@ -745,6 +765,9 @@ it('基础数据工作簿一次导入档案、测试与FMS，复用同批人员�
   const result = await request(`/batches/${batch.id}/commit`, 'POST', {});
   expect(result.status, JSON.stringify(result.body)).toBe(200);
   expect(result.body.createdAthletes).toBe(1);
+  expect(db.prepare("SELECT a.birth_date, p.notes, p.training_phase, p.origin_unit FROM athletes a JOIN athlete_profiles p ON p.athlete_id=a.id WHERE a.name='整表虚构新人'").get())
+    .toMatchObject({ birth_date: null, training_phase: '专项准备期', origin_unit: '虚构体校', notes: expect.stringContaining('出生年月：2004-08') });
+  expect(db.prepare('SELECT birth_date FROM athletes WHERE id=701').get()).toEqual({ birth_date: '2000-08-22' });
   const measures = db.prepare(`SELECT m.value_num AS score FROM test_measurements m JOIN test_sessions s ON s.id=m.test_session_id
     JOIN athletes a ON a.id=s.athlete_id WHERE a.name='整表虚构新人' AND s.test_date='2026-10-23' AND s.test_type='FMS测试'`).all();
   expect(measures).toHaveLength(7);
@@ -758,6 +781,12 @@ it('基础数据工作簿一次导入档案、测试与FMS，复用同批人员�
   expect(exported.status).toBe(200);
   const exportedBook = XLSX.read(await exported.arrayBuffer(), { type: 'array' });
   expect(exportedBook.SheetNames).toEqual([ATHLETE_PROFILE_SHEET, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET]);
+  const exportedProfiles = XLSX.utils.sheet_to_json<Record<string, unknown>>(exportedBook.Sheets[ATHLETE_PROFILE_SHEET]);
+  expect(exportedProfiles.find(row => row.姓名 === '整表虚构新人')).toMatchObject({
+    出生日期: '2004-08', 输送单位: '虚构体校', 备战阶段: '专项准备期',
+  });
+  expect(exportedProfiles.find(row => row.姓名 === '虚构队员')).toMatchObject({ 出生日期: '2000-08-22' });
+  db.prepare("UPDATE athletes SET birth_date='' WHERE id=701").run();
   const exportedTests = XLSX.utils.sheet_to_json<unknown[]>(exportedBook.Sheets[BASIC_TEST_SHEET], { header: 1 });
   expect(exportedTests.find(row => row[0] === '整表虚构新人')).toMatchObject({ 2: '引体向上', 5: 5 });
   const screening = XLSX.utils.sheet_to_json<unknown[]>(exportedBook.Sheets[BASIC_SCREENING_SHEET], { header: 1 });
@@ -2985,8 +3014,10 @@ it.each([
   expect(headers).toContain('具体小项');
   expect(headers).toContain('位置号位');
   expect(headers).not.toContain('小项／场上位置');
-  expect(sheet.getCell('B4').formula).toContain('IF(AND(L4<>""');
-  expect(sheet.getCell('B4').formula).toContain('ISNUMBER(N4)');
+  const resultCell = XLSX.utils.encode_col(headers.indexOf('最好成绩') - 1) + '4';
+  const dateCell = XLSX.utils.encode_col(headers.indexOf('成绩日期') - 1) + '4';
+  expect(sheet.getCell('B4').formula).toContain(`IF(AND(${resultCell}<>""`);
+  expect(sheet.getCell('B4').formula).toContain(`ISNUMBER(${dateCell})`);
   expect(sheet.getCell('J4').numFmt).toBe('@');
   const rowNumber = [4, 5, 6].find(row => sheet.getCell(row, 1).text === '合成分列样本')!;
   sheet.getCell(rowNumber, headers.indexOf('位置号位')).value = position;
