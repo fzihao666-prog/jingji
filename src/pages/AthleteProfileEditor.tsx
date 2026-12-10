@@ -1,4 +1,4 @@
-import { Pencil, Save, Upload, UserRound } from 'lucide-react';
+import { Save, Upload, UserRound } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ageAtBirthMonth, formatBirthDate } from '../../shared/age';
 import { formatAthleteNumber } from '../../shared/athlete-number';
@@ -12,8 +12,7 @@ import { projectLabel } from '../../shared/projects';
 import { PROVINCES, PROVINCE_CITIES } from '../../shared/regions';
 import { api } from '../api';
 import ProtectedAthletePhoto from '../components/ProtectedAthletePhoto';
-import type { Athlete, BodyCompositionRecord, ProjectTeam } from '../types';
-import { BodyCompositionDialog } from './BodyCompositionDialog';
+import type { Athlete, ProjectTeam } from '../types';
 import './AthleteProfileEditor.css';
 
 const HEALTH_OPTIONS = ['健康', '观察', '训练受限', '康复中'];
@@ -164,11 +163,12 @@ export function AthleteProfileEditor({
   const [photoPreview, setPhotoPreview] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const [measurements, setMeasurements] = useState<BodyCompositionRecord[] | null>(null);
   const [measurementsLoading, setMeasurementsLoading] = useState(false);
-  const [measurementsError, setMeasurementsError] = useState('');
   const [height, setHeight] = useState('');
+  const [measurementDate, setMeasurementDate] = useState(currentTrainingDate());
+  const [initialHeight, setInitialHeight] = useState<number | null>(null);
   const [weight, setWeight] = useState('');
+  const [initialWeight, setInitialWeight] = useState<number | null>(null);
   const [editingBirthDate, setEditingBirthDate] = useState(false);
   const age = ageAtBirthMonth(form.birthDate || form.birthMonth, currentTrainingDate());
   const teams = availableTeams ?? loadedTeams;
@@ -212,21 +212,37 @@ export function AthleteProfileEditor({
     onClose();
   }
 
-  async function editMeasurements() {
-    if (!editingAthlete || measurementsLoading) return;
+  useEffect(() => {
+    if (!editingAthlete) return;
+    let active = true;
     setMeasurementsLoading(true);
-    setMeasurementsError('');
-    try {
-      const { history } = await api.getBodyCompositionHistory(editingAthlete.id);
-      if (dialog.current?.open) setMeasurements(history);
-    } catch (error) {
-      if (dialog.current?.open) {
-        setMeasurementsError(error instanceof Error ? error.message : '无法读取测量记录，请重试。');
-      }
-    } finally {
-      setMeasurementsLoading(false);
-    }
-  }
+    api
+      .getBodyCompositionHistory(editingAthlete.id)
+      .then(
+        ({ history }) => {
+          if (!active) return;
+          const latest = history[0];
+          const latestHeight = latest?.heightCm ?? null;
+          const latestWeight = latest?.weightKg ?? null;
+          setHeight(latestHeight === null ? '' : String(latestHeight));
+          setInitialHeight(latestHeight);
+          setWeight(latestWeight === null ? '' : String(latestWeight));
+          setInitialWeight(latestWeight);
+          setMeasurementDate(latest?.measurementDate ?? currentTrainingDate());
+        },
+        (error) => {
+          if (active) {
+            setSaveError(error instanceof Error ? error.message : '无法读取测量记录，请重试。');
+          }
+        }
+      )
+      .finally(() => {
+        if (active) setMeasurementsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [editingAthlete]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -277,6 +293,15 @@ export function AthleteProfileEditor({
       if (editingAthlete) {
         athleteId = editingAthlete.id;
         await api.updateAthlete(athleteId, payload);
+        const nextHeight = height.trim() === '' ? null : Number(height);
+        const nextWeight = weight.trim() === '' ? null : Number(weight);
+        if (nextHeight !== initialHeight || nextWeight !== initialWeight) {
+          await api.saveBodyComposition(athleteId, {
+            measurementDate,
+            heightCm: nextHeight,
+            weightKg: nextWeight,
+          });
+        }
       } else {
         athleteId = (await api.createAthlete(payload)).id;
         if (height || weight) {
@@ -380,32 +405,28 @@ export function AthleteProfileEditor({
                     <span>年龄</span>
                     <output aria-live="polite">{age === null ? '—' : `${age} 岁`}</output>
                   </label>
-                  {!editingAthlete && (
-                    <>
-                      <label>
-                        <span>身高（cm）</span>
-                        <input
-                          type="number"
-                          min="80"
-                          max="260"
-                          step="any"
-                          value={height}
-                          onChange={(event) => setHeight(event.target.value)}
-                        />
-                      </label>
-                      <label>
-                        <span>体重（kg）</span>
-                        <input
-                          type="number"
-                          min="20"
-                          max="220"
-                          step="any"
-                          value={weight}
-                          onChange={(event) => setWeight(event.target.value)}
-                        />
-                      </label>
-                    </>
-                  )}
+                  <label>
+                    <span>身高（cm）</span>
+                    <input
+                      type="number"
+                      min="80"
+                      max="260"
+                      step="any"
+                      value={height}
+                      onChange={(event) => setHeight(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    <span>体重（kg）</span>
+                    <input
+                      type="number"
+                      min="20"
+                      max="220"
+                      step="any"
+                      value={weight}
+                      onChange={(event) => setWeight(event.target.value)}
+                    />
+                  </label>
                 </div>
                 <div className="athlete-editor-photo">
                   <div className="athlete-editor-portrait">
@@ -437,31 +458,6 @@ export function AthleteProfileEditor({
                   </div>
                 </div>
               </div>
-              {editingAthlete && (
-                <div className="athlete-editor-measurements">
-                  <div>
-                    <h4>身高与体重</h4>
-                    <p>按测量日期单独保存</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    aria-disabled={measurementsLoading}
-                    onClick={editMeasurements}
-                  >
-                    <Pencil size={16} aria-hidden="true" />
-                    编辑测量记录
-                  </button>
-                  <p className="visually-hidden" role="status">
-                    {measurementsLoading ? '正在读取测量记录' : ''}
-                  </p>
-                  {measurementsError && (
-                    <p className="athlete-editor-measurements-error" role="alert">
-                      {measurementsError}
-                    </p>
-                  )}
-                </div>
-              )}
             </section>
             <section>
               <h3>队伍与训练</h3>
@@ -883,24 +879,5 @@ export function AthleteProfileEditor({
     </dialog>
   );
 
-  return (
-    <>
-      {profileDialog}
-      {editingAthlete && measurements && (
-        <BodyCompositionDialog
-          athlete={editingAthlete}
-          history={measurements}
-          defaultDate={currentTrainingDate()}
-          onClose={() => setMeasurements(null)}
-          onSaved={() =>
-            onSaved({
-              athleteId: editingAthlete.id,
-              message: '身体成分已更新。',
-              openProfile: false,
-            })
-          }
-        />
-      )}
-    </>
-  );
+  return <>{profileDialog}</>;
 }
