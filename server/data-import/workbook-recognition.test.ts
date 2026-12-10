@@ -71,6 +71,7 @@ it.each(BASIC_DOWNLOAD_SHEETS)('基础%s模板允许改名和重排列', (name, 
 it.each([
   ['含小项位置合并列', LEGACY_ATHLETE_PROFILE_HEADERS],
   ['小项位置独立列', ATHLETE_PROFILE_HEADERS],
+  ['出生日期列', ATHLETE_PROFILE_HEADERS.map(header => header === '出生年月' ? '出生日期' : header)],
 ] as const)('旧版%s的基础档案下载表改名后仍可识别', (_variant, originalHeaders) => {
   const headers = originalHeaders.filter(header => header !== '运动员编号' && header !== '身体测量日期');
   expect(recognizeImportSheet([[...headers].reverse()], '赛季档案')).toBe(ATHLETE_PROFILE_SHEET);

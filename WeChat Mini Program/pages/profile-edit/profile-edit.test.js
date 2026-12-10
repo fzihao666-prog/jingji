@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
+import dateUtils from '../../utils/date.js';
 
 const pageSource = readFileSync(new URL('./profile-edit.js', import.meta.url), 'utf8');
 const templateSource = readFileSync(new URL('./profile-edit.wxml', import.meta.url), 'utf8');
@@ -36,7 +37,7 @@ describe('运动员个人资料编辑', () => {
       require(path) {
         if (path === '../../services/api') return api;
         if (path === '../../utils/profile-payload') return payloadModule.exports;
-        if (path === '../../utils/date') return { todayBeijing() { return '2026-10-12'; }, ageAt(value) { return value ? 19 : null; } };
+        if (path === '../../utils/date') return { ...dateUtils, todayBeijing: () => '2026-10-12' };
         if (path === '../../utils/context') return { async loadContext() { return {}; } };
         return {};
       },
@@ -61,7 +62,7 @@ describe('运动员个人资料编辑', () => {
     expect(templateSource).toContain('mode="date"');
     expect(templateSource).toContain('end="{{today}}"');
     expect(templateSource).toContain('bindchange="onBirthDateChange"');
-    expect(templateSource).toContain('aria-label="出生日期，{{form.birthDate');
+    expect(templateSource).toContain('aria-label="出生日期，{{birthDateLabel');
     expect(templateSource).toContain('aria-label="性别，{{genderOptions[genderIndex]}}"');
   });
 
@@ -144,7 +145,7 @@ function managedEditor(role = 'SCC', overrides = {}) {
       if (path.includes('services/api')) return api;
       if (path.includes('profile-payload')) return payloadModule.exports;
       if (path.includes('context')) return { loadContext: async () => ({ user: { role, athleteId: role === 'ATL' ? 101 : null }, athletes: [athlete], selectedAthleteId: 101 }) };
-      if (path.includes('date')) return { todayBeijing: () => '2026-10-19', ageAt: (value) => value ? 19 : null };
+      if (path.includes('date')) return { ...dateUtils, todayBeijing: () => '2026-10-19' };
       if (path.includes('project-label')) return { projectLabel: (code) => code, projectOptions: (codes) => codes.map((code) => ({ code, label: code })) };
       return {};
     },
@@ -159,6 +160,20 @@ function managedEditor(role = 'SCC', overrides = {}) {
 }
 
 describe('教练及上级编辑运动员闭环', () => {
+  it('显示历史年月并将补录的具体日期提交给档案接口', async () => {
+    const { page, calls, athlete } = managedEditor();
+    Object.assign(athlete, { birthDate: null, birthMonth: '2006-10' });
+    await page.loadPage();
+    expect(page.data.birthDateLabel).toBe('2006年10月');
+    expect(page.data.birthDatePickerValue).toBe('2006-10-01');
+    expect(page.data.age).toBe(20);
+    page.onBirthDateChange({ detail: { value: '2006-10-25' } });
+    expect(page.data.birthDateLabel).toBe('2006年10月25日');
+    expect(page.data.age).toBe(20);
+    await page.save();
+    expect(calls[0].payload.birthDate).toBe('2006-10-25');
+  });
+
   it.each(['SCC', 'REG', 'TD', 'DMD'])('%s 回填目标档案，保存保留未修改字段及当前登录者身份', async (role) => {
     const { page, calls, app, wxCalls } = managedEditor(role);
     await page.loadPage();

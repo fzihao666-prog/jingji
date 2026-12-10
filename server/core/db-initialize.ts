@@ -5,6 +5,7 @@ import { initializeAthleteLastTeam, initializeSubmissionProvenance } from '../re
 import { initializeTeamTrainingStatistics } from '../team-training/team-training-stats.ts';
 import { initializeEnodeDatabase } from '../enode/enode.ts';
 import { migrateNullableSrpe } from './srpe-migration.ts';
+import { initializeBirthMonth } from './birth-month-migration.ts';
 import { COMPACT_ATHLETE_COLUMNS } from '../../shared/compact-athlete-template.ts';
 import { IMPORT_BASE_METRICS } from '../../shared/import-base-metrics.ts';
 import { TRACK_CYCLING_TIMING_METRICS } from '../../shared/track-cycling-timing.ts';
@@ -1801,6 +1802,7 @@ export function initializeDatabase(
   if (!hasColumn('athletes', 'data_import_batch_id')) {
     db.exec('ALTER TABLE athletes ADD COLUMN data_import_batch_id TEXT');
   }
+  initializeBirthMonth(db, new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date()));
 
   // SQLite 不能直接修改 CHECK 约束。旧库升级时仅重建导入暂存表，完整复制批次数据；
   // 正式运动员、训练与测试数据表不会被改写或清空。

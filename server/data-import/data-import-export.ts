@@ -1,5 +1,4 @@
 import { athleteProfilePosition } from '../../shared/athlete-profile-position.ts';
-import { readAthleteProfileNotes } from '../../shared/athlete-profile-notes.ts';
 import { resolveTrainingStartMonth } from '../../shared/training-years.ts';
 import { formatAthleteNumber } from '../../shared/athlete-number.ts';
 import { normalizeProject } from '../../shared/projects.ts';
@@ -38,7 +37,7 @@ export async function buildUnifiedDataExport(project: string, athleteIds: number
   const profileRows = db
     .prepare(
       `
-    SELECT a.id, a.name, a.project, COALESCE(pt.name, '') AS team, a.gender, a.birth_date, COALESCE(ao.province, '未设置') AS region, COALESCE(ao.city, '') AS city, COALESCE(ao.county, '') AS county,
+    SELECT a.id, a.name, a.project, COALESCE(pt.name, '') AS team, a.gender, a.birth_date, a.birth_month, COALESCE(ao.province, '未设置') AS region, COALESCE(ao.city, '') AS city, COALESCE(ao.county, '') AS county,
       ap.ethnicity, ap.phone, ap.blood_type, ap.emergency_contact, ap.emergency_phone,
       ap.education, ap.technical_level, ap.position, ap.health_status, ap.best_result, ap.native_place,
       ap.home_address, ap.athlete_status, ap.start_sport_date, ap.training_venue, ap.current_event,
@@ -61,7 +60,7 @@ export async function buildUnifiedDataExport(project: string, athleteIds: number
       row.name,
       row.team,
       row.gender,
-      row.birth_date,
+      row.birth_date || row.birth_month,
       row.region,
       row.city,
       row.county,
@@ -370,7 +369,7 @@ export function buildBasicDataExport(project: string, athleteIds: number[]) {
   const workbook = buildBasicProfileWorkbook([]);
   if (!athleteIds.length) return workbook;
   const ids = athleteIds.map(() => '?').join(',');
-  const profiles = db.prepare(`SELECT a.id AS roster_id,a.name,a.birth_date,a.gender,a.project,ap.*,
+  const profiles = db.prepare(`SELECT a.id AS roster_id,a.name,a.birth_date,a.birth_month,a.gender,a.project,ap.*,
     b.height_cm,b.weight_kg FROM athletes a
     LEFT JOIN athlete_profiles ap ON ap.athlete_id=a.id
     LEFT JOIN athlete_body_measurements b ON b.id=(SELECT id FROM athlete_body_measurements
@@ -388,11 +387,10 @@ export function buildBasicDataExport(project: string, athleteIds: number[]) {
     });
   };
   profiles.forEach((row, index) => {
-    const { birthMonth } = readAthleteProfileNotes(String(row.notes ?? ''));
     const { eventItem, position } = athleteProfilePosition(String(row.project), String(row.event_item ?? ''), String(row.position ?? ''));
     write(ATHLETE_PROFILE_SHEET, index + 4, {
       姓名: String(row.name), 性别: String(row.gender ?? ''),
-      出生日期: String(row.birth_date || birthMonth || ''),
+      出生日期: String(row.birth_date || row.birth_month || ''),
       '身高（cm）': row.height_cm == null ? null : Number(row.height_cm),
       '体重（kg）': row.weight_kg == null ? null : Number(row.weight_kg),
       代表单位: String(row.representative_unit ?? ''), 输送单位: String(row.origin_unit ?? ''),

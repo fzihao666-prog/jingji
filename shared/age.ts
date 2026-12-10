@@ -16,3 +16,22 @@ export function ageAtDate(birthDate: string | null | undefined, targetDate: stri
   if (target.month < birth.month || (target.month === birth.month && target.day < birth.day)) age -= 1;
   return age >= 0 ? age : null;
 }
+
+export function validBirthMonth(value: string, today: string) {
+  return /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value) && value <= today.slice(0, 7);
+}
+
+export function ageAtBirthMonth(birth: string | null | undefined, targetDate: string): number | null {
+  const target = parseDate(targetDate);
+  if (!birth || !target) return null;
+  const month = birth.length === 7 ? birth : parseDate(birth) ? birth.slice(0, 7) : '';
+  if (!validBirthMonth(month, targetDate)) return null;
+  const [year, number] = month.split('-').map(Number);
+  return target.year - year - (target.month < number ? 1 : 0);
+}
+
+export function formatBirthDate(value: string | null | undefined) {
+  if (!value) return '未录入';
+  const [year, month, day] = value.split('-');
+  return `${year}年${month}月${day ? `${day}日` : ''}`;
+}

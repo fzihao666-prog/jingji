@@ -682,7 +682,7 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
       .toEqual({ birth_date: '2000-08-22', team: 'HTTP甲队' });
     expect(db.prepare('SELECT start_sport_date, specialties, event_item, representative_unit, best_result, best_result_event, current_event, notes FROM athlete_profiles WHERE athlete_id=701').get())
       .toEqual({ start_sport_date: '2018-09-01', specialties: '起跑快，\n弯道技术好', event_item: '单人艇', representative_unit: '虚构代表队', best_result: '7:22.50',
-        best_result_event: '虚构赛事', current_event: '虚构目标赛事', notes: '原备注\n出生年月：2000-08\n当前训练限制：避免最大强度划行' });
+        best_result_event: '虚构赛事', current_event: '虚构目标赛事', notes: '原备注\n当前训练限制：避免最大强度划行' });
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
     expect(db.prepare('SELECT height_cm, weight_kg FROM athlete_body_measurements WHERE athlete_id=701 AND measurement_date=?').get(today))
       .toEqual({ height_cm: 176, weight_kg: 68.5 });
@@ -765,8 +765,8 @@ it('基础数据工作簿一次导入档案、测试与FMS，复用同批人员�
   const result = await request(`/batches/${batch.id}/commit`, 'POST', {});
   expect(result.status, JSON.stringify(result.body)).toBe(200);
   expect(result.body.createdAthletes).toBe(1);
-  expect(db.prepare("SELECT a.birth_date, p.notes, p.training_phase, p.origin_unit FROM athletes a JOIN athlete_profiles p ON p.athlete_id=a.id WHERE a.name='整表虚构新人'").get())
-    .toMatchObject({ birth_date: null, training_phase: '专项准备期', origin_unit: '虚构体校', notes: expect.stringContaining('出生年月：2004-08') });
+  expect(db.prepare("SELECT a.birth_date, a.birth_month, p.training_phase, p.origin_unit FROM athletes a JOIN athlete_profiles p ON p.athlete_id=a.id WHERE a.name='整表虚构新人'").get())
+    .toMatchObject({ birth_date: null, birth_month: '2004-08', training_phase: '专项准备期', origin_unit: '虚构体校' });
   expect(db.prepare('SELECT birth_date FROM athletes WHERE id=701').get()).toEqual({ birth_date: '2000-08-22' });
   const measures = db.prepare(`SELECT m.value_num AS score FROM test_measurements m JOIN test_sessions s ON s.id=m.test_session_id
     JOIN athletes a ON a.id=s.athlete_id WHERE a.name='整表虚构新人' AND s.test_date='2026-10-23' AND s.test_type='FMS测试'`).all();
@@ -793,7 +793,13 @@ it('基础数据工作簿一次导入档案、测试与FMS，复用同批人员�
   expect(screening[2][0]).toBe('示例：示例甲');
   expect(screening.find(row => row[0] === '整表虚构新人')?.[10]).toBe('有痛');
   expect(exportedBook.Sheets[BASIC_TEST_SHEET].A1.c?.[0].t).toBeTruthy();
-
+  const supplement = await upload(
+    [['姓名', '出生日期'], ['整表虚构新人', '2004-08-21']],
+    ATHLETE_PROFILE_SHEET, 'HTTP甲队',
+  );
+  expect((await request(`/batches/${supplement.id}/commit`, 'POST', {})).status).toBe(200);
+  expect(db.prepare("SELECT birth_date, birth_month FROM athletes WHERE name='整表虚构新人'").get())
+    .toEqual({ birth_date: '2004-08-21', birth_month: '2004-08' });
 });
 
 it('基础数据 FMS 仅填写动作评分也能导入七项并计算总分', async () => {

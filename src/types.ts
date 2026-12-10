@@ -67,6 +67,7 @@ export type Athlete = {
   headCoaches?: string;
   photoUrl: string;
   birthDate: string | null;
+  birthMonth?: string | null;
   profileStatus: 'incomplete' | 'complete';
   source: string;
   hasAccount: number;
@@ -964,6 +965,7 @@ export type OverviewAthleteProfile = {
   originSource: string;
   originIsDemo: boolean;
   birthDate: string | null;
+  birthMonth?: string | null;
   startSportDate: string | null;
   trainingStartMonth?: string | null;
   age: number | null;

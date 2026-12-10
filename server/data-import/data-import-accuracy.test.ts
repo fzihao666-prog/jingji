@@ -325,7 +325,7 @@ it('基础模板改名后仍创建新指标、保留选填疼痛筛查得分和�
   const currentAthletes = athletes.map(athlete => ({ ...athlete, project: 'ROWING' }));
   const { BASIC_DOWNLOAD_SHEETS } = await import('./basic-profile-workbook.ts');
   const values: Array<Record<string, string | number>> = [
-    { 姓名: '张某', 性别: '男', 出生年月: '1990-01', '身高（cm）': 180, '体重（kg）': 70 },
+    { 姓名: '张某', 性别: '男', 出生日期: '1990-01', '身高（cm）': 180, '体重（kg）': 70 },
     { 姓名: '张某', 测试日期: '2025-11-25', 测试项目: '新增合成测试', 指标: '功率', 实测值: 123, 单位: 'W' },
     { 姓名: '张某', 筛查日期: '2025-11-25', '肩灵活性 左': 3, '肩灵活性 右': 3 },
   ];

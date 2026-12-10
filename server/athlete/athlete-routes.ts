@@ -692,7 +692,7 @@ export function registerAthleteRoutes(app: Express) {
       .prepare(
         `
     SELECT a.id, a.name, a.project, a.team_id AS teamId, COALESCE(pt.name, a.team, '') AS team, a.gender, COALESCE(ao.province, '未设置') AS region, COALESCE(ao.province, '未设置') AS province, COALESCE(ao.city, '') AS city, COALESCE(ao.county, '') AS county,
-      CASE WHEN a.photo_url IS NOT NULL AND a.photo_url != '' THEN '/api/athletes/' || a.id || '/photo' ELSE '' END AS photoUrl, a.birth_date AS birthDate, a.profile_status AS profileStatus, a.source,
+      CASE WHEN a.photo_url IS NOT NULL AND a.photo_url != '' THEN '/api/athletes/' || a.id || '/photo' ELSE '' END AS photoUrl, a.birth_date AS birthDate, a.birth_month AS birthMonth, a.profile_status AS profileStatus, a.source,
       EXISTS(SELECT 1 FROM users athlete_user WHERE athlete_user.role = 'ATL' AND athlete_user.athlete_id = a.id AND athlete_user.active = 1) AS hasAccount,
       COALESCE(ap.ethnicity, '汉族') AS ethnicity, COALESCE(ap.phone, '') AS phone,
       COALESCE(ap.blood_type, '') AS bloodType, COALESCE(ap.emergency_contact, '') AS emergencyContact,
@@ -758,6 +758,7 @@ export function registerAthleteRoutes(app: Express) {
       county: string;
       photoUrl: string;
       birthDate: string | null;
+      birthMonth: string | null;
       profileStatus: 'incomplete' | 'complete';
       source: string;
       hasAccount: number;

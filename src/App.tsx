@@ -56,6 +56,11 @@ const AthleteManagementPage = lazy(() =>
     default: module.AthleteManagementPage,
   }))
 );
+const AthleteProfileEditor = lazy(() =>
+  import('./pages/AthleteProfileEditor').then((module) => ({
+    default: module.AthleteProfileEditor,
+  }))
+);
 const CoachManagementPage = lazy(() =>
   import('./pages/CoachManagementPage').then((module) => ({ default: module.CoachManagementPage }))
 );
@@ -167,6 +172,7 @@ export default function App() {
   const [teamOptions, setTeamOptions] = useState<{ project: Project; teams: ProjectTeam[] } | null>(null);
   const [teamError, setTeamError] = useState('');
   const [athleteId, setAthleteId] = useState<number | null>(null);
+  const [profileEditAthleteId, setProfileEditAthleteId] = useState<number | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const teamId = teamSelection?.project === project ? teamSelection.id : null;
   const teams = teamOptions?.project === project ? teamOptions.teams : [];
@@ -554,16 +560,29 @@ export default function App() {
           <DataManagementPage />
         )}
         {page === 'personal' && (
-          <PersonalPage
-            refreshKey={refreshKey}
-            onEditProfile={user.role === 'ATL' || user.role === 'OBS' ? undefined : (athlete) => {
-              changePage('athletes', `?editAthleteId=${athlete.id}`);
-            }}
-            filters={trainingFilters}
-            {...shared}
-            user={user}
-            onChanged={() => setRefreshKey((key) => key + 1)}
-          />
+          <>
+            <PersonalPage
+              refreshKey={refreshKey}
+              onEditProfile={user.role === 'ATL' || user.role === 'OBS' ? undefined : (athlete) => {
+                setProfileEditAthleteId(athlete.id);
+              }}
+              filters={trainingFilters}
+              {...shared}
+              user={user}
+              onChanged={() => setRefreshKey((key) => key + 1)}
+            />
+            {profileEditAthleteId !== null && user.role !== 'ATL' && user.role !== 'OBS' && (
+              <AthleteProfileEditor
+                key={`profile-editor-${profileEditAthleteId}`}
+                athlete={athletes.find((athlete) => athlete.id === profileEditAthleteId) ?? null}
+                onClose={() => setProfileEditAthleteId(null)}
+                onSaved={() => {
+                  setProfileEditAthleteId(null);
+                  setRefreshKey((key) => key + 1);
+                }}
+              />
+            )}
+          </>
         )}
         {page === 'injury-management' && (
           <InjuryManagementPage

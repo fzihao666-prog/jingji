@@ -21,7 +21,7 @@ export const BASIC_PROFILE_LAYOUT = [
       "填写取得该成绩的日期 YYYY-MM-DD。\n示例：2025-09-12"
     ],
     "formulas": {
-      "B": 'IF(COUNTA(A4,C4:Q4)=0,"",IF(LEN(TRIM(A4))=0,"缺姓名",IF(AND(C4<>"",C4<>"男",C4<>"女"),"请检查性别",IF(AND(D4<>"",NOT(ISNUMBER(D4)),LEN(D4)<>7,LEN(D4)<>10),"出生日期须填年月或年月日",IF(AND(E4<>"",OR(NOT(ISNUMBER(E4)),E4<=0)),"身高须填厘米数值",IF(AND(F4<>"",OR(NOT(ISNUMBER(F4)),F4<=0)),"体重须填公斤数值",IF(AND(O4="",OR(P4<>"",Q4<>"")),"缺最好成绩",IF(AND(O4<>"",OR(P4="",Q4="")),"请补成绩赛事与日期",IF(AND(Q4<>"",IFERROR(OR(NOT(ISNUMBER(Q4)),Q4<DATE(1900,1,1),Q4>TODAY(),Q4<>INT(Q4)),TRUE)),"请检查成绩日期","")))))))))'
+      "B": "IF(COUNTA(A4,C4:Q4)=0,\"\",IF(LEN(TRIM(A4))=0,\"缺姓名\",IF(AND(C4<>\"\",C4<>\"男\",C4<>\"女\"),\"请检查性别\",IF(AND(D4<>\"\",IFERROR(OR(AND(LEN(D4)<>7,LEN(D4)<>10),TEXT(DATE(--LEFT(D4,4),--MID(D4,6,2),IF(LEN(D4)=7,1,--RIGHT(D4,2))),IF(LEN(D4)=7,\"yyyy-mm\",\"yyyy-mm-dd\"))<>D4,DATE(--LEFT(D4,4),--MID(D4,6,2),IF(LEN(D4)=7,1,--RIGHT(D4,2)))>TODAY()),TRUE)),\"出生日期须填 YYYY-MM-DD 或 YYYY-MM\",IF(AND(E4<>\"\",OR(NOT(ISNUMBER(E4)),E4<=0)),\"身高须填厘米数值\",IF(AND(F4<>\"\",OR(NOT(ISNUMBER(F4)),F4<=0)),\"体重须填公斤数值\",IF(AND(O4=\"\",OR(P4<>\"\",Q4<>\"\")),\"缺最好成绩\",IF(AND(O4<>\"\",OR(P4=\"\",Q4=\"\")),\"请补成绩赛事与日期\",IF(AND(Q4<>\"\",IFERROR(OR(NOT(ISNUMBER(Q4)),Q4<DATE(1900,1,1),Q4>TODAY(),Q4<>INT(Q4)),TRUE)),\"请检查成绩日期\",\"\")))))))))"
     }
   },
   {

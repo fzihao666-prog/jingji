@@ -1,6 +1,6 @@
 import { Pencil, Save, Upload, UserRound } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { ageAtDate } from '../../shared/age';
+import { ageAtBirthMonth, formatBirthDate } from '../../shared/age';
 import { formatAthleteNumber } from '../../shared/athlete-number';
 import {
   mergeAthleteProfileNotes,
@@ -112,6 +112,7 @@ function formFromAthlete(athlete: Athlete): AthleteForm {
       Object.keys(blankForm).map((key) => [key, String(athlete[key as keyof Athlete] ?? '')])
     ),
     ...readAthleteProfileNotes(athlete.notes ?? ''),
+    birthMonth: athlete.birthMonth ?? '',
     trainingStartMonth:
       athlete.trainingStartMonth ??
       resolveTrainingStartMonth(athlete.startSportDate, athlete.trainingStartYear) ??
@@ -168,7 +169,8 @@ export function AthleteProfileEditor({
   const [measurementsError, setMeasurementsError] = useState('');
   const [height, setHeight] = useState('');
   const [weight, setWeight] = useState('');
-  const age = ageAtDate(form.birthDate, currentTrainingDate());
+  const [editingBirthDate, setEditingBirthDate] = useState(false);
+  const age = ageAtBirthMonth(form.birthDate || form.birthMonth, currentTrainingDate());
   const teams = availableTeams ?? loadedTeams;
   const selectedFormTeam = teams?.find(
     (team) => team.name === form.team && team.project === form.project
@@ -236,7 +238,7 @@ export function AthleteProfileEditor({
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const openProfile =
       !editingAthlete && submitter instanceof HTMLButtonElement && submitter.value === 'profile';
-    const { birthMonth, trainingRestriction, trainingStartMonth, ...profile } = form;
+    const { birthMonth: _birthMonth, trainingRestriction, trainingStartMonth, ...profile } = form;
     const storedNotes = editingAthlete?.notes ?? '';
     const originalNotes = readAthleteProfileNotes(storedNotes);
     const notesChanged = profile.notes !== originalNotes.notes;
@@ -253,8 +255,7 @@ export function AthleteProfileEditor({
       project: selectedFormTeam?.project ?? form.project,
       team: selectedFormTeam?.name ?? form.team,
       notes: mergeAthleteProfileNotes(notesChanged ? profile.notes : storedNotes, {
-        birthMonth:
-          notesChanged || birthMonth !== originalNotes.birthMonth ? birthMonth : undefined,
+        birthMonth: originalNotes.birthMonth || undefined,
         trainingRestriction:
           notesChanged || trainingRestriction !== originalNotes.trainingRestriction
             ? trainingRestriction
@@ -348,14 +349,33 @@ export function AthleteProfileEditor({
                       <option>女</option>
                     </select>
                   </label>
-                  <label>
-                    <span>出生日期</span>
-                    <input
-                      type="date"
-                      value={form.birthDate}
-                      onChange={(event) => setForm({ ...form, birthDate: event.target.value })}
-                    />
-                  </label>
+                  {!form.birthDate && form.birthMonth && !editingBirthDate ? (
+                    <div className="athlete-editor-field athlete-editor-birth-date-field">
+                      <span>出生日期</span>
+                      <button type="button" className="athlete-date-control"
+                        aria-label={`出生日期 ${formatBirthDate(form.birthMonth)}，补充具体日期`}
+                        onClick={() => setEditingBirthDate(true)}>
+                        {formatBirthDate(form.birthMonth)}
+                      </button>
+                      <small className="athlete-date-hint">可补充具体日期</small>
+                    </div>
+                  ) : (
+                    <label>
+                      <span>出生日期</span>
+                      <input
+                        type="date"
+                        autoFocus={editingBirthDate}
+                        max={currentTrainingDate()}
+                        value={form.birthDate || (editingBirthDate && form.birthMonth ? `${form.birthMonth}-01` : '')}
+                        onChange={(event) => setForm({
+                          ...form,
+                          birthDate: event.target.value,
+                          birthMonth: editingAthlete?.birthDate ? '' : form.birthMonth,
+                        })}
+                      />
+                      {editingBirthDate && !form.birthDate && <small className="athlete-date-hint">{formatBirthDate(form.birthMonth)}，可补充具体日期</small>}
+                    </label>
+                  )}
                   <label className="athlete-readonly-field">
                     <span>年龄</span>
                     <output aria-live="polite">{age === null ? '—' : `${age} 岁`}</output>
@@ -385,18 +405,6 @@ export function AthleteProfileEditor({
                         />
                       </label>
                     </>
-                  )}
-                  {(!form.birthDate || form.birthMonth) && (
-                    <label>
-                      <span>出生年月</span>
-                      <input
-                        type="month"
-                        pattern="[1-9][0-9]{3}-(0[1-9]|1[0-2])"
-                        placeholder="YYYY-MM"
-                        value={form.birthMonth}
-                        onChange={(event) => setForm({ ...form, birthMonth: event.target.value })}
-                      />
-                    </label>
                   )}
                 </div>
                 <div className="athlete-editor-photo">

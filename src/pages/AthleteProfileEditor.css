@@ -154,7 +154,8 @@
   gap: 12px 16px;
 }
 
-.athlete-form-grid label {
+.athlete-form-grid label,
+.athlete-editor-field {
   display: grid;
   min-width: 0;
   align-content: start;
@@ -162,12 +163,14 @@
 }
 
 .athlete-editor-team-coach > span,
-.athlete-form-grid label > span {
+.athlete-form-grid label > span,
+.athlete-editor-field > span {
   font-size: var(--text-small);
   font-weight: var(--weight-semibold);
 }
 
-.athlete-form-grid :is(input, select, textarea) {
+.athlete-form-grid :is(input, select, textarea),
+.athlete-date-control {
   width: 100%;
   min-width: 0;
   min-height: 42px;
@@ -179,11 +182,30 @@
   font: inherit;
 }
 
+.athlete-date-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  cursor: pointer;
+  text-align: left;
+}
+
+.athlete-date-control:hover {
+  border-color: var(--river);
+}
+
+.athlete-date-hint {
+  color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 1.35;
+}
+
 .athlete-form-grid textarea {
   resize: vertical;
 }
 
-.athlete-form-grid :is(input, select, textarea):focus-visible {
+.athlete-form-grid :is(input, select, textarea):focus-visible,
+.athlete-date-control:focus-visible {
   outline: 2px solid var(--river);
   outline-offset: 2px;
 }

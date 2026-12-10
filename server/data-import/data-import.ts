@@ -18,6 +18,7 @@ import {
 } from './test-template-store.ts';
 import { isLegacyAthletePosition } from '../../shared/athlete-profile-position.ts';
 import { mergeAthleteProfileNotes, readAthleteProfileNotes } from '../../shared/athlete-profile-notes.ts';
+import { validBirthMonth } from '../../shared/age.ts';
 import { ATHLETE_PROFILE_DOWNLOAD_HEADERS, ATHLETE_PROFILE_HEADERS, ATHLETE_PROFILE_SHEET, BASIC_PROFILE_HEADERS, BASIC_PROFILE_SHEET, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET } from './basic-profile-workbook.ts';
 import { parseTrainingStartMonth, parseTrainingYears, resolveTrainingStartMonth } from '../../shared/training-years.ts';
 import { saveSubmissionProvenance } from '../report/submission-provenance.ts';
@@ -1359,12 +1360,10 @@ function parseStandardSheet(
       const rowProjectCode = normalizeProject(rowProject);
       const gender = standardText(row, header.columns, '性别');
       const rawBirthDate = standardValue(row, header.columns, '出生日期');
+      const monthOnly = /^\d{4}-\d{2}$/.test(text(rawBirthDate));
       const parsedBirthDate = parseImportBirthDate(rawBirthDate);
-      const birthDateText = text(rawBirthDate).normalize('NFKC');
-      const hasBirthMonthOnly = athleteProfile && /^\d{4}-\d{2}$/.test(birthDateText) &&
-        Boolean(parseImportBirthDate(`${birthDateText}-01`));
       // 非法生日保留原始文本在校验中报错，避免修正后被静默丢失；合法时存规范值。
-      const birthDate = hasBirthMonthOnly ? '' : parsedBirthDate || text(rawBirthDate);
+      const birthDate = monthOnly ? '' : parsedBirthDate || text(rawBirthDate);
       const rawTrainingYears = standardValue(row, header.columns, '训练年限');
       const trainingYears = parseTrainingYears(rawTrainingYears);
       const rawBestResultDate = standardValue(row, header.columns, '成绩日期');
@@ -1415,7 +1414,7 @@ function parseStandardSheet(
           : text(rawTrainingStartMonth),
         specialties: String(standardValue(row, header.columns, '优势项') ?? '').trim(),
         notes: standardText(row, header.columns, '备注'),
-        birthMonth: hasBirthMonthOnly ? birthDateText : athleteProfile ? standardText(row, header.columns, '出生年月') : '',
+        birthMonth: monthOnly ? text(rawBirthDate) : athleteProfile ? standardText(row, header.columns, '出生年月') : '',
         trainingRestriction: athleteProfile ? standardText(row, header.columns, '当前训练限制') : '',
       };
       const hasProfileData = [payload.gender, payload.birthDate, payload.nativePlace,
@@ -2697,7 +2696,7 @@ function detectItemConflict(item: DataImportItemView): DataImportConflict {
   if (item.itemType === 'athlete_profile') {
     const athlete = db
       .prepare(
-        `SELECT ap.*, a.gender, a.birth_date AS birthDate, COALESCE(pt.name, '') AS team,
+        `SELECT ap.*, a.gender, a.birth_date AS birthDate, a.birth_month AS birthMonth, COALESCE(pt.name, '') AS team,
           ap.technical_level AS technicalLevel, ap.best_result AS bestResult,
           COALESCE(ao.province, '') AS region, COALESCE(ao.city, '') AS city, COALESCE(ao.county, '') AS county
         FROM athletes a LEFT JOIN project_teams pt ON pt.id = a.team_id
@@ -2707,9 +2706,9 @@ function detectItemConflict(item: DataImportItemView): DataImportConflict {
       )
       .get(item.athleteId) as Record<string, unknown> | undefined;
     if (!athlete) return empty;
-    const { birthMonth, trainingRestriction } = readAthleteProfileNotes(String(athlete.notes ?? ''));
+    const { trainingRestriction } = readAthleteProfileNotes(String(athlete.notes ?? ''));
     const fields = databaseConflictFields(item, {
-      ...athlete, birthMonth, trainingRestriction,
+      ...athlete, trainingRestriction,
       trainingStartMonth: resolveTrainingStartMonth(athlete.start_sport_date, athlete.training_start_year),
     });
     return {
@@ -3874,12 +3873,10 @@ function validateImportItem(
     const birthDate = text(payload.birthDate);
     if (birthDate && (!validIsoDate(birthDate) ||
         (isProfileSheet(importTemplateSheet(item)) && !parseImportBirthDate(birthDate))))
-      profileError('出生日期', importTemplateSheet(item) === ATHLETE_PROFILE_SHEET
-        ? '请填写 YYYY-MM-DD 或 YYYY-MM，且不能晚于今天'
-        : '请填写完整的年月日，且不能晚于今天');
+      profileError('出生日期', '请填写完整的年月日，且不能晚于今天');
     const birthMonth = text(payload.birthMonth);
-    if (birthMonth && (!/^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(birthMonth) || !parseImportBirthDate(`${birthMonth}-01`)))
-      profileError('出生年月', '请按 YYYY-MM 填写，且不能晚于当前月份');
+    if (birthMonth && !validBirthMonth(birthMonth, currentImportDate()))
+      profileError(source?.columns?.some(([header]) => header === '出生年月') ? '出生年月' : '出生日期', '请填写有效年月，且不能晚于当前月份');
     if (isProvided(payload.trainingStartYear)) {
       const year = text(payload.trainingStartYear);
       if (/^[1-9]\d{3}$/.test(year)) payload.trainingStartYear = Number(year);
@@ -5207,12 +5204,10 @@ const PROFILE_DETAIL_FIELDS: Array<[string, string, string]> = [
 ];
 
 function importedProfileNotes(payload: Record<string, unknown>, existing: unknown) {
-  const birthMonth = text(payload.birthMonth);
   const trainingRestriction = text(payload.trainingRestriction);
   const notes = text(payload.notes);
-  if (!birthMonth && !trainingRestriction) return notes;
+  if (!trainingRestriction) return notes;
   return mergeAthleteProfileNotes(notes || String(existing ?? ''), {
-    birthMonth: birthMonth || undefined,
     trainingRestriction: trainingRestriction || undefined,
   });
 }
@@ -5241,7 +5236,7 @@ function upsertAthleteProfileItem(
   const p = item.payload;
   const existing = db
     .prepare(
-      `SELECT a.gender, a.team_id AS teamId, a.birth_date AS birthDate,
+      `SELECT a.gender, a.team_id AS teamId, a.birth_date AS birthDate, a.birth_month AS birthMonth,
         ap.technical_level AS technicalLevel, ap.best_result AS bestResult
       FROM athletes a LEFT JOIN athlete_profiles ap ON ap.athlete_id = a.id WHERE a.id = ?`
     )
@@ -5289,6 +5284,12 @@ function upsertAthleteProfileItem(
     athleteSets.push('birth_date = ?');
     athleteParams.push(value);
   });
+  if (!existing.birthDate && !birthDateText) {
+    consider(existing.birthMonth, text(p.birthMonth), (value) => {
+      athleteSets.push('birth_month = ?');
+      athleteParams.push(value);
+    });
+  }
   // 队伍是身份与权限归属，已有档案不通过数据导入调队。
   if (athleteSets.length) {
     db.prepare(
