@@ -90,3 +90,19 @@ it('未改内容、跨时段顺序及旧空格标记不触发保存，时段内�
     })
   ).toBe(true);
 });
+
+it('旧数字周次与同义文本等价，自定义周次仍会标出变更', () => {
+  const withPhaseWeek = (phaseWeek: number | string): TeamPlanInput => ({
+    ...base,
+    data: { ...base.data, week: { ...emptyPlanWeek(), phaseWeek } },
+  });
+  const previous = withPhaseWeek(1);
+  for (const phaseWeek of ['1', '第1周']) {
+    const same = withPhaseWeek(phaseWeek);
+    expect(weekPlanHasChanges(previous, same)).toBe(false);
+    expect(getWeekPlanImportChanges(previous, same).metadata).toEqual([]);
+  }
+  const adjusted = withPhaseWeek('调整周');
+  expect(weekPlanHasChanges(previous, adjusted)).toBe(true);
+  expect(getWeekPlanImportChanges(previous, adjusted).metadata).toEqual(['阶段周次']);
+});

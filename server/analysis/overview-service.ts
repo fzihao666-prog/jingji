@@ -1,4 +1,5 @@
 import { selectProfilePhysiologyRecords } from '../../shared/profile-physiology.ts';
+import { resolveTrainingStartMonth } from '../../shared/training-years.ts';
 import { isOfficialBodyMeasurement } from '../core/body-measurement-quality.ts';
 import {
   aggregateSpecialTraining,
@@ -105,6 +106,7 @@ type ProfileRow = {
   originIsDemo: number;
   birthDate: string | null;
   startSportDate: string;
+  trainingStartYear: number | null;
 };
 
 type BodyRow = {
@@ -1251,7 +1253,8 @@ export function buildOverviewPayload(input: {
       COALESCE(ao.source, 'missing') AS originSource,
       COALESCE(ao.is_demo, 0) AS originIsDemo,
       a.birth_date AS birthDate,
-      COALESCE(ap.start_sport_date, '') AS startSportDate
+      COALESCE(ap.start_sport_date, '') AS startSportDate,
+      ap.training_start_year AS trainingStartYear
     FROM athletes a
     LEFT JOIN project_teams pt ON pt.id = a.team_id
     LEFT JOIN athlete_profiles ap ON ap.athlete_id = a.id
@@ -1323,6 +1326,7 @@ export function buildOverviewPayload(input: {
       ...profile,
       age: ageAt(profile.birthDate, input.to),
       startSportDate: profile.startSportDate || null,
+      trainingStartMonth: resolveTrainingStartMonth(profile.startSportDate, profile.trainingStartYear),
       bodyMeasurementDate: body?.measurementDate || null,
       ...(input.individual && {
         recordedAnthropometrics: {

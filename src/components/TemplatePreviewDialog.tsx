@@ -25,13 +25,15 @@ function wrapDialogFocus(event: KeyboardEvent<HTMLDialogElement>) {
   }
 }
 
-export function TemplatePreviewDialog({ title, busy, onClose, preview, children, className, closeLabel = '关闭预览' }: {
+export function TemplatePreviewDialog({ title, busy, onClose, preview, children, className, subtitle, footer, closeLabel = '关闭预览' }: {
   title: string;
   busy: boolean;
   onClose: () => void;
   preview?: ReactNode;
   closeLabel?: string;
   className?: string;
+  subtitle?: ReactNode;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -55,22 +57,27 @@ export function TemplatePreviewDialog({ title, busy, onClose, preview, children,
       if (!busy) onClose();
     }}>
       <header className="template-preview-heading">
-        <h2 ref={heading} tabIndex={-1} id={titleId}>{title}</h2>
+        <div>
+          <h2 ref={heading} tabIndex={-1} id={titleId}>{title}</h2>
+          {subtitle && <p className="template-preview-subtitle">{subtitle}</p>}
+        </div>
         <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>{closeLabel}</button>
       </header>
       {preview && <div className="template-preview-pinned">{preview}</div>}
       <div className="template-preview-body test-template-panel">{children}</div>
+      {footer && <footer className="template-preview-footer">{footer}</footer>}
     </dialog>
   );
 }
 
-export function TemplatePreviewColumns({ headers, fixedColumns = headers.length, onRemove, onMove, busy, columnGroups }: {
+export function TemplatePreviewColumns({ headers, fixedColumns = headers.length, onRemove, onMove, busy, columnGroups, endCell }: {
   headers: readonly string[];
   fixedColumns?: number;
   columnGroups?: readonly number[];
   onMove?: (index: number, offset: number) => void;
   onRemove?: (index: number) => void;
   busy?: boolean;
+  endCell?: ReactNode;
 }) {
   const captionId = useId();
   const region = useRef<HTMLDivElement>(null);
@@ -82,7 +89,7 @@ export function TemplatePreviewColumns({ headers, fixedColumns = headers.length,
         <thead><tr>{headers.map((header, index) => {
           const position = index - fixedColumns;
           const group = columnGroups?.[position] ?? position;
-          const showControls = position >= 0 && (!columnGroups || columnGroups[position - 1] !== group);
+          const showControls = Boolean(onMove || onRemove) && position >= 0 && (!columnGroups || columnGroups[position - 1] !== group);
           return <th key={header} scope="col">
           <div className="template-preview-column">
             <span>{header}</span>
@@ -103,7 +110,7 @@ export function TemplatePreviewColumns({ headers, fixedColumns = headers.length,
             </div>}
           </div>
         </th>;
-        })}</tr></thead>
+        })}{endCell && <th className="test-template-search-cell" scope="col">{endCell}</th>}</tr></thead>
       </table>
     </div>
   );

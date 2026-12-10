@@ -1,3 +1,5 @@
+import { StrengthPlanMissingAthletes } from '../components/StrengthPlanMissingAthletes';
+import type { StrengthDayPlanImportPreview } from '../../shared/strength-day-plan';
 import { TestTemplatePanel } from '../components/TestTemplatePanel';
 import { CollectionProgress } from '../components/CollectionProgress';
 import { TeamTrainingImport } from '../components/TeamTrainingImport';
@@ -90,7 +92,7 @@ type AthleteCorrection = {
   confirmed?: boolean;
 };
 
-type TemplateKind = 'profile' | 'training' | 'daily-training';
+type TemplateKind = 'profile' | 'daily-training';
 
 const ITEM_LABELS: Record<DataImportItem['itemType'], string> = {
   athlete_profile: '运动员档案',
@@ -190,6 +192,12 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
   const [reviewOpen, setReviewOpen] = useState(false);
   const [personDialogOpen, setPersonDialogOpen] = useState(false);
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
+  const [strengthPreview, setStrengthPreview] = useState<(StrengthDayPlanImportPreview & {
+    file: File; project: Project;
+  }) | null>(null);
+  const strengthConfirmDialog = useRef<HTMLDialogElement>(null);
+  const strengthConfirmTrigger = useRef<HTMLButtonElement>(null);
+  const [strengthConfirmError, setStrengthConfirmError] = useState('');
   const [duplicateDialogOpen, setDuplicateDialogOpen] = useState(false);
   const [result, setResult] = useState<{
     message: string;
@@ -254,6 +262,7 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
 
   useEffect(() => {
     let cancelled = false;
+    setStrengthPreview(null);
     setTemplateTeamsProject(null);
     setTemplateTeam('');
     setTeams([]);
@@ -333,11 +342,17 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
   const analyze = async (options?: { reparse?: boolean }) => {
     if (!file || !templateTeam || templateTeamsProject !== project) return;
     if (hasUnsavedChanges && !window.confirm('当前批次有未保存修改，上传其他文件会丢失这些修改。是否继续？')) return;
+    setStrengthPreview(null);
+    setStrengthConfirmError('');
     setBusy('analyze');
     setError('');
     setMessage('');
     try {
       const info = await api.analyzeDataImport(file, project, undefined, { ...options, team: templateTeam, expectedRevision: options?.reparse && batch ? expectedRevision(batch) : undefined });
+      if ('strengthDayPlan' in info) {
+        setStrengthPreview({ file, project, ...info.strengthDayPlan });
+        return;
+      }
       if (info.batch.status === 'committed') {
         startReview(info.batch);
         await refreshBatches();
@@ -502,11 +517,15 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
     teamSuggestions(candidate).length > 1 ||
     candidate.messages.some(message => message === UNMATCHED_IMPORT_PERSON || message.includes('系统运动员编号') || message.includes('档案已停用'));
 
+  const canBulkCreatePerson = (candidate: DataImportAthleteCandidate) =>
+    Boolean(candidate.team) && !candidate.matchedAthleteId &&
+    !candidate.messages.some(message => message.includes('系统运动员编号') || message.includes('档案已停用')) &&
+    teamSuggestions(candidate).length === 0;
+
   const personBadge = (candidate: DataImportAthleteCandidate) => {
     if (candidate.excluded) return '已排除';
     if (candidate.status === 'created') return '新建';
-    if (candidate.matchedAthleteId || !candidate.team || needsIdentityChoice(candidate)) return '';
-    return teamSuggestions(candidate).length === 0 ? '新建' : '';
+    return canBulkCreatePerson(candidate) ? '待建档' : '';
   };
 
 
@@ -524,10 +543,18 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
     try {
       let currentBatch = batch;
       if (athleteMap.size) {
-        currentBatch = (await api.updateDataImportAthletes(batch.id, [...athleteMap.values()], expectedRevision(currentBatch))).batch;
-        rememberRevision(currentBatch);
-        setBatch(currentBatch);
-        setAthleteCorrections(new Map());
+        const changes = [...athleteMap.values()];
+        for (let offset = 0; offset < changes.length; offset += 500) {
+          const group = changes.slice(offset, offset + 500);
+          currentBatch = (await api.updateDataImportAthletes(batch.id, group, expectedRevision(currentBatch))).batch;
+          rememberRevision(currentBatch);
+          setBatch(currentBatch);
+          setAthleteCorrections(current => {
+            const remaining = new Map(current);
+            for (const correction of group) remaining.delete(correction.id);
+            return remaining;
+          });
+        }
       }
       if (itemMap.size || !athleteMap.size)
         currentBatch = (await api.updateDataImportItems(batch.id, [...itemMap.values()], undefined, expectedRevision(currentBatch))).batch;
@@ -729,18 +756,29 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
     }
   };
 
+  const peopleToReview = personDialogOpen ? batch?.athleteCandidates.filter(candidate =>
+    !candidate.matchedAthleteId && (unconfirmedPersons.includes(candidate) || athleteCorrections.has(candidate.id))
+  ) ?? [] : [];
+  const bulkCreatePeople = peopleToReview.filter(candidate =>
+    !candidate.excluded && !candidate.confirmed && canBulkCreatePerson(candidate)
+  );
+
   const confirmAndContinue = async () => {
     if (!batch) return;
+    const bulkCreateIds = new Set(bulkCreatePeople.map(candidate => candidate.id));
     const nextMap = new Map(athleteCorrections);
-    for (const candidate of batch.athleteCandidates) {
-      if (!importPersonNeedsConfirmation(candidate, batch.items)) continue;
-      if (!candidate.matchedAthleteId && (!candidate.team || needsIdentityChoice(candidate))) continue;
-      nextMap.set(candidate.id, { ...(nextMap.get(candidate.id) || { id: candidate.id }), confirmed: true });
+    for (const candidate of unconfirmedPersons) {
+      const create = bulkCreateIds.has(candidate.id);
+      if (!candidate.matchedAthleteId && !create && (!candidate.team || needsIdentityChoice(candidate))) continue;
+      nextMap.set(candidate.id, {
+        ...(nextMap.get(candidate.id) || { id: candidate.id }),
+        ...(create ? { matchedAthleteId: null } : {}),
+        confirmed: true,
+      });
     }
-    const pendingFix = batch.athleteCandidates.find(candidate =>
-      candidate.status === 'pending' && !candidate.excluded && !candidate.matchedAthleteId && !candidate.confirmed &&
-      (!candidate.team || needsIdentityChoice(candidate)) &&
-      importPersonNeedsConfirmation(candidate, batch.items)
+    const pendingFix = unconfirmedPersons.find(candidate =>
+      !candidate.matchedAthleteId && !bulkCreateIds.has(candidate.id) &&
+      (!candidate.team || needsIdentityChoice(candidate))
     );
     if (pendingFix) {
       setError(`请在名单中处理“${pendingFix.name}”的${pendingFix.team ? '档案匹配' : '所属队伍'}。`);
@@ -753,6 +791,10 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
     }
     const saved = await saveCorrections(nextMap);
     if (!saved) return;
+    if (bulkCreatePeople.length) {
+      startReview(saved, true);
+      return;
+    }
     setReviewOpen(true);
     setPersonDialogOpen(false);
     setMessage('运动员信息已保存，请继续数据校对。');
@@ -933,6 +975,46 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
     ? teams.find(team => team.name === templateTeam)
     : undefined;
 
+  const currentStrengthPreview = strengthPreview?.file === file &&
+    strengthPreview.project === project && strengthPreview.teamId === selectedTeam?.id
+    ? strengthPreview : null;
+
+  const missingStrengthAthletes = currentStrengthPreview?.missingAthletes;
+  useEffect(() => {
+    const dialog = strengthConfirmDialog.current;
+    if (missingStrengthAthletes?.length && dialog && !dialog.open) dialog.showModal();
+  }, [missingStrengthAthletes]);
+
+  const commitStrengthPlan = async () => {
+    if (!currentStrengthPreview || busy) return;
+    setBusy('commit');
+    setError('');
+    setStrengthConfirmError('');
+    setMessage('');
+    try {
+      const result = await api.importStrengthDayPlan(
+        currentStrengthPreview.project, currentStrengthPreview.teamId, currentStrengthPreview.file,
+        currentStrengthPreview.missingAthletes?.map(person => person.name),
+      );
+      if ('missingAthletes' in result) {
+        setStrengthPreview({ ...currentStrengthPreview, missingAthletes: result.missingAthletes });
+        return;
+      }
+      const { imported, sets, createdAthletes = 0 } = result;
+      strengthConfirmDialog.current?.close();
+      setStrengthPreview(null);
+      setFile(null);
+      setMessage(`${createdAthletes ? `已为 ${createdAthletes} 名运动员建档，` : ''}已导入 ${imported} 份每日计划，共 ${sets} 组。`);
+      onChanged();
+    } catch (failure) {
+      const reason = failure instanceof Error ? failure.message : '训练计划导入失败。';
+      if (strengthConfirmDialog.current?.open) setStrengthConfirmError(reason);
+      else setError(reason);
+    } finally {
+      setBusy('');
+    }
+  };
+
   const committedTeamId = batch?.summary.teamId;
   const committedTest = batch?.status === 'committed' && batch.summary.testTemplateId
     ? batch.items.find(item => item.athleteId && item.committedEntityType === 'test_measurement')
@@ -958,7 +1040,10 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
           <select
             value={templateTeamsProject === project ? templateTeam : ''}
             disabled={Boolean(busy) || teamTrainingBusy || templateTeamsProject !== project}
-            onChange={(event) => setTemplateTeam(event.target.value)}
+            onChange={(event) => {
+              setStrengthPreview(null);
+              setTemplateTeam(event.target.value);
+            }}
           >
             <option value="">{templateTeamsProject !== project ? '正在加载队伍…' : teams.length ? '请选择队伍' : '暂无授权队伍'}</option>
             {teams.map((team) => <option key={team.id} value={team.name}>{team.name}</option>)}
@@ -986,18 +1071,6 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
             <div>
               <strong>{busy === 'template' ? '正在准备模板…' : '基础数据模板'}</strong>
               <span>运动员档案、体能与专项测试、功能筛查</span>
-            </div>
-          </button>
-          <button
-            type="button"
-            className="data-import-template"
-            disabled={Boolean(busy) || templateTeamsProject !== project || !templateTeam}
-            onClick={() => downloadTemplate('training')}
-          >
-            <Download size={19} aria-hidden />
-            <div>
-              <strong>训练记录模板</strong>
-              <span>训练课次、力量组次和每日恢复</span>
             </div>
           </button>
           <button
@@ -1033,17 +1106,18 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
                 <span>支持 XLS / XLSX，单文件不超过 80MB。每日训练须填写实际训练日期</span>
               </div>
             </div>
-            <ol className="data-import-steps" aria-label="Excel 导入进度">
+            {!currentStrengthPreview && <ol className="data-import-steps" aria-label="Excel 导入进度">
               {['上传并检查', '确认运动员', '数据校对与确认导入', '导入结果'].map((label, index) => {
                 const current = !batch ? 0 : batch.status === 'committed' ? 3 : unconfirmedPersons.length ? 1 : 2;
                 return <li key={label} aria-current={index === current ? 'step' : undefined}>
                   <span>{index + 1}</span>{label}{index === 1 && batch && !unconfirmedPersons.length ? '（已自动通过）' : ''}
                 </li>;
               })}
-            </ol>
+            </ol>}
             <button
               type="button"
               className="data-import-drop"
+              disabled={Boolean(busy)}
               onClick={() => fileRef.current?.click()}
             >
               <UploadCloud size={28} />
@@ -1060,20 +1134,39 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
               type="file"
               accept=".xls,.xlsx"
               aria-label="Excel文件"
-              onChange={(event) => setFile(event.target.files?.[0] || null)}
+              disabled={Boolean(busy)}
+              onChange={(event) => {
+                setStrengthPreview(null);
+                setFile(event.target.files?.[0] || null);
+                event.target.value = '';
+              }}
             />
-            <button
-              className="data-import-primary"
-              disabled={!file || !templateTeam || templateTeamsProject !== project || Boolean(busy) || teamTrainingBusy || enodeBusy}
-              onClick={() => void analyze()}
-            >
-              {busy === 'analyze' ? (
-                <RefreshCw className="spin" size={17} />
-              ) : (
-                <FileCheck2 size={17} />
-              )}
-              上传并检查
-            </button>
+            {currentStrengthPreview ? <>
+              <p role="status">已识别体能训练计划，共 {currentStrengthPreview.plans} 份每日计划、{currentStrengthPreview.sets} 组。</p>
+              <button type="button" className="primary-button" ref={strengthConfirmTrigger}
+                aria-haspopup={missingStrengthAthletes?.length ? 'dialog' : undefined}
+                disabled={Boolean(busy) || teamTrainingBusy || enodeBusy}
+                onClick={() => {
+                  if (missingStrengthAthletes?.length) strengthConfirmDialog.current?.showModal();
+                  else void commitStrengthPlan();
+                }}>
+                <FileCheck2 size={16} aria-hidden="true" />
+                {busy === 'commit' ? '导入中…' : missingStrengthAthletes?.length ? '查看待建档人员' : '确认导入'}
+              </button>
+            </> : (
+              <button
+                className="data-import-primary"
+                disabled={!file || !templateTeam || templateTeamsProject !== project || Boolean(busy) || teamTrainingBusy || enodeBusy}
+                onClick={() => void analyze()}
+              >
+                {busy === 'analyze' ? (
+                  <RefreshCw className="spin" size={17} />
+                ) : (
+                  <FileCheck2 size={17} />
+                )}
+                上传并检查
+              </button>
+            )}
           </section>
 
           <section className="data-import-upload-card data-import-device-card" aria-label="Enode 设备导入">
@@ -1144,6 +1237,30 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
           </div>
         </section>
       </div>
+
+      {Boolean(missingStrengthAthletes?.length) && (
+        <dialog className="data-import-dialog data-import-confirm-dialog data-import-strength-confirm-dialog"
+          ref={strengthConfirmDialog} aria-labelledby="data-import-strength-confirm-title"
+          onCancel={event => { if (busy) event.preventDefault(); }}
+          onClose={() => strengthConfirmTrigger.current?.focus()}>
+          <header>
+            <h2 id="data-import-strength-confirm-title">确认建档并导入计划</h2>
+          </header>
+          <div className="data-import-strength-confirm-body">
+            <StrengthPlanMissingAthletes people={missingStrengthAthletes ?? []} />
+            {strengthConfirmError && <p role="alert">{strengthConfirmError}</p>}
+          </div>
+          <footer className="data-import-confirm-actions">
+            <button type="button" className="secondary-button" disabled={Boolean(busy)}
+              onClick={() => strengthConfirmDialog.current?.close()}>取消</button>
+            <button type="button" className="primary-button" disabled={Boolean(busy)}
+              onClick={() => void commitStrengthPlan()}>
+              <FileCheck2 size={16} aria-hidden="true" />
+              {busy === 'commit' ? '导入中…' : '确认建档并导入'}
+            </button>
+          </footer>
+        </dialog>
+      )}
 
       {createPortal(
         <div className="data-import-notifications" aria-live="polite" aria-atomic="true">
@@ -1849,26 +1966,26 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
           >
             <header>
               <div>
-                <span>IMPORT ROSTER</span>
-                <h2 id="data-import-person-title">导入运动员名单</h2>
-                <p>本次涉及 {batch.athleteCandidates.length} 名运动员。标注“新建”的档案随数据一起保存。</p>
+                <h2 id="data-import-person-title">确认待处理人员</h2>
+                {bulkCreatePeople.length > 0 &&
+                  <p>标记为「待建档」的 {bulkCreatePeople.length} 名运动员将在确认导入时一起建档。</p>}
               </div>
               <button
                 type="button"
                 className="data-import-icon-button"
                 onClick={() => setPersonDialogOpen(false)}
                 disabled={Boolean(busy)}
-                aria-label="关闭运动员名单"
+                aria-label="关闭人员确认"
               >
                 <X size={19} />
               </button>
             </header>
             <div className="data-import-person-body">
-              <div className="data-import-person-list" tabIndex={0} role="region" aria-label="导入运动员名单">
+              <div className="data-import-person-list" tabIndex={0} role="region" aria-label="待处理人员">
                 <table>
                   <thead><tr><th scope="col">姓名</th><th scope="col">项目</th><th scope="col">所属队伍</th></tr></thead>
                   <tbody>
-                    {batch.athleteCandidates.map(candidate => {
+                    {peopleToReview.map(candidate => {
                       const pending = batch.status === 'reviewing' && candidate.status === 'pending' &&
                         (!candidate.excluded || athleteCorrections.has(candidate.id));
                       const draft = athleteCorrections.get(candidate.id);
@@ -1919,7 +2036,7 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
                         </tr>
                       );
                     })}
-                    {!batch.athleteCandidates.length && <tr><td colSpan={3}>暂无运动员。</td></tr>}
+                    {!peopleToReview.length && <tr><td colSpan={3}>没有需要处理的人员。</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -1935,7 +2052,7 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
                 onClick={() => void confirmAndContinue()}
               >
                 <Users size={16} aria-hidden="true" />
-                继续校对
+                {bulkCreatePeople.length ? '确认建档并继续' : '继续校对'}
               </button>
             </footer>
           </section>
@@ -1987,7 +2104,7 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
                 disabled={Boolean(busy)}
                 onClick={() => void doCommit()}
               >
-                {busy ? '正在导入…' : '确认导入'}
+                {busy ? '正在导入…' : summaryPreview.createPersons ? '确认建档并导入' : '确认导入'}
               </button>
             </footer>
           </section>

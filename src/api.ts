@@ -13,6 +13,7 @@ import type { DailyTrainingData } from '../shared/daily-training';
 import type { EvaluationStandard, ExerciseReferences, ImportMappingIssue, MetricDefinition, MetricReferences } from '../shared/data-management';
 import type { EnodeData, EnodeImportResult, EnodePersonDecision, EnodePreview, EnodeQuery } from '../shared/enode';
 import type { ExerciseDefinition } from '../shared/exercise-catalog';
+import type { FmsCreateInput, FmsEditInput, FmsEditSession } from '../shared/fms-edit';
 import type { ImportStatistics } from '../shared/import-statistics';
 import { LOGIN_ERROR_MESSAGES } from '../shared/login-errors';
 import { physicalChampionPayloadSchema } from '../shared/physical-champion';
@@ -25,13 +26,13 @@ import type {
   SpecialTrainingAthlete,
 } from '../shared/special-training';
 import type { SPORT_MODULES, SportRules } from '../shared/sport-rules';
-import type { StrengthActualSet, StrengthDayPlan } from '../shared/strength-day-plan';
+import type { StrengthActualSet, StrengthDayPlan, StrengthDayPlanImportPreview, StrengthDayPlanImportResult } from '../shared/strength-day-plan';
 import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance, StrengthWorkbenchMember } from '../shared/strength-day-status';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
-import type { TeamPlan, TeamPlanInput } from '../shared/team-plan';
+import type { TeamPlan, TeamPlanChartSession, TeamPlanInput } from '../shared/team-plan';
 import type { TeamTrainingBoard, TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod } from '../shared/team-training-stats';
 import type { WeeklyGenerationInput } from '../shared/team-weekly-generation';
-import type { NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestTemplateField, TestTemplatePreview } from '../shared/test-template';
+import type { NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestProjectLibraryImport, TestTemplateField, TestTemplatePreview } from '../shared/test-template';
 import type { TrainingRecordTemplate } from '../shared/training-record-template';
 import {
   reportCommentarySchema,
@@ -507,6 +508,21 @@ export const api = {
   async getBodyCompositionHistory(id: number) {
     return request<{ history: BodyCompositionRecord[] }>(`/api/athletes/${id}/body-composition`);
   },
+  async athleteFmsSessions(id: number, signal: AbortSignal) {
+    return request<{ sessions: FmsEditSession[] }>(`/api/athletes/${id}/fms`, { signal });
+  },
+  async createAthleteFms(id: number, input: FmsCreateInput) {
+    return request<{ session: FmsEditSession; message: string }>(`/api/athletes/${id}/fms`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  async updateAthleteFms(id: number, sessionId: number, input: FmsEditInput) {
+    return request<{ session: FmsEditSession; message: string }>(`/api/athletes/${id}/fms/${sessionId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
   async personalOverview(id: number, from: string, to: string, project: Project) {
     const params = new URLSearchParams({ from, to, project });
     const result = await request<{ overview: OverviewPayload }>(
@@ -808,7 +824,7 @@ export const api = {
     if (options?.reparse) body.append('reparse', '1');
     if (options?.expectedRevision !== undefined)
       body.append('expectedRevision', String(options.expectedRevision));
-    return request<{ batch: DataImportBatch }>('/api/data-import/analyze', {
+    return request<{ batch: DataImportBatch } | { strengthDayPlan: StrengthDayPlanImportPreview }>('/api/data-import/analyze', {
       method: 'POST',
       body,
     });
@@ -998,6 +1014,7 @@ export const api = {
     if (athleteId !== null) params.set('athleteId', String(athleteId));
     return request<{
       days: { date: string; plannedLoad: number; actualLoad: number | null }[];
+      actualLoads: { date: string; load: number }[];
       entries: (Omit<StrengthDayPlan, 'version'> & { date: string; athleteId: number; status: string })[];
       attendance: StrengthTeamAttendance | null;
       personalAttendance: StrengthPersonalAttendance | null;
@@ -1016,6 +1033,24 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ project, date, ...plan }),
     });
+  },
+  async downloadStrengthDayPlanTemplate() {
+    const blob = await request<Blob>('/api/strength-day-plan/template', { responseType: 'xlsx' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '竞迹体能训练计划模板.xlsx';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  },
+  importStrengthDayPlan(project: Project, teamId: number, file: File, confirmedNames?: string[]) {
+    const body = new FormData();
+    body.append('file', file);
+    if (confirmedNames?.length) body.append('confirmedNames', JSON.stringify(confirmedNames));
+    const query = new URLSearchParams({ project, teamId: String(teamId) });
+    return request<StrengthDayPlanImportResult>(`/api/strength-day-plan/import?${query}`, { method: 'POST', body });
   },
   saveStrengthDayActual(athleteId: number, project: Project, date: string, version: number, sets: StrengthActualSet[]) {
     return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-actual`, {
@@ -1047,19 +1082,14 @@ export const api = {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   },
-  async downloadTestTemplate(project: Project, team: string, expected: string, template?: NamedTestTemplate) {
+  async downloadTestTemplate(project: Project, team: string, fields: TestTemplateField[], expected: string) {
     const query = new URLSearchParams({ project, team });
-    if (template) {
-      query.set('templateId', template.id);
-      query.set('revision', String(template.revision));
-    }
     const blob = await request<Blob>(`/api/data-import/test-template/download?${query}`,
-      { method: 'POST', body: JSON.stringify({ expected }), responseType: 'xlsx', timeoutMs: 35_000 });
+      { method: 'POST', body: JSON.stringify({ fields, expected }), responseType: 'xlsx', timeoutMs: 35_000 });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    const name = template?.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || '测试成绩模板';
-    link.download = `竞迹${team}${name}.xlsx`;
+    link.download = `竞迹${team}测试成绩模板.xlsx`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -1074,18 +1104,24 @@ export const api = {
       `/api/data-import/test-template/named${resource}?${new URLSearchParams({ project, team })}`,
       { method: template ? 'PUT' : 'POST', timeoutMs: 15_000, body: JSON.stringify({ name, fields, ...(template ? { revision: template.revision } : {}) }) });
   },
-  testProjects(project: Project, team: string, signal?: AbortSignal) {
-    return request<TestProjectDirectory>(`/api/data-import/test-template/projects?${new URLSearchParams({ project, team })}`, { signal });
+  testProjects(signal?: AbortSignal) {
+    return request<TestProjectDirectory>('/api/data-import/test-template/projects', { signal });
   },
-  saveTestProject(project: Project, team: string, input: TestProjectInput, id?: string) {
+  importTestProjectLibrary(file: File) {
+    const body = new FormData();
+    body.set('file', file);
+    return request<TestProjectLibraryImport>(
+      '/api/data-import/test-template/projects/import', { method: 'POST', body });
+  },
+  saveTestProject(input: TestProjectInput, id?: string) {
     const resource = id ? `/${encodeURIComponent(id)}` : '';
     return request<{ project: TestProject }>(
-      `/api/data-import/test-template/projects${resource}?${new URLSearchParams({ project, team })}`,
+      `/api/data-import/test-template/projects${resource}`,
       { method: id ? 'PUT' : 'POST', body: JSON.stringify(input) });
   },
-  setTestProjectActive(project: Project, team: string, id: string, active: boolean) {
+  setTestProjectActive(id: string, active: boolean) {
     return request<{ active: boolean }>(
-      `/api/data-import/test-template/projects/${encodeURIComponent(id)}?${new URLSearchParams({ project, team })}`,
+      `/api/data-import/test-template/projects/${encodeURIComponent(id)}`,
       { method: 'PATCH', body: JSON.stringify({ active }) });
   },
   saveTestTemplateConfig(project: Project, team: string,
@@ -1222,6 +1258,10 @@ export const api = {
       `/api/team-plans?${teamPlanWeekQuery(query)}`, { signal }
     );
   },
+  teamPlanRange(query: { project: string; teamId: number; from: string; to: string }, signal?: AbortSignal) {
+    const params = new URLSearchParams({ ...query, teamId: String(query.teamId) });
+    return request<{ sessions: TeamPlanChartSession[] }>(`/api/team-plans?${params}`, { signal });
+  },
   async downloadTeamPlanWeek(query: TeamPlanWeekQuery) {
     const blob = await request<Blob>(`/api/team-plans/template?${teamPlanWeekQuery(query)}`, { responseType: 'xlsx' });
     const link = document.createElement('a');
@@ -1243,7 +1283,7 @@ export const api = {
   saveTeamPlanWeek(teamId: number, input: TeamPlanInput, current?: TeamPlan) {
     return request<{ plan: TeamPlan }>(current ? `/api/team-plans/${current.id}` : '/api/team-plans', {
       method: current ? 'PUT' : 'POST',
-      body: JSON.stringify({ ...input, teamId, revision: current?.revision, publishConfirmed: true }),
+      body: JSON.stringify({ ...input, teamId, revision: current?.revision }),
     });
   },
   async downloadSpecialTestTemplate() {

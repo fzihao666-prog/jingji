@@ -1,4 +1,5 @@
 import { ArrowRight } from 'lucide-react';
+import { currentTrainingDate } from '../../shared/training-years';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import type { ReactNode } from 'react';
 import { api } from '../api';
@@ -365,7 +366,7 @@ export function OverviewPage(props: Props) {
         <AthleteProfileOverview
           profiles={athleteProfiles}
           individual={isIndividualOverview}
-          asOf={props.to}
+          asOf={currentTrainingDate()}
         />
       </AppCard>
     ),
@@ -375,7 +376,7 @@ export function OverviewPage(props: Props) {
           title="输送单位"
           subtitle={`${scopeLabel} · 省份分布 · 运动员成绩与竞技状态`}
         />
-        <DeferredBirthplaceMap profiles={athleteProfiles} individual={isIndividualOverview} asOf={props.to} />
+        <DeferredBirthplaceMap profiles={athleteProfiles} individual={isIndividualOverview} />
         <p className="analysis-method-note">
           生源地读取运动员籍贯档案，用于档案和统计；地图仅展示当前账号有权访问的运动员。
         </p>

@@ -1,6 +1,7 @@
 import { exerciseResolver, findStrengthSet } from '../core/exercise-catalog.ts';
 import { parseMeasurementNumber } from '../../shared/measurement-normalization.ts';
 import { normalizeStrengthQuantity } from './strength-quantities.ts';
+import { stripImportPersonNameWhitespace } from '../../shared/data-import-person.ts';
 import { parseAthleteNumber } from '../../shared/athlete-number.ts';
 import { runAiJob } from '../core/ai-usage.ts';
 import { strengthReadScope } from './strength-read-scope.ts';
@@ -138,13 +139,14 @@ export function validateStrengthImportRow(
   const athleteName = cleanString(
     source.athleteName ?? strengthRecordValue(source, ['运动员', '运动员姓名', '姓名', 'athlete'])
   );
+  const nameKey = stripImportPersonNameWhitespace(athleteName);
   const team = cleanString(source.team ?? strengthRecordValue(source, ['队伍', '组别', 'team']));
   const rawAthleteId = source.athleteId || strengthRecordValue(source, ['系统运动员编号']);
   const athleteNumber = String(rawAthleteId ?? '').trim();
   const requestedAthleteId = parseAthleteNumber(athleteNumber);
   let matches = athleteNumber
     ? athletes.filter((athlete) => athlete.id === requestedAthleteId)
-    : athletes.filter((athlete) => athlete.name === athleteName);
+    : athletes.filter((athlete) => stripImportPersonNameWhitespace(athlete.name) === nameKey);
   if (!athleteNumber && team) matches = matches.filter((athlete) => athlete.team === team);
   const matched = matches.length === 1 ? matches[0] : null;
   const trainingDate = strengthImportDate(
@@ -231,7 +233,7 @@ export function validateStrengthImportRow(
   if (source._missingSetIndex) errors.push('同动作多组须填写不同组次，请修正文件后重新上传');
   if (!isValidIsoDate(trainingDate)) errors.push('训练日期须为真实有效的YYYY-MM-DD日期');
   if (athleteNumber && requestedAthleteId === null) errors.push('系统运动员编号无效');
-  if (matched && athleteName && athleteName !== matched.name) errors.push('系统运动员编号与姓名不一致，请核对身份');
+  if (matched && nameKey && nameKey !== stripImportPersonNameWhitespace(matched.name)) errors.push('系统运动员编号与姓名不一致，请核对身份');
   if (requestedAthleteId && matched && team && matched.team !== team) errors.push('系统运动员编号与队伍不一致，导入不能调队');
   if (!athleteName && !requestedAthleteId) errors.push('缺少运动员姓名');
   else if (!matched)
@@ -323,7 +325,7 @@ function validateStrengthImportBatch(
     const groups = new Map<string, StrengthImportRow[]>();
     for (const row of rows) {
       const key = JSON.stringify([
-        row.athleteId ?? row.athleteName,
+        row.athleteId ?? stripImportPersonNameWhitespace(row.athleteName),
         row.trainingDate,
         row.sessionLabel,
         row.exerciseCode || row.exerciseName,
@@ -434,11 +436,11 @@ export async function parseStrengthImportFile(
     if (simplified) {
       const groups = new Map<string, Record<string, unknown>[]>();
       for (const record of records) {
-        const key = JSON.stringify(
-          ['系统运动员编号', '运动员', '队伍', '训练日期', '训练场次', '动作'].map((label) =>
-            strengthRecordValue(record, [label])
-          )
-        );
+        const key = JSON.stringify([
+          strengthRecordValue(record, ['系统运动员编号']),
+          stripImportPersonNameWhitespace(cleanString(strengthRecordValue(record, ['运动员']))),
+          ...['队伍', '训练日期', '训练场次', '动作'].map(label => strengthRecordValue(record, [label])),
+        ]);
         const group = groups.get(key) || [];
         group.push(record);
         groups.set(key, group);

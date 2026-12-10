@@ -119,6 +119,7 @@ const observerAthleteFields = new Set([
   'photoUrl',
   'birthDate',
   'startSportDate',
+  'trainingStartMonth',
   'trainingVenue',
   'campPeriod',
   'heightCm',

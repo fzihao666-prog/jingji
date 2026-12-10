@@ -312,6 +312,16 @@
   width: min(100%, 920px);
 }
 
+.management-drawer-centered {
+  inset: 0;
+  width: min(calc(100% - 32px), 630px);
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
 .management-form-actions {
   position: sticky;
   z-index: 1;

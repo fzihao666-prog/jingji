@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { normalizeMetricName } from '../../shared/import-metric-choice.ts';
 import { convertMeasurementUnit } from '../../shared/measurement-normalization.ts';
+import type { Project } from '../../shared/projects.ts';
 import {
   TEST_MEASUREMENT_MODES,
   TEST_TRIAL_MODES,
@@ -11,9 +12,9 @@ import {
   type TestProjectInput,
   type TestTemplateMetric,
 } from '../../shared/test-template.ts';
-import type { Project } from '../../shared/projects.ts';
 import { metricInputSchema, saveMetricDefinition } from './data-management-store.ts';
-import { ImportRequestError } from './data-import-revision.ts';
+import { ImportRequestError } from './import-request-error.ts';
+import { readTestProjectSources } from './test-project-library.ts';
 import {
   groupNameKey,
   readTestMetricDefinitions,
@@ -61,7 +62,7 @@ export const testProjectSchema = z.strictObject({
     .max(100),
 });
 
-type Scope = { project: Project; teamId: number; canManageProject: boolean };
+type Scope = { project: Project | '*'; teamId: number | null; canManageProject: boolean };
 type StoredProject = {
   id: string;
   teamId: number | null;
@@ -82,7 +83,7 @@ function projectRows(db: DatabaseSync, { project, teamId }: Scope) {
 }
 
 function canEdit(scope: Scope, row: StoredProject) {
-  return row.teamId === scope.teamId || (row.teamId === null && scope.canManageProject);
+  return row.teamId === null ? scope.canManageProject : row.teamId === scope.teamId;
 }
 
 function editableProject(scope: Scope, rows: StoredProject[], id: string) {
@@ -112,7 +113,8 @@ function projectField(metric: Metric, row?: StoredProject): TestProject['fields'
 function projectDetails(
   scope: Scope,
   row: StoredProject,
-  metrics: Map<string, Metric>
+  metrics: Map<string, Metric>,
+  source?: TestProject['source']
 ): TestProject {
   const fields = (JSON.parse(row.codes) as string[]).flatMap((code) => {
     const metric = metrics.get(code);
@@ -126,6 +128,7 @@ function projectDetails(
     active: Boolean(row.active),
     aliases: JSON.parse(row.aliases),
     editable: canEdit(scope, row),
+    source,
     fields,
   };
 }
@@ -133,13 +136,15 @@ function projectDetails(
 export function testProjectDirectory(db: DatabaseSync, scope: Scope): TestProjectDirectory {
   const definitions = readTestMetricDefinitions(db);
   const byCode = new Map(definitions.map((metric) => [metric.code, metric]));
-  const catalog = testTemplateCatalog(db, scope.project, undefined, scope.teamId);
-  const common = testTemplateGroups(db, scope.project, catalog, scope.teamId).filter(
+  const teamId = scope.teamId ?? undefined;
+  const catalog = testTemplateCatalog(db, scope.project, undefined, teamId);
+  const sources = readTestProjectSources(db, scope.project);
+  const common = testTemplateGroups(db, scope.project, catalog, teamId).filter(
     (group) => group.common
   );
   return {
     projects: [
-      ...projectRows(db, scope).map((row) => projectDetails(scope, row, byCode)),
+      ...projectRows(db, scope).map((row) => projectDetails(scope, row, byCode, sources[row.id])),
       ...common.map((group): TestProject => {
         const fields = group.codes.map((code) => projectField(byCode.get(code)!));
         return {
@@ -155,8 +160,14 @@ export function testProjectDirectory(db: DatabaseSync, scope: Scope): TestProjec
       }),
     ].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
     metrics: catalog.filter((metric) => !metric.testProjectName && metric.testType !== 'FMS测试'),
+    canManageProject: scope.canManageProject,
+    // 现有分类 + 新增分类 + 现有指标的领域
     categories: [
-      ...new Set(definitions.filter((metric) => !metric.groupKey).map((metric) => metric.domain)),
+      ...new Set([
+        'fitness',
+        'special',
+        ...definitions.filter((metric) => !metric.groupKey).map((metric) => metric.domain),
+      ]),
     ],
   };
 }
@@ -187,10 +198,13 @@ export function saveTestProject(
   input: TestProjectInput,
   id?: string
 ) {
+  if (!id && scope.teamId === null && !scope.canManageProject)
+    throw new ImportRequestError('当前账号无权新增共享测试项目。', 403);
   db.exec('BEGIN IMMEDIATE');
   try {
     const rows = projectRows(db, scope);
     const current = id ? editableProject(scope, rows, id) : undefined;
+    const teamId = current ? current.teamId : scope.teamId;
     const key = current?.id ?? `project:${randomUUID()}`;
     const directory = testProjectDirectory(db, scope);
     if (!directory.categories.includes(input.category))
@@ -204,7 +218,7 @@ export function saveTestProject(
     )
       throw new ImportRequestError('已有同名测试项目，请选用已有项目或修改名称。', 409);
     if (
-      current?.teamId === null &&
+      teamId === null &&
       db
         .prepare('SELECT name FROM test_template_groups WHERE project=? AND team_id IS NOT NULL')
         .all(scope.project)
@@ -275,7 +289,6 @@ export function saveTestProject(
     if (new Set(codes).size !== codes.length)
       throw new ImportRequestError('同一个测试项目不能重复引用指标。', 400);
 
-    const teamId = current ? current.teamId : scope.teamId;
     const aliases = [
       ...new Map(input.aliases.map((alias) => [groupNameKey(alias), alias])).values(),
     ];
@@ -305,7 +318,8 @@ export function saveTestProject(
     const result = projectDetails(
       scope,
       stored,
-      new Map(readTestMetricDefinitions(db).map((metric) => [metric.code, metric]))
+      new Map(readTestMetricDefinitions(db).map((metric) => [metric.code, metric])),
+      directory.projects.find((entry) => entry.id === key)?.source
     );
     db.exec('COMMIT');
     return result;

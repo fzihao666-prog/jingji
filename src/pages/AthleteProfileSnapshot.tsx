@@ -1,8 +1,14 @@
 import { PencilLine, Trophy, UserRound, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { formatAthleteNumber } from '../../shared/athlete-number';
+import { readAthleteProfileNotes } from '../../shared/athlete-profile-notes';
+import {
+  formatTrainingYears,
+  resolveTrainingStartMonth,
+  trainingYearsFromDate,
+  trainingYearsFromMonth,
+} from '../../shared/training-years';
 import { projectLabel } from '../../shared/projects';
-import { trainingYearsFromDate } from '../../shared/training-years';
 import ProtectedAthletePhoto from '../components/ProtectedAthletePhoto';
 import type { Athlete, OverviewPayload } from '../types';
 import { formatNumber } from '../utils';
@@ -17,15 +23,6 @@ function display(value: string | number | null | undefined) {
 
 function quantity(value: number | null, unit: string, digits = 1) {
   return value === null ? '未记录' : `${formatNumber(value, digits)} ${unit}`;
-}
-
-function trainingExperience(startDate: string | null, asOf: string) {
-  const years = trainingYearsFromDate(startDate, asOf);
-  if (years === null) return '未记录';
-  const months = Math.round(years * 12);
-  return months % 12
-    ? `${Math.floor(months / 12)}年${months % 12}个月`
-    : `${Math.floor(months / 12)}年`;
 }
 
 function dataMessage(status: ProfileResult<unknown>['status'], empty = '暂无数据') {
@@ -72,12 +69,20 @@ export function AthleteProfileSnapshot({
   const teamName = athlete.teamId ? athlete.team?.trim() : undefined;
   const coach = athlete.coaches?.trim() || athlete.headCoaches?.trim();
   const measurements = profile?.recordedAnthropometrics;
-  const best =
-    athlete.bestResult?.trim() && athlete.bestResultEvent?.trim()
-      ? [athlete.bestResultEvent, athlete.bestResult, athlete.bestResultDate]
-          .filter(Boolean)
-          .join(' · ')
-      : null;
+  const trainingYears =
+    trainingYearsFromDate(athlete.startSportDate, asOf) ??
+    trainingYearsFromMonth(
+      athlete.trainingStartMonth ??
+        resolveTrainingStartMonth(athlete.startSportDate, athlete.trainingStartYear),
+      asOf
+    );
+  const birthMonth =
+    !observer && !athlete.birthDate ? readAthleteProfileNotes(athlete.notes ?? '').birthMonth : '';
+  const best = athlete.bestResult?.trim()
+    ? [athlete.bestResultEvent?.trim(), athlete.bestResult.trim(), athlete.bestResultDate]
+        .filter(Boolean)
+        .join(' · ')
+    : null;
   return (
     <div className="profile-first-screen">
       <p className="visually-hidden" role="status">
@@ -144,7 +149,7 @@ export function AthleteProfileSnapshot({
               rows={[
                 { label: '性别', value: display(athlete.gender) },
                 { label: '年龄', value: age === null ? '未记录' : `${age} 岁` },
-                { label: '训练年限', value: trainingExperience(athlete.startSportDate, asOf) },
+                { label: '训练年限', value: formatTrainingYears(trainingYears) ?? '未记录' },
                 { label: '所属队伍', value: display(teamName) },
                 ...(
                   [
@@ -161,7 +166,9 @@ export function AthleteProfileSnapshot({
                     dataMessage(overview.status, '未记录')
                   ),
                 })),
-                { label: '出生日期', value: display(athlete.birthDate) },
+                birthMonth
+                  ? { label: '出生年月', value: birthMonth }
+                  : { label: '出生日期', value: display(athlete.birthDate) },
               ]}
             />
           </div>
@@ -179,7 +186,7 @@ export function AthleteProfileSnapshot({
                   : []),
                 { label: '负责教练', value: display(coach) },
                 { label: '项目 / 小项', value: projectEvent },
-                { label: '位置 / 身位', value: display(athlete.athletePosition) },
+                { label: '位置号位', value: display(athlete.athletePosition) },
               ]}
             />
             {positionEditor}

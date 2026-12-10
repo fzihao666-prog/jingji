@@ -386,7 +386,7 @@ const choices: Record<string, readonly string[]> = {
   训练活动: Object.values(ACTIVITY_LABELS),
   强度体系: INTENSITY_ZONE_SYSTEMS.map((system) => system.code),
   性别: ['男', '女'],
-  运动项目: PROJECT_DEFINITIONS.map((project) => project.nameZh),
+  运动项目: [...PROJECT_DEFINITIONS.map((project) => project.nameZh), '激流回旋'],
   身体状态: ['健康', '观察', '训练受限', '康复中'],
   训练状态: ['在训', '集训', '休整', '离队'],
   等级: ['巅峰', '良好', '建设', '调整'],
@@ -453,6 +453,11 @@ export function importTemplateFields(sheet: string, options?: { coachView?: bool
       hint = '使用已明确的授权项目、队伍；可由上下文预填，不得跨项目或通过导入调队。';
     }
     if (key === '出生日期') hint = '档案选填；不套用注册必填规则，不根据年龄反推生日。';
+    if (key === '初始训练时间') {
+      unit = 'YYYY-MM';
+      example = '2018-09';
+      hint = '填写开始训练的年月。只填四位年份按一月处理，未知留空。';
+    }
     else if (['日期', '测量日期', '测试日期', '发生日期', '评估日期', '训练日期'].includes(key)) {
       requirement = '条件必填';
       hint = '留空时使用解析当天的北京时间日期。';
@@ -567,7 +572,7 @@ export function importTemplateFields(sheet: string, options?: { coachView?: bool
     if (sheet === '专项训练成绩') {
       if (key === '项目') {
         requirement = '必填';
-        fieldChoices = ['赛艇', '皮划艇', '激流'];
+        fieldChoices = ['赛艇', '皮划艇', '激流', '激流回旋'];
         hint = '必须与当前项目空间、所有成员归属一致。';
       }
       if (key === '训练距离(m)' || key === '运动员/组合') {

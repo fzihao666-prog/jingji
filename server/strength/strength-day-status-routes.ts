@@ -1,4 +1,5 @@
-import type { Express } from 'express';
+import type { Express, RequestHandler } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
 import { isProject } from '../../shared/projects.ts';
 import { STRENGTH_DAY_STATUSES, type StrengthPersonalAttendance, type StrengthTeamAttendance, type StrengthWorkbenchMember } from '../../shared/strength-day-status.ts';
@@ -12,6 +13,8 @@ import { isValidIsoDate } from '../core/date-utils.ts';
 import { db } from '../core/db.ts';
 import { accessibleAthleteIds, accountPermissions, hasAthleteAccess, permissionsAllowProjectTeam } from '../core/permissions.ts';
 import { readStrengthDayActual, saveStrengthDayActual } from './strength-day-actual.ts';
+import { importStrengthDayPlans, StrengthDayPlanImportError } from './strength-day-plan-import.ts';
+import { buildStrengthDayPlanWorkbook, readStrengthDayPlanWorkbook, STRENGTH_DAY_PLAN_MAX_BYTES } from './strength-day-plan-workbook.ts';
 
 const athleteIdSchema = z.string().regex(/^[1-9]\d{0,15}$/).transform(Number).refine(Number.isSafeInteger);
 const date = z.string().length(10).refine(isValidIsoDate);
@@ -22,6 +25,17 @@ const validRange = ({ from, to }: { from: string; to: string }) =>
 const range = dateRange.refine(validRange);
 const baselineSetup = dateRange.extend({ teamId: z.number().int().positive() }).refine(validRange);
 const attendanceEditorRoles = ['SCC', 'REG', 'TD', 'DMD'] as const;
+const uploadPlan = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: STRENGTH_DAY_PLAN_MAX_BYTES, files: 1, fields: 1, parts: 3 },
+}).single('file');
+const uploadPlanWithErrors: RequestHandler = (req, res, next) => {
+  uploadPlan(req, res, (error: unknown) => {
+    if (error || !req.file || !/\.xlsx$/i.test(req.file.originalname))
+      return res.status(400).json({ message: '请选择不超过 2 MB 的 .xlsx 计划文件。' });
+    next();
+  });
+};
 const update = z.object({ project, date, status: z.enum(STRENGTH_DAY_STATUSES) }).strict();
 const planScope = z.object({ project, date }).strict();
 const plannedSet = z.object({
@@ -198,6 +212,16 @@ export function registerStrengthDayStatusRoutes(app: Express) {
       const measured = actual.flatMap(set => set.actualReps !== null && set.actualWeightKg !== null ? [set.actualReps * set.actualWeightKg] : []);
       return { date, plannedLoad, actualLoad: measured.length ? measured.reduce((sum, value) => sum + value, 0) : null };
     });
+    const actualLoads = db.prepare(`SELECT ts.session_date AS date,
+        SUM(srs.actual_reps * srs.actual_weight_kg) AS load
+      FROM training_sessions ts
+      JOIN strength_result_sets srs ON srs.training_session_id = ts.id
+      WHERE ts.athlete_id IN (SELECT value FROM json_each(?))
+        AND ts.project_code = ? AND ts.project_status = 'confirmed'
+        AND ts.session_date BETWEEN ? AND ? AND ts.is_demo = 0
+        AND ts.quality IN ('valid', 'partial')
+        AND lower(ts.source) NOT LIKE '%synthetic%' AND lower(ts.source) NOT LIKE '%simulation%'
+      GROUP BY ts.session_date ORDER BY ts.session_date`).all(ids, project, from, to) as { date: string; load: number }[];
     const attendance = team.data !== undefined && athlete.data === undefined
       ? readTeamAttendance(project, team.data, from, to, req.authUser!)
       : null;
@@ -207,7 +231,7 @@ export function registerStrengthDayStatusRoutes(app: Express) {
     res.setHeader('Cache-Control', 'no-store');
     const includeWorkbench = athlete.data === undefined && from === to && from === beijingDate(new Date())
       && attendanceEditorRoles.some(role => role === req.authUser!.role);
-    return res.json({ days, entries, attendance, personalAttendance,
+    return res.json({ days, actualLoads, entries, attendance, personalAttendance,
       ...(includeWorkbench ? { workbench: readWorkbench(project, from, ids) } : {}),
     });
   });
@@ -267,6 +291,45 @@ export function registerStrengthDayStatusRoutes(app: Express) {
   function planResult(project: string, athleteId: number, date: string, actions: StrengthPlannedAction[], version: number) {
     return { actions, version, actual: readStrengthDayActual({ project, athleteId, date }, actions) };
   }
+
+  const planEditors = requireRole(...attendanceEditorRoles);
+  app.get('/api/strength-day-plan/template', requireAuth, planEditors, async (_req, res) => {
+    const buffer = Buffer.from(await buildStrengthDayPlanWorkbook().xlsx.writeBuffer());
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.attachment('竞迹体能训练计划模板.xlsx').send(buffer);
+  });
+
+  app.post('/api/strength-day-plan/import', requireAuth, planEditors, uploadPlanWithErrors, (req, res) => {
+    const scope = z.object({ project, teamId: athleteIdSchema }).strict().safeParse(req.query);
+    if (!scope.success) return res.status(400).json({ message: '请选择有效的项目和队伍。' });
+    const { project: selectedProject, teamId } = scope.data;
+    const user = req.authUser!;
+    let rows: ReturnType<typeof readStrengthDayPlanWorkbook>;
+    try {
+      rows = readStrengthDayPlanWorkbook(req.file!.buffer);
+    } catch (error) {
+      return res.status(400).json({ message: error instanceof Error ? error.message : '计划文件无效。' });
+    }
+
+    let confirmedNames: string[] = [];
+    if (req.body?.confirmedNames !== undefined) {
+      try {
+        if (typeof req.body.confirmedNames !== 'string') throw new Error();
+        confirmedNames = z.array(z.string().trim().min(1).max(40)).max(2000)
+          .parse(JSON.parse(req.body.confirmedNames));
+      } catch {
+        return res.status(400).json({ message: '建档确认名单无效，请重新检查文件。' });
+      }
+    }
+
+    try {
+      return res.json(importStrengthDayPlans({ project: selectedProject, teamId, user, rows }, confirmedNames));
+    } catch (error) {
+      if (!(error instanceof StrengthDayPlanImportError)) throw error;
+      return res.status(error.status).json({ message: error.message });
+    }
+  });
 
   app.get(planPath, requireAuth, (req, res) => {
     const id = athleteIdSchema.safeParse(req.params.athleteId);

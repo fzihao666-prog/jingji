@@ -109,6 +109,7 @@ export type Athlete = {
   eventItem?: string;
   representativeUnit?: string;
   trainingStartYear?: number | null;
+  trainingStartMonth?: string | null;
   trainingYears?: number | null;
   bestResultEvent?: string;
   bestResultDate?: string;
@@ -964,6 +965,7 @@ export type OverviewAthleteProfile = {
   originIsDemo: boolean;
   birthDate: string | null;
   startSportDate: string | null;
+  trainingStartMonth?: string | null;
   age: number | null;
   recordedAnthropometrics?: {
     height: { date: string; value: number } | null;

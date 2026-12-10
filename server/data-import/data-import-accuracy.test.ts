@@ -347,6 +347,30 @@ it('基础模板改名后仍创建新指标、保留选填疼痛筛查得分和�
   expect(db.prepare("SELECT value_num FROM test_measurements WHERE metric_code='fms_shoulder_mobility'").get()).toEqual({ value_num: 3 });
 });
 
+it('导入同分时恢复因原始记录缺项而停用的 FMS 最终分', async () => {
+  db.exec("UPDATE project_teams SET project='ROWING'; UPDATE athletes SET project='ROWING';");
+  const currentAthletes = athletes.map(athlete => ({ ...athlete, project: 'ROWING' }));
+  const { BASIC_DOWNLOAD_SHEETS } = await import('./basic-profile-workbook.ts');
+  const [, headers] = BASIC_DOWNLOAD_SHEETS[2];
+  const score: Record<string, string | number> = {
+    姓名: '张某', 筛查日期: '2025-11-25', '肩灵活性 左': 3, '肩灵活性 右': 2,
+  };
+  const importScore = (sheet: string) => {
+    const batch = analyze({ [sheet]: [[...headers], [], [], headers.map(header => score[header] ?? '')] }, {
+      team: 'A队', project: 'ROWING', athletes: currentAthletes,
+    });
+    commitDataImport({ batchId: batch.id, userId: USER_ID, creatorRole: 'SCC', athletes: currentAthletes,
+      allowedTeams: new Set(['A队']), conflictPolicy: 'skip' });
+  };
+  importScore('首次筛查');
+  db.exec("UPDATE test_measurements SET quality='insufficient' WHERE metric_code='fms_shoulder_mobility'");
+  db.prepare("UPDATE fms_import_observations SET observation_json=? WHERE metric_code='fms_shoulder_mobility'")
+    .run(JSON.stringify({ left: 3 }));
+  importScore('更正筛查');
+  expect(db.prepare("SELECT value_num, quality FROM test_measurements WHERE metric_code='fms_shoulder_mobility'").get())
+    .toEqual({ value_num: 2, quality: 'valid' });
+});
+
 it('档案导入保留 Excel 耗时显示值和毫秒精度', () => {
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([
@@ -3074,6 +3098,37 @@ it('训练年限按年月换算为年，非法值阻止导入', () => {
     ['张某', '2026-11-18', 'training_years', '体能测试', '不详', '年'],
   ] });
   expect(invalid.errorCount).toBeGreaterThan(0);
+});
+
+it.each(['激流', '激流回旋'])('运动员档案将「%s」识别为激流项目', (projectName) => {
+  const project = 'CANOE_SLALOM';
+  const batch = analyze({
+    运动员档案: [
+      ['姓名', '运动项目', '性别'],
+      ['张某', projectName, '男'],
+      ['跨项目队员', '皮划艇', '男'],
+    ],
+  }, { project, team: 'A队', athletes: [{ ...athletes[0], project }] });
+
+  expect(batch.items.find(item => item.rawAthleteName === '张某')).toMatchObject({
+    itemType: 'athlete_profile',
+    payload: { project },
+  });
+  expect(batch.items.find(item => item.rawAthleteName === '跨项目队员')?.itemType).toBe('invalid_row');
+  expect(batch.errorCount).toBe(1);
+});
+
+it.each(['激流', '激流回旋'])('旧版运动员基本资料将「%s」规范为当前激流项目', (projectName) => {
+  const project = 'CANOE_SLALOM';
+  const batch = analyze({
+    运动员基本资料: [
+      ['姓名', '运动项目', '性别'],
+      ['张某', projectName, '男'],
+    ],
+  }, { project, team: 'A队', athletes: [{ ...athletes[0], project }] });
+
+  expect(batch.items[0]).toMatchObject({ itemType: 'athlete_profile', payload: { project } });
+  expect(batch.errorCount).toBe(0);
 });
 
 it('基础档案忽略未填写重量的选填项目，完整日期自动归一，缺少月日可在线修正', () => {

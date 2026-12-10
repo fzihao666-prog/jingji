@@ -56,6 +56,11 @@ const AthleteManagementPage = lazy(() =>
     default: module.AthleteManagementPage,
   }))
 );
+const AthleteProfileEditor = lazy(() =>
+  import('./pages/AthleteProfileEditor').then((module) => ({
+    default: module.AthleteProfileEditor,
+  }))
+);
 const CoachManagementPage = lazy(() =>
   import('./pages/CoachManagementPage').then((module) => ({ default: module.CoachManagementPage }))
 );
@@ -498,6 +503,7 @@ export default function App() {
             teamId={teamId}
             teamName={teams.find((team) => team.id === teamId)?.name}
             canEditDailyStatus={['SCC', 'REG', 'TD', 'DMD'].includes(user.role)}
+            onRosterChanged={() => setRefreshKey(key => key + 1)}
           />
         )}
         {page === 'strength-enode' && (
@@ -551,7 +557,7 @@ export default function App() {
           <ReportsPage key={`${project}:${teamId ?? ''}`} project={project} teamId={teamId} />
         )}
         {page === 'data-management' && user.role !== 'ATL' && (
-          <DataManagementPage key={project} user={user} project={project} projects={projects} teamId={teamId} onProjectChange={shared.onProjectChange} />
+          <DataManagementPage />
         )}
         {page === 'personal' && (
           <>
@@ -566,15 +572,14 @@ export default function App() {
               onChanged={() => setRefreshKey((key) => key + 1)}
             />
             {profileEditAthleteId !== null && user.role !== 'ATL' && user.role !== 'OBS' && (
-              <AthleteManagementPage
+              <AthleteProfileEditor
                 key={`profile-editor-${profileEditAthleteId}`}
-                editorOnly
-                initialEditAthleteId={profileEditAthleteId}
-                user={user}
-                initialAthletes={athletes}
-                onEditorClose={() => setProfileEditAthleteId(null)}
-                onChanged={() => setRefreshKey((key) => key + 1)}
-                onOpenProfile={() => undefined}
+                athlete={athletes.find((athlete) => athlete.id === profileEditAthleteId) ?? null}
+                onClose={() => setProfileEditAthleteId(null)}
+                onSaved={() => {
+                  setProfileEditAthleteId(null);
+                  setRefreshKey((key) => key + 1);
+                }}
               />
             )}
           </>

@@ -14,10 +14,11 @@ vi.mock('../core/db.ts', async () => {
   return { db: new DatabaseSync(':memory:') };
 });
 import { db } from '../core/db.ts';
-import { initializeDatabase } from '../core/db-initialize.ts';
+import { initializeStartupDatabase } from '../core/db-startup.ts';
 import { BASIC_DOWNLOAD_SHEETS, ATHLETE_PROFILE_HEADERS, ATHLETE_PROFILE_SHEET, BASIC_PROFILE_HEADERS, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET } from './basic-profile-workbook.ts';
 import type { DataImportPreview } from './data-import.ts';
 import type { ImportStatistics } from '../../shared/import-statistics.js';
+import type { StrengthDayPlan } from '../../shared/strength-day-plan.ts';
 
 let server: Server;
 let base: string;
@@ -27,7 +28,7 @@ let workbookIndex = 0;
 
 beforeAll(async () => {
   vi.stubEnv('JWT_SECRET', 'synthetic-data-import-http-test-only');
-  initializeDatabase(db, { databasePath: ':memory:', databaseExistedBeforeStartup: false });
+  initializeStartupDatabase(db, { databasePath: ':memory:', databaseExistedBeforeStartup: false });
   for (const id of [701, 702]) {
     db.prepare("INSERT INTO users (id, username, password_hash, display_name, role) VALUES (?, ?, 'test', '虚构教练', 'SCC')").run(id, `import-http-${id}`);
     db.prepare("INSERT INTO user_area_permissions (user_id, area_level, granted_by) VALUES (?, 'national', ?)").run(id, id);
@@ -45,6 +46,8 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   registerDataImportRoutes(app, true);
+  const { registerStrengthDayStatusRoutes } = await import('../strength/strength-day-status-routes.ts');
+  registerStrengthDayStatusRoutes(app);
   const currentImport = express();
   registerDataImportRoutes(currentImport);
   app.use('/current', currentImport);
@@ -664,7 +667,7 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
       运动员编号: 'ATL00701', 姓名: '虚构队员', 录入检查: '自动检查结果', 出生年月: '2000-08',
       运动项目: '赛艇', 代表队伍: '虚构代表队', 具体小项: '单人艇', 技术等级: '一级',
       最好成绩: '7:22.50', 最好成绩对应赛事: '虚构赛事', 成绩日期: '2026-11-10',
-      初始训练时间: 2018, 优势项: '起跑快，\n弯道技术好', 备战赛事: '虚构目标赛事', 当前训练限制: '避免最大强度划行', '身高（cm）': 176,
+      初始训练时间: '2018-09', 优势项: '起跑快，\n弯道技术好', 备战赛事: '虚构目标赛事', 当前训练限制: '避免最大强度划行', '身高（cm）': 176,
       '体重（kg）': 68.5, 身体测量日期: '2026-11-12',
     })], ATHLETE_PROFILE_SHEET, 'HTTP甲队');
     expect(batch.items.map(item => item.itemType)).toEqual(['athlete_profile', 'body_measurement']);
@@ -672,8 +675,8 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
     expect(result.status, JSON.stringify(result.body)).toBe(200);
     expect(db.prepare('SELECT birth_date, team FROM athletes WHERE id=701').get())
       .toEqual({ birth_date: '2000-08-22', team: 'HTTP甲队' });
-    expect(db.prepare('SELECT training_start_year, specialties, event_item, representative_unit, best_result, best_result_event, current_event, notes FROM athlete_profiles WHERE athlete_id=701').get())
-      .toEqual({ training_start_year: 2018, specialties: '起跑快，\n弯道技术好', event_item: '单人艇', representative_unit: '虚构代表队', best_result: '7:22.50',
+    expect(db.prepare('SELECT start_sport_date, specialties, event_item, representative_unit, best_result, best_result_event, current_event, notes FROM athlete_profiles WHERE athlete_id=701').get())
+      .toEqual({ start_sport_date: '2018-09-01', specialties: '起跑快，\n弯道技术好', event_item: '单人艇', representative_unit: '虚构代表队', best_result: '7:22.50',
         best_result_event: '虚构赛事', current_event: '虚构目标赛事', notes: '原备注\n出生年月：2000-08\n当前训练限制：避免最大强度划行' });
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
     expect(db.prepare('SELECT height_cm, weight_kg FROM athlete_body_measurements WHERE athlete_id=701 AND measurement_date=?').get(today))
@@ -685,11 +688,18 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
     ]) {
       const update = await upload([headers, values], ATHLETE_PROFILE_SHEET, 'HTTP甲队');
       expect((await request(`/batches/${update.id}/commit`, 'POST', {})).status).toBe(200);
-      expect(db.prepare('SELECT training_start_year, specialties FROM athlete_profiles WHERE athlete_id=701').get())
-        .toEqual({ training_start_year: 2019, specialties: '起跑快，\n弯道技术好' });
+      expect(db.prepare('SELECT start_sport_date, specialties FROM athlete_profiles WHERE athlete_id=701').get())
+        .toEqual({ start_sport_date: '2019-01-01', specialties: '起跑快，\n弯道技术好' });
     }
+    const excelDate = await upload(
+      [['姓名', '初始训练时间'], ['虚构队员', new Date(2020, 5, 1)]],
+      ATHLETE_PROFILE_SHEET, 'HTTP甲队',
+    );
+    expect((await request(`/batches/${excelDate.id}/commit`, 'POST', {})).status).toBe(200);
+    expect(db.prepare('SELECT start_sport_date FROM athlete_profiles WHERE athlete_id=701').get())
+      .toEqual({ start_sport_date: '2020-06-01' });
     const invalid = await upload([[...ATHLETE_PROFILE_HEADERS], row({
-      姓名: '虚构队员', 出生年月: '2000-13', 初始训练时间: '2018-09', '身高（cm）': 176,
+      姓名: '虚构队员', 出生年月: '2000-13', 初始训练时间: '2018-13', '身高（cm）': 176,
     })], ATHLETE_PROFILE_SHEET, 'HTTP甲队');
     expect(invalid.items.flatMap(item => item.messages).join(' ')).toMatch(/E2 出生年月/);
     expect(invalid.items.flatMap(item => item.messages).join(' ')).toMatch(/S2 初始训练时间/);
@@ -890,13 +900,15 @@ it('基础档案新增字段按正式模板入库并在档案显示，空白保�
   const roster = await fetch(`${base}/api/athletes`, { headers: { authorization: `Bearer ${token}` } });
   expect(roster.status).toBe(200);
   const payload = await roster.json() as { athletes: Array<{ id: number }> };
+  const { currentTrainingDate, trainingYearsFromMonth } = await import('../../shared/training-years.ts');
   expect(payload.athletes.find(athlete => athlete.id === 701)).toMatchObject({
     team: 'HTTP甲队', eventItem: '虚构双桨', representativeUnit: '虚构代表单位', originUnit: '虚构输送单位',
-    trainingYears: 3.5, startSportDate: '2020-01-01', currentEvent: '虚构备战赛事',
+    trainingYears: trainingYearsFromMonth('2020-01', currentTrainingDate()),
+    trainingStartMonth: '2020-01', startSportDate: '2020-01-01', currentEvent: '虚构备战赛事',
     bestResult: '6:42.50', bestResultEvent: '虚构锦标赛', bestResultDate: '2026-10-18',
   });
   const { readAthleteAdminPayload, upsertAthleteProfile } = await import('../athlete/athlete-module.ts');
-  const newFields = new Set(['eventItem', 'representativeUnit', 'trainingYears', 'bestResultEvent', 'bestResultDate']);
+  const newFields = new Set(['eventItem', 'representativeUnit', 'trainingYears', 'trainingStartMonth', 'bestResultEvent', 'bestResultDate']);
   const legacyPayload = Object.fromEntries(Object.entries(payload.athletes.find(athlete => athlete.id === 701)!)
     .filter(([key]) => !newFields.has(key)));
   upsertAthleteProfile(701, readAthleteAdminPayload(legacyPayload));
@@ -909,10 +921,12 @@ it('基础档案新增字段按正式模板入库并在档案显示，空白保�
   expect(exported.status).toBe(200);
   const standardSheet = XLSX.read(await exported.arrayBuffer()).Sheets['运动员基本资料'];
   const standardRows = XLSX.utils.sheet_to_json(standardSheet, { header: 1 }) as unknown[][];
+  expect(standardRows[2]).toContain('初始训练时间');
+  expect(standardRows[2]).not.toContain('训练年限');
   const source = standardRows.find(row => row[0] === 'ATL00701')!;
   const roundTrip = await upload([standardRows[2], source], '运动员基本资料', 'HTTP甲队');
   expect(roundTrip.items[0]).toMatchObject({ quality: 'valid', payload: {
-    eventItem: '虚构双桨', representativeUnit: '虚构代表单位', trainingYears: 0,
+    eventItem: '虚构双桨', representativeUnit: '虚构代表单位', trainingStartMonth: '2020-01',
     bestResultEvent: '虚构锦标赛', bestResultDate: '2026-10-18',
   } });
 });
@@ -3004,4 +3018,362 @@ it.each([
   expect(await withExplicitPosition.json()).toMatchObject({ athletes: expect.arrayContaining([
     expect.objectContaining({ id: oldProfileId, eventItem: '', athletePosition: '8号' }),
   ]) });
+});
+
+it('Excel 测试字典统一共享，重复上传保留编辑并接入测试模板', async () => {
+  const book = XLSX.utils.book_new();
+  for (const [name, rows] of [
+    ['运动项目字典', [['运动编码', '大项', '分项训练组'], ['S001', '赛艇', '赛艇'], ['S002', '皮划艇', '激流回旋']]],
+    ['测试项目字典', [['测试编码', '类别', '能力维度', '测试名称', '适用范围', '设备', '协议要求', '参考链接', '核验状态'],
+      ['T9001', '体能', '有氧耐力', '字典测试赛艇', '赛艇/赛艇', '测功仪', '统一测试条件', '', '待核验'],
+      ['T9002', '专项', '专项表现', '字典测试激流', '皮划艇/激流回旋', '', '', '', '待核验']]],
+    ['测试指标字典', [['指标编码', '测试编码', '指标名称', '单位', '评价方向', '角色', '字段标识', '采集计算说明'],
+      ['T9001_s', 'T9001', '完成时间', 's', '越小越好', '核心', 's', '实测'],
+      ['T9002_score', 'T9002', '成绩', '分', '越大越好', '核心', 'score', '实测']]],
+    ['运动测试关联', [['运动编码', '测试编码'], ['S001', 'T9001']]],
+  ] as const) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows.map(row => [...row])), name);
+  const excel = new Blob([XLSX.write(book, { type: 'buffer', bookType: 'xlsx' })]);
+  const scope = '?project=ROWING&team=' + encodeURIComponent('HTTP甲队');
+  const libraryScope = '';
+  const endpoint = '/test-template/projects';
+  const upload = (auth = token, file = excel) => {
+    const data = new FormData();
+    data.append('file', file, '测试字典.xlsx');
+    return request(endpoint + '/import' + libraryScope, 'POST', data, auth);
+  };
+  expect((await upload()).status).toBe(403);
+  const { jwtSecret } = await import('../core/auth.ts');
+  db.prepare("UPDATE users SET role='TD' WHERE id=701").run();
+  db.prepare("INSERT INTO user_project_permissions (user_id,project,granted_by) VALUES (701,'*',701)").run();
+  db.prepare("INSERT INTO user_team_permissions (user_id,project,team,granted_by) VALUES (701,'*','*',701)").run();
+  db.prepare("INSERT INTO project_teams (project,name) VALUES ('CANOE_SLALOM','共享字典激流队')").run();
+  const admin = jwt.sign({ id: 701, sessionVersion: 1 }, jwtSecret);
+  try {
+    expect((await upload(admin, new Blob(['无效文件']))).status).toBe(400);
+    expect(await upload(admin)).toMatchObject({ status: 201, body: { added: 2, existing: 0 } });
+    const first = await request(endpoint + libraryScope);
+    expect(first.body).toMatchObject({ projects: expect.arrayContaining([
+      expect.objectContaining({ id: 'excel:global:T9001', source: expect.objectContaining({ code: 'T9001' }),
+        fields: [expect.objectContaining({ label: '完成时间', unit: 's', direction: 'lower_better' })] }),
+    ]) });
+    expect(JSON.stringify(first.body)).toContain('字典测试激流');
+    const manual = await request(endpoint, 'POST', {
+      name: '全库手工测试', category: 'fitness', active: true, aliases: [],
+      fields: [{ definition: { label: '实测距离', unit: 'cm', direction: 'higher_better',
+        measurementMode: 'single', protocol: '统一条件', minimum: null, maximum: null } }],
+    });
+    expect(manual).toMatchObject({ status: 201, body: { project: { teamScoped: false } } });
+    const [row] = db.prepare("SELECT codes_json AS codes FROM test_template_groups WHERE project='*' AND name_key='excel:global:T9001'").all();
+    const [code] = JSON.parse(String(row.codes));
+    expect((await request(endpoint + '/excel%3Aglobal%3AT9001' + libraryScope, 'PUT', {
+      name: '字典测试赛艇改名', category: 'fitness', active: true, aliases: [], fields: [{ code }],
+    }, admin)).status).toBe(200);
+    expect(await upload(admin)).toMatchObject({ status: 201, body: { added: 0, existing: 2 } });
+    const template = await request('/test-template' + scope);
+    expect(JSON.stringify(template.body)).toContain('字典测试赛艇改名');
+    expect(JSON.stringify(template.body)).toContain(code);
+    const slalomTemplate = await request('/test-template?project=CANOE_SLALOM&team=' + encodeURIComponent('共享字典激流队'));
+    expect(slalomTemplate.status).toBe(200);
+    expect(JSON.stringify(slalomTemplate.body)).toContain(code);
+    expect(JSON.stringify(slalomTemplate.body)).toContain('全库手工测试');
+    expect(JSON.stringify(template.body)).toContain('字典测试激流');
+    const config = template.body as unknown as import('../../shared/test-template.ts').TestTemplatePreview;
+    const group = config.projectGroups.find((entry) => entry.name === '字典测试赛艇改名')!;
+    const fields = group.codes.map((metricCode) => ({ code: metricCode, projectId: group.id }));
+    const { resolveTestTemplateField, testTemplateSelectionKey } = await import('../../shared/test-template.ts');
+    const catalog = new Map(config.catalog.map((metric) => [metric.code, metric]));
+    const groups = new Map(config.projectGroups.map((entry) => [entry.id!, entry]));
+    const expected = testTemplateSelectionKey(fields.map((field) => resolveTestTemplateField(field, catalog, groups)!));
+    const namedCount = db.prepare('SELECT COUNT(*) AS count FROM test_template_named').get()?.count;
+    const download = (key: string, query = scope) => fetch(`${base}/api/data-import/test-template/download${query}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${otherToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ fields, expected: key }),
+    });
+    const downloaded = await download(expected);
+    expect(downloaded.status, downloaded.ok ? undefined : await downloaded.clone().text()).toBe(200);
+    expect((await download('过期预览')).status).toBe(409);
+    expect((await download(expected, '?project=CANOE_SLALOM&team=' + encodeURIComponent('共享字典激流队'))).status).toBe(403);
+    expect(db.prepare('SELECT COUNT(*) AS count FROM test_template_named').get()?.count).toBe(namedCount);
+    const generated = new ExcelJS.Workbook();
+    await generated.xlsx.load(await downloaded.arrayBuffer());
+    const sheet = generated.getWorksheet('运动员测试成绩')!;
+    expect(sheet.getRow(1).values).toContain('字典测试赛艇改名 · 完成时间（s）');
+    const athlete = sheet.getRows(2, sheet.rowCount - 1)!.find(row => row.getCell(1).value === formatAthleteNumber(701))!;
+    const date = '2026-12-01';
+    athlete.getCell(4).value = date;
+    athlete.getCell(5).value = '1:02.5';
+    const form = new FormData();
+    form.set('project', 'ROWING');
+    form.set('team', 'HTTP甲队');
+    form.set('file', new Blob([await generated.xlsx.writeBuffer()]), 'Excel字典赛艇成绩.xlsx');
+    const preview = await request('/analyze', 'POST', form);
+    expect(preview.body.batch?.errorCount).toBe(0);
+    expect((await request(`/batches/${preview.body.batch!.id}/commit`, 'POST', {})).status).toBe(200);
+    const teamId = db.prepare("SELECT id FROM project_teams WHERE name='HTTP甲队'").get()?.id;
+    const query = new URLSearchParams({ project: 'ROWING', teamId: String(teamId), from: date, to: date, metricCode: code });
+    const trend = await fetch(`${base}/api/athletes/701/custom-test-trend?${query}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(trend.status).toBe(200);
+    expect(await trend.json()).toMatchObject({ points: [{ date, value: 62.5 }],
+      metrics: expect.arrayContaining([expect.objectContaining({ code, unit: 's', projectName: '字典测试赛艇改名' })]) });
+  } finally {
+    db.prepare("DELETE FROM user_team_permissions WHERE user_id=701 AND project='*' AND team='*'").run();
+    db.prepare("DELETE FROM user_project_permissions WHERE user_id=701 AND project='*'").run();
+    db.prepare("UPDATE users SET role='SCC' WHERE id=701").run();
+  }
+});
+
+it('DIY 测试成绩区分 Excel 百分比格式、原单位纯数字和相对力量', async () => {
+  const scope = '?project=ROWING&team=' + encodeURIComponent('HTTP甲队');
+  const response = await request('/test-template' + scope);
+  const config = response.body as unknown as import('../../shared/test-template.ts').TestTemplatePreview;
+  const catalog = new Map(config.catalog.map(metric => [metric.code, metric]));
+  const groups = new Map(config.projectGroups.map(group => [group.id!, group]));
+  const wingate = config.projectGroups.find(group => group.name === '30秒Wingate')!;
+  const hardlift = config.projectGroups.find(group => group.name === '硬拉1RM')!;
+  const percent = wingate.codes.find(code => catalog.get(code)?.label === '表现衰减率')!;
+  const ratio = hardlift.codes.find(code => catalog.get(code)?.unit === 'kg/kg')!;
+  const fields = [{ code: percent, projectId: wingate.id }, { code: ratio, projectId: hardlift.id }];
+  const { resolveTestTemplateField, testTemplateSelectionKey } = await import('../../shared/test-template.ts');
+  const expected = testTemplateSelectionKey(fields.map(field => resolveTestTemplateField(field, catalog, groups)!));
+  const download = await fetch(`${base}/api/data-import/test-template/download${scope}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ fields, expected }),
+  });
+  expect(download.status, download.ok ? undefined : await download.clone().text()).toBe(200);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await download.arrayBuffer());
+  const sheet = book.getWorksheet('运动员测试成绩')!;
+  const row = sheet.getRows(2, sheet.rowCount - 1)!.find(entry => entry.getCell(1).value === formatAthleteNumber(701))!;
+  const dates = ['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12'];
+  for (const [index, value, format] of [
+    [0, 0.5, '0%'],
+    [1, 50, '0.00'],
+    [2, 50, '0"%"'],
+    [3, 0.29, '0.00%'],
+    [4, 0, '0%'],
+    [5, 0.29, '[>=1]0.00%;0.00"%"'],
+    [6, 0.29, '[>=1]0.00;0.00%'],
+  ] as const) {
+    const entry = index === 0 ? row : sheet.addRow([null, '虚构队员', 'HTTP甲队']);
+    entry.getCell(4).value = dates[index];
+    entry.getCell(5).value = value;
+    entry.getCell(5).numFmt = format;
+    if (index === 0) entry.getCell(6).value = 1.5;
+  }
+  const form = new FormData();
+  form.set('project', 'ROWING');
+  form.set('team', 'HTTP甲队');
+  form.set('file', new Blob([await book.xlsx.writeBuffer()]), 'DIY百分比审查.xlsx');
+  const preview = await request('/analyze', 'POST', form);
+  expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+  const batch = preview.body.batch!;
+  expect(batch.errorCount).toBe(0);
+  const values = [50, 50, 50, 29, 0, 0.29, 29];
+  expect(batch.items.filter(item => item.metricCode === percent).map(item => item.valueNum)).toEqual(values);
+  expect(batch.items.find(item => item.metricCode === percent && item.eventDate === dates[0])).toMatchObject({ rawValue: '50%' });
+  expect(batch.items.find(item => item.metricCode === ratio)).toMatchObject({ valueNum: 1.5, unit: 'kg/kg' });
+  expect((await request(`/batches/${batch.id}/commit`, 'POST', {})).status).toBe(200);
+  const facts = db.prepare(`SELECT s.test_date AS date,m.value_num AS value,m.unit FROM test_measurements m
+    JOIN test_sessions s ON s.id=m.test_session_id WHERE s.athlete_id=701 AND m.metric_code=? ORDER BY s.test_date`);
+  expect(facts.all(percent)).toEqual(dates.map((date, index) => ({ date, value: values[index], unit: '%' })));
+  expect(facts.all(ratio)).toEqual([{ date: dates[0], value: 1.5, unit: 'kg/kg' }]);
+});
+
+it('共享测试项目按运动项目读取和维护，已有队伍配置继续隔离', async () => {
+  const endpoint = '/test-template/projects';
+  const libraryScope = '?project=ROWING';
+  const teamScope = libraryScope + '&team=' + encodeURIComponent('HTTP甲队');
+  const input = { name: '无需选队的共享力量测试', category: 'fitness', active: true, aliases: [], fields: [{ code: 'squat_kg' }] };
+  expect((await request(endpoint + libraryScope)).status).toBe(200);
+  expect((await request(endpoint + '?project=CANOE_SLALOM')).status).toBe(403);
+  expect((await request(endpoint + libraryScope, 'POST', input)).status).toBe(403);
+  const legacy = await request(endpoint + teamScope, 'POST', { ...input, name: '已有队伍专用配置' });
+  expect(legacy.status).toBe(201);
+  expect(JSON.stringify((await request(endpoint + libraryScope)).body)).not.toContain('已有队伍专用配置');
+  expect(JSON.stringify((await request('/test-template' + teamScope)).body)).toContain('已有队伍专用配置');
+
+  db.prepare("UPDATE users SET role='TD' WHERE id=701").run();
+  db.prepare("INSERT INTO user_team_permissions (user_id,project,team,granted_by) VALUES (701,'ROWING','*',701)").run();
+  try {
+    const shared = await request(endpoint + libraryScope, 'POST', input);
+    expect(shared.status).toBe(201);
+    expect((await request(endpoint, 'POST', input)).status).toBe(403);
+    expect(shared.body).toMatchObject({ project: { name: input.name, teamScoped: false, editable: true } });
+    const { project: { id } } = shared.body as unknown as { project: { id: string } };
+    const idPath = endpoint + '/' + encodeURIComponent(id) + libraryScope;
+    expect((await request(idPath, 'PATCH', { active: false }, otherToken)).status).toBe(404);
+    expect((await request(idPath, 'PATCH', { active: false })).status).toBe(200);
+    expect(JSON.stringify((await request('/test-template' + teamScope)).body)).not.toContain(input.name);
+    expect((await request(idPath, 'PATCH', { active: true })).status).toBe(200);
+    expect(JSON.stringify((await request('/test-template' + teamScope, 'GET', undefined, otherToken)).body)).toContain(input.name);
+    const secondTeam = await request('/test-template' + libraryScope + '&team=' + encodeURIComponent('HTTP乙队'));
+    expect(secondTeam.status).toBe(200);
+    expect(JSON.stringify(secondTeam.body)).toContain(input.name);
+    expect(JSON.stringify(secondTeam.body)).not.toContain('已有队伍专用配置');
+    expect((await request(endpoint + libraryScope, 'POST', { ...input, name: '已有队伍专用配置' })).status).toBe(409);
+  } finally {
+    db.prepare("DELETE FROM user_team_permissions WHERE user_id=701 AND team='*'").run();
+    db.prepare("UPDATE users SET role='SCC' WHERE id=701").run();
+  }
+});
+
+
+it('通用 Excel 导入将带空格和不带空格的姓名关联到同一档案', async () => {
+  const batch = await upload([
+    ['姓名', '日期', '睡眠小时'],
+    ['虚构队员', '2026-12-20', 8],
+    ['虚　构  队 员', '2026-12-21', 7],
+  ], '每日恢复', 'HTTP甲队');
+  expect(batch.athleteCandidates).toHaveLength(1);
+  expect(batch.athleteCandidates[0]).toMatchObject({ matchedAthleteId: 701 });
+  expect(batch.items.map(item => item.athleteId)).toEqual([701, 701]);
+});
+
+it('通用导入允许一次确认所有缺档人员，提交时才为他们建档', async () => {
+  const names = ['批量待建档甲', '批量待建档乙'];
+  const batch = await upload([
+    ['姓名', '日期', '睡眠小时'],
+    ['虚构队员', '2026-12-24', 8],
+    ...names.map(name => [name, '2026-12-24', 7]),
+  ], '每日恢复', 'HTTP甲队');
+  const pending = batch.athleteCandidates.filter(person => person.status === 'pending' && !person.matchedAthleteId);
+  expect(pending.map(person => person.name).sort()).toEqual([...names].sort());
+  const path = `/batches/${batch.id}`;
+  const confirmed = await request(`${path}/athletes`, 'PUT', {
+    corrections: pending.map(person => ({ id: person.id, matchedAthleteId: null, confirmed: true })),
+  });
+  expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+  const find = db.prepare('SELECT source, profile_status FROM athletes WHERE name = ?');
+  expect(find.get(names[0])).toBeUndefined();
+  expect(find.get(names[1])).toBeUndefined();
+  const committed = await request(`${path}/commit`, 'POST', {});
+  expect(committed.status, JSON.stringify(committed.body)).toBe(200);
+  expect(committed.body).toMatchObject({ createdAthletes: 2, linkedAthletes: 1 });
+  for (const name of names) {
+    expect(find.get(name)).toEqual({ source: 'file_import', profile_status: 'incomplete' });
+  }
+});
+
+it('识别体能计划模板并通过每日计划接口写入与读取，冲突时整批回滚', async () => {
+  const { buildStrengthDayPlanWorkbook } = await import('../strength/strength-day-plan-workbook.ts');
+  const teamId = (db.prepare("SELECT id FROM project_teams WHERE name = 'HTTP甲队'").get() as { id: number }).id;
+  const authorization = `Bearer ${token}`;
+  async function planFile(rows: (string | number)[][]) {
+    const workbook = buildStrengthDayPlanWorkbook();
+    workbook.getWorksheet('体能训练计划')!.addRows(rows);
+    const file = new Blob([new Uint8Array(await workbook.xlsx.writeBuffer())]);
+    const form = new FormData();
+    form.append('file', file, '计划文件.xlsx');
+    return form;
+  }
+  const date = '2026-12-17';
+  const set = ['虚构队员', date, '杠铃深蹲', '最大力量', 8, 60];
+  const secondSet = [' 虚　构  队员 ', date, '杠铃深蹲', '最大力量', 6, 65];
+  const rows = [set, secondSet, ...Array.from({ length: 38 }, () => set)];
+  const preview = await planFile(rows);
+  preview.append('project', 'ROWING');
+  preview.append('team', 'HTTP甲队');
+  const analyzed = await fetch(`${base}/api/data-import/analyze`, { method: 'POST', headers: { authorization }, body: preview });
+  expect(analyzed.status).toBe(200);
+  expect(await analyzed.json()).toEqual({ strengthDayPlan: { teamId, plans: 1, sets: 40 } });
+  const url = `${base}/api/athletes/701/strength-day-plan?project=ROWING&date=${date}`;
+  const read = async (path = url) => {
+    const response = await fetch(path, { headers: { authorization } });
+    expect(response.status).toBe(200);
+    return await response.json() as StrengthDayPlan;
+  };
+  expect((await read()).actions).toEqual([]);
+  const importPlan = async (rows: (string | number)[][], confirmedNames?: string[]) => {
+    const form = await planFile(rows);
+    if (confirmedNames) form.append('confirmedNames', JSON.stringify(confirmedNames));
+    return fetch(`${base}/api/strength-day-plan/import?project=ROWING&teamId=${teamId}`, {
+      method: 'POST', headers: { authorization }, body: form,
+    });
+  };
+  const imported = await importPlan(rows);
+  expect(imported.status).toBe(200);
+  expect(await imported.json()).toEqual({ imported: 1, sets: 40 });
+  const stored = await read();
+  expect(stored.actions).toHaveLength(1);
+  expect(stored.actions[0].name).toBe('杠铃深蹲');
+  expect(stored.actions[0].sets.map(({ plannedReps, plannedWeightKg }) => [plannedReps, plannedWeightKg]))
+    .toEqual(rows.map(row => row.slice(4)));
+  const deniedTeamId = (db.prepare("SELECT id FROM project_teams WHERE name = 'HTTP乙队'").get() as { id: number }).id;
+  const deniedForm = await planFile([['越权建档测试', date, ...set.slice(2)]]);
+  deniedForm.append('confirmedNames', JSON.stringify(['越权建档测试']));
+  const denied = await fetch(`${base}/api/strength-day-plan/import?project=ROWING&teamId=${deniedTeamId}`, {
+    method: 'POST', headers: { authorization }, body: deniedForm,
+  });
+  expect(denied.status).toBe(403);
+  const newDate = '2026-12-18';
+  const conflict = await importPlan([['虚构队员', newDate, '俯卧撑', '', 8, 0], set]);
+  expect(conflict.status).toBe(409);
+  expect((await read(url.replace(date, newDate))).actions).toEqual([]);
+  expect((await read()).actions).toEqual(stored.actions);
+  const newSet = ['虚构队员', newDate, '俯卧撑', '', 8, 0];
+  const missingName = '虚构新队员';
+  const secondMissing = '虚构候补队员';
+  const missingRows = [
+    newSet,
+    [missingName, newDate, '俯卧撑', '', 8, 0],
+    ['虚构　新队员', newDate, '俯卧撑', '', 6, 0],
+    [secondMissing, newDate, '俯卧撑', '', 5, 0],
+  ];
+  const people = [{ name: missingName, rows: [3, 4] }, { name: secondMissing, rows: [5] }];
+  const previewMissing = await planFile(missingRows);
+  previewMissing.append('project', 'ROWING');
+  previewMissing.append('team', 'HTTP甲队');
+  const checkedMissing = await fetch(`${base}/api/data-import/analyze`, {
+    method: 'POST', headers: { authorization }, body: previewMissing,
+  });
+  expect(await checkedMissing.json()).toEqual({ strengthDayPlan: { teamId, plans: 3, sets: 4, missingAthletes: people } });
+  for (const names of [undefined, [missingName]]) {
+    const pending = await importPlan(missingRows, names);
+    expect(await pending.json()).toEqual({ missingAthletes: people });
+    expect((await read(url.replace(date, newDate))).actions).toEqual([]);
+  }
+  const findNewAthlete = db.prepare('SELECT id, team_id, profile_status, birth_date FROM athletes WHERE name = ?');
+  expect(findNewAthlete.get(missingName)).toBeUndefined();
+  const stale = await importPlan([...missingRows, set], [missingName, secondMissing]);
+  expect(stale.status).toBe(409);
+  expect(findNewAthlete.get(missingName)).toBeUndefined();
+  expect(findNewAthlete.get(secondMissing)).toBeUndefined();
+  db.exec(`CREATE TEMP TRIGGER reject_new_plan_for_test BEFORE INSERT ON strength_day_statuses
+    WHEN NEW.athlete_id <> 701 BEGIN SELECT RAISE(IGNORE); END`);
+  try {
+    const failed = await importPlan(missingRows, [missingName, secondMissing]);
+    expect(failed.status).toBe(409);
+    expect(findNewAthlete.get(missingName)).toBeUndefined();
+    expect(findNewAthlete.get(secondMissing)).toBeUndefined();
+    expect((await read(url.replace(date, newDate))).actions).toEqual([]);
+  } finally {
+    db.exec('DROP TRIGGER reject_new_plan_for_test');
+  }
+  const created = await importPlan(missingRows, [missingName, secondMissing]);
+  expect(created.status).toBe(200);
+  expect(await created.json()).toEqual({ imported: 3, sets: 4, createdAthletes: 2 });
+  const newAthlete = findNewAthlete.get(missingName) as { id: number };
+  expect(newAthlete).toMatchObject({ team_id: teamId, profile_status: 'incomplete', birth_date: null });
+  expect((await read(url.replace('/701/', `/${newAthlete.id}/`).replace(date, newDate))).actions)
+    .toMatchObject([{ sets: [{ plannedReps: 8 }, { plannedReps: 6 }] }]);
+  const anotherDate = '2026-12-23';
+  const spacedSet = ['虚构　队 员', anotherDate, ...newSet.slice(2)];
+  const sameNameId = db.prepare("INSERT INTO athletes (name, project, team, team_id) VALUES (?, 'ROWING', 'HTTP乙队', ?)")
+    .run('虚 构队员', deniedTeamId).lastInsertRowid;
+  const direct = await importPlan([spacedSet]);
+  expect(direct.status).toBe(200);
+  expect((await read(url.replace(date, anotherDate))).actions).toMatchObject([
+    { name: '俯卧撑', sets: [{ plannedReps: 8, plannedWeightKg: 0 }] },
+  ]);
+
+  db.prepare("UPDATE athletes SET team = 'HTTP甲队', team_id = ? WHERE id = ?").run(teamId, sameNameId);
+  const ambiguousDate = '2026-12-19';
+  const ambiguous = await importPlan([['虚构队员', ambiguousDate, ...newSet.slice(2)]]);
+  expect(ambiguous.status).toBe(400);
+  expect(await ambiguous.json()).toMatchObject({ message: expect.stringContaining('无法在当前队伍中唯一匹配') });
+  expect((await read(url.replace(date, ambiguousDate))).actions).toEqual([]);
 });

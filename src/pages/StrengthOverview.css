@@ -316,7 +316,8 @@
   color: var(--teal);
 }
 
-.strength-period-summary .table-scroll {
+.strength-period-summary .table-scroll,
+.strength-plan-trend .table-scroll {
   max-height: 18rem;
   overflow: auto;
 }
@@ -622,6 +623,38 @@
 
 .strength-plan-dialog-body {
   overflow-y: auto;
+}
+
+.strength-summary-heading .secondary-button {
+  white-space: nowrap;
+}
+
+.strength-plan-import-dialog {
+  width: min(460px, calc(100% - 24px));
+}
+
+.strength-plan-import-body {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+}
+
+.strength-plan-import-controls:not([hidden]) {
+  display: contents;
+}
+
+.strength-plan-import-body label {
+  width: 100%;
+}
+
+.strength-plan-import-body input[type='file'] {
+  height: auto;
+  padding-block: 6px;
+  margin-top: 6px;
+}
+
+.strength-plan-import-body p:empty {
+  margin: 0;
 }
 
 .strength-plan-dialog fieldset {

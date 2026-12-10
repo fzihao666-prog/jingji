@@ -12,8 +12,9 @@
 
 .body-composition-dialog {
   width: min(740px, calc(100% - 32px));
-  max-height: calc(100% - 32px);
+  max-height: calc(100dvh - 32px);
   padding: 0;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 12px;
   color: var(--ink);
@@ -24,13 +25,13 @@
   background: rgb(14 55 68 / 40%);
 }
 
-.body-composition-dialog form {
-  display: flex;
-  flex-direction: column;
+.body-composition-dialog > form {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   max-height: calc(100dvh - 34px);
 }
 
-.body-composition-dialog :is(header, footer, fieldset) {
+.body-composition-dialog :is(header, footer, .body-composition-dialog-scroll) {
   padding: 16px 20px;
 }
 
@@ -48,13 +49,18 @@
   font-size: var(--text-caption);
 }
 
+.body-composition-dialog-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .body-composition-dialog-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(172px, 100%), 1fr));
   gap: 12px;
   min-width: 0;
   margin: 0;
-  overflow: auto;
+  padding: 0;
   border: 0;
 }
 

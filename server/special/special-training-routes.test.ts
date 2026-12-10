@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { Server } from 'node:http';
+import ExcelJS from 'exceljs';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -157,6 +158,43 @@ beforeEach(() => {
   // 每个用例从空结果表和空导入缓存开始，避免执行顺序影响测试结论。
   db.exec('DELETE FROM special_test_results; DELETE FROM special_test_events;');
   specialTestImportCache.clear();
+});
+
+it('专项成绩预览将同一表格中的激流全称和简称解析为同一项目', async () => {
+  db.exec('SAVEPOINT slalom_preview');
+  try {
+    db.exec(`
+      INSERT INTO project_teams (id, project, name, active) VALUES (103, 'CANOE_SLALOM', '合成激流队', 1);
+      INSERT INTO athletes (id, name, project, team_id, active) VALUES (9104, '合成激流队员', 'CANOE_SLALOM', 103, 1);
+      INSERT INTO user_project_permissions (user_id, project, granted_by)
+        VALUES (9301, 'CANOE_SLALOM', 9301);
+      INSERT INTO user_team_permissions (user_id, project, team, granted_by)
+        VALUES (9301, 'CANOE_SLALOM', '合成激流队', 9301);
+    `);
+    const book = new ExcelJS.Workbook();
+    book.addWorksheet('专项训练成绩').addRows([
+      ['训练日期', '项目', '训练距离(m)', '运动员/组合', '第1轮'],
+      ['2026-07-28', '激流', 250, '合成激流队员', '0:55.15'],
+      ['2026-07-29', '激流回旋', 250, '合成激流队员', '0:55.15'],
+    ]);
+    const body = new FormData();
+    body.append('project', 'CANOE_SLALOM');
+    body.append('file', new Blob([new Uint8Array(await book.xlsx.writeBuffer())]), '专项训练成绩.xlsx');
+    const response = await fetch(`${baseUrl}/api/special-tests/import/preview`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token(coachA)}` },
+      body,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      valid: 2,
+      invalid: 0,
+      rows: [{ project: 'CANOE_SLALOM' }, { project: 'CANOE_SLALOM' }],
+    });
+  } finally {
+    db.exec('ROLLBACK TO slalom_preview; RELEASE slalom_preview');
+  }
 });
 
 afterAll(async () => {

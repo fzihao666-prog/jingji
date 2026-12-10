@@ -16,127 +16,23 @@ import {
   RefreshCw,
   Search,
   Trash2,
-  Upload,
-  UserRound,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ROLE_META } from '../../shared/access';
 import { ageAtDate } from '../../shared/age';
 import { projectLabel } from '../../shared/projects';
-import { PROVINCES, PROVINCE_CITIES } from '../../shared/regions';
 import { api } from '../api';
 import { pageRange } from '../utils/pagination';
 import type { Athlete, InjuryRecord, InjuryStatus, ProjectTeam, User } from '../types';
 import { FilterBar, PageContainer, PageHeader } from '../components/PageLayout';
 import ProtectedAthletePhoto from '../components/ProtectedAthletePhoto';
+import { AthleteProfileEditor } from './AthleteProfileEditor';
 
 const PAGE_SIZE = 6;
 const HEALTH_OPTIONS = ['健康', '观察', '训练受限', '康复中'];
 const ATHLETE_STATUS_OPTIONS = ['在训', '集训', '休整', '离队'];
 const TECHNICAL_LEVELS = ALL_TECHNICAL_LEVELS;
-
-type AthleteForm = {
-  name: string;
-  gender: string;
-  birthDate: string;
-  heightCm: string;
-  weightKg: string;
-  ethnicity: string;
-  phone: string;
-  bloodType: string;
-  emergencyContact: string;
-  emergencyPhone: string;
-  education: string;
-  technicalLevel: string;
-  athletePosition: string;
-  healthStatus: string;
-  bestResult: string;
-  eventItem: string;
-  representativeUnit: string;
-  bestResultEvent: string;
-  bestResultDate: string;
-  nativePlace: string;
-  homeAddress: string;
-  project: string;
-  team: string;
-  region: string;
-  city: string;
-  county: string;
-  athleteStatus: string;
-  startSportDate: string;
-  trainingVenue: string;
-  currentEvent: string;
-  trainingPhase: string;
-  campPeriod: string;
-  originPlace: string;
-  originUnit: string;
-  originCoach: string;
-  specialties: string;
-  notes: string;
-  username: string;
-  password: string;
-  createAccount: boolean;
-};
-
-const blankForm: AthleteForm = {
-  name: '',
-  gender: '',
-  birthDate: '',
-  heightCm: '',
-  weightKg: '',
-  ethnicity: '汉族',
-  phone: '',
-  bloodType: '',
-  emergencyContact: '',
-  emergencyPhone: '',
-  education: '',
-  technicalLevel: '',
-  athletePosition: '',
-  healthStatus: '健康',
-  bestResult: '',
-  eventItem: '',
-  representativeUnit: '',
-  bestResultEvent: '',
-  bestResultDate: '',
-  nativePlace: '',
-  homeAddress: '',
-  project: '',
-  team: '',
-  region: '',
-  city: '',
-  county: '',
-  athleteStatus: '在训',
-  startSportDate: '',
-  trainingVenue: '',
-  currentEvent: '',
-  trainingPhase: '',
-  campPeriod: '',
-  originPlace: '',
-  originUnit: '',
-  originCoach: '',
-  specialties: '',
-  notes: '',
-  username: '',
-  password: '',
-  createAccount: false,
-};
-
-function formFromAthlete(athlete: Athlete): AthleteForm {
-  return {
-    ...blankForm,
-    ...Object.fromEntries(
-      Object.keys(blankForm).map((key) => [key, String(athlete[key as keyof Athlete] ?? '')])
-    ),
-    username: '',
-    password: '',
-    createAccount: false,
-  } as AthleteForm;
-}
-
-function beijingToday() {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
-}
 
 function ageFromBirthDate(value: string | null) {
   const today = new Date();
@@ -155,16 +51,12 @@ export function AthleteManagementPage({
   user,
   initialAthletes,
   initialEditAthleteId,
-  editorOnly = false,
-  onEditorClose,
   onChanged,
   onOpenProfile,
 }: {
   user: User;
   initialAthletes: Athlete[];
   initialEditAthleteId?: number;
-  editorOnly?: boolean;
-  onEditorClose?: () => void;
   onChanged: () => void;
   onOpenProfile: (athlete: Athlete) => void;
 }) {
@@ -200,13 +92,9 @@ export function AthleteManagementPage({
   const initialEditAthlete = canEdit
     ? initialAthletes.find((athlete) => athlete.id === initialEditAthleteId) ?? null
     : null;
-  const [editorOpen, setEditorOpen] = useState(Boolean(initialEditAthlete));
-  const [editingAthlete, setEditingAthlete] = useState<Athlete | null>(initialEditAthlete);
-  const [form, setForm] = useState<AthleteForm>(() =>
-    initialEditAthlete ? formFromAthlete(initialEditAthlete) : blankForm
+  const [editingAthlete, setEditingAthlete] = useState<Athlete | null | undefined>(
+    initialEditAthlete ?? undefined
   );
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [photoPreview, setPhotoPreview] = useState('');
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkForm, setBulkForm] = useState({
     technicalLevel: '',
@@ -293,9 +181,6 @@ export function AthleteManagementPage({
   const visibleTeams = useMemo(
     () => teams.filter((team) => !projectFilter || team.project === projectFilter),
     [teams, projectFilter]
-  );
-  const selectedFormTeam = teams.find(
-    (team) => team.name === form.team && team.project === form.project
   );
   const events = useMemo(
     () => [...new Set(athletes.map((athlete) => athlete.currentEvent).filter(Boolean))],
@@ -444,108 +329,19 @@ export function AthleteManagementPage({
     setPage(1);
   };
 
-  const openCreate = () => {
-    const first = athletes[0];
-    const initialTeam =
-      teams.find((team) => team.project === first?.project && team.name === first?.team) ||
-      (teams.length === 1 ? teams[0] : undefined);
-    setEditingAthlete(null);
-    setForm({
-      ...blankForm,
-      project: initialTeam?.project || '',
-      team: initialTeam?.name || '',
-      region: first?.region || '',
-      city: first?.city || '',
-      county: first?.county || '',
-    });
-    setPhotoFile(null);
-    setPhotoPreview('');
-    setEditorOpen(true);
-  };
-
-  const openEdit = (athlete: Athlete) => {
-    setEditingAthlete(athlete);
-    setForm(formFromAthlete(athlete));
-    setPhotoFile(null);
-    setPhotoPreview('');
-    setEditorOpen(true);
-  };
-
-  const closeEditor = () => {
-    setEditorOpen(false);
-    onEditorClose?.();
-  };
-
-  const choosePhoto = (file: File | null) => {
-    setPhotoFile(file);
-    setPhotoPreview(file ? URL.createObjectURL(file) : '');
-  };
-
-  useEffect(() => {
-    if (!editorOpen || !photoPreview) return;
-    return () => URL.revokeObjectURL(photoPreview);
-  }, [editorOpen, photoPreview]);
-
-  const saveAthlete = async (event: FormEvent, requestedOpenProfile = false) => {
-    event.preventDefault();
-    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-    const openProfileAfter = requestedOpenProfile || submitter?.value === 'profile';
-    setSaving(true);
-    setMessage('');
+  const refreshAfterSave = async (athleteId: number, message: string, openProfile: boolean) => {
+    await load();
+    onChanged();
+    setMessageTone('success');
+    setMessage(message);
+    if (!openProfile) return;
     try {
-      if (!selectedFormTeam) throw new Error('请选择有效的所属队伍。');
-      const { heightCm: heightDraft, weightKg: weightDraft, ...profileForm } = form;
-      const payload = {
-        ...profileForm,
-        project: selectedFormTeam.project,
-        team: selectedFormTeam.name,
-      };
-      let athleteId = editingAthlete?.id || 0;
-      if (editingAthlete) await api.updateAthlete(editingAthlete.id, payload);
-      else athleteId = (await api.createAthlete(payload)).id;
-      const bodyCompositionInput: {
-        measurementDate: string;
-        heightCm?: number;
-        weightKg?: number;
-      } = { measurementDate: beijingToday() };
-      const heightCm = heightDraft.trim() ? Number(heightDraft) : null;
-      const weightKg = weightDraft.trim() ? Number(weightDraft) : null;
-      if (
-        heightCm !== null &&
-        Number.isFinite(heightCm) &&
-        (!editingAthlete || heightCm !== editingAthlete.heightCm)
-      )
-        bodyCompositionInput.heightCm = heightCm;
-      if (
-        weightKg !== null &&
-        Number.isFinite(weightKg) &&
-        (!editingAthlete || weightKg !== editingAthlete.weightKg)
-      )
-        bodyCompositionInput.weightKg = weightKg;
-      if (Object.keys(bodyCompositionInput).length > 1)
-        await api.saveBodyComposition(athleteId, bodyCompositionInput);
-      if (photoFile) await api.uploadAthletePhoto(athleteId, photoFile);
-      await load();
-      onChanged();
-      closeEditor();
-      setMessageTone('success');
-      setMessage(
-        editingAthlete
-          ? '运动员资料已更新。'
-          : form.createAccount
-            ? '运动员及登录账号已创建。'
-            : '运动员档案已创建，暂未创建登录账号。'
-      );
-      if (openProfileAfter) {
-        const result = await api.athletes();
-        const target = result.athletes.find((athlete) => athlete.id === athleteId);
-        if (target) onOpenProfile(target);
-      }
+      const result = await api.athletes();
+      const target = result.athletes.find((athlete) => athlete.id === athleteId);
+      if (target) onOpenProfile(target);
     } catch (error) {
       setMessageTone('error');
-      setMessage(error instanceof Error ? error.message : '运动员资料保存失败。');
-    } finally {
-      setSaving(false);
+      setMessage(error instanceof Error ? error.message : '档案读取失败。');
     }
   };
 
@@ -633,13 +429,13 @@ export function AthleteManagementPage({
     });
 
   return (
-    <PageContainer className={`athlete-management-page${editorOnly ? ' athlete-management-embedded' : ''}`}>
+    <PageContainer className="athlete-management-page">
       <PageHeader
         className="athlete-management-heading"
         title="运动员管理"
         actions={
           canEdit && (
-            <button className="athlete-primary-action" onClick={openCreate}>
+            <button className="athlete-primary-action" onClick={() => setEditingAthlete(null)}>
               <Plus size={17} />
               新增运动员
             </button>
@@ -1001,7 +797,7 @@ export function AthleteManagementPage({
                         伤病
                       </button>
                       {canEdit && (
-                        <button onClick={() => openEdit(athlete)}>
+                        <button onClick={() => setEditingAthlete(athlete)}>
                           <PencilLine size={14} />
                           编辑
                         </button>
@@ -1293,497 +1089,17 @@ export function AthleteManagementPage({
         </div>
       )}
 
-      {editorOpen && (
-        <div className="modal-backdrop athlete-editor-backdrop" role="presentation">
-          <section
-            className="athlete-editor-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="athlete-editor-title"
-          >
-            <header>
-              <div>
-                <span>{editingAthlete ? 'EDIT ATHLETE' : 'NEW ATHLETE'}</span>
-                <h2 id="athlete-editor-title">
-                  {editingAthlete ? '编辑运动员资料' : '新增运动员'}
-                </h2>
-                <p>先建立人员档案，必要信息可以稍后补充；登录账号按需创建。</p>
-              </div>
-              <button
-                className="icon-button"
-                onClick={closeEditor}
-                disabled={saving}
-                aria-label="关闭"
-              >
-                <X size={19} />
-              </button>
-            </header>
-            <form onSubmit={(event) => void saveAthlete(event)}>
-              <div className="athlete-editor-scroll">
-                <aside className="athlete-photo-field">
-                  <div>
-                    {photoPreview ? (
-                      <img src={photoPreview} alt="运动员照片预览" />
-                    ) : editingAthlete ? (
-                      <ProtectedAthletePhoto
-                        athlete={editingAthlete}
-                        alt="运动员照片预览"
-                        fallback={<UserRound size={34} aria-hidden="true" />}
-                      />
-                    ) : (
-                      <UserRound size={34} />
-                    )}
-                  </div>
-                  <label>
-                    <Upload size={15} />
-                    选择照片
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png"
-                      onChange={(event) => choosePhoto(event.target.files?.[0] || null)}
-                    />
-                  </label>
-                  <small>支持 JPG/PNG，建议使用正方形证件照。</small>
-                </aside>
-                <div className="athlete-editor-sections">
-                  <section>
-                    <h3>
-                      <b>01</b>基础身份
-                    </h3>
-                    <div className="athlete-form-grid">
-                      <label>
-                        <span>姓名*</span>
-                        <input
-                          value={form.name}
-                          onChange={(event) => setForm({ ...form, name: event.target.value })}
-                          required
-                        />
-                      </label>
-                      <label>
-                        <span>性别</span>
-                        <select
-                          value={form.gender}
-                          onChange={(event) => setForm({ ...form, gender: event.target.value })}
-                        >
-                          <option value="">暂不填写</option>
-                          <option>男</option>
-                          <option>女</option>
-                        </select>
-                      </label>
-                      <label>
-                        <span>出生日期</span>
-                        <input
-                          type="date"
-                          value={form.birthDate}
-                          onChange={(event) => setForm({ ...form, birthDate: event.target.value })}
-                        />
-                      </label>
-                      <label>
-                        <span>身高（cm）</span>
-                        <input
-                          type="number"
-                          min="80"
-                          max="260"
-                          step="any"
-                          value={form.heightCm}
-                          onChange={(event) => setForm({ ...form, heightCm: event.target.value })}
-                        />
-                      </label>
-                      <label>
-                        <span>体重（kg）</span>
-                        <input
-                          type="number"
-                          min="20"
-                          max="220"
-                          step="any"
-                          value={form.weightKg}
-                          onChange={(event) => setForm({ ...form, weightKg: event.target.value })}
-                        />
-                      </label>
-                      <label className="athlete-readonly-field">
-                        <span>年龄</span>
-                        <output aria-live="polite">{ageFromBirthDate(form.birthDate)}{form.birthDate ? ' 岁' : ''}</output>
-                      </label>
-                    </div>
-                  </section>
-                  <section>
-                    <h3>
-                      <b>02</b>训练归属
-                    </h3>
-                    <div className="athlete-form-grid">
-                      {editingAthlete ? (
-                        <label className="athlete-readonly-field">
-                          <span>所属队伍*</span>
-                          <output>{form.team || '未记录'}</output>
-                          <small>所属队伍由队伍管理维护，如需调整请前往队伍管理。</small>
-                        </label>
-                      ) : (
-                        <label>
-                          <span>所属队伍*</span>
-                          <select
-                            value={selectedFormTeam?.id || ''}
-                            onChange={(event) => {
-                              const team = teams.find(
-                                (team) => team.id === Number(event.target.value)
-                              );
-                              setForm({
-                                ...form,
-                                team: team?.name || '',
-                                project: team?.project || '',
-                              });
-                            }}
-                            required
-                          >
-                            <option value="">请选择队伍</option>
-                            {teams.map((team) => (
-                              <option key={team.id} value={team.id}>
-                                {team.name}（{projectLabel(team.project)}）
-                              </option>
-                            ))}
-                          </select>
-                          <small>运动项目由所属队伍自动确定，无需填写。</small>
-                        </label>
-                      )}
-                      <label className="athlete-readonly-field">
-                        <span>负责教练</span>
-                        <output>
-                          {editingAthlete
-                            ? editingAthlete.coaches || '暂无负责教练'
-                            : '保存后按所属队伍自动确定'}
-                        </output>
-                        <small>负责教练根据所属队伍自动确定。</small>
-                      </label>
-                      <label>
-                        <span>位置/号位</span>
-                        <input
-                          value={form.athletePosition}
-                          onChange={(event) =>
-                            setForm({
-                              ...form,
-                              athletePosition: event.target.value,
-                            })
-                          }
-                          maxLength={40}
-                          placeholder="例如：舵手、1号位、左桨"
-                        />
-                      </label>
-                      <label>
-                        <span>技术等级</span>
-                        <select
-                          value={form.technicalLevel}
-                          onChange={(event) =>
-                            setForm({
-                              ...form,
-                              technicalLevel: event.target.value,
-                            })
-                          }
-                        >
-                          <option value="">未填写</option>
-                          {TECHNICAL_LEVELS.map((level) => (
-                            <option key={level}>{level}</option>
-                          ))}
-                        </select>
-                      </label>
-                      {editingAthlete ? (
-                        <label className="athlete-readonly-field">
-                          <span>身体状态</span>
-                          <output>{form.healthStatus || '健康'}</output>
-                          <small>身体状态根据伤病模块记录同步，请前往伤病模块维护。</small>
-                        </label>
-                      ) : (
-                        <label>
-                          <span>身体状态</span>
-                          <select
-                            value={form.healthStatus}
-                            onChange={(event) =>
-                              setForm({
-                                ...form,
-                                healthStatus: event.target.value,
-                              })
-                            }
-                          >
-                            {HEALTH_OPTIONS.map((status) => (
-                              <option key={status}>{status}</option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                      <label>
-                        <span>训练状态</span>
-                        <select
-                          value={form.athleteStatus}
-                          onChange={(event) =>
-                            setForm({
-                              ...form,
-                              athleteStatus: event.target.value,
-                            })
-                          }
-                        >
-                          {ATHLETE_STATUS_OPTIONS.map((status) => (
-                            <option key={status}>{status}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        <span>具体小项</span>
-                        <input maxLength={120} value={form.eventItem} onChange={event => setForm({ ...form, eventItem: event.target.value })} />
-                      </label>
-                      <label>
-                        <span>代表单位</span>
-                        <input maxLength={120} value={form.representativeUnit} onChange={event => setForm({ ...form, representativeUnit: event.target.value })} />
-                      </label>
-                      <label>
-                        <span>开始运动日期</span>
-                        <input
-                          type="date"
-                          value={form.startSportDate}
-                          onChange={(event) =>
-                            setForm({
-                              ...form,
-                              startSportDate: event.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        <span>训练场地</span>
-                        <input
-                          value={form.trainingVenue}
-                          onChange={(event) =>
-                            setForm({
-                              ...form,
-                              trainingVenue: event.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        <span>备战赛事</span>
-                        <input
-                          value={form.currentEvent}
-                          onChange={(event) =>
-                            setForm({
-                              ...form,
-                              currentEvent: event.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        <span>备战阶段</span>
-                        <input
-                          value={form.trainingPhase}
-                          onChange={(event) =>
-                            setForm({
-                              ...form,
-                              trainingPhase: event.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        <span>集训时间</span>
-                        <input
-                          value={form.campPeriod}
-                          onChange={(event) => setForm({ ...form, campPeriod: event.target.value })}
-                        />
-                      </label>
-                      <label>
-                        <span>优势项</span>
-                        <input
-                          value={form.specialties}
-                          onChange={(event) =>
-                            setForm({
-                              ...form,
-                              specialties: event.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        <span>最好成绩</span>
-                        <input
-                          value={form.bestResult}
-                          onChange={(event) => setForm({ ...form, bestResult: event.target.value })}
-                        />
-                      </label>
-                      <label>
-                        <span>最好成绩对应赛事</span>
-                        <input maxLength={120} value={form.bestResultEvent} onChange={event => setForm({ ...form, bestResultEvent: event.target.value })} />
-                      </label>
-                      <label>
-                        <span>成绩日期</span>
-                        <input type="date" value={form.bestResultDate} onChange={event => setForm({ ...form, bestResultDate: event.target.value })} />
-                      </label>
-                      <label>
-                        <span>输送地</span>
-                        <input
-                          value={form.originPlace}
-                          onChange={(event) =>
-                            setForm({
-                              ...form,
-                              originPlace: event.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        <span>输送单位</span>
-                        <input
-                          value={form.originUnit}
-                          onChange={(event) => setForm({ ...form, originUnit: event.target.value })}
-                        />
-                      </label>
-                      <label>
-                        <span>输送教练</span>
-                        <input
-                          value={form.originCoach}
-                          onChange={(event) =>
-                            setForm({
-                              ...form,
-                              originCoach: event.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                    </div>
-                  </section>
-                  <section>
-                    <h3>
-                      <b>03</b>地区与账号
-                    </h3>
-                    <div className="athlete-form-grid">
-                      <label>
-                        <span>省份</span>
-                        <select
-                          value={form.region}
-                          onChange={(event) =>
-                            setForm({
-                              ...form,
-                              region: event.target.value,
-                              city: '',
-                              county: '',
-                            })
-                          }
-                        >
-                          <option value="">暂不填写</option>
-                          <option value="未设置">暂不填写</option>
-                          {PROVINCES.map((province) => (
-                            <option key={province}>{province}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        <span>城市</span>
-                        <select
-                          value={form.city}
-                          onChange={(event) =>
-                            setForm({
-                              ...form,
-                              city: event.target.value,
-                              county: '',
-                            })
-                          }
-                        >
-                          <option value="">暂不填写</option>
-                          {form.city === '未设置' && <option value="未设置">暂不填写</option>}
-                          {(PROVINCE_CITIES[form.region] || []).map((city) => (
-                            <option key={city}>{city}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        <span>区县</span>
-                        <input
-                          value={form.county}
-                          onChange={(event) => setForm({ ...form, county: event.target.value })}
-                          placeholder="可稍后补充"
-                        />
-                      </label>
-                      {!editingAthlete && canAdmin && (
-                        <>
-                          <label className="wide">
-                            <span>登录账号</span>
-                            <select
-                              value={form.createAccount ? 'yes' : 'no'}
-                              onChange={(event) =>
-                                setForm({
-                                  ...form,
-                                  createAccount: event.target.value === 'yes',
-                                  username: '',
-                                  password: '',
-                                })
-                              }
-                            >
-                              <option value="no">暂不创建账号</option>
-                              <option value="yes">同时创建运动员账号</option>
-                            </select>
-                          </label>
-                          {form.createAccount && (
-                            <>
-                              <label>
-                                <span>登录账号*</span>
-                                <input
-                                  value={form.username}
-                                  onChange={(event) =>
-                                    setForm({ ...form, username: event.target.value.toLowerCase() })
-                                  }
-                                  placeholder="字母、数字或下划线"
-                                  required
-                                />
-                              </label>
-                              <label>
-                                <span>初始密码*</span>
-                                <input
-                                  type="password"
-                                  value={form.password}
-                                  onChange={(event) =>
-                                    setForm({ ...form, password: event.target.value })
-                                  }
-                                  placeholder="至少8位，含字母和数字"
-                                  required
-                                />
-                              </label>
-                            </>
-                          )}
-                        </>
-                      )}
-                      <label className="wide">
-                        <span>备注</span>
-                        <textarea
-                          value={form.notes}
-                          onChange={(event) => setForm({ ...form, notes: event.target.value })}
-                          rows={3}
-                        />
-                      </label>
-                    </div>
-                  </section>
-                </div>
-              </div>
-              <footer>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={closeEditor}
-                  disabled={saving}
-                >
-                  取消
-                </button>
-                <button type="submit" className="secondary-button" disabled={saving}>
-                  {saving ? '保存中…' : '保存资料'}
-                </button>
-                <button
-                  type="button"
-                  className="primary-button"
-                  disabled={saving}
-                  onClick={(event) => void saveAthlete(event as unknown as FormEvent, true)}
-                >
-                  {saving ? '保存中…' : '保存并查看表现'}
-                </button>
-              </footer>
-            </form>
-          </section>
-        </div>
+      {editingAthlete !== undefined && (
+        <AthleteProfileEditor
+          athlete={editingAthlete}
+          defaultAthlete={athletes[0]}
+          availableTeams={teams}
+          canCreateAccount={canAdmin}
+          onClose={() => setEditingAthlete(undefined)}
+          onSaved={({ athleteId, message, openProfile }) => {
+            void refreshAfterSave(athleteId, message, openProfile);
+          }}
+        />
       )}
 
       {bulkOpen && (

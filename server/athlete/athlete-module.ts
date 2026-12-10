@@ -1,4 +1,5 @@
 import { normalizeTechnicalLevel, validTechnicalLevel } from '../../shared/athlete-technical-level.ts';
+import { parseTrainingStartMonth } from '../../shared/training-years.ts';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { isProject } from '../../shared/projects.ts';
@@ -25,6 +26,8 @@ export const athleteHealthStatuses = new Set(['健康', '观察', '训练受限'
 export const athleteTrainingStatuses = new Set(['在训', '集训', '休整', '离队']);
 
 export function readAthleteAdminPayload(body: Record<string, unknown>) {
+  const hasStartMonth = typeof body.trainingStartMonth === 'string';
+  const startMonth = parseTrainingStartMonth(body.trainingStartMonth);
   return {
     name: cleanString(body.name),
     project: cleanString(body.project),
@@ -46,13 +49,18 @@ export function readAthleteAdminPayload(body: Record<string, unknown>) {
     bestResult: cleanString(body.bestResult),
     eventItem: typeof body.eventItem === 'string' ? cleanString(body.eventItem) : undefined,
     representativeUnit: typeof body.representativeUnit === 'string' ? cleanString(body.representativeUnit) : undefined,
+    ...(hasStartMonth
+      ? { trainingStartYear: null }
+      : typeof body.trainingStartYear === 'number' || body.trainingStartYear === null
+      ? { trainingStartYear: body.trainingStartYear }
+      : {}),
     trainingYears: typeof body.trainingYears === 'number' || body.trainingYears === null ? body.trainingYears : undefined,
     bestResultEvent: typeof body.bestResultEvent === 'string' ? cleanString(body.bestResultEvent) : undefined,
     bestResultDate: typeof body.bestResultDate === 'string' ? cleanString(body.bestResultDate) : undefined,
     nativePlace: cleanString(body.nativePlace),
     homeAddress: cleanString(body.homeAddress),
     athleteStatus: cleanString(body.athleteStatus) || '在训',
-    startSportDate: cleanString(body.startSportDate),
+    startSportDate: hasStartMonth ? (startMonth ? `${startMonth}-01` : '') : cleanString(body.startSportDate),
     trainingVenue: cleanString(body.trainingVenue),
     currentEvent: cleanString(body.currentEvent),
     trainingPhase: cleanString(body.trainingPhase),
@@ -159,6 +167,7 @@ export function upsertAthleteProfile(
   const basicProfileFields = {
     event_item: payload.eventItem,
     representative_unit: payload.representativeUnit,
+    training_start_year: payload.trainingStartYear,
     training_years: payload.trainingYears,
     best_result_event: payload.bestResultEvent,
     best_result_date: payload.bestResultDate,
@@ -201,6 +210,7 @@ export const selfAthleteProfileSchema = z.strictObject({
   homeAddress: athleteProfileText(300),
   athleteStatus: athleteProfileText(20),
   startSportDate: optionalIsoDate,
+  trainingStartMonth: z.string().trim().max(16).refine((value) => !value || parseTrainingStartMonth(value) !== null).optional(),
   trainingVenue: athleteProfileText(120),
   currentEvent: athleteProfileText(120),
   trainingPhase: athleteProfileText(120),
@@ -216,6 +226,7 @@ export const adminAthleteProfileSchema = selfAthleteProfileSchema.partial().exte
   name: z.string().trim().min(2).max(20),
   project: z.string().trim().min(1).max(16),
   team: z.string().trim().min(1).max(80),
+  trainingStartYear: z.number().int().min(1000).max(9999).nullable().optional(),
   coachId: legacyCoachIdSchema,
   createAccount: z.boolean().optional(),
   username: athleteProfileText(24).optional(),
@@ -230,6 +241,7 @@ export function selfAthleteProfileValidationMessage(error: z.ZodError) {
   if (field === 'bestResultDate') return '成绩日期须使用 YYYY-MM-DD 格式。';
   if (field === 'trainingYears') return '训练年限须为非负数值。';
   if (field === 'startSportDate') return '开始运动日期须使用 YYYY-MM-DD 格式。';
+  if (field === 'trainingStartMonth') return '初始训练时间须填写 YYYY-MM 或四位年份。';
   const labels: Record<string, string> = {
     name: '姓名',
     project: '项目',

@@ -1,7 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Plus } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Plus, Upload } from 'lucide-react';
 import { measurementUnitGroups } from '../../shared/measurement-normalization';
-import { projectLabel } from '../../shared/projects';
 import {
   TEST_MEASUREMENT_MODES,
   testMeasurementModeLabels,
@@ -13,7 +12,6 @@ import {
   type TestTemplateMetric,
 } from '../../shared/test-template';
 import { api } from '../api';
-import type { Project } from '../types';
 import { directionLabels, metricDomainLabel } from './DataManagementEditors';
 import {
   ManagementDrawer,
@@ -22,7 +20,6 @@ import {
   ManagementTable,
 } from './DataManagementWorkspace';
 
-type Scope = { project: Project; team: string };
 type Selection = { item?: TestProject; editing: boolean };
 type DraftField = {
   id: number;
@@ -54,24 +51,18 @@ const metricOption = (metric: TestTemplateMetric) =>
     .filter(Boolean)
     .join(' · ');
 
-export function TestProjectManagement({
-  project,
-  team,
-  revision,
-  actions,
-}: Scope & {
-  revision: number;
-  actions: ReactNode;
-}) {
+export function TestProjectManagement() {
   const [directory, setDirectory] = useState<TestProjectDirectory>();
   const [selection, setSelection] = useState<Selection>();
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [importError, setImportError] = useState('');
+  const [importing, setImporting] = useState(false);
+  const filePicker = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!team) return;
     const controller = new AbortController();
-    void api.testProjects(project, team, controller.signal).then(
+    void api.testProjects(controller.signal).then(
       (result) => {
         if (controller.signal.aborted) return;
         setDirectory(result);
@@ -83,7 +74,7 @@ export function TestProjectManagement({
       }
     );
     return () => controller.abort();
-  }, [project, team, revision, retry]);
+  }, [retry]);
 
   function saved(item: TestProject, message: string) {
     setSelection(undefined);
@@ -100,9 +91,30 @@ export function TestProjectManagement({
     setRetry((value) => value + 1);
   }
 
+  async function importLibrary(file: File) {
+    setImporting(true);
+    setMessage('');
+    setImportError('');
+    try {
+      const result = await api.importTestProjectLibrary(file);
+      setMessage(
+        `识别到 ${result.tests} 个测试和 ${result.metrics} 个指标。新增 ${result.added} 个测试项目，保留 ${result.existing} 个已有项目。`
+      );
+      setRetry((value) => value + 1);
+    } catch (cause) {
+      setImportError(cause instanceof Error ? cause.message : '指标库导入失败，请重试。');
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  const projects = directory?.projects ?? [];
+  const categories = [...new Set(projects.map((item) => item.category))];
+  const abilities = [...new Set(projects.flatMap((item) => item.source ? [item.source.ability] : []))];
   return (
     <>
       <div role="status">{message}</div>
+      {importError && <p className="management-notice" role="alert">{importError}</p>}
       {error && (
         <div className="management-notice" role="alert">
           {error}
@@ -115,23 +127,27 @@ export function TestProjectManagement({
           </button>
         </div>
       )}
-      {team && !directory && !error && (
+      {!directory && !error && (
         <p className="management-notice" role="status">
           正在加载测试项目…
         </p>
       )}
       <ManagementTable
-        title="测试项目"
-        columns={['测试项目名称', '分类', '测试指标', '状态']}
+        title="测试项目库"
+        columns={['测试项目', '类别', '能力维度', '测试指标与单位', '状态']}
         nameOpens
-        emptyMessage={team ? '暂无测试项目。' : '当前运动项目暂无可管理的队伍。'}
+        emptyMessage="暂无测试项目。"
         filters={[
           {
             label: '分类',
-            options: (directory?.categories ?? []).map((category) => [
+            options: categories.map((category) => [
               category,
               metricDomainLabel(category),
             ]),
+          },
+          {
+            label: '能力维度',
+            options: abilities.map((ability) => [ability, ability]),
           },
           {
             label: '状态',
@@ -143,8 +159,32 @@ export function TestProjectManagement({
         ]}
         actions={
           <>
-            {actions}
-            {directory && (
+            {directory?.canManageProject && (
+              <>
+                <input
+                  hidden
+                  ref={filePicker}
+                  type="file"
+                  accept=".xlsx"
+                  aria-label="选择 Excel 指标库文件"
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = '';
+                    if (file) void importLibrary(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="secondary-button"
+                  aria-disabled={importing}
+                  onClick={() => { if (!importing) filePicker.current?.click(); }}
+                >
+                  <Upload size={16} aria-hidden />
+                  {importing ? '正在导入…' : '导入 Excel 指标库'}
+                </button>
+              </>
+            )}
+            {directory?.canManageProject && (
               <button
                 type="button"
                 className="primary-button"
@@ -161,22 +201,26 @@ export function TestProjectManagement({
           </>
         }
         rowActions={Boolean(directory?.projects.some((item) => item.editable))}
-        rows={(directory?.projects ?? []).map((item) => ({
+        rows={projects.map((item) => ({
           key: item.id,
           cells: [
             item.name,
             metricDomainLabel(item.category),
-            item.fields.map((metric) => metric.label).join('、') || '—',
+            item.source?.ability || '—',
+            item.fields.map((metric) => metric.unit ? `${metric.label}（${metric.unit}）` : metric.label).join('、') || '—',
             <ManagementStatus value={status(item.active)} />,
           ],
-          searchable: [item.name, ...item.aliases, ...item.fields.map((metric) => metric.label)],
-          filters: [[item.category], [status(item.active)]],
+          searchable: [item.name, ...item.aliases, ...item.fields.flatMap((metric) => [metric.label, metric.unit]),
+            ...(item.source ? [item.source.code, item.source.name, item.source.ability, ...item.source.groups,
+              ...item.source.metrics.map((metric) => metric.code)] : [])],
+          filters: [[item.category], item.source ? [item.source.ability] : [], [status(item.active)]],
           open: () => setSelection({ item, editing: false }),
           edit: item.editable ? () => setSelection({ item, editing: true }) : undefined,
         }))}
       />
       {selection && directory && (
         <ManagementDrawer
+          centered={selection.editing}
           title={
             selection.editing ? (selection.item ? '编辑测试项目' : '新增测试项目') : '测试项目详情'
           }
@@ -184,15 +228,11 @@ export function TestProjectManagement({
         >
           <TestProjectEditor
             key={`${selection.item?.id ?? 'new'}:${selection.editing}`}
-            project={project}
-            team={team}
             directory={directory}
             item={selection.item}
             editing={selection.editing}
             edit={() => setSelection({ ...selection, editing: true })}
-            close={() =>
-              setSelection(selection.item ? { ...selection, editing: false } : undefined)
-            }
+            close={() => setSelection(undefined)}
             onSaved={saved}
           />
         </ManagementDrawer>
@@ -202,15 +242,13 @@ export function TestProjectManagement({
 }
 
 function TestProjectEditor({
-  project,
-  team,
   directory,
   item,
   editing,
   edit,
   close,
   onSaved,
-}: Scope & {
+}: {
   directory: TestProjectDirectory;
   item?: TestProject;
   editing: boolean;
@@ -294,8 +332,6 @@ function TestProjectEditor({
         : { code: field.metric!.code }
     );
     const saved = await api.saveTestProject(
-      project,
-      team,
       {
         name,
         category,
@@ -316,7 +352,7 @@ function TestProjectEditor({
     setPending(true);
     setError('');
     try {
-      const { active } = await api.setTestProjectActive(project, team, item.id, !item.active);
+      const { active } = await api.setTestProjectActive(item.id, !item.active);
       onSaved(
         { ...item, active },
         active ? '测试项目已启用。' : '测试项目已停用，历史成绩已保留。'
@@ -357,14 +393,6 @@ function TestProjectEditor({
             ))}
           </select>
         </label>
-        <label>
-          适用运动项目
-          <input readOnly value={projectLabel(project)} />
-        </label>
-        <label>
-          配置范围
-          <input readOnly value={item && !item.teamScoped ? '运动项目' : team} />
-        </label>
         {item && (
           <label>
             状态
@@ -372,6 +400,7 @@ function TestProjectEditor({
           </label>
         )}
       </fieldset>
+      {item?.source && !editing && <TestProjectSourceDetails source={item.source} />}
       <datalist id={unitListId}>
         {units.map((unit) => (
           <option key={unit} value={unit} />
@@ -467,6 +496,36 @@ function TestProjectEditor({
         </p>
       )}
     </form>
+  );
+}
+
+function TestProjectSourceDetails({ source }: { source: NonNullable<TestProject['source']> }) {
+  const entries = [
+    ['测试编码', source.code],
+    ['能力维度', source.ability],
+    ['设备', source.equipment],
+    ['原表协议要求', source.protocol],
+    ['原表核验说明', source.verification],
+    ['原表参考链接', source.reference],
+  ];
+  return (
+    <details className="management-details">
+      <summary>Excel 来源</summary>
+      <dl>
+        {entries.filter(([, value]) => value).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+        {source.metrics.map((metric) => (
+          <div key={metric.code}>
+            <dt>{metric.label}（{metric.code}）</dt>
+            <dd>{[metric.role, metric.direction, metric.notes].filter(Boolean).join(' · ')}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }
 

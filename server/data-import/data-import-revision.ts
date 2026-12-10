@@ -1,8 +1,6 @@
 import { db } from '../core/db.ts';
-
-export class ImportRequestError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
-}
+import { ImportRequestError } from './import-request-error.ts';
+export { ImportRequestError } from './import-request-error.ts';
 
 /** 旧草稿没有修订号时按0读取；修订与草稿内容在同一事务中更新。 */
 export function importRevision(summary: Record<string, unknown>): number {

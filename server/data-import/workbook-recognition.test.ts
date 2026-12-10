@@ -5,7 +5,7 @@ import { readTeamTrainingWorkbook } from '../team-training/team-training-workboo
 import { recognizeImportSheet } from './import-sheet-recognition.ts';
 import { recognizeWorkbookHeaders } from './workbook-headers.ts';
 import { UNIFIED_IMPORT_HEADERS } from '../../shared/data-import-template.ts';
-import { ATHLETE_PROFILE_SHEET, BASIC_DOWNLOAD_SHEETS, LEGACY_ATHLETE_PROFILE_HEADERS } from './basic-profile-workbook.ts';
+import { ATHLETE_PROFILE_SHEET, BASIC_DOWNLOAD_SHEETS, LEGACY_ATHLETE_PROFILE_HEADERS, buildBasicProfileWorkbook } from './basic-profile-workbook.ts';
 import { importTemplateFields, templateFieldHeader } from '../../shared/import-template-fields.ts';
 import { buildImportWorkbook } from './template-workbook.ts';
 import { buildCompactAthleteWorkbook } from './compact-athlete-workbook.ts';
@@ -15,6 +15,15 @@ function buffer(sheets: Record<string, unknown[][]>) {
   for (const [name, rows] of Object.entries(sheets)) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name);
   return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }));
 }
+
+it('基础数据模板用文本格式填写初始训练年月，并说明年份默认一月', () => {
+  const profile = buildBasicProfileWorkbook([]).getWorksheet(ATHLETE_PROFILE_SHEET)!;
+  const headers = BASIC_DOWNLOAD_SHEETS[0][1];
+  const column = headers.indexOf('初始训练时间') + 1;
+  expect(profile.getColumn(column).numFmt).toBe('@');
+  expect(profile.getCell(2, column).text).toContain('四位年份按一月');
+  expect(profile.getCell(3, column).text).toBe('示例：2018-09');
+});
 
 it('队伍计划改名和重排列后仍按对应时段解析', () => {
   const plans = readTeamPlanWorkbook(buffer({ 改名周计划: [

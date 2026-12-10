@@ -1428,7 +1428,7 @@
 }
 
 .special-dashboard-page .training-dashboard-metrics {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 }
 
 .special-dashboard-page .app-card.training-dashboard-metric {
@@ -1696,4 +1696,80 @@
   margin-top: 4px;
   font-size: var(--text-caption);
   color: var(--muted);
+}
+
+.week-plan-analytics {
+  display: grid;
+  gap: 12px;
+}
+
+.week-plan-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 12px;
+}
+
+.week-plan-chart {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  align-content: start;
+}
+
+.week-plan-chart h3 {
+  margin: 0;
+  font-size: var(--text-subheading);
+}
+
+.week-plan-chart p,
+.week-plan-analytics-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.special-dashboard-page .week-plan-chart .app-echart {
+  height: 236px;
+}
+
+.week-plan-chart .app-content-state {
+  min-height: 236px;
+}
+
+.plan-summary-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.plan-summary-metrics > div {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-summary-metrics dt,
+.plan-summary-metrics small {
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.plan-summary-metrics dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-heading);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.special-dashboard-page .plan-summary-trend .app-echart {
+  height: 378px;
+}
+
+.week-plan-analytics details > .table-scroll,
+.week-plan-analytics details > .week-plan-chart-grid {
+  margin-top: 10px;
 }

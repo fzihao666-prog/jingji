@@ -1,5 +1,5 @@
 import type { TeamPlanInput, TeamPlanSession } from '../../shared/team-plan';
-import { emptyPlanWeek, planWeekPeriod, planWeekSlotKey } from '../../shared/team-plan-week';
+import { emptyPlanWeek, planPhaseWeekText, planWeekPeriod, planWeekSlotKey, type TeamPlanWeek } from '../../shared/team-plan-week';
 
 function sessionSlot(session: TeamPlanSession) {
   const period = planWeekPeriod(session.period);
@@ -56,6 +56,10 @@ function stableJson(input: unknown) {
   );
 }
 
+function phaseWeekKey(value: TeamPlanWeek['phaseWeek']) {
+  return planPhaseWeekText(value).trim().replace(/^第([1-9]\d*)周$/u, '$1');
+}
+
 function normalized(input: TeamPlanInput) {
   const week = input.data.week ?? emptyPlanWeek();
   return {
@@ -66,6 +70,7 @@ function normalized(input: TeamPlanInput) {
       week: {
         ...week,
         phase: week.phase.trim(),
+        phaseWeek: phaseWeekKey(week.phaseWeek),
         location: week.location.trim(),
         coach: week.coach.trim(),
         slots: Object.fromEntries(
@@ -109,7 +114,7 @@ export function getWeekPlanImportChanges(previous: TeamPlanInput, current: TeamP
     previous.title.trim() !== current.title.trim() && '周计划名称',
     previous.data.focus !== current.data.focus && '本周重点',
     beforeWeek.phase.trim() !== afterWeek.phase.trim() && '阶段',
-    beforeWeek.phaseWeek !== afterWeek.phaseWeek && '阶段周次',
+    phaseWeekKey(beforeWeek.phaseWeek) !== phaseWeekKey(afterWeek.phaseWeek) && '阶段周次',
     beforeWeek.location.trim() !== afterWeek.location.trim() && '地点',
     beforeWeek.coach.trim() !== afterWeek.coach.trim() && '教练',
   ].filter(Boolean);

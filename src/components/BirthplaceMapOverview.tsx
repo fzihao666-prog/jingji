@@ -2,7 +2,7 @@ import ChinaData from 'china-map-geojson/lib/china.js';
 import { geoMercator, geoPath } from 'd3-geo';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { projectLabel } from '../../shared/projects';
-import { trainingYearsFromDate } from '../../shared/training-years';
+import { currentTrainingDate, formatTrainingYears, resolveTrainingStartMonth, trainingYearsFromMonth } from '../../shared/training-years';
 import type { OverviewAthleteProfile } from '../types';
 import { percentage } from '../utils';
 
@@ -22,7 +22,7 @@ const chinaProvincePaths = ChinaData.features.map((feature) => ({
 export function BirthplaceMapOverview({
   profiles,
   individual,
-  asOf = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date()),
+  asOf = currentTrainingDate(),
 }: {
   profiles: OverviewAthleteProfile[];
   individual: boolean;
@@ -167,8 +167,10 @@ export function BirthplaceMapOverview({
                 aria-label={`${activeProvince}运动员名单，共${activeAthletes.length}人`}
               >
                 {activeAthletes.map((profile) => {
-                  const years = trainingYearsFromDate(profile.startSportDate, asOf);
-                  const trainingYears = years === null ? null : Math.floor(years);
+                  const trainingYears = formatTrainingYears(trainingYearsFromMonth(
+                    profile.trainingStartMonth ?? resolveTrainingStartMonth(profile.startSportDate),
+                    asOf
+                  ));
                   return (
                     <div key={profile.athleteId}>
                       <i>{profile.athleteName.slice(0, 1)}</i>
@@ -190,7 +192,7 @@ export function BirthplaceMapOverview({
                             profile.athletePosition || null,
                             profile.heightCm ? `${Math.round(profile.heightCm)}cm` : null,
                             profile.weightKg ? `${Math.round(profile.weightKg)}kg` : null,
-                            trainingYears !== null ? `${trainingYears}年` : null,
+                            trainingYears !== null ? `训练年限 ${trainingYears}` : null,
                           ]
                             .filter(Boolean)
                             .join(' · ') || '—'}

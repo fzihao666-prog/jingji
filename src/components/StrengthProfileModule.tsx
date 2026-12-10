@@ -1,4 +1,5 @@
 import { metricAppliesToProject } from '../../shared/import-metric-choice';
+import { currentTrainingDate, formatTrainingYears, resolveTrainingStartMonth, trainingYearsFromMonth } from '../../shared/training-years';
 import {
   CalendarDays,
   ClipboardList,
@@ -430,6 +431,7 @@ export function StrengthProfileModule({ athlete, user, preloaded, onTestsChanged
                       const metrics = STRENGTH_METRICS.filter(
                         (metric) =>
                           metric.group === groupKey &&
+                          metric.key !== 'trainingYears' &&
                           (metricAppliesToProject(metric, athlete.project))
                       );
                       if (!metrics.length) return null;
@@ -651,7 +653,10 @@ function ArchiveSheet({
         <ArchiveBasic
           label="训练年限"
           english="Training years"
-          value={metricBasicValue(test, 'trainingYears')}
+          value={formatTrainingYears(trainingYearsFromMonth(
+            athlete.trainingStartMonth ?? resolveTrainingStartMonth(athlete.startSportDate, athlete.trainingStartYear),
+            currentTrainingDate()
+          )) ?? '待采集'}
         />
       </section>
       <h3 className="archive-section-title">多要素雷达图</h3>
@@ -971,7 +976,7 @@ function numericValues(values: FormValues) {
   return result;
 }
 function importableMetrics(project: string) {
-  return STRENGTH_METRICS.filter((metric) => metricAppliesToProject(metric, project));
+  return STRENGTH_METRICS.filter((metric) => metric.key !== 'trainingYears' && metricAppliesToProject(metric, project));
 }
 
 function archiveDraftKey(athleteId: number) {
