@@ -155,12 +155,16 @@ export function AthleteManagementPage({
   user,
   initialAthletes,
   initialEditAthleteId,
+  editorOnly = false,
+  onEditorClose,
   onChanged,
   onOpenProfile,
 }: {
   user: User;
   initialAthletes: Athlete[];
   initialEditAthleteId?: number;
+  editorOnly?: boolean;
+  onEditorClose?: () => void;
   onChanged: () => void;
   onOpenProfile: (athlete: Athlete) => void;
 }) {
@@ -467,6 +471,11 @@ export function AthleteManagementPage({
     setEditorOpen(true);
   };
 
+  const closeEditor = () => {
+    setEditorOpen(false);
+    onEditorClose?.();
+  };
+
   const choosePhoto = (file: File | null) => {
     setPhotoFile(file);
     setPhotoPreview(file ? URL.createObjectURL(file) : '');
@@ -518,7 +527,7 @@ export function AthleteManagementPage({
       if (photoFile) await api.uploadAthletePhoto(athleteId, photoFile);
       await load();
       onChanged();
-      setEditorOpen(false);
+      closeEditor();
       setMessageTone('success');
       setMessage(
         editingAthlete
@@ -624,7 +633,7 @@ export function AthleteManagementPage({
     });
 
   return (
-    <PageContainer className="athlete-management-page">
+    <PageContainer className={`athlete-management-page${editorOnly ? ' athlete-management-embedded' : ''}`}>
       <PageHeader
         className="athlete-management-heading"
         title="运动员管理"
@@ -1302,7 +1311,7 @@ export function AthleteManagementPage({
               </div>
               <button
                 className="icon-button"
-                onClick={() => setEditorOpen(false)}
+                onClick={closeEditor}
                 disabled={saving}
                 aria-label="关闭"
               >
@@ -1755,7 +1764,7 @@ export function AthleteManagementPage({
                 <button
                   type="button"
                   className="secondary-button"
-                  onClick={() => setEditorOpen(false)}
+                  onClick={closeEditor}
                   disabled={saving}
                 >
                   取消

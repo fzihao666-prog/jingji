@@ -167,6 +167,7 @@ export default function App() {
   const [teamOptions, setTeamOptions] = useState<{ project: Project; teams: ProjectTeam[] } | null>(null);
   const [teamError, setTeamError] = useState('');
   const [athleteId, setAthleteId] = useState<number | null>(null);
+  const [profileEditAthleteId, setProfileEditAthleteId] = useState<number | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const teamId = teamSelection?.project === project ? teamSelection.id : null;
   const teams = teamOptions?.project === project ? teamOptions.teams : [];
@@ -553,16 +554,30 @@ export default function App() {
           <DataManagementPage key={project} user={user} project={project} projects={projects} teamId={teamId} onProjectChange={shared.onProjectChange} />
         )}
         {page === 'personal' && (
-          <PersonalPage
-            refreshKey={refreshKey}
-            onEditProfile={user.role === 'ATL' || user.role === 'OBS' ? undefined : (athlete) => {
-              changePage('athletes', `?editAthleteId=${athlete.id}`);
-            }}
-            filters={trainingFilters}
-            {...shared}
-            user={user}
-            onChanged={() => setRefreshKey((key) => key + 1)}
-          />
+          <>
+            <PersonalPage
+              refreshKey={refreshKey}
+              onEditProfile={user.role === 'ATL' || user.role === 'OBS' ? undefined : (athlete) => {
+                setProfileEditAthleteId(athlete.id);
+              }}
+              filters={trainingFilters}
+              {...shared}
+              user={user}
+              onChanged={() => setRefreshKey((key) => key + 1)}
+            />
+            {profileEditAthleteId !== null && user.role !== 'ATL' && user.role !== 'OBS' && (
+              <AthleteManagementPage
+                key={`profile-editor-${profileEditAthleteId}`}
+                editorOnly
+                initialEditAthleteId={profileEditAthleteId}
+                user={user}
+                initialAthletes={athletes}
+                onEditorClose={() => setProfileEditAthleteId(null)}
+                onChanged={() => setRefreshKey((key) => key + 1)}
+                onOpenProfile={() => undefined}
+              />
+            )}
+          </>
         )}
         {page === 'injury-management' && (
           <InjuryManagementPage
