@@ -1,9 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { BasicSubmissionReport } from '../../shared/submission-report.ts';
+import { ageAtBirthMonth } from '../../shared/age.ts';
 import { projectLabel, type Project } from '../../shared/projects.ts';
 import { formatTrainingYears, resolveTrainingStartMonth, trainingYearsFromMonth } from '../../shared/training-years.ts';
 import { beijingDate } from '../core/coach-daily-todos.ts';
-import { isValidIsoDate } from '../core/date-utils.ts';
 import { allowsTeam } from '../core/permission-scope.ts';
 import type { SubmissionReportInput } from './submission-report-build.ts';
 
@@ -13,11 +13,6 @@ const PROFILE_COLUMNS = ['性别', '年龄', '身高（cm）', '体重（kg）',
 const present = (value: unknown): value is string | number => typeof value === 'number' ? Number.isFinite(value) : typeof value === 'string' && Boolean(value.trim());
 const cell = (value: unknown) => present(value) ? value : '';
 const documentedText = (value: unknown) => present(value) && !/^(未设置|未知|待补充|未填写)$/.test(String(value).trim()) ? value : '';
-
-function yearsSince(date: string | null, asOf: string) {
-  if (!date || !isValidIsoDate(date) || date > asOf) return '';
-  return Number(asOf.slice(0, 4)) - Number(date.slice(0, 4)) - Number(asOf.slice(5) < date.slice(5));
-}
 
 type RecordCount = { athleteId: number; count: number; latest: string };
 type TrainingCount = RecordCount & { days: number };
@@ -50,7 +45,7 @@ export function buildBasicSubmissionReport(db: DatabaseSync, { projects, permiss
     if (!allowsTeam(permissions, team.project, team.name)) continue;
     const scope = [projectLabel(team.project), team.name];
     const athletes = db.prepare(`
-      SELECT a.id,a.name,a.gender,a.birth_date AS birthDate,p.education,p.native_place AS nativePlace,
+      SELECT a.id,a.name,a.gender,COALESCE(NULLIF(a.birth_date, ''), a.birth_month) AS birthDate,p.education,p.native_place AS nativePlace,
         p.training_start_year AS trainingStartYear,p.start_sport_date AS startDate,p.best_result AS bestResult,p.event_item AS eventItem,p.representative_unit AS representativeUnit,
         (SELECT height_cm FROM athlete_body_measurements b WHERE b.athlete_id=a.id AND b.measurement_date<=? AND b.height_cm IS NOT NULL
           AND b.is_demo=0 AND b.quality IN ('valid','partial') ORDER BY b.measurement_date DESC,b.id DESC LIMIT 1) AS height,
@@ -105,7 +100,7 @@ export function buildBasicSubmissionReport(db: DatabaseSync, { projects, permiss
     let completeProfiles = 0;
     let partialProfiles = 0;
     for (const athlete of athletes) {
-      const values = [documentedText(athlete.gender), yearsSince(athlete.birthDate, asOf), cell(athlete.height), cell(athlete.weight),
+      const values = [documentedText(athlete.gender), ageAtBirthMonth(athlete.birthDate, asOf) ?? '', cell(athlete.height), cell(athlete.weight),
         formatTrainingYears(trainingYearsFromMonth(resolveTrainingStartMonth(athlete.startDate, athlete.trainingStartYear), asOf)) ?? '',
         documentedText(athlete.bestResult), documentedText(athlete.nativePlace), documentedText(athlete.representativeUnit), documentedText(athlete.education),
         documentedText(athlete.eventItem), documentedText(athlete.injury)];

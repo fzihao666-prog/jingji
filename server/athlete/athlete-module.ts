@@ -1,5 +1,5 @@
 import { normalizeTechnicalLevel, validTechnicalLevel } from '../../shared/athlete-technical-level.ts';
-import { parseTrainingStartMonth } from '../../shared/training-years.ts';
+import { currentTrainingDate, parseTrainingStartMonth } from '../../shared/training-years.ts';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { isProject } from '../../shared/projects.ts';
@@ -76,6 +76,7 @@ export function readAthleteAdminPayload(body: Record<string, unknown>) {
 
 export function athletePayloadErrors(payload: ReturnType<typeof readAthleteAdminPayload>) {
   const errors: string[] = [];
+  if (payload.birthDate > currentTrainingDate()) errors.push('出生日期不能晚于今天');
   const nameResult = validatePersonName(payload.name);
   if (nameResult.error) errors.push(nameResult.error);
   if (!isProject(payload.project)) errors.push('请选择有效的运动项目');

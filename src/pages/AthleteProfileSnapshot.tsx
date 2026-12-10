@@ -1,7 +1,7 @@
 import { PencilLine, Trophy, UserRound, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { formatAthleteNumber } from '../../shared/athlete-number';
-import { readAthleteProfileNotes } from '../../shared/athlete-profile-notes';
+import { formatBirthDate } from '../../shared/age';
 import {
   formatTrainingYears,
   resolveTrainingStartMonth,
@@ -76,8 +76,6 @@ export function AthleteProfileSnapshot({
         resolveTrainingStartMonth(athlete.startSportDate, athlete.trainingStartYear),
       asOf
     );
-  const birthMonth =
-    !observer && !athlete.birthDate ? readAthleteProfileNotes(athlete.notes ?? '').birthMonth : '';
   const best = athlete.bestResult?.trim()
     ? [athlete.bestResultEvent?.trim(), athlete.bestResult.trim(), athlete.bestResultDate]
         .filter(Boolean)
@@ -166,9 +164,7 @@ export function AthleteProfileSnapshot({
                     dataMessage(overview.status, '未记录')
                   ),
                 })),
-                birthMonth
-                  ? { label: '出生年月', value: birthMonth }
-                  : { label: '出生日期', value: display(athlete.birthDate) },
+                { label: '出生日期', value: formatBirthDate(athlete.birthDate || athlete.birthMonth) },
               ]}
             />
           </div>

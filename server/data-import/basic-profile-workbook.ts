@@ -34,7 +34,8 @@ export const BASIC_SCREENING_HEADERS = [
 ] as const;
 
 export const BASIC_DOWNLOAD_SHEETS = [
-  [ATHLETE_PROFILE_SHEET, ATHLETE_PROFILE_HEADERS.filter(header => header !== '运动员编号' && header !== '身体测量日期')],
+  [ATHLETE_PROFILE_SHEET, ATHLETE_PROFILE_HEADERS.filter(header => header !== '运动员编号' && header !== '身体测量日期')
+    .map(header => header === '出生年月' ? '出生日期' : header)],
   [BASIC_TEST_SHEET, ['姓名', '测试日期', '测试项目', '指标', '测试协议', ...BASIC_TEST_HEADERS.slice(4)]],
   [BASIC_SCREENING_SHEET, ['姓名', ...BASIC_SCREENING_HEADERS.slice(2)]],
 ] as const;
@@ -47,7 +48,7 @@ export function buildBasicProfileWorkbook(athletes: ReadonlyArray<{ name: string
     const sheet = workbook.addWorksheet(name, { views: [{ state: 'frozen', xSplit: 1, ySplit: 3 }] });
     sheet.columns = headers.map(header => ({
       header, width: header.includes('备注') || header.includes('限制') ? 29 : 20,
-      style: { numFmt: ['出生年月', '初始训练时间', '优势项', '位置号位'].includes(header) ? '@' : header.endsWith('日期') ? 'yyyy-mm-dd' : 'General' },
+      style: { numFmt: ['出生日期', '初始训练时间', '优势项', '位置号位'].includes(header) ? '@' : header.endsWith('日期') ? 'yyyy-mm-dd' : 'General' },
     }));
     const instructions = layout.notes.map(note => note.split("\n示例：")[0]);
     const examples = layout.notes.map(note => `示例：${note.split("\n示例：")[1]}`);

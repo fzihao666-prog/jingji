@@ -2,7 +2,7 @@ const { formatAthleteNumber } = require('../../utils/athlete-number');
 const api = require('../../services/api');
 const { applyScopeChange, saveProjectInOrder, isPageCacheFresh, loadPage: runPageLoad } = require('../../utils/page-scope');
 const { loadWithGuard } = require('../../utils/request-guard');
-const { ageAt, todayBeijing } = require('../../utils/date');
+const { ageAt, todayBeijing, formatBirthDate } = require('../../utils/date');
 const { number, INJURY_LABELS, strengthMetricRows } = require('../../utils/format');
 const { reviewDueLabel } = require('../../utils/daily-todos');
 const { projectLabel } = require('../../utils/project-label');
@@ -58,7 +58,7 @@ function trainingExperience(startDate, asOfDate) {
 }
 
 function profileView(athlete, injuryRecords, overview, benchmark, period) {
-  const age = ageAt(athlete.birthDate, period.to);
+  const age = ageAt(athlete.birthDate || athlete.birthMonth, period.to);
   const eventItem = athlete.eventItem?.trim();
   const today = todayBeijing();
   const startMonth = athlete.trainingStartMonth || athlete.startSportDate?.slice(0, 7) ||
@@ -70,6 +70,7 @@ function profileView(athlete, injuryRecords, overview, benchmark, period) {
     ['负责教练', athlete.coaches || athlete.headCoaches || '—'],
     ['性别', athlete.gender || '--'],
     ['年龄', age == null ? '--' : `${age}岁`],
+    ['出生日期', formatBirthDate(athlete.birthDate || athlete.birthMonth)],
     ['身高', athlete.heightCm == null ? '--' : `${number(athlete.heightCm)} cm`],
     ['体重', athlete.weightKg == null ? '--' : `${number(athlete.weightKg)} kg`],
     ['体脂率', athlete.bodyFatPct == null ? '--' : `${number(athlete.bodyFatPct)}%`],

@@ -27,6 +27,7 @@ import { projectLabel } from '../../shared/projects';
 import { exportPdfSheets } from '../pdf/exportPdf';
 import type { Athlete, StrengthTest, User } from '../types';
 import { formatDate, formatNumber, toIsoDate } from '../utils';
+import { formatBirthDate } from '../../shared/age';
 import { BrandLogo } from './BrandLogo';
 import { SlalomChampionComparison } from './SlalomChampionComparison';
 
@@ -624,9 +625,9 @@ function ArchiveSheet({
       <section className="archive-basic-grid">
         <ArchiveBasic label="姓名" english="Name" value={athlete.name} />
         <ArchiveBasic
-          label="出生年月"
+          label="出生日期"
           english="Birthday"
-          value={athlete.birthDate ? formatDate(athlete.birthDate) : '未录入'}
+          value={formatBirthDate(athlete.birthDate || athlete.birthMonth)}
         />
         <ArchiveBasic label="性别" english="Gender" value={athlete.gender || '未录入'} />
         <ArchiveBasic label="分项" english="Group" value={`${projectLabel(athlete.project)} · ${athlete.team}`} />

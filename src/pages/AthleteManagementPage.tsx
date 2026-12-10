@@ -20,7 +20,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ROLE_META } from '../../shared/access';
-import { ageAtDate } from '../../shared/age';
+import { ageAtBirthMonth } from '../../shared/age';
+import { currentTrainingDate } from '../../shared/training-years';
 import { projectLabel } from '../../shared/projects';
 import { api } from '../api';
 import { pageRange } from '../utils/pagination';
@@ -34,10 +35,8 @@ const HEALTH_OPTIONS = ['健康', '观察', '训练受限', '康复中'];
 const ATHLETE_STATUS_OPTIONS = ['在训', '集训', '休整', '离队'];
 const TECHNICAL_LEVELS = ALL_TECHNICAL_LEVELS;
 
-function ageFromBirthDate(value: string | null) {
-  const today = new Date();
-  const target = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  return ageAtDate(value, target)?.toString() || '—';
+function ageFromBirthDate(value: string | null | undefined) {
+  return ageAtBirthMonth(value, currentTrainingDate())?.toString() ?? '—';
 }
 
 function monthKey(value: string) {
@@ -259,7 +258,7 @@ export function AthleteManagementPage({
         if (advanced.profileStatus && athlete.profileStatus !== advanced.profileStatus) return false;
         if (advanced.accountStatus === 'has' && !athlete.hasAccount) return false;
         if (advanced.accountStatus === 'none' && athlete.hasAccount) return false;
-        const age = Number(ageFromBirthDate(athlete.birthDate));
+        const age = Number(ageFromBirthDate(athlete.birthDate || athlete.birthMonth));
         if (advanced.ageMin && (!Number.isFinite(age) || age < Number(advanced.ageMin))) return false;
         if (advanced.ageMax && (!Number.isFinite(age) || age > Number(advanced.ageMax))) return false;
         if (advanced.createdFrom && athlete.createdAt.slice(0, 10) < advanced.createdFrom)
@@ -725,7 +724,7 @@ export function AthleteManagementPage({
                         <div className="athlete-person-meta">
                           <span>编号 {athlete.athleteNumber || formatAthleteNumber(athlete.id)}</span>
                           <span>{athlete.gender || '性别未填'}</span>
-                          <span>{ageFromBirthDate(athlete.birthDate)} 岁</span>
+                          <span>{ageFromBirthDate(athlete.birthDate || athlete.birthMonth)} 岁</span>
                         </div>
                         {(athlete.profileStatus === 'incomplete' ||
                           !athlete.hasAccount ||

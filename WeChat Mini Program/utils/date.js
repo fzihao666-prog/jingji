@@ -28,14 +28,25 @@ function shortDate(value) {
 /** @param {string} value @param {string} [targetValue] */
 function ageAt(value, targetValue) {
   if (!value) return null;
-  const birth = new Date(`${value}T12:00:00Z`);
-  const target = new Date(`${targetValue || todayBeijing()}T12:00:00Z`);
+  if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01]))?$/.test(value)) return null;
+  const birthValue = value.length === 7 ? `${value}-01` : value;
+  const asOf = targetValue || todayBeijing();
+  const birth = new Date(`${birthValue}T12:00:00Z`);
+  const target = new Date(`${asOf}T12:00:00Z`);
   if (!Number.isFinite(birth.getTime()) || !Number.isFinite(target.getTime())) return null;
+  if (birth.toISOString().slice(0, 10) !== birthValue || target.toISOString().slice(0, 10) !== asOf
+    || value.slice(0, 7) > asOf.slice(0, 7)) return null;
   let age = target.getUTCFullYear() - birth.getUTCFullYear();
-  const beforeBirthday = target.getUTCMonth() < birth.getUTCMonth()
-    || (target.getUTCMonth() === birth.getUTCMonth() && target.getUTCDate() < birth.getUTCDate());
+  const beforeBirthday = target.getUTCMonth() < birth.getUTCMonth();
   if (beforeBirthday) age -= 1;
   return age >= 0 ? age : null;
 }
 
-module.exports = { toDateString, todayBeijing, periodFor, shortDate, ageAt };
+/** @param {string} value */
+function formatBirthDate(value) {
+  if (!value) return '未录入';
+  const [year, month, day] = value.split('-');
+  return `${year}年${month}月${day ? `${day}日` : ''}`;
+}
+
+module.exports = { toDateString, todayBeijing, periodFor, shortDate, ageAt, formatBirthDate };
