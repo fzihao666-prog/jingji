@@ -31,7 +31,8 @@ export function saveStrengthDayActual(
   scope: Scope,
   actions: StrengthPlannedAction[],
   values: StrengthActualSet[],
-  userId: number
+  userId: number,
+  actualDurationMin: number | null
 ) {
   const { project, athleteId, date } = scope;
   const links = new Map(readLinks(scope).map((set) => [set.id, set]));
@@ -99,10 +100,11 @@ export function saveStrengthDayActual(
     }
   }
   if (sessionId !== undefined) {
-    db.prepare(`UPDATE training_sessions SET smvl = (
+    db.prepare(`UPDATE training_sessions SET duration_min = ?, duration_reported = ?, smvl = (
       SELECT COALESCE(SUM(actual_reps * actual_weight_kg), 0)
       FROM strength_result_sets WHERE training_session_id = training_sessions.id
-    ), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND source = ?`).run(sessionId, STRENGTH_DAY_ACTUAL_SOURCE);
+    ), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND source = ?`).run(
+      actualDurationMin, actualDurationMin === null ? 0 : 1, sessionId, STRENGTH_DAY_ACTUAL_SOURCE);
     db.prepare(`DELETE FROM training_sessions WHERE id = ? AND source = ? AND NOT EXISTS (
       SELECT 1 FROM strength_result_sets WHERE training_session_id = training_sessions.id
     )`).run(sessionId, STRENGTH_DAY_ACTUAL_SOURCE);

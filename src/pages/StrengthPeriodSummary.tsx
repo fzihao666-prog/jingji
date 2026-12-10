@@ -86,6 +86,8 @@ export function StrengthPeriodPlan({ teamId, athleteId, athletes, from, to, peri
       athleteId: athlete.id,
       athleteName: athlete.name,
       status: strengthDayStatusLabel(entry?.status),
+      plannedDurationMin: entry?.plannedDurationMin ?? null,
+      actualDurationMin: entry?.actualDurationMin ?? null,
       actions: entry ? withActual(entry) : [],
     };
   }));

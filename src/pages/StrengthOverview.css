@@ -617,6 +617,23 @@
   border-bottom: 1px solid var(--line);
 }
 
+.strength-plan-duration-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+
+.strength-plan-dialog .strength-plan-duration-field input {
+  display: inline-block;
+  width: 72px;
+  min-height: 30px;
+  padding-inline: 6px;
+}
+
 .strength-plan-dialog footer {
   border-top: 1px solid var(--line);
 }

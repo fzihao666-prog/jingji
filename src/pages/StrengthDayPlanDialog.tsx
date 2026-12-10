@@ -24,11 +24,12 @@ function load(set: DraftSet) {
   return Number.isFinite(result) ? result : null;
 }
 
-export function StrengthDayPlanDialog({ name, date, actions, onSave, onClose }: {
+export function StrengthDayPlanDialog({ name, date, actions, plannedDurationMin, onSave, onClose }: {
   name: string;
   date: string;
   actions: StrengthPlannedAction[];
-  onSave: (actions: StrengthPlannedAction[]) => Promise<void>;
+  plannedDurationMin?: number | null;
+  onSave: (actions: StrengthPlannedAction[], plannedDurationMin: number | null) => Promise<void>;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -41,6 +42,7 @@ export function StrengthDayPlanDialog({ name, date, actions, onSave, onClose }: 
     })),
   })) : [newAction()]);
   const [saving, setSaving] = useState(false);
+  const [duration, setDuration] = useState(String(plannedDurationMin ?? ''));
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -68,6 +70,11 @@ export function StrengthDayPlanDialog({ name, date, actions, onSave, onClose }: 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
+    const plannedDurationMinValue = duration === '' ? null : Number(duration);
+    if (plannedDurationMinValue !== null && (!Number.isSafeInteger(plannedDurationMinValue) || plannedDurationMinValue < 0 || plannedDurationMinValue > 1439)) {
+      setError('计划用时应为 0—1439 分钟的整数，未记录时可留空。');
+      return;
+    }
     if (draft.some((action) => !action.name.trim() || !action.sets.length || action.sets.some((set) => load(set) === null))) {
       setError('请填写动作名称，并为每个动作至少填写一组有效的次数和重量。');
       return;
@@ -81,7 +88,7 @@ export function StrengthDayPlanDialog({ name, date, actions, onSave, onClose }: 
       await onSave(draft.map(({ id, name, category, sets }) => ({
         id, name: name.trim(), category,
         sets: sets.map((set) => ({ id: set.id, plannedReps: Number(set.plannedReps), plannedWeightKg: Number(set.plannedWeightKg) })),
-      })));
+      })), plannedDurationMinValue);
       dismiss();
     } catch (error) {
       setError(error instanceof Error ? error.message : '保存训练计划失败，请重试。');
@@ -99,6 +106,11 @@ export function StrengthDayPlanDialog({ name, date, actions, onSave, onClose }: 
         <header>
           <h2 id={titleId}>{actions.length ? '编辑计划' : '添加计划'}</h2>
           <p>{date} · {name}</p>
+          <label className="strength-plan-duration-field">计划用时
+            <input type="number" min={0} max={1439} step={1} value={duration}
+              onChange={(event) => setDuration(event.target.value)} disabled={saving} />
+            <span>分钟</span>
+          </label>
         </header>
         <div className="strength-plan-dialog-body">
           {draft.map((action, actionIndex) => (

@@ -210,13 +210,13 @@ export function StrengthWorkbench({ project, teamName, date, summary, onSaved }:
       </>}
     </div>
     {editor?.mode === 'plan' && <StrengthDayPlanDialog name={editor.member.name} date={date}
-      actions={editor.plan.actions} onClose={close} onSave={async actions => {
-        await api.saveStrengthDayPlan(editor.member.id, project, date, { actions, version: editor.plan.version });
+      actions={editor.plan.actions} plannedDurationMin={editor.plan.plannedDurationMin} onClose={close} onSave={async (actions, plannedDurationMin) => {
+        await api.saveStrengthDayPlan(editor.member.id, project, date, { actions, plannedDurationMin, version: editor.plan.version });
         saved();
       }} />}
     {editor?.mode === 'actual' && <StrengthDayActualDialog name={editor.member.name} date={date}
-      actions={withActual(editor.plan)} onClose={close} onSave={async sets => {
-        await api.saveStrengthDayActual(editor.member.id, project, date, editor.plan.version, sets);
+      actions={withActual(editor.plan)} actualDurationMin={editor.plan.actualDurationMin} onClose={close} onSave={async (sets, actualDurationMin) => {
+        await api.saveStrengthDayActual(editor.member.id, project, date, editor.plan.version, sets, actualDurationMin);
         saved();
       }} />}
     {editor?.mode === 'compare' && <Comparison name={editor.member.name} date={date} plan={editor.plan}

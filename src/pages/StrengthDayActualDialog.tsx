@@ -9,11 +9,12 @@ function numberOrNull(value: string) {
   return value === '' ? null : Number(value);
 }
 
-export function StrengthDayActualDialog({ name, date, actions, onSave, onClose }: {
+export function StrengthDayActualDialog({ name, date, actions, actualDurationMin, onSave, onClose }: {
   name: string;
   date: string;
   actions: StrengthDayPlanAction[];
-  onSave: (sets: StrengthActualSet[]) => Promise<void>;
+  actualDurationMin?: number | null;
+  onSave: (sets: StrengthActualSet[], actualDurationMin: number | null) => Promise<void>;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -25,6 +26,7 @@ export function StrengthDayActualDialog({ name, date, actions, onSave, onClose }
     }]))
   ) as Record<string, ActualFields>);
   const [saving, setSaving] = useState(false);
+  const [duration, setDuration] = useState(String(actualDurationMin ?? ''));
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -45,6 +47,11 @@ export function StrengthDayActualDialog({ name, date, actions, onSave, onClose }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
+    const actualDurationMinValue = duration === '' ? null : Number(duration);
+    if (actualDurationMinValue !== null && (!Number.isSafeInteger(actualDurationMinValue) || actualDurationMinValue < 0 || actualDurationMinValue > 1439)) {
+      setError('完工用时应为 0—1439 分钟的整数，未记录时可留空。');
+      return;
+    }
     const sets = Object.entries(fields).map(([id, values]) => ({
       id,
       actualReps: numberOrNull(values.actualReps),
@@ -59,7 +66,7 @@ export function StrengthDayActualDialog({ name, date, actions, onSave, onClose }
     }
     setSaving(true);
     try {
-      await onSave(sets);
+      await onSave(sets, actualDurationMinValue);
       dismiss();
     } catch (error) {
       setError(error instanceof Error ? error.message : '保存实际完成情况失败，请重试。');
@@ -77,6 +84,11 @@ export function StrengthDayActualDialog({ name, date, actions, onSave, onClose }
         <header>
           <h2 id={titleId}>记录实际完成</h2>
           <p>{date} · {name}</p>
+          <label className="strength-plan-duration-field">完工用时
+            <input type="number" min={0} max={1439} step={1} value={duration}
+              onChange={(event) => setDuration(event.target.value)} disabled={saving} />
+            <span>分钟</span>
+          </label>
         </header>
         <div className="strength-plan-dialog-body">
           {actions.map((action) => (

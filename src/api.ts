@@ -1028,7 +1028,7 @@ export const api = {
       body: JSON.stringify({ project, teamId, from, to }),
     });
   },
-  saveStrengthDayPlan(athleteId: number, project: Project, date: string, plan: Pick<StrengthDayPlan, 'actions' | 'version'>) {
+  saveStrengthDayPlan(athleteId: number, project: Project, date: string, plan: Pick<StrengthDayPlan, 'actions' | 'version' | 'plannedDurationMin'>) {
     return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-plan`, {
       method: 'PUT',
       body: JSON.stringify({ project, date, ...plan }),
@@ -1052,10 +1052,10 @@ export const api = {
     const query = new URLSearchParams({ project, teamId: String(teamId) });
     return request<StrengthDayPlanImportResult>(`/api/strength-day-plan/import?${query}`, { method: 'POST', body });
   },
-  saveStrengthDayActual(athleteId: number, project: Project, date: string, version: number, sets: StrengthActualSet[]) {
+  saveStrengthDayActual(athleteId: number, project: Project, date: string, version: number, sets: StrengthActualSet[], actualDurationMin: number | null) {
     return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-actual`, {
       method: 'PUT',
-      body: JSON.stringify({ project, date, version, sets }),
+      body: JSON.stringify({ project, date, version, sets, actualDurationMin }),
     });
   },
   trainingRecordTemplates(project: Project, team: string, signal?: AbortSignal) {

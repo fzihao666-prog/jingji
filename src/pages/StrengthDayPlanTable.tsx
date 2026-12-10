@@ -69,6 +69,8 @@ export type StrengthPlanTableEntry = {
   athleteId: number;
   athleteName: string;
   status: string;
+  plannedDurationMin?: number | null;
+  actualDurationMin?: number | null;
   actions: StrengthDayPlanAction[];
 };
 
@@ -80,7 +82,7 @@ export function StrengthDayPlanTable({ actions = [], entries, team = false, show
   athleteIds?: number[];
   onSelect?: (date: string, athleteId: number) => void;
 }) {
-  const scoped = entries ?? [{ date: '', athleteId: 0, athleteName: '', status: '', actions }];
+  const scoped = entries ?? [{ date: '', athleteId: 0, athleteName: '', status: '', plannedDurationMin: null, actualDurationMin: null, actions }];
   const sets = scoped.flatMap(entry => entry.actions.flatMap(action => action.sets));
   const totalPlannedLoad = sets.reduce((sum, set) => sum + plannedLoad(set), 0);
   const totalActualLoad = sumRecorded(sets.map(actualLoad));
@@ -100,6 +102,12 @@ export function StrengthDayPlanTable({ actions = [], entries, team = false, show
     Math.max(1, entry.actions.reduce((sum, action) => sum + action.sets.length, 0));
 
   return (
+    <>
+    {!showDate && scoped.length === 1 && (scoped[0].plannedDurationMin != null || scoped[0].actualDurationMin != null) && (
+      <p className="strength-day-duration-summary">
+        计划用时：{scoped[0].plannedDurationMin == null ? '—' : `${scoped[0].plannedDurationMin} 分钟`} · 完工用时：{scoped[0].actualDurationMin == null ? '—' : `${scoped[0].actualDurationMin} 分钟`}
+      </p>
+    )}
     <div className="table-scroll strength-day-plan-scroll" role="region" aria-label="每日训练计划表格" tabIndex={0}>
       <table className="data-table strength-day-plan-table">
         <caption>训练计划与实际</caption>
@@ -137,6 +145,7 @@ export function StrengthDayPlanTable({ actions = [], entries, team = false, show
                 {showDate && memberIndex === 0 && <th scope="rowgroup" className="strength-plan-date"
                   rowSpan={members.reduce((sum, member) => sum + countRows(member), 0)}>
                   {team ? date : <button type="button" className="secondary-button" onClick={() => onSelect?.(date, entry.athleteId)}>{date}</button>}
+                  <small>计划 {entry.plannedDurationMin == null ? '—' : `${entry.plannedDurationMin} 分钟`} · 完工 {entry.actualDurationMin == null ? '—' : `${entry.actualDurationMin} 分钟`}</small>
                 </th>}
                 {team && <th className="strength-plan-member" rowSpan={countRows(entry)}>
                   <button type="button" className="secondary-button"
@@ -181,5 +190,6 @@ export function StrengthDayPlanTable({ actions = [], entries, team = false, show
         )}
       </table>
     </div>
+    </>
   );
 }

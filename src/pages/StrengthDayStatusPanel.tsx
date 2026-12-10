@@ -103,10 +103,10 @@ export function StrengthDayStatusPanel({
     }
   }
 
-  async function savePlan(actions: StrengthPlannedAction[]) {
+  async function savePlan(actions: StrengthPlannedAction[], plannedDurationMin: number | null) {
     if (!editingPlan) return;
     try {
-      const saved = await api.saveStrengthDayPlan(athleteId, project, date, { actions, version: editingPlan.version });
+      const saved = await api.saveStrengthDayPlan(athleteId, project, date, { actions, plannedDurationMin, version: editingPlan.version });
       setPlan(saved);
       refresh();
     } catch (error) {
@@ -129,10 +129,10 @@ export function StrengthDayStatusPanel({
     }
   }
 
-  async function saveActual(sets: StrengthActualSet[]) {
+  async function saveActual(sets: StrengthActualSet[], actualDurationMin: number | null) {
     if (!recordingActual) return;
     try {
-      const saved = await api.saveStrengthDayActual(athleteId, project, date, recordingActual.version, sets);
+      const saved = await api.saveStrengthDayActual(athleteId, project, date, recordingActual.version, sets, actualDurationMin);
       setPlan(saved);
       refresh();
     } catch (error) {
@@ -141,7 +141,9 @@ export function StrengthDayStatusPanel({
     }
   }
 
-  const hint = status === '在训' ? plan?.actions.length ? '在训，已保存每日训练计划。' : '在训，请添加训练计划。'
+  const durationHint = plan?.plannedDurationMin == null ? '' : `计划 ${plan.plannedDurationMin} 分钟`;
+  const actualDurationHint = plan?.actualDurationMin == null ? '' : `完工 ${plan.actualDurationMin} 分钟`;
+  const hint = status === '在训' ? plan?.actions.length ? `在训，已保存每日训练计划。${durationHint ? ` ${durationHint}` : ''}${actualDurationHint ? ` · ${actualDurationHint}` : ''}` : '在训，请添加训练计划。'
     : `${status}，无需添加训练计划。`;
   return (
     <ChartCard title={title ?? '当日训练'} description={<>
@@ -188,9 +190,10 @@ export function StrengthDayStatusPanel({
             onClick={() => setPlanRevision((value) => value + 1)}>重试读取计划</button>
         </div>
       ) : !plan && <p role="status">正在读取每日训练计划…</p>}
-      {editingPlan && <StrengthDayPlanDialog name={name} date={date} actions={editingPlan.actions}
+      {editingPlan && <StrengthDayPlanDialog name={name} date={date} actions={editingPlan.actions} plannedDurationMin={editingPlan.plannedDurationMin}
         onSave={savePlan} onClose={() => setEditingPlan(null)} />}
       {recordingActual && <StrengthDayActualDialog name={name} date={date} actions={withActual(recordingActual)}
+        actualDurationMin={recordingActual.actualDurationMin}
         onSave={saveActual} onClose={() => setRecordingActual(null)} />}
     </ChartCard>
   );

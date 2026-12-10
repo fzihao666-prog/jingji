@@ -43,6 +43,7 @@ const plannedSet = z.object({
   plannedReps: z.number().int().positive(),
   plannedWeightKg: z.number().nonnegative(),
 }).strict().refine(({ plannedReps, plannedWeightKg }) => Number.isFinite(plannedReps * plannedWeightKg));
+const duration = z.number().int().nonnegative().max(1439).nullable();
 const plannedAction = z.object({
   id: z.uuid(),
   name: z.string().trim().min(1).max(120),
@@ -51,6 +52,7 @@ const plannedAction = z.object({
 }).strict();
 const planUpdate = planScope.extend({
   version: z.number().int().nonnegative(),
+  plannedDurationMin: duration,
   actions: z.array(plannedAction).refine((actions) => {
     const ids = actions.flatMap(({ id, sets }) => [id, ...sets.map((set) => set.id)]);
     return ids.length === new Set(ids).size;
@@ -58,6 +60,7 @@ const planUpdate = planScope.extend({
 });
 const actualUpdate = planScope.extend({
   version: z.number().int().nonnegative(),
+  actualDurationMin: duration,
   sets: z.array(z.object({
     id: z.uuid(),
     actualReps: z.number().int().nonnegative().nullable(),
@@ -67,7 +70,7 @@ const actualUpdate = planScope.extend({
   )).min(1),
 });
 
-type PlanRow = { status: string; planJson: string | null; version: number };
+type PlanRow = { status: string; planJson: string | null; plannedDurationMin: number | null; actualDurationMin: number | null; version: number };
 
 function permitted(user: AuthUser, athleteId: number, project: string) {
   return hasAthleteAccess(user, athleteId) && Boolean(
@@ -198,14 +201,15 @@ export function registerStrengthDayStatusRoutes(app: Express) {
       AND id IN (SELECT value FROM json_each(?))`).all(project, team.data ?? null, team.data ?? null,
       athlete.data ?? null, athlete.data ?? null, JSON.stringify(accessibleAthleteIds(req.authUser!)));
     const ids = JSON.stringify(roster.map(({ id }) => id));
-    const plans = db.prepare(`SELECT athlete_id AS athleteId, training_date AS date, plan_json AS planJson, status
+    const plans = db.prepare(`SELECT athlete_id AS athleteId, training_date AS date, plan_json AS planJson,
+      planned_duration_min AS plannedDurationMin, actual_duration_min AS actualDurationMin, status
       FROM strength_day_statuses WHERE project = ? AND training_date BETWEEN ? AND ?
       AND athlete_id IN (SELECT value FROM json_each(?)) ORDER BY training_date`)
-      .all(project, from, to, ids) as { athleteId: number; date: string; planJson: string | null; status: string }[];
-    const entries = plans.map(({ athleteId, date, planJson, status }) => {
+      .all(project, from, to, ids) as { athleteId: number; date: string; planJson: string | null; plannedDurationMin: number | null; actualDurationMin: number | null; status: string }[];
+    const entries = plans.map(({ athleteId, date, planJson, plannedDurationMin, actualDurationMin, status }) => {
       const actions = planJson ? JSON.parse(planJson) as StrengthPlannedAction[] : [];
       const actual = readStrengthDayActual({ project, athleteId, date }, actions);
-      return { athleteId, date, status, actions, actual };
+      return { athleteId, date, status, plannedDurationMin, actualDurationMin, actions, actual };
     });
     const days = entries.filter(entry => entry.actions.length > 0).map(({ date, actions, actual }) => {
       const plannedLoad = actions.flatMap(action => action.sets).reduce((sum, set) => sum + set.plannedReps * set.plannedWeightKg, 0);
@@ -278,18 +282,20 @@ export function registerStrengthDayStatusRoutes(app: Express) {
   });
 
   const planPath = '/api/athletes/:athleteId/strength-day-plan';
-  const readPlan = db.prepare(`SELECT status, plan_json AS planJson, plan_version AS version
+  const readPlan = db.prepare(`SELECT status, plan_json AS planJson,
+    planned_duration_min AS plannedDurationMin, actual_duration_min AS actualDurationMin, plan_version AS version
     FROM strength_day_statuses WHERE project = ? AND athlete_id = ? AND training_date = ?`);
-  const writePlan = db.prepare(`UPDATE strength_day_statuses SET plan_json = ?, plan_version = plan_version + 1
+  const writePlan = db.prepare(`UPDATE strength_day_statuses SET plan_json = ?, planned_duration_min = ?, plan_version = plan_version + 1
     WHERE project = ? AND athlete_id = ? AND training_date = ? AND status = '在训' AND plan_version = ?
     RETURNING plan_version AS version`);
   const createPlan = db.prepare(`INSERT INTO strength_day_statuses
-    (project, athlete_id, training_date, status, plan_json, plan_version)
-    VALUES (?, ?, ?, '在训', ?, 1)
+    (project, athlete_id, training_date, status, plan_json, planned_duration_min, plan_version)
+    VALUES (?, ?, ?, '在训', ?, ?, 1)
     ON CONFLICT(project, athlete_id, training_date) DO NOTHING
     RETURNING plan_version AS version`);
-  function planResult(project: string, athleteId: number, date: string, actions: StrengthPlannedAction[], version: number) {
-    return { actions, version, actual: readStrengthDayActual({ project, athleteId, date }, actions) };
+  function planResult(project: string, athleteId: number, date: string, actions: StrengthPlannedAction[], version: number,
+    durations: Pick<PlanRow, 'plannedDurationMin' | 'actualDurationMin'> = { plannedDurationMin: null, actualDurationMin: null }) {
+    return { ...durations, actions, version, actual: readStrengthDayActual({ project, athleteId, date }, actions) };
   }
 
   const planEditors = requireRole(...attendanceEditorRoles);
@@ -350,22 +356,24 @@ export function registerStrengthDayStatusRoutes(app: Express) {
     const body = planUpdate.safeParse(req.body);
     if (!id.success || !body.success)
       return res.status(400).json({ message: '请核对动作、组数、计划次数和重量。' });
-    const { project, date, version, actions } = body.data;
+    const { project, date, version, plannedDurationMin, actions } = body.data;
     if (!permitted(req.authUser!, id.data, project))
       return res.status(403).json({ message: '无权修改该运动员的每日计划。' });
     const planJson = actions.length ? JSON.stringify(actions) : null;
-    const first = version === 0 && planJson !== null ? createPlan.get(project, id.data, date, planJson) : undefined;
-    const saved = (first ?? writePlan.get(planJson, project, id.data, date, version)) as { version: number } | undefined;
+    const first = version === 0 && planJson !== null ? createPlan.get(project, id.data, date, planJson, plannedDurationMin) : undefined;
+    const saved = (first ?? writePlan.get(planJson, plannedDurationMin, project, id.data, date, version)) as { version: number } | undefined;
     if (!saved) {
       const current = readPlan.get(project, id.data, date) as PlanRow | undefined;
       if (!current && version === 0 && planJson === null)
-        return res.json(planResult(project, id.data, date, actions, 0));
+        return res.json(planResult(project, id.data, date, actions, 0, { plannedDurationMin, actualDurationMin: null }));
       if (current && current.status !== '在训')
         return res.status(409).json({ message: '当日训练情况需要设为在训才能保存计划。' });
-      if (current && current.planJson === planJson) return res.json(planResult(project, id.data, date, actions, current.version));
+      if (current && current.planJson === planJson && current.plannedDurationMin === plannedDurationMin)
+        return res.json(planResult(project, id.data, date, actions, current.version, current));
       return res.status(409).json({ message: '计划已被更新，请关闭弹窗并重新打开后再编辑。' });
     }
-    return res.json(planResult(project, id.data, date, actions, saved.version));
+    const savedRow = readPlan.get(project, id.data, date) as PlanRow;
+    return res.json(planResult(project, id.data, date, actions, saved.version, savedRow));
   });
 
   app.put('/api/athletes/:athleteId/strength-day-actual', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {
@@ -373,7 +381,7 @@ export function registerStrengthDayStatusRoutes(app: Express) {
     const body = actualUpdate.safeParse(req.body);
     if (!id.success || !body.success)
       return res.status(400).json({ message: '请核对训练组、实际次数和重量。' });
-    const { project, date, version, sets } = body.data;
+    const { project, date, version, actualDurationMin, sets } = body.data;
     const athleteId = id.data;
     const scope = { project, athleteId, date };
     db.exec('BEGIN IMMEDIATE');
@@ -398,7 +406,8 @@ export function registerStrengthDayStatusRoutes(app: Express) {
       const actualById = new Map(existing.actual.map((set) => [set.id, set]));
       if (sets.every(({ id, actualReps, actualWeightKg }) =>
         (actualById.get(id)?.actualReps ?? null) === actualReps
-        && (actualById.get(id)?.actualWeightKg ?? null) === actualWeightKg)) {
+        && (actualById.get(id)?.actualWeightKg ?? null) === actualWeightKg)
+        && row.actualDurationMin === actualDurationMin) {
         db.exec('COMMIT');
         return res.json(existing);
       }
@@ -406,10 +415,11 @@ export function registerStrengthDayStatusRoutes(app: Express) {
         db.exec('ROLLBACK');
         return res.status(409).json({ message: '计划或实测数据已更新，请重新打开弹窗后录入。' });
       }
-      saveStrengthDayActual(scope, actions, sets, req.authUser!.id);
-      db.prepare(`UPDATE strength_day_statuses SET plan_version = plan_version + 1
-        WHERE project = ? AND athlete_id = ? AND training_date = ?`).run(project, athleteId, date);
-      const result = planResult(project, athleteId, date, actions, row.version + 1);
+      saveStrengthDayActual(scope, actions, sets, req.authUser!.id, actualDurationMin);
+      db.prepare(`UPDATE strength_day_statuses SET actual_duration_min = ?, plan_version = plan_version + 1
+        WHERE project = ? AND athlete_id = ? AND training_date = ?`).run(actualDurationMin, project, athleteId, date);
+      const result = planResult(project, athleteId, date, actions, row.version + 1,
+        { plannedDurationMin: row.plannedDurationMin, actualDurationMin });
       db.exec('COMMIT');
       return res.json(result);
     } catch (error) {

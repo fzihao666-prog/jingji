@@ -201,6 +201,8 @@ export function initializeDatabase(
     training_date TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('在训', '休息日', '伤病限制', '康复训练', '缺席', '临时调整', '未安排训练', '训练数据未录入')),
     plan_json TEXT,
+    planned_duration_min INTEGER,
+    actual_duration_min INTEGER,
     plan_version INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (project, athlete_id, training_date)
   );
@@ -406,6 +408,12 @@ export function initializeDatabase(
   if (!hasColumn('strength_day_statuses', 'plan_version')) {
     db.exec('ALTER TABLE strength_day_statuses ADD COLUMN plan_version INTEGER NOT NULL DEFAULT 0');
   }
+  if (!hasColumn('strength_day_statuses', 'planned_duration_min')) {
+    db.exec('ALTER TABLE strength_day_statuses ADD COLUMN planned_duration_min INTEGER');
+  }
+  if (!hasColumn('strength_day_statuses', 'actual_duration_min')) {
+    db.exec('ALTER TABLE strength_day_statuses ADD COLUMN actual_duration_min INTEGER');
+  }
 
   // strength_day_statuses 旧 status 只有「在训/集训/休整/离队」，无法区分休息日、伤病限制等非训练原因。
   // 重建表扩展 CHECK，并将存量状态映射到新口径：集训→在训、休整→休息日、离队→缺席。
@@ -424,10 +432,12 @@ export function initializeDatabase(
             training_date TEXT NOT NULL,
             status TEXT NOT NULL CHECK(status IN ('在训', '休息日', '伤病限制', '康复训练', '缺席', '临时调整', '未安排训练', '训练数据未录入')),
             plan_json TEXT,
+            planned_duration_min INTEGER,
+            actual_duration_min INTEGER,
             plan_version INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (project, athlete_id, training_date)
           );
-          INSERT INTO strength_day_statuses (project, athlete_id, training_date, status, plan_json, plan_version)
+          INSERT INTO strength_day_statuses (project, athlete_id, training_date, status, plan_json, planned_duration_min, actual_duration_min, plan_version)
           SELECT project, athlete_id, training_date,
             CASE status
               WHEN '集训' THEN '在训'
@@ -435,7 +445,7 @@ export function initializeDatabase(
               WHEN '离队' THEN '缺席'
               ELSE status
             END,
-            plan_json, plan_version
+            plan_json, planned_duration_min, actual_duration_min, plan_version
           FROM strength_day_statuses_legacy_status;
           DROP TABLE strength_day_statuses_legacy_status;
         `);

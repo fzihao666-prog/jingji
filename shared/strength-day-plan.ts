@@ -14,6 +14,8 @@ export type StrengthPlannedAction = {
 };
 
 export type StrengthDayPlan = {
+  plannedDurationMin?: number | null;
+  actualDurationMin?: number | null;
   actions: StrengthPlannedAction[];
   actual: StrengthActualSet[];
   version: number;
