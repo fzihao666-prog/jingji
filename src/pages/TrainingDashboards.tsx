@@ -474,6 +474,9 @@ export function StrengthTrainingDashboard({
   const [factsRevision, setFactsRevision] = useState(0);
   const [headerScrolled, setHeaderScrolled] = useState(false);
   const [analysisTab, setAnalysisTab] = useState<StrengthAnalysisTab>('analysis');
+  useEffect(() => {
+    if (athleteId !== null) setAnalysisTab('plan');
+  }, [athleteId]);
   const analysisId = useId();
   useEffect(() => {
     const update = () => setHeaderScrolled(window.scrollY > 0);
