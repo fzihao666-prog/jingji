@@ -122,7 +122,7 @@ it('模板按授权队伍预填，拒绝越权和非法范围，空队伍返回�
         expect(rows[0]).toEqual([...BASIC_DOWNLOAD_SHEETS[0][1]]);
         const styled = new ExcelJS.Workbook();
         await styled.xlsx.load(buffer);
-        expect(styled.getWorksheet(ATHLETE_PROFILE_SHEET)?.getColumn(rows[0].indexOf('出生年月') + 1).numFmt).toBe('@');
+        expect(styled.getWorksheet(ATHLETE_PROFILE_SHEET)?.getColumn(rows[0].indexOf('出生日期') + 1).numFmt).toBe('@');
         expect(rows[1][0]).toContain('新队员由系统分配编号');
         expect(rows[2][0]).toBe('示例：示例甲');
         expect(rows[3][0]).toBe('模板虚构队员');
@@ -677,7 +677,7 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
       .toEqual({ birth_date: '2000-08-22', team: 'HTTP甲队' });
     expect(db.prepare('SELECT start_sport_date, specialties, event_item, representative_unit, best_result, best_result_event, current_event, notes FROM athlete_profiles WHERE athlete_id=701').get())
       .toEqual({ start_sport_date: '2018-09-01', specialties: '起跑快，\n弯道技术好', event_item: '单人艇', representative_unit: '虚构代表队', best_result: '7:22.50',
-        best_result_event: '虚构赛事', current_event: '虚构目标赛事', notes: '原备注\n出生年月：2000-08\n当前训练限制：避免最大强度划行' });
+        best_result_event: '虚构赛事', current_event: '虚构目标赛事', notes: '原备注\n当前训练限制：避免最大强度划行' });
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
     expect(db.prepare('SELECT height_cm, weight_kg FROM athlete_body_measurements WHERE athlete_id=701 AND measurement_date=?').get(today))
       .toEqual({ height_cm: 176, weight_kg: 68.5 });
@@ -713,7 +713,7 @@ it('运动员档案识别附件说明与示例并按新列入库', async () => {
 it('基础数据工作簿一次导入档案、测试与FMS，复用同批人员并忽略公式总分', async () => {
   const book = XLSX.utils.book_new();
   for (const [sheet, headers, rows] of [
-    [ATHLETE_PROFILE_SHEET, BASIC_DOWNLOAD_SHEETS[0][1], [{ 姓名: '整表虚构新人', 出生年月: '2004-08', 备战赛事: '虚构杯' }]],
+    [ATHLETE_PROFILE_SHEET, BASIC_DOWNLOAD_SHEETS[0][1], [{ 姓名: '整表虚构新人', 出生日期: '2004-08', 备战赛事: '虚构杯' }]],
     [BASIC_TEST_SHEET, BASIC_DOWNLOAD_SHEETS[1][1], [
       { 姓名: '虚构队员', 测试日期: '2026-10-23', 测试项目: '引体向上', 实测值: 0, '备注／未测原因': '实测为零' },
       { 姓名: '整表虚构新人', 测试日期: '2026-10-23', 测试项目: '引体向上', 实测值: 5 },
@@ -745,6 +745,8 @@ it('基础数据工作簿一次导入档案、测试与FMS，复用同批人员�
   const result = await request(`/batches/${batch.id}/commit`, 'POST', {});
   expect(result.status, JSON.stringify(result.body)).toBe(200);
   expect(result.body.createdAthletes).toBe(1);
+  expect(db.prepare("SELECT birth_date, birth_month FROM athletes WHERE name='整表虚构新人'").get())
+    .toEqual({ birth_date: null, birth_month: '2004-08' });
   const measures = db.prepare(`SELECT m.value_num AS score FROM test_measurements m JOIN test_sessions s ON s.id=m.test_session_id
     JOIN athletes a ON a.id=s.athlete_id WHERE a.name='整表虚构新人' AND s.test_date='2026-10-23' AND s.test_type='FMS测试'`).all();
   expect(measures).toHaveLength(7);
@@ -758,13 +760,22 @@ it('基础数据工作簿一次导入档案、测试与FMS，复用同批人员�
   expect(exported.status).toBe(200);
   const exportedBook = XLSX.read(await exported.arrayBuffer(), { type: 'array' });
   expect(exportedBook.SheetNames).toEqual([ATHLETE_PROFILE_SHEET, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET]);
+  const exportedProfiles = XLSX.utils.sheet_to_json<unknown[]>(exportedBook.Sheets[ATHLETE_PROFILE_SHEET], { header: 1 });
+  const birthColumn = exportedProfiles[0].indexOf('出生日期');
+  expect(exportedProfiles.find(row => row[0] === '整表虚构新人')?.[birthColumn]).toBe('2004-08');
   const exportedTests = XLSX.utils.sheet_to_json<unknown[]>(exportedBook.Sheets[BASIC_TEST_SHEET], { header: 1 });
   expect(exportedTests.find(row => row[0] === '整表虚构新人')).toMatchObject({ 2: '引体向上', 5: 5 });
   const screening = XLSX.utils.sheet_to_json<unknown[]>(exportedBook.Sheets[BASIC_SCREENING_SHEET], { header: 1 });
   expect(screening[2][0]).toBe('示例：示例甲');
   expect(screening.find(row => row[0] === '整表虚构新人')?.[10]).toBe('有痛');
   expect(exportedBook.Sheets[BASIC_TEST_SHEET].A1.c?.[0].t).toBeTruthy();
-
+  const supplement = await upload(
+    [['姓名', '出生日期'], ['整表虚构新人', '2004-08-21']],
+    ATHLETE_PROFILE_SHEET, 'HTTP甲队',
+  );
+  expect((await request(`/batches/${supplement.id}/commit`, 'POST', {})).status).toBe(200);
+  expect(db.prepare("SELECT birth_date, birth_month FROM athletes WHERE name='整表虚构新人'").get())
+    .toEqual({ birth_date: '2004-08-21', birth_month: '2004-08' });
 });
 
 it('基础数据 FMS 仅填写动作评分也能导入七项并计算总分', async () => {

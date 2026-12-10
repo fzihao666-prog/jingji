@@ -61,7 +61,7 @@ function buildTrainingView(result, to, project) {
   ));
   // 运动员条目归一化为 athlete-selector 形状；汇总字段保留供明细展示。
   const athleteItems = athletes.map((athlete) => {
-    const age = ageAt(athlete.birthDate, to);
+    const age = ageAt(athlete.birthDate || athlete.birthMonth, to);
     const athleteSummary = athlete.summary || {};
     const meta = `${athlete.gender || '性别未录入'} · ${age == null ? '年龄未录入' : `${age}岁`} · ${athlete.team || '未分队'}`;
     const body = athlete.weightKg == null ? '体重未录入' : `${number(athlete.weightKg)} kg`;

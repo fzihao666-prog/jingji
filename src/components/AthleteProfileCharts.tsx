@@ -162,7 +162,7 @@ export function AthleteProfileOverview({
             label="年龄"
             value={age === null ? '—' : formatNumber(age, 1)}
             unit="岁"
-            note={current?.birthDate || '出生日期未录入'}
+            note={current?.birthDate || current?.birthMonth || '出生日期未录入'}
           />
           <ProfileStat
             label="身高"

@@ -102,6 +102,7 @@ export type SpecialTrainingAthlete = {
   team: string;
   gender: string;
   birthDate: string | null;
+  birthMonth?: string | null;
   weightKg: number | null;
   summary: SpecialTrainingAnalytics['summary'];
 };

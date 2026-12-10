@@ -1,4 +1,5 @@
 import { Pencil, Save } from 'lucide-react';
+import { ageAtBirthMonth } from '../../shared/age';
 import {
   lazy,
   Suspense,
@@ -96,21 +97,6 @@ function useProfileData<Scope, Data>(
 const loadOverview = ({ id, from, to, project }: PeriodScope) =>
   api.personalOverview(id, from, to, project);
 
-function ageAtDate(birthDate: string | null, date: string) {
-  if (!birthDate) return null;
-  const birth = new Date(`${birthDate}T12:00:00`);
-  const target = new Date(`${date}T12:00:00`);
-  if (!Number.isFinite(birth.getTime()) || !Number.isFinite(target.getTime())) return null;
-  let age = target.getFullYear() - birth.getFullYear();
-  if (
-    target.getMonth() < birth.getMonth() ||
-    (target.getMonth() === birth.getMonth() && target.getDate() < birth.getDate())
-  )
-    age -= 1;
-  return age >= 0 ? age : null;
-}
-
-
 export function PersonalPage(props: Props) {
   const [reportAthleteId, setReportAthleteId] = useState<number | null>(null);
   const [fmsEditorId, setFmsEditorId] = useState<number | null>(null);
@@ -193,7 +179,7 @@ export function PersonalPage(props: Props) {
         project: selectedAthlete.project,
         team: selectedAthlete.team,
         gender: selectedAthlete.gender,
-        age: ageAtDate(selectedAthlete.birthDate, latestRecord.measurementDate),
+        age: ageAtBirthMonth(selectedAthlete.birthDate || selectedAthlete.birthMonth, latestRecord.measurementDate),
         bodyMeasurementDate: latestRecord.measurementDate,
         heightCm: latestRecord.heightCm,
         weightKg: latestRecord.weightKg,
@@ -286,7 +272,7 @@ export function PersonalPage(props: Props) {
             key={selectedAthlete.id}
             athlete={selectedAthlete}
             observer={props.user.role === 'OBS'}
-            age={ageAtDate(selectedAthlete.birthDate, to)}
+            age={ageAtBirthMonth(selectedAthlete.birthDate || selectedAthlete.birthMonth, to)}
             asOf={to}
             onEdit={props.onEditProfile}
             overview={overview}

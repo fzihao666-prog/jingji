@@ -5,7 +5,7 @@ export const BASIC_PROFILE_LAYOUT = [
       "填写档案中使用的姓名。\n示例：示例甲",
       "自动生成。提示缺项或格式问题。\n示例：留空",
       "按队内档案选择。\n示例：女",
-      "按 YYYY-MM 填写，月份补零。\n示例：2004-08",
+      "填写 YYYY-MM-DD；只知道年月时填写 YYYY-MM。\n示例：2004-08",
       "填近期测量数值，仅输入数字。\n示例：172",
       "填近期测量数值，仅输入数字。\n示例：63.5",
       "填写队内统一的运动大项名称。\n示例：田径",
@@ -22,7 +22,7 @@ export const BASIC_PROFILE_LAYOUT = [
       "用文字填写运动员的优势，可留空。\n示例：起跑快，弯道技术好"
     ],
     "formulas": {
-      "B": "IF(COUNTA(A4,C4:R4)=0,\"\",IF(LEN(TRIM(A4))=0,\"缺姓名\",IF(G4=\"\",\"缺运动项目\",IF(AND(C4<>\"\",C4<>\"男\",C4<>\"女\"),\"请检查性别\",IF(AND(D4<>\"\",IFERROR(OR(LEN(D4)<>7,MID(D4,5,1)<>\"-\",--LEFT(D4,4)<1900,--RIGHT(D4,2)<1,--RIGHT(D4,2)>12,DATE(--LEFT(D4,4),--RIGHT(D4,2),1)>TODAY(),TEXT(DATE(--LEFT(D4,4),--RIGHT(D4,2),1),\"yyyy-mm\")<>D4),TRUE)),\"出生年月须填 YYYY-MM\",IF(AND(E4<>\"\",OR(NOT(ISNUMBER(E4)),E4<=0)),\"身高须填厘米数值\",IF(AND(F4<>\"\",OR(NOT(ISNUMBER(F4)),F4<=0)),\"体重须填公斤数值\",IF(AND(L4=\"\",OR(M4<>\"\",N4<>\"\")),\"缺最好成绩\",IF(AND(L4<>\"\",OR(M4=\"\",N4=\"\")),\"请补成绩赛事与日期\",IF(AND(N4<>\"\",IFERROR(OR(NOT(ISNUMBER(N4)),N4<DATE(1900,1,1),N4>TODAY(),N4<>INT(N4)),TRUE)),\"请检查成绩日期\",\"\"))))))))))"
+      "B": "IF(COUNTA(A4,C4:R4)=0,\"\",IF(LEN(TRIM(A4))=0,\"缺姓名\",IF(G4=\"\",\"缺运动项目\",IF(AND(C4<>\"\",C4<>\"男\",C4<>\"女\"),\"请检查性别\",IF(AND(D4<>\"\",IFERROR(OR(AND(LEN(D4)<>7,LEN(D4)<>10),TEXT(DATE(--LEFT(D4,4),--MID(D4,6,2),IF(LEN(D4)=7,1,--RIGHT(D4,2))),IF(LEN(D4)=7,\"yyyy-mm\",\"yyyy-mm-dd\"))<>D4,DATE(--LEFT(D4,4),--MID(D4,6,2),IF(LEN(D4)=7,1,--RIGHT(D4,2)))>TODAY()),TRUE)),\"出生日期须填 YYYY-MM-DD 或 YYYY-MM\",IF(AND(E4<>\"\",OR(NOT(ISNUMBER(E4)),E4<=0)),\"身高须填厘米数值\",IF(AND(F4<>\"\",OR(NOT(ISNUMBER(F4)),F4<=0)),\"体重须填公斤数值\",IF(AND(L4=\"\",OR(M4<>\"\",N4<>\"\")),\"缺最好成绩\",IF(AND(L4<>\"\",OR(M4=\"\",N4=\"\")),\"请补成绩赛事与日期\",IF(AND(N4<>\"\",IFERROR(OR(NOT(ISNUMBER(N4)),N4<DATE(1900,1,1),N4>TODAY(),N4<>INT(N4)),TRUE)),\"请检查成绩日期\",\"\"))))))))))"
     }
   },
   {

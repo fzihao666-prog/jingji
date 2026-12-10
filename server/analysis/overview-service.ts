@@ -1,4 +1,5 @@
 import { selectProfilePhysiologyRecords } from '../../shared/profile-physiology.ts';
+import { ageAtBirthMonth } from '../../shared/age.ts';
 import { resolveTrainingStartMonth } from '../../shared/training-years.ts';
 import { isOfficialBodyMeasurement } from '../core/body-measurement-quality.ts';
 import {
@@ -105,6 +106,7 @@ type ProfileRow = {
   originSource: string;
   originIsDemo: number;
   birthDate: string | null;
+  birthMonth: string | null;
   startSportDate: string;
   trainingStartYear: number | null;
 };
@@ -494,19 +496,6 @@ function aggregateTrainingAnalytics(sessions: SessionRow[], individual: boolean)
         average(day.averageHeartRate) === null ? null : round(average(day.averageHeartRate), 1),
     })),
   };
-}
-
-function ageAt(birthDate: string | null, date: string) {
-  if (!birthDate) return null;
-  const birth = new Date(`${birthDate}T00:00:00Z`);
-  const target = new Date(`${date}T00:00:00Z`);
-  if (!Number.isFinite(birth.getTime()) || !Number.isFinite(target.getTime())) return null;
-  let age = target.getUTCFullYear() - birth.getUTCFullYear();
-  const birthdayPassed =
-    target.getUTCMonth() > birth.getUTCMonth() ||
-    (target.getUTCMonth() === birth.getUTCMonth() && target.getUTCDate() >= birth.getUTCDate());
-  if (!birthdayPassed) age -= 1;
-  return age >= 0 ? age : null;
 }
 
 type PhysiologyMetricCode =
@@ -1023,7 +1012,7 @@ export function buildSpecialTrainingPayload(input: {
     .prepare(
       `
     SELECT a.id, a.name, COALESCE(NULLIF(pt.name, ''), a.team, '') AS team, COALESCE(a.gender, '') AS gender,
-      a.birth_date AS birthDate,
+      a.birth_date AS birthDate, a.birth_month AS birthMonth,
       (SELECT bm.weight_kg FROM athlete_body_measurements bm
         WHERE bm.athlete_id = a.id AND bm.measurement_date <= ?
         ORDER BY bm.measurement_date DESC, bm.id DESC LIMIT 1) AS weightKg
@@ -1253,6 +1242,7 @@ export function buildOverviewPayload(input: {
       COALESCE(ao.source, 'missing') AS originSource,
       COALESCE(ao.is_demo, 0) AS originIsDemo,
       a.birth_date AS birthDate,
+      a.birth_month AS birthMonth,
       COALESCE(ap.start_sport_date, '') AS startSportDate,
       ap.training_start_year AS trainingStartYear
     FROM athletes a
@@ -1324,7 +1314,7 @@ export function buildOverviewPayload(input: {
     };
     return {
       ...profile,
-      age: ageAt(profile.birthDate, input.to),
+      age: ageAtBirthMonth(profile.birthDate || profile.birthMonth, input.to),
       startSportDate: profile.startSportDate || null,
       trainingStartMonth: resolveTrainingStartMonth(profile.startSportDate, profile.trainingStartYear),
       bodyMeasurementDate: body?.measurementDate || null,

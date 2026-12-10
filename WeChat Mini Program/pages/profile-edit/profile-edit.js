@@ -1,7 +1,7 @@
 const api = require('../../services/api');
 const { loadContext } = require('../../utils/context');
 const { personalProfilePayload } = require('../../utils/profile-payload');
-const { ageAt, todayBeijing } = require('../../utils/date');
+const { ageAt, todayBeijing, formatBirthDate } = require('../../utils/date');
 const { projectLabel } = require('../../utils/project-label');
 
 const { provinces = [] } = require('../../data/register-data');
@@ -33,6 +33,7 @@ function profileForm(athlete) {
   ];
   const form = {};
   fields.forEach((key) => { form[key] = text(athlete[key]); });
+  form.birthMonth = text(athlete.birthMonth);
   form.trainingStartMonth = athlete.trainingStartMonth || form.startSportDate.slice(0, 7) ||
     (athlete.trainingStartYear ? `${athlete.trainingStartYear}-01` : '');
   return form;
@@ -133,7 +134,9 @@ Page({
       const photoUrl = athlete.photoUrl ? await api.downloadAthletePhoto(athlete.id) : '';
       this.setData({
         athleteId: athlete.id, form, editingManaged,
-        age: ageAt(form.birthDate, this.data.today) ?? '',
+        birthDateLabel: formatBirthDate(form.birthDate || athlete.birthMonth),
+        birthDatePickerValue: form.birthDate || (athlete.birthMonth ? `${athlete.birthMonth}-01` : ''),
+        age: ageAt(form.birthDate || athlete.birthMonth, this.data.today) ?? '',
         projectLabel: projectLabel(athlete.project), body: bodyForm(athlete),
         genderIndex: Math.max(0, ['暂不填写', '男', '女'].indexOf(athlete.gender || '暂不填写')),
         healthIndex: Math.max(0, ['健康', '观察', '训练受限', '康复中'].indexOf(athlete.healthStatus || '健康')),
@@ -179,7 +182,12 @@ Page({
     if (this.data.saving || this.data.saved) return;
     this.markDirty();
     const birthDate = event.detail.value;
-    this.setData({ 'form.birthDate': birthDate, age: ageAt(birthDate, this.data.today) ?? '' });
+    this.setData({
+      'form.birthDate': birthDate,
+      birthDatePickerValue: birthDate,
+      birthDateLabel: formatBirthDate(birthDate),
+      age: ageAt(birthDate, this.data.today) ?? '',
+    });
   },
 
   onGenderChange(event) {
