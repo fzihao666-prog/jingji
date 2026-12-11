@@ -284,7 +284,7 @@ async function checkAttendanceBaseline(token, project) {
     await assert.rejects(workbench({}, ''), /401/);
 
     const uri = `/api/athletes/${other}/strength-day-plan`;
-    const payload = { project, date: on(0), version: 0, actions: [{
+    const payload = { project, date: on(0), version: 0, plannedDurationMin: null, actions: [{
       id: randomUUID(), name: '深蹲',
       sets: [{ id: randomUUID(), plannedReps: 6, plannedWeightKg: 60 }],
     }] };
@@ -346,7 +346,10 @@ async function checkPlanWorkbook(token, coachToken, project, teamId, athleteId, 
 
   sheet.getCell('B2').value = '2090-01-06';
   await assert.rejects(submit(await book.xlsx.writeBuffer()), /409.*第 3 行/);
-  assert.deepEqual(await read('2090-01-06'), { version: 0, actions: [], actual: [] });
+  assert.deepEqual(await read('2090-01-06'), {
+    plannedDurationMin: null, actualDurationMin: null,
+    version: 0, actions: [], actual: [],
+  });
   assert.deepEqual(await read('2090-01-03'), plan);
   sheet.getCell('E3').value = 1.5;
   await assert.rejects(submit(await book.xlsx.writeBuffer()), /400.*第 3 行/);
@@ -363,7 +366,10 @@ async function checkPlanWorkbook(token, coachToken, project, teamId, athleteId, 
   sheet.getCell('B3').value = restDate;
   sheet.getCell('E3').value = 6;
   await assert.rejects(submit(await book.xlsx.writeBuffer()), /409.*第 3 行.*非在训/);
-  assert.deepEqual(await read('2090-01-06'), { version: 0, actions: [], actual: [] });
+  assert.deepEqual(await read('2090-01-06'), {
+    plannedDurationMin: null, actualDurationMin: null,
+    version: 0, actions: [], actual: [],
+  });
   const { days } = await jsonRequest(`${statusPath}?${new URLSearchParams({ project, from: restDate, to: restDate })}`, {}, token);
   assert.equal(days[0].status, '休息日');
 }

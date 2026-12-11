@@ -4,10 +4,11 @@ import {
   trainingContentCategory,
 } from '../shared/training-content-category.ts';
 
-assert.equal(TRAINING_CONTENT_CATEGORIES.length, 12, '展示公共类别和项目专项类别');
+assert.equal(TRAINING_CONTENT_CATEGORIES.length, 14, '展示公共类别和项目专项类别');
 assert.deepEqual(TRAINING_CONTENT_CATEGORIES, [
   '水上',
   '测功仪',
+  '力量训练',
   '功能',
   '拉伸再生',
   '力量耐力',
@@ -18,6 +19,7 @@ assert.deepEqual(TRAINING_CONTENT_CATEGORIES, [
   '排球技术',
   '专项',
   '其它',
+  '未分类',
 ]);
 
 const cases = [
