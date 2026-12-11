@@ -9,8 +9,24 @@ import { planWorkbookDate } from '../training-plan/team-plan-workbook.ts';
 
 const sheetName = '体能训练计划';
 const columns = ['运动员姓名', '训练日期', '动作名称', '训练分类（可选）', '计划次数', '计划重量（kg）'];
+const categoryColumn = columns.indexOf('训练分类（可选）') + 1;
 export const STRENGTH_DAY_PLAN_MAX_BYTES = 2 * 1024 * 1024;
 const maxRows = 2000;
+// 内联列表限 255 字符；当前分类字典远低于上限，下载时按最新常量生成下拉。
+const categoryFormula = `"${STRENGTH_CONTENT_ANALYSIS_CATEGORIES.join(',')}"`;
+const categoryValidation = {
+  type: 'list' as const,
+  allowBlank: true,
+  formulae: [categoryFormula],
+  showErrorMessage: true,
+  errorStyle: 'stop' as const,
+  errorTitle: '请检查填写值',
+  error: `训练分类请选择：${STRENGTH_CONTENT_ANALYSIS_CATEGORIES.join('、')}；也可留空。`,
+};
+// exceljs 的 d.ts 未声明按范围注册的 dataValidations，但运行时支持；仅在此处收窄类型。
+type RangeValidationSheet = ExcelJS.Worksheet & {
+  dataValidations: { add(sqref: string, validation: typeof categoryValidation): void };
+};
 const optionalCategory = z.enum(STRENGTH_CONTENT_ANALYSIS_CATEGORIES).optional();
 const rowSchema = z.tuple([
   z.string().trim().min(1).max(120),
@@ -28,6 +44,13 @@ export function buildStrengthDayPlanWorkbook() {
     const widths = [19, 17, 25, 23, 14, 20];
     sheet.columns = columns.map((header, index) => ({ header, width: widths[index] }));
     sheet.getColumn(2).numFmt = 'yyyy-mm-dd';
+    if (name === sheetName) {
+      // 用整段范围注册，避免逐格写入把工作表引用撑到第 2001 行，触发导入行数上限。
+      (sheet as RangeValidationSheet).dataValidations.add(
+        `${sheet.getColumn(categoryColumn).letter}2:${sheet.getColumn(categoryColumn).letter}${maxRows + 1}`,
+        categoryValidation
+      );
+    }
     if (name === '填写示例') {
       sheet.addRows([
         ['示例运动员甲', '2026-12-07', '杠铃深蹲', '最大力量', 8, 60],
