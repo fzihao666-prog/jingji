@@ -27,6 +27,7 @@ import {
   buildWellnessTrends,
   resolveProfileScope,
 } from './athlete-profile-service.ts';
+import { readOverviewPlan } from './overview-plan.ts';
 import { buildOverviewPayload } from './overview-service.ts';
 import {
   ROWING_RADAR_DIMENSIONS,
@@ -203,9 +204,11 @@ export function registerAnalysisRoutes(app: Express) {
           .all(...ids, project) as Array<{ id: number }>
       ).map((row) => row.id);
     }
+    let planTeams = accessibleTeams(user, project).map(team => team.id);
     if (requestedTeamId) {
-      if (!accessibleTeams(user, project).some((team) => team.id === requestedTeamId))
+      if (!planTeams.includes(requestedTeamId))
         return res.status(403).json({ message: '无权查看该队伍。' });
+      planTeams = [requestedTeamId];
       if (ids.length) {
         ids = (db.prepare(
           `SELECT id FROM athletes WHERE id IN (${ids.map(() => '?').join(',')}) AND team_id = ?`
@@ -216,21 +219,19 @@ export function registerAnalysisRoutes(app: Express) {
       if (!user.athleteId)
         return res.status(403).json({ message: '当前运动员账号未绑定人员档案。' });
       const selected = db
-        .prepare('SELECT project FROM athletes WHERE id = ?')
-        .get(user.athleteId) as { project: string } | undefined;
+        .prepare('SELECT project, team_id AS teamId FROM athletes WHERE id = ?')
+        .get(user.athleteId) as { project: string; teamId: number | null } | undefined;
       if (!selected || selected.project !== project)
         return res.status(400).json({ message: '本人档案不属于当前项目。' });
       ids = [user.athleteId];
+      planTeams = selected.teamId === null ? [] : [selected.teamId];
     }
     res.json({
-      overview: buildOverviewPayload({
-        athleteIds: ids,
-        from,
-        to,
-        project,
-        individual: user.role === 'ATL',
-        period: range.period,
-      }),
+      overview: {
+        ...buildOverviewPayload({ athleteIds: ids, from, to, project, individual: user.role === 'ATL', period: range.period }),
+        plan: readOverviewPlan(db, { project, from, to, athleteIds: ids, teamIds: planTeams,
+          individualId: user.role === 'ATL' ? ids[0] : null }),
+      },
     });
   });
 
@@ -470,19 +471,16 @@ export function registerAnalysisRoutes(app: Express) {
     if (!isProject(project))
       return res.status(400).json({ message: '请选择有效的运动项目。' });
     const athlete = db
-      .prepare('SELECT project FROM athletes WHERE id = ? AND active = 1')
-      .get(athleteId) as { project: string } | undefined;
+      .prepare('SELECT project, team_id AS teamId FROM athletes WHERE id = ? AND active = 1')
+      .get(athleteId) as { project: string; teamId: number | null } | undefined;
     if (!athlete || athlete.project !== project)
       return res.status(400).json({ message: '所选运动员不属于当前项目。' });
     res.json({
-      overview: buildOverviewPayload({
-        athleteIds: [athleteId],
-        from: range.from,
-        to: range.to,
-        project,
-        individual: true,
-        period: range.period,
-      }),
+      overview: {
+        ...buildOverviewPayload({ athleteIds: [athleteId], ...range, project, individual: true }),
+        plan: readOverviewPlan(db, { project, ...range, athleteIds: [athleteId],
+          teamIds: athlete.teamId === null ? [] : [athlete.teamId], individualId: athleteId }),
+      },
     });
   });
 

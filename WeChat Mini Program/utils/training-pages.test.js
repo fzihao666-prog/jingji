@@ -152,14 +152,15 @@ describe('档案与训练总览空数据', () => {
   });
   it('总览首屏固定生成核心卡片、分类和空人员分页', () => {
     const page = createPage('index');
-    expect(page.data.metrics).toHaveLength(6);
+    expect(page.data.metrics).toHaveLength(7);
     expect(page.data.metrics.every((row) => row.value === '--')).toBe(true);
     expect(page.data.structure).toHaveLength(3);
     expect(page.data.teamView.teamPager).toMatchObject({ total: 0, hasNext: false });
   });
   it('总览缺失值不补零，合法零负荷与零RPE保留', async () => {
     const page = createPage('index', { overview: async () => ({ overview: {
-      trainingAnalytics: { summary: { totalDurationMin: 0, specialDurationMin: null }, days: [{ date: '2026-10-05', physicalLoad: 0, averageRpe: 0 }] },
+      trainingAnalytics: { summary: {}, days: [{ date: '2026-10-05', physicalLoad: 999, averageRpe: 0 }] },
+      plan: { summary: { totalDurationMin: 0, specialDurationMin: null, physicalDurationMin: 0, specialLoadAu: null, physicalLoadKg: 0 }, days: [{ date: '2026-10-05', physicalDurationMin: 0, specialLoadAu: null, physicalLoadKg: 0 }] },
       trainingLoadRatio: { totalLoad: 0, specialLoad: 0, physicalLoad: null, recoveryLoad: 0 },
     } }) });
     const view = await page.loadPageData(scope);
@@ -172,17 +173,48 @@ describe('档案与训练总览空数据', () => {
     expect(view.rpeDays.find((day) => day.date === '2026-10-05').mean).toBe(0);
   });
   it('总览主接口失败仍提供固定卡片和错误，队均失败不丢失个人数据', async () => {
-    const page = createPage('index', { overview: fail, personalOverview: async () => ({ overview: { trainingAnalytics: { summary: { totalDurationMin: 60 } } } }) });
+    const page = createPage('index', { overview: fail, personalOverview: async () => ({ overview: { plan: { summary: { totalDurationMin: 60 }, days: [] } } }) });
     let view = await page.loadPageData(scope);
-    expect(view.metrics).toHaveLength(6);
+    expect(view.metrics).toHaveLength(7);
     expect(view.overviewError).toContain('加载失败');
     page.data.canBrowseTeam = true;
     page.data.teams = [];
     page._teamsProject = scope.project;
     page.data.selectedAthleteId = 1;
     view = await page.loadPageData(scope);
-    expect(view.metrics[0].value).toBe('1');
+    expect(view.metrics[0].value).toBe('60');
     expect(view.comparisonError).toContain('加载失败');
+  });
+});
+
+describe('训练总览计划统计', () => {
+  it('按计划分钟展示，专项和体能负荷各自缩放并在点击详情保留单位', async () => {
+    let modal;
+    const page = createPage('index', { overview: async () => ({ overview: {
+      plan: { summary: { totalDurationMin: 150, specialDurationMin: 75, physicalDurationMin: 75, specialLoadAu: 315, physicalLoadKg: 10000 },
+        days: [{ date: '2026-10-05', specialDurationMin: 75, physicalDurationMin: 75, specialLoadAu: 315, physicalLoadKg: 10000 }] },
+      trainingAnalytics: { summary: { totalDurationMin: 999 }, days: [{ date: '2026-10-05', specialLoad: 999, physicalLoad: 999, specialDurationMin: 999 }] }
+    } }) }, { wx: { showModal: (value) => { modal = value; } } });
+    const view = await page.loadPageData(scope);
+    expect(view.metrics.slice(0, 5).map((row) => [row.value, row.unit]))
+      .toEqual([['150', '分钟'], ['75', '分钟'], ['75', '分钟'], ['315', 'AU'], ['10000', 'kg']]);
+    const index = view.trend.findIndex((row) => row.date === '2026-10-05');
+    expect(view.durationTrend[index]).toMatchObject({ specialMinutes: 75, physicalMinutes: 75 });
+    expect(view.planLoadCharts[0].rows[index]).toMatchObject({ load: 315, height: 100 });
+    expect(view.planLoadCharts[1].rows[index]).toMatchObject({ load: 10000, height: 100 });
+    page.showTrendDetail({ currentTarget: { dataset: { kind: 'physicalLoadKg', index } } });
+    expect(modal.content).toContain('kg');
+    expect(modal.content).not.toContain('AU');
+  });
+  it('只有实际记录时计划指标保持缺失，RPE仍显示实际值', async () => {
+    const page = createPage('index', { overview: async () => ({ overview: {
+      trainingAnalytics: { summary: { totalDurationMin: 999 }, days: [{ date: '2026-10-05', averageRpe: 5 }] }
+    } }) });
+    const view = await page.loadPageData(scope);
+    expect(view.metrics.slice(0, 5).every((row) => row.value === '--')).toBe(true);
+    expect(view.durationPlaceholder).toBe(true);
+    expect(view.trendPlaceholder).toBe(true);
+    expect(view.rpeDays.find((row) => row.date === '2026-10-05').mean).toBe(5);
   });
 });
 

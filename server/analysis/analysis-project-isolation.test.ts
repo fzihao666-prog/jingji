@@ -419,6 +419,40 @@ it('训练队伍筛选保留授权的空队伍，跨项目及未授权队伍仍�
   }
 });
 
+it('两类总览接口返回同一计划口径，并裁剪队伍、项目和运动员范围', async () => {
+  db.exec(`INSERT INTO project_teams(id,project,name) VALUES(9901,'ROWING','合成计划队'),(9902,'ROWING','未授权计划队');
+    UPDATE athletes SET team_id=9901,team='合成计划队' WHERE id=9001;
+    UPDATE user_team_permissions SET project='ROWING',team='合成计划队' WHERE user_id=9001;
+    INSERT INTO athletes(id,name,project,team_id) VALUES(9002,'合成其他队员','ROWING',9901),(9003,'合成无权队员','ROWING',9902);`);
+  const insert = db.prepare(`INSERT INTO strength_day_statuses(project,athlete_id,training_date,status,plan_json,planned_duration_min)
+    VALUES(?,?,'2026-01-05','在训',?,?)`);
+  const actions = JSON.stringify([{ sets: [{ plannedWeightKg: 10, plannedReps: 10 }] }]);
+  insert.run('ROWING', 9001, actions, 30);
+  insert.run('ROWING', 9002, actions, 60);
+  insert.run('ROWING', 9003, actions, 999);
+  insert.run('VOLLEYBALL', 9001, actions, 999);
+  const data = { sessions: [{ id: 'a', date: '2026-01-05', category: 'special', period: 'morning', durationMin: 75, intensity: 'RPE 5' }], overrides: [], week: { slots: {} } };
+  db.prepare(`INSERT INTO training_plans(athlete_id,plan_date,start_date,end_date,title,plan_data,created_by,updated_by,model,team_id,status,published_at)
+    VALUES(9001,'plan-overview-regression','2026-01-05','2026-01-11','合成计划',?,9001,9001,'team',9901,'published','2026-01-04')`)
+    .run(JSON.stringify(data));
+  expect(await read(`/api/overview?project=ROWING&teamId=9901&${range}`)).toMatchObject({ overview: { plan: {
+    summary: { specialDurationMin: 75, physicalDurationMin: 45, totalDurationMin: 120, specialLoadAu: 375, physicalLoadKg: 200 },
+  } } });
+  expect(await read(`/api/athletes/9001/overview?project=ROWING&${range}`)).toMatchObject({ overview: { plan: {
+    summary: { specialDurationMin: 75, physicalDurationMin: 30, totalDurationMin: 105, specialLoadAu: 375, physicalLoadKg: 100 },
+  } } });
+  const headers = { Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}` };
+  expect((await fetch(`${baseUrl}/api/overview?project=ROWING&teamId=9902&${range}`, { headers })).status).toBe(403);
+  expect((await fetch(`${baseUrl}/api/athletes/9003/overview?project=ROWING&${range}`, { headers })).status).toBe(403);
+  db.exec(`INSERT INTO users(id,username,password_hash,display_name,role,athlete_id)
+    VALUES(9010,'synthetic_overview_athlete','synthetic','合成运动员账号','ATL',9001);`);
+  const self = await fetch(`${baseUrl}/api/overview?project=ROWING&${range}`, {
+    headers: { Authorization: `Bearer ${jwt.sign({ id: 9010, sessionVersion: 1 }, secret)}` },
+  });
+  expect(self.status).toBe(200);
+  expect(await self.json()).toMatchObject({ overview: { plan: { summary: { physicalDurationMin: 30, specialLoadAu: 375 } } } });
+});
+
 it('默认模型评分显示最近两次日期及真实零分', async () => {
   db.exec(`INSERT INTO project_teams(id,project,name) VALUES(9901,'ROWING','合成队');
     UPDATE athletes SET team_id=9901 WHERE id=9001;`);

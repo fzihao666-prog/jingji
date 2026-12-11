@@ -232,16 +232,16 @@
       </block>
     </view>
 
-    <view class="section-head"><view class="section-head-title">训练趋势</view><view class="section-head-note">{{range === 'day' ? '今日' : range === 'week' ? '近7天' : '近14天'}} · 训练时长（小时）与训练负荷（AU）分列展示</view></view>
+    <view class="section-head"><view class="section-head-title">计划训练趋势</view><view class="section-head-note">{{range === 'day' ? '今日' : range === 'week' ? '近7天' : '近14天'}}</view></view>
     <view class="card chart-card">
       <view class="card-head">
-        <view><view class="card-head-title">专项/体能训练时长</view><view class="card-head-note">同日期并列柱状 · 小时</view></view>
+        <view><view class="card-head-title">专项/体能计划时长</view><view class="card-head-note">{{planDurationNote}}</view></view>
       </view>
       <view class="chart-legend">
-        <view class="legend-item"><view class="legend-dot special" />专项训练</view>
-        <view class="legend-item"><view class="legend-dot physical" />体能训练</view>
+        <view class="legend-item"><view class="legend-dot special" />专项计划</view>
+        <view class="legend-item"><view class="legend-dot physical" />体能计划</view>
       </view>
-      <view class="overview-chart-stage"><view wx:if="{{durationPlaceholder || overviewError || error}}" class="overview-chart-overlay"><template is="training-state" data="{{loading, error: error || overviewError, message: '当前周期暂无真实专项或体能训练时长记录'}}" /></view>
+      <view class="overview-chart-stage"><view wx:if="{{durationPlaceholder || overviewError || error}}" class="overview-chart-overlay"><template is="training-state" data="{{loading, error: error || overviewError, message: '当前周期暂无已填写的计划时长'}}" /></view>
       <view class="trend-chart">
         <button wx:for="{{durationTrend}}" wx:key="date" class="trend-day" aria-label="{{item.ariaLabel}}" data-index="{{index}}" bindtap="showDurationDetail">
           <view class="trend-bars">
@@ -253,28 +253,24 @@
       </view>
       </view>
     </view>
-    <view class="card chart-card">
+    <view wx:for="{{planLoadCharts}}" wx:for-item="chart" wx:key="key" class="card chart-card">
       <view class="card-head">
-        <view><view class="card-head-title">训练负荷趋势</view><view class="card-head-note">sRPE · AU，与训练时长不同轴</view></view>
+        <view><view class="card-head-title">{{chart.title}}</view><view class="card-head-note">{{chart.unit}}</view></view>
       </view>
-      <view class="chart-legend">
-        <view class="legend-item"><view class="legend-dot accent" />{{selectedAthleteId ? '当前运动员' : '队伍训练负荷'}}</view>
-        <view wx:if="{{selectedAthleteId}}" class="legend-item"><view class="legend-dot team-average" />团队参照</view>
-      </view>
-      <view class="overview-chart-stage"><view wx:if="{{trendPlaceholder || overviewError || error}}" class="overview-chart-overlay"><template is="training-state" data="{{loading, error: error || overviewError, message: '最近14天暂无真实专项或体能负荷记录'}}" /></view>
-      <view class="trend-chart">
-        <button wx:for="{{trend}}" wx:key="date" class="trend-day" aria-label="{{item.ariaLabel}}" data-index="{{index}}" bindtap="showTrendDetail">
-          <view class="trend-bars">
-            <view class="trend-bar accent" style="height: {{item.loadHeight}}%;" />
-            <view wx:if="{{selectedAthleteId && item.teamLoad !== null}}" class="trend-bar team-average" style="height: {{item.teamLoadHeight}}%;" />
-          </view>
-          <text class="trend-label">{{item.label}}</text>
-        </button>
-      </view>
+      <view class="overview-chart-stage">
+        <view wx:if="{{chart.placeholder || overviewError || error}}" class="overview-chart-overlay">
+          <template is="training-state" data="{{loading, error: error || overviewError, message: '当前周期暂无可计算的计划负荷'}}" />
+        </view>
+        <view class="trend-chart">
+          <button wx:for="{{chart.rows}}" wx:key="date" class="trend-day" aria-label="{{item.ariaLabel}}" data-kind="{{chart.key}}" data-index="{{index}}" bindtap="showTrendDetail">
+            <view class="trend-bars"><view class="trend-bar {{chart.color}}" style="height: {{item.height}}%;" /></view>
+            <text class="trend-label">{{item.label}}</text>
+          </button>
+        </view>
       </view>
     </view>
 
-    <view class="section-head"><view class="section-head-title">训练结构</view><view class="section-head-note">按训练负荷 AU</view></view>
+    <view class="section-head"><view class="section-head-title">实际训练负荷结构</view><view class="section-head-note">按训练负荷 AU</view></view>
     <view class="card structure-card">
       <view class="structure-status">{{loading ? '正在加载数据' : (error || overviewError || (!structureHasData ? '暂无可分类的训练负荷数据' : '专项、体能与恢复训练负荷'))}}</view>
       <block>

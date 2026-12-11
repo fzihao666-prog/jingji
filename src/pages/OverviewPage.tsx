@@ -12,7 +12,7 @@ import type {
   TrainingRecord,
   User,
 } from '../types';
-import { aggregateRecords, average, formatNumber, percentage } from '../utils';
+import { average, formatNumber, percentage } from '../utils';
 import { ROLE_META } from '../../shared/access';
 import { projectLabel } from '../../shared/projects';
 import { PerformanceRadarChart } from '../components/LoadCharts';
@@ -23,7 +23,6 @@ import {
   TrainingIntensityChart,
   TrainingVolumeDashboard,
   TrainingLoadEnergyChart,
-  trainingLoadCategory,
 } from '../components/TrainingAnalysisCharts';
 import { AthleteProfileOverview } from '../components/AthleteProfileCharts';
 import {
@@ -115,9 +114,9 @@ const defaultOrder = [
 const cardMeta: Record<string, { title: string; size: CardSize }> = {
   duration: { title: '训练时长', size: 'metric' },
   distance: { title: '疲劳指数', size: 'metric' },
-  srpe: { title: '平均负荷', size: 'metric' },
+  srpe: { title: '专项计划负荷', size: 'metric' },
   rpe: { title: '运动员总数', size: 'metric' },
-  'acute-load': { title: '训练负荷', size: 'metric' },
+  'acute-load': { title: '体能计划负荷', size: 'metric' },
   'recovery-time': { title: '损伤情况', size: 'metric' },
   'athlete-profile': { title: '身体与年龄画像', size: 'full' },
   'birthplace-map': { title: '输送单位', size: 'full' },
@@ -126,7 +125,7 @@ const cardMeta: Record<string, { title: string; size: CardSize }> = {
   'injury-analysis': { title: '运动损伤评估', size: 'half' },
   'training-load-analysis': { title: '训练量统计', size: 'full' },
   'training-intensity': { title: '训练强度占比', size: 'half' },
-  'training-content': { title: '训练课占比', size: 'half' },
+  'training-content': { title: '训练时长占比', size: 'half' },
   'water-land-load': { title: '训练负荷占比', size: 'half' },
 };
 
@@ -175,47 +174,10 @@ export function OverviewPage(props: Props) {
     () => new Map((overview?.measurements || []).map((item) => [item.code, item])),
     [overview]
   );
-  const summary = useMemo(() => aggregateRecords(analysisRecords), [analysisRecords]);
-  const durationBreakdown = useMemo(
-    () =>
-      analysisRecords
-        .filter((record) => record.status !== 'rest')
-        .reduce(
-          (totals, record) => {
-            const category = trainingLoadCategory(record);
-            if (category) totals[category] += record.durationMin;
-            return totals;
-          },
-          { physical: 0, special: 0, recovery: 0 }
-        ),
-    [analysisRecords]
-  );
-  const durationSummary = overview?.trainingAnalytics?.summary;
-  const displayTrainingDuration = durationSummary
-    ? durationSummary.totalDurationMin
-    : summary.totalDuration;
-  const displayPhysicalDuration = durationSummary
-    ? durationSummary.physicalDurationMin
-    : durationBreakdown.physical;
-  const displaySpecialDuration = durationSummary
-    ? durationSummary.specialDurationMin
-    : durationBreakdown.special;
-  const trainingLoadBreakdown = useMemo(() => {
-    return analysisRecords
-      .filter(
-        (record) => record.status !== 'rest' && record.date >= props.from && record.date <= props.to
-      )
-      .reduce(
-        (totals, record) => {
-          const category = trainingLoadCategory(record);
-          if (category) totals[category] += record.srpe ?? 0;
-          return totals;
-        },
-        { physical: 0, special: 0, recovery: 0 }
-      );
-  }, [analysisRecords, props.from, props.to]);
-  const trainingLoad =
-    trainingLoadBreakdown.physical + trainingLoadBreakdown.special + trainingLoadBreakdown.recovery;
+  const plan = overview?.plan?.summary;
+  const displayTrainingDuration = plan?.totalDurationMin ?? null;
+  const physicalTimeLabel = isIndividualOverview ? '体能' : '体能人均';
+  const planValue = (value?: number | null) => value == null ? '—' : formatNumber(value, 1);
   const fatigueSummary = useMemo(() => {
     const athleteDays = new Map<string, number>();
     for (const record of analysisRecords) {
@@ -276,7 +238,6 @@ export function OverviewPage(props: Props) {
   const scopeLabel = isIndividualOverview
     ? `${selectedAthlete?.name || '本人'} · 个人纵向`
     : `${ROLE_META[props.user.role].label}权限范围 · ${scopeAthleteCount}人`;
-  const perAthlete = (value: number) => value / Math.max(1, scopeAthleteCount);
 
   const renderShell = (id: string, content: ReactNode) => {
     const meta = cardMeta[id];
@@ -292,12 +253,12 @@ export function OverviewPage(props: Props) {
   const cards: Record<string, ReactNode> = {
     duration: (
       <Metric
-        label="训练时长"
+        label="计划训练时长"
         value={
-          displayTrainingDuration === null ? '—' : formatNumber(displayTrainingDuration / 60, 1)
+          displayTrainingDuration === null ? '—' : planValue(displayTrainingDuration)
         }
-        unit={displayTrainingDuration === null ? '' : '小时'}
-        note={`体能 ${displayPhysicalDuration === null ? '—' : formatNumber(displayPhysicalDuration / 60, 1)}h · 专项 ${displaySpecialDuration === null ? '—' : formatNumber(displaySpecialDuration / 60, 1)}h`}
+        unit={displayTrainingDuration === null ? '' : '分钟'}
+        note={`${physicalTimeLabel} ${planValue(plan?.physicalDurationMin)} · 专项 ${planValue(plan?.specialDurationMin)} 分钟`}
       />
     ),
     distance: (
@@ -314,10 +275,10 @@ export function OverviewPage(props: Props) {
     ),
     srpe: (
       <Metric
-        label="平均负荷"
-        value={formatNumber(perAthlete(summary.totalSrpe))}
+        label="专项计划负荷"
+        value={planValue(plan?.specialLoadAu)}
         unit="AU"
-        note={`体能 ${formatNumber(perAthlete(trainingLoadBreakdown.physical))}AU · 专项 ${formatNumber(perAthlete(trainingLoadBreakdown.special))}AU`}
+        note="逐项计划分钟 × 计划 RPE"
       />
     ),
     rpe: (
@@ -332,10 +293,10 @@ export function OverviewPage(props: Props) {
     ),
     'acute-load': (
       <Metric
-        label="训练负荷"
-        value={formatNumber(trainingLoad)}
-        unit="AU"
-        note={`体能 ${formatNumber(trainingLoadBreakdown.physical)}AU · 专项 ${formatNumber(trainingLoadBreakdown.special)}AU`}
+        label="体能计划负荷"
+        value={planValue(plan?.physicalLoadKg)}
+        unit="kg"
+        note="逐组计划重量 × 次数"
       />
     ),
     'recovery-time': (
@@ -444,6 +405,8 @@ export function OverviewPage(props: Props) {
           />
         ) : (
           <TrainingVolumeDashboard
+            plan={overview?.plan}
+            individual={isIndividualOverview}
             from={props.from}
             to={props.to}
             data={
@@ -479,13 +442,13 @@ export function OverviewPage(props: Props) {
     ),
     'training-content': (
       <AppCard variant="chart" className="professional-panel analysis-feature-panel">
-        <PanelHeading title="训练课占比" subtitle="当前项目适用类别（当前页面时间范围）" />
+        <PanelHeading title="训练时长占比" subtitle="按内容类别统计已记录时长（当前页面时间范围）" />
         <TrainingContentChart project={props.project} records={analysisRecords} />
       </AppCard>
     ),
     'water-land-load': (
       <AppCard variant="chart" className="professional-panel analysis-feature-panel">
-        <PanelHeading title="训练负荷占比" subtitle="专项 · 体能 · 恢复（SRPE 训练负荷）" />
+        <PanelHeading title="实际训练负荷占比" subtitle="专项 · 体能 · 恢复（SRPE 训练负荷）" />
         <TrainingLoadEnergyChart
           data={
             overview?.trainingLoadRatio || {

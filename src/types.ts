@@ -1019,6 +1019,7 @@ export type OverviewAthleteProfile = {
 };
 
 export type OverviewPayload = {
+  plan?: import('../shared/overview-plan').OverviewPlan;
   records: TrainingRecord[];
   physiologyHeatmap: {
     metrics: Array<{

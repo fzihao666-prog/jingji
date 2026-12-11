@@ -267,6 +267,8 @@ it('训练时长全缺失时保留数轴，负荷与距离仍保留各自数据'
   };
   const html = renderToStaticMarkup(createElement(TrainingVolumeDashboard, {
     data: { summary, days: [day] },
+    plan: { summary: { totalDurationMin: null, specialDurationMin: null, physicalDurationMin: null, specialLoadAu: 120, physicalLoadKg: null },
+      days: [{ date: day.date, specialDurationMin: null, physicalDurationMin: null, specialLoadAu: 120, physicalLoadKg: null }] },
     physiology: { metrics: [] },
     from: '2026-01-01',
     to: '2026-01-03',
@@ -279,6 +281,26 @@ it('训练时长全缺失时保留数轴，负荷与距离仍保留各自数据'
   expect(html).toContain('暂无训练时长记录');
   expect(html).toContain('01/03');
   expect(html).toContain('暂无生理生化数据');
+});
+
+it('计划图表使用填写的分钟数和各自单位，实际数据保持独立', () => {
+  const plan = { summary: { totalDurationMin: 150, specialDurationMin: 75, physicalDurationMin: 75, specialLoadAu: 315, physicalLoadKg: 10000 },
+    days: [{ date: '2026-01-02', specialDurationMin: 75, physicalDurationMin: 75, specialLoadAu: 315, physicalLoadKg: 10000 }] };
+  const html = renderToStaticMarkup(createElement(TrainingVolumeDashboard, {
+    data: { summary: { ...summary, totalDurationMin: 9999 }, days: [] }, plan,
+    physiology: { metrics: [] }, from: '2026-01-01', to: '2026-01-03',
+  }));
+  expect(html).toContain('累计计划时长');
+  expect(html).toContain('专项负荷（AU）');
+  expect(html).toContain('体能负荷（kg）');
+  expect(html).not.toContain('9,999');
+  expect(charts.data.flat()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ date: '2026-01-02', physicalDurationMin: 75, specialDurationMin: 75 }),
+    expect.objectContaining({ date: '2026-01-02', specialLoad: 315, physicalLoad: 10000 }),
+    expect.objectContaining({ date: '2026-01-01', specialLoad: null, physicalLoad: null }),
+  ]));
+  expect(charts.axes).toContainEqual(expect.objectContaining({ yAxisId: 'kg', orientation: 'right' }));
+  expect(charts.lines).toContainEqual(expect.objectContaining({ dataKey: 'physicalLoad', yAxisId: 'kg' }));
 });
 
 it('团队 FMS 缺测时保留七个动作及 0–3 分坐标', () => {
@@ -329,4 +351,69 @@ it('日期不连续的折线与面积边界统一连接真实点', () => {
   expect(charts.lines.every((line) => line.connectNulls === true)).toBe(true);
   expect(charts.areas.length).toBeGreaterThan(0);
   expect(charts.areas.every((area) => area.connectNulls === true)).toBe(true);
+});
+
+function trainingContentRecord(overrides: Partial<Parameters<typeof TrainingContentChart>[0]['records'][number]>) {
+  return {
+    id: 1,
+    athleteId: 1,
+    athleteName: '测试',
+    project: 'ROWING',
+    team: '',
+    region: '',
+    province: '',
+    city: '',
+    county: '',
+    date: '2026-12-01',
+    trainingType: '',
+    structureType: '',
+    intensityZone: '',
+    content: '跑步训练',
+    durationMin: 30,
+    distanceKm: 0,
+    durationReported: true,
+    distanceReported: false,
+    rpe: null,
+    srpe: null,
+    smvl: 0,
+    morningPulse: null,
+    weightKg: null,
+    sleepHours: null,
+    fatigueIndex: null,
+    status: 'confirmed' as never,
+    coachNote: '',
+    trainingBreakdown: { items: [] } as never,
+    updatedAt: '',
+    updatedBy: '',
+    ...overrides,
+  };
+}
+
+it('训练内容占比按已记录时长求和，未填报时长的记录不参与', () => {
+  renderToStaticMarkup(createElement(TrainingContentChart, {
+    records: [
+      trainingContentRecord({ id: 1, durationMin: 30, durationReported: true }),
+      trainingContentRecord({ id: 2, durationMin: 60, durationReported: true }),
+      trainingContentRecord({ id: 3, durationMin: 90, durationReported: false }),
+      trainingContentRecord({ id: 4, durationMin: 0, durationReported: true }),
+    ],
+  }));
+  const pie = charts.data.find((rows) => rows.some((row) => typeof row === 'object' && row !== null && 'name' in row && (row as { name: string }).name === '跑步'));
+  expect(pie).toBeDefined();
+  const running = (pie as Array<{ name: string; value: number }>).find((row) => row.name === '跑步');
+  expect(running?.value).toBe(90);
+  expect((pie as Array<{ name: string; value: number }>).every((row) => row.name === '跑步' || row.value === 0)).toBe(true);
+});
+
+it('训练内容占比总时长超过60分钟换算成小时显示', () => {
+  const html = renderToStaticMarkup(createElement(TrainingContentChart, {
+    records: [
+      trainingContentRecord({ id: 1, durationMin: 40, durationReported: true }),
+      trainingContentRecord({ id: 2, durationMin: 50, durationReported: true, content: '力量训练' }),
+    ],
+  }));
+  expect(html).toContain('1.5');
+  expect(html).toContain('小时');
+  expect(html).not.toContain('总课次');
+  expect(html).not.toContain('90课');
 });

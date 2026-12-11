@@ -524,19 +524,25 @@ export function PhysiologyBiochemistryWaveforms({ data }: { data: PhysiologyHeat
 export function TrainingVolumeDashboard({
   data,
   physiology,
+  plan,
+  individual = false,
   from,
   to,
 }: {
   data: TrainingAnalytics;
   physiology: PhysiologyHeatmap;
+  plan?: OverviewPayload['plan'];
+  individual?: boolean;
   from: string;
   to: string;
 }) {
   const { summary, days } = data;
+  const planned = plan?.summary;
   const value = (number: number | null, digits = 1) =>
     number === null ? '—' : formatNumber(number, digits);
   const [hiddenVolumeSeries, setHiddenVolumeSeries] = useState({ physical: false, special: false });
-  const loadByDate = new Map(days.map((row) => [row.date, row]));
+  const actualByDate = new Map(days.map((row) => [row.date, row]));
+  const loadByDate = new Map((plan?.days ?? []).map((row) => [row.date, row]));
   const trainingLoadDays: Array<{
     date: string;
     specialLoad: number | null;
@@ -546,15 +552,15 @@ export function TrainingVolumeDashboard({
     const row = loadByDate.get(date);
     trainingLoadDays.push({
       date,
-      specialLoad: row?.specialLoad ?? null,
-      physicalLoad: row?.physicalLoad ?? null,
+      specialLoad: row?.specialLoadAu ?? null,
+      physicalLoad: row?.physicalLoadKg ?? null,
     });
   }
   const volumeChartDays = trainingLoadDays.map(({ date }) => ({
     date,
     physicalDurationMin: loadByDate.get(date)?.physicalDurationMin ?? null,
     specialDurationMin: loadByDate.get(date)?.specialDurationMin ?? null,
-    specialDistanceKm: loadByDate.get(date)?.specialDistanceKm ?? null,
+    specialDistanceKm: actualByDate.get(date)?.specialDistanceKm ?? null,
   }));
   const displayVolumeDays = volumeChartDays;
   const hasVolumeData = displayVolumeDays.some(
@@ -592,12 +598,12 @@ export function TrainingVolumeDashboard({
     <div className="training-analytics-dashboard">
       <section className="training-analytics-summary" aria-label="训练量统计核心摘要">
         <article>
-          <span>累计训练量</span>
+          <span>累计计划时长</span>
           <strong>
-            {value(summary.totalDurationMin === null ? null : summary.totalDurationMin / 60)}
-            <small>{summary.totalDurationMin === null ? '' : ' h'}</small>
+            {value(planned?.totalDurationMin ?? null)}
+            <small>{planned?.totalDurationMin == null ? '' : ' 分钟'}</small>
           </strong>
-          <em>训练时长</em>
+          <em>专项与体能计划</em>
         </article>
         <article>
           <span>测试</span>
@@ -616,42 +622,38 @@ export function TrainingVolumeDashboard({
           <em>累计恢复训练时间</em>
         </article>
         <article>
-          <span>专项</span>
+          <span>专项计划</span>
           <div className="training-analytics-double-metric">
             <div>
               <strong>
-                {value(
-                  summary.specialDurationMin === null ? null : summary.specialDurationMin / 60
-                )}
-                <small>{summary.specialDurationMin === null ? '' : ' h'}</small>
+                {value(planned?.specialDurationMin ?? null)}
+                <small>{planned?.specialDurationMin == null ? '' : ' 分钟'}</small>
               </strong>
               <em>时长</em>
             </div>
             <div>
               <strong>
-                {value(summary.specialDistanceKm)}
-                <small>{summary.specialDistanceKm === null ? '' : ' km'}</small>
+                {value(planned?.specialLoadAu ?? null)}
+                <small>{planned?.specialLoadAu == null ? '' : ' AU'}</small>
               </strong>
-              <em>公里数</em>
+              <em>计划负荷</em>
             </div>
           </div>
         </article>
         <article>
-          <span>体能</span>
+          <span>体能计划</span>
           <div className="training-analytics-double-metric">
             <div>
               <strong>
-                {value(
-                  summary.physicalDurationMin === null ? null : summary.physicalDurationMin / 60
-                )}
-                <small>{summary.physicalDurationMin === null ? '' : ' h'}</small>
+                {value(planned?.physicalDurationMin ?? null)}
+                <small>{planned?.physicalDurationMin == null ? '' : ' 分钟'}</small>
               </strong>
-              <em>时长</em>
+              <em>{individual ? '时长' : '每日人均时长累计'}</em>
             </div>
             <div>
               <strong>
-                {value(summary.physicalLoad)}
-                <small>{summary.physicalLoad === null ? '' : ' AU'}</small>
+                {value(planned?.physicalLoadKg ?? null)}
+                <small>{planned?.physicalLoadKg == null ? '' : ' kg'}</small>
               </strong>
               <em>负荷</em>
             </div>
@@ -661,18 +663,18 @@ export function TrainingVolumeDashboard({
       <section className="training-analytics-grid" aria-label="训练量统计分析图表">
         <article className="training-analytics-chart training-analytics-volume-comparison">
           <header>
-            <h3>体能与专项训练时长</h3>
+            <h3>体能与专项计划时长</h3>
             <small>每日 · 分钟</small>
           </header>
-          <p className="analysis-caption">缺失记录留空，已记录的 0 保留为 0</p>
+          <p className="analysis-caption">{individual ? '按本人计划填写的分钟数统计' : '专项按队伍计划累计，体能按每日已填写时长的队员取平均'}</p>
           <div className="training-volume-legend" role="group" aria-label="训练类型图例">
             <button type="button" aria-pressed={!hiddenVolumeSeries.physical}
               onClick={() => setHiddenVolumeSeries((current) => ({ ...current, physical: !current.physical }))}>
-              <i className="training-volume-physical-key" aria-hidden="true" />体能训练
+              <i className="training-volume-physical-key" aria-hidden="true" />{individual ? '体能计划' : '体能计划人均'}
             </button>
             <button type="button" aria-pressed={!hiddenVolumeSeries.special}
               onClick={() => setHiddenVolumeSeries((current) => ({ ...current, special: !current.special }))}>
-              <i className="training-volume-special-key" aria-hidden="true" />专项训练
+              <i className="training-volume-special-key" aria-hidden="true" />专项计划
             </button>
           </div>
           <div className="training-analytics-canvas">
@@ -695,9 +697,9 @@ export function TrainingVolumeDashboard({
                   if (!active || !row) return null;
                   return <div className="training-volume-tooltip">
                     <strong>{row.date}</strong>
-                    {!hiddenVolumeSeries.physical && <p>体能训练：{row.physicalDurationMin === null ? '缺失' : `${value(row.physicalDurationMin)} 分钟`}</p>}
-                    {!hiddenVolumeSeries.special && <p>专项训练：{row.specialDurationMin === null ? '缺失' : `${value(row.specialDurationMin)} 分钟`}</p>}
-                    {row.specialDistanceKm !== null && <p>专项距离：{value(row.specialDistanceKm)} km</p>}
+                    {!hiddenVolumeSeries.physical && <p>{individual ? '体能计划' : '体能计划人均'}：{row.physicalDurationMin === null ? '缺失' : `${value(row.physicalDurationMin)} 分钟`}</p>}
+                    {!hiddenVolumeSeries.special && <p>专项计划：{row.specialDurationMin === null ? '缺失' : `${value(row.specialDurationMin)} 分钟`}</p>}
+                    {row.specialDistanceKm !== null && <p>实际专项距离：{value(row.specialDistanceKm)} km</p>}
                   </div>;
                 }} />
                 <Bar dataKey="physicalDurationMin" name="体能训练" fill="var(--volume-physical)"
@@ -711,11 +713,13 @@ export function TrainingVolumeDashboard({
             <summary>查看训练时长数据</summary>
             <div className="training-volume-table-scroll" tabIndex={0} role="region" aria-label="每日训练量数据表">
               <table>
-                <caption>当前筛选范围的每日训练量；缺失不代表 0</caption>
-                <thead><tr><th scope="col">日期</th><th scope="col">体能（分钟）</th><th scope="col">专项（分钟）</th><th scope="col">专项距离（km）</th></tr></thead>
+                <caption>当前筛选范围的每日计划时长与负荷；缺失不代表 0</caption>
+                <thead><tr><th scope="col">日期</th><th scope="col">{individual ? '体能' : '体能人均'}（分钟）</th><th scope="col">专项（分钟）</th><th scope="col">专项负荷（AU）</th><th scope="col">体能负荷（kg）</th><th scope="col">实际专项距离（km）</th></tr></thead>
                 <tbody>{displayVolumeDays.map((row) => <tr key={row.date}>
                   <th scope="row">{row.date}</th><td>{row.physicalDurationMin === null ? '缺失' : value(row.physicalDurationMin)}</td>
                   <td>{row.specialDurationMin === null ? '缺失' : value(row.specialDurationMin)}</td>
+                  <td>{value(loadByDate.get(row.date)?.specialLoadAu ?? null)}</td>
+                  <td>{value(loadByDate.get(row.date)?.physicalLoadKg ?? null)}</td>
                   <td>{row.specialDistanceKm === null ? '缺失' : value(row.specialDistanceKm)}</td>
                 </tr>)}</tbody>
               </table>
@@ -725,9 +729,9 @@ export function TrainingVolumeDashboard({
         <article className="training-analytics-chart training-analytics-load-trend">
           <header>
             <div>
-              <h3>训练负荷分析</h3>
+              <h3>计划训练负荷分析</h3>
             </div>
-            <small>sRPE · AU</small>
+            <small>专项 AU · 体能 kg</small>
           </header>
           <div className="training-analytics-canvas">
             {!hasTrainingLoad && <p className="analysis-empty-note">暂无当前周期真实数据</p>}
@@ -745,9 +749,9 @@ export function TrainingVolumeDashboard({
                     axisLine={false}
                     tickLine={false}
                   />
-                  <YAxis allowDataOverflow={!hasTrainingLoad} domain={!hasTrainingLoad ? [0, 1] : undefined} ticks={!hasTrainingLoad ? [0, 0.25, 0.5, 0.75, 1] : undefined}
+                  <YAxis allowDataOverflow={!hasTrainingLoad} domain={!hasTrainingLoad ? [0, 1] : [0, 'auto']} ticks={!hasTrainingLoad ? [0, 0.25, 0.5, 0.75, 1] : undefined}
                     label={{
-                      value: 'sRPE（AU）',
+                      value: '专项（AU）',
                       angle: -90,
                       position: 'insideLeft',
                       fill: '#62767d',
@@ -757,6 +761,9 @@ export function TrainingVolumeDashboard({
                     axisLine={false}
                     tickLine={false}
                   />
+                  <YAxis yAxisId="kg" orientation="right" domain={[0, 'auto']}
+                    label={{ value: '体能（kg）', angle: 90, position: 'insideRight', fontSize: 9 }}
+                    tick={{ fontSize: 9, fill: '#62767d' }} axisLine={false} tickLine={false} />
                   <Tooltip
                     content={({ active, payload, label }) => {
                       const row = payload?.[0]?.payload as
@@ -772,8 +779,8 @@ export function TrainingVolumeDashboard({
                           }}
                         >
                           <div>日期：{String(label).slice(5).replace('-', '/')}</div>
-                          <div>专项训练 sRPE：{value(row.specialLoad)} AU</div>
-                          <div>体能训练 sRPE：{value(row.physicalLoad)} AU</div>
+                          <div>专项计划负荷：{value(row.specialLoad)} AU</div>
+                          <div>体能计划负荷：{value(row.physicalLoad)} kg</div>
                         </div>
                       );
                     }}
@@ -782,7 +789,7 @@ export function TrainingVolumeDashboard({
                   <Line
                     type="monotone"
                     dataKey="specialLoad"
-                    name="专项训练 sRPE"
+                    name="专项计划负荷（AU）"
                     stroke="#0b7f7a"
                     strokeWidth={2.6}
                     dot={{
@@ -797,7 +804,8 @@ export function TrainingVolumeDashboard({
                   <Line
                     type="monotone"
                     dataKey="physicalLoad"
-                    name="体能训练 sRPE"
+                    yAxisId="kg"
+                    name="体能计划负荷（kg）"
                     stroke="#d59125"
                     strokeWidth={2.6}
                     dot={{
@@ -915,25 +923,33 @@ export function TrainingVolumeDashboard({
   );
 }
 
+function durationDisplay(minutes: number) {
+  return minutes > 60
+    ? { value: formatNumber(minutes / 60, 1), unit: '小时' }
+    : { value: formatNumber(minutes, Number.isInteger(minutes) ? 0 : 1), unit: '分钟' };
+}
+
 export function TrainingContentChart({ records, project }: { records: TrainingRecord[]; project?: string }) {
   const data = useMemo(() => {
-    const countByCategory = new Map(trainingContentCategories(project).map((name) => [name, 0]));
+    const durationByCategory = new Map(trainingContentCategories(project).map((name) => [name, 0]));
     for (const row of records) {
+      if (!row.durationReported || !Number.isFinite(row.durationMin) || row.durationMin <= 0) continue;
       const category = projectTrainingContentCategory(project, row);
-      countByCategory.set(category, (countByCategory.get(category) || 0) + 1);
+      durationByCategory.set(category, (durationByCategory.get(category) || 0) + row.durationMin);
     }
     return trainingContentCategories(project).map((name, index) => ({
       name,
-      value: countByCategory.get(name) || 0,
+      value: durationByCategory.get(name) || 0,
       fill: colors[index % colors.length],
     }));
   }, [records, project]);
   const total = data.reduce((sum, row) => sum + row.value, 0);
+  const totalDisplay = durationDisplay(total);
   const chartData = data.filter((row) => row.value > 0);
   return (
     <div className="analysis-chart-module">
       <div className="analysis-chart-toolbar">
-        <span className="analysis-caption">按当前页面时间范围统计；每条课次仅归入一个类别；优先按已有字段及明确内容自动归类，无法识别的显示未分类，保留原始记录及总课次</span>
+        <span className="analysis-caption">按当前页面时间范围统计；仅统计已记录时长的记录，每条仅归入一个类别；优先按已有字段及明确内容自动归类，无法识别的显示未分类</span>
       </div>
       <div className="content-chart-layout training-ratio-layout">
         <div className="content-pie training-ratio-pie">
@@ -963,10 +979,13 @@ export function TrainingContentChart({ records, project }: { records: TrainingRe
                 ))}
               </Pie>
               <Tooltip
-                formatter={(value, name) => [
-                  `${formatNumber(Number(value))} 课 · ${percentage(Number(value), total)}%`,
-                  name,
-                ]}
+                formatter={(value, name) => {
+                  const shown = durationDisplay(Number(value));
+                  return [
+                    `${shown.value} ${shown.unit} · ${percentage(Number(value), total)}%`,
+                    name,
+                  ];
+                }}
                 contentStyle={{
                   border: '1px solid #d5e3e5',
                   borderRadius: 10,
@@ -976,22 +995,25 @@ export function TrainingContentChart({ records, project }: { records: TrainingRe
             </PieChart>
           </ResponsiveContainer>
           <div>
-            <strong>{formatNumber(total)}</strong>
-            <span>总课次</span>
+            <strong>{totalDisplay.value}</strong>
+            <span>总时长 · {totalDisplay.unit}</span>
           </div>
         </div>
         <div className="content-legend training-ratio-legend">
-          {data.map((row) => (
-            <div key={row.name}>
-              <i style={{ background: row.fill }} />
-              <span>{row.name}</span>
-              <b>{formatNumber(row.value)}课</b>
-              <strong>{percentage(row.value, total)}%</strong>
-            </div>
-          ))}
+          {data.map((row) => {
+            const shown = durationDisplay(row.value);
+            return (
+              <div key={row.name}>
+                <i style={{ background: row.fill }} />
+                <span>{row.name}</span>
+                <b>{shown.value}{shown.unit}</b>
+                <strong>{percentage(row.value, total)}%</strong>
+              </div>
+            );
+          })}
         </div>
       </div>
-      {!total && <p className="analysis-empty-note">暂无真实训练课次</p>}
+      {!total && <p className="analysis-empty-note">暂无有效训练时长记录</p>}
     </div>
   );
 }

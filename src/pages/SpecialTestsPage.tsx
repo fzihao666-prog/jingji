@@ -610,7 +610,7 @@ function AnalysisPage({
             change="按实际训练记录计算"
           />
           <MetricCard
-            label="专项课时占比"
+            label="专项训练时长占比"
             value={specialtyShare}
             unit="%"
             change={`${round(specialtyMinutes / 60)} 小时专项与技术训练`}

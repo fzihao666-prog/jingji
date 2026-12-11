@@ -30,7 +30,7 @@ describe('训练总览移动端布局', () => {
 
   it('按核心数据、状态监测、负荷趋势、结构、RPE、运动员列表排序', () => {
     expect(overview).not.toContain('周期核心数据');
-    const headings = ['class="metric-grid overview-metrics"', '状态监测', '训练负荷趋势', '训练结构', 'RPE 状态趋势', 'title="运动员"'];
+    const headings = ['class="metric-grid overview-metrics"', '状态监测', '{{chart.title}}', '实际训练负荷结构', 'RPE 状态趋势', 'title="运动员"'];
     const positions = headings.map((heading) => overview.indexOf(heading));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((left, right) => left - right));
@@ -49,16 +49,16 @@ describe('训练总览移动端布局', () => {
   });
 
   it('训练趋势展示专项/体能并列时长柱且负荷独立成图', () => {
-    expect(overview).toContain('专项/体能训练时长');
+    expect(overview).toContain('专项/体能计划时长');
     expect(overview).toContain('durationTrend');
     expect(overview).toContain('bindtap="showDurationDetail"');
-    expect(overview).toContain('训练负荷趋势');
-    expect(overview.indexOf('专项/体能训练时长')).toBeLessThan(overview.indexOf('训练负荷趋势'));
-    expect(overview.indexOf('训练负荷趋势')).toBeLessThan(overview.indexOf('训练结构'));
+    expect(overview).toContain('{{chart.title}}');
+    expect(overview.indexOf('专项/体能计划时长')).toBeLessThan(overview.indexOf('{{chart.title}}'));
+    expect(overview.indexOf('{{chart.title}}')).toBeLessThan(overview.indexOf('实际训练负荷结构'));
   });
 
   it('无真实数据时明确显示空状态，不把示例值渲染进训练总览', () => {
-    expect(overview).toContain('最近14天暂无真实专项或体能负荷记录');
+    expect(overview).toContain('当前周期暂无可计算的计划负荷');
     expect(overview).toContain('当前周期暂无真实 RPE 记录');
     expect(overview).not.toContain('示例数据');
   });

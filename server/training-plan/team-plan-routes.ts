@@ -1,3 +1,4 @@
+import { effectiveWeekPlans, weekPlanPriority } from './effective-week-plans.ts';
 import { exerciseResolver } from '../core/exercise-catalog.ts';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
@@ -21,12 +22,6 @@ const planUpload = multer({
 }).single('file');
 const editorRoles = ['SCC', 'REG', 'TD', 'DMD'] as const;
 const xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-
-function weekPlanPriority(plan: TeamPlan) {
-  if (plan.status === 'published' && plan.publishedAt) return plan.data.week ? 3 : 2;
-  // 已存的展示周课表也可以直接使用。执行计划仍按原有发布状态筛选。
-  return (plan.status === 'draft' || plan.status === 'pending') && isScheduleOnlyTeamPlan(plan.data) ? 1 : 0;
-}
 
 export function registerTeamPlanRoutes(app: Express) {
   const positiveId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -126,18 +121,7 @@ export function registerTeamPlanRoutes(app: Express) {
       const canRead = accessibleTeams(user).some(team => team.id === teamId && team.project === project);
       if (!canRead) return res.status(403).json({ message: '无权查看所选队伍的计划分析。' });
 
-      // 周课表优先，同周期的旧整周执行计划保留为兼容来源；独立单日计划不重复计入。
-      const plansByWeek = new Map<string, TeamPlan>();
-      for (const plan of readTeamPlans(db, teamId, { from, to })) {
-        const priority = weekPlanPriority(plan);
-        if (!priority || plan.project !== project || !isValidIsoDate(plan.startDate) || plan.startDate !== weekStart(plan.startDate) ||
-            plan.endDate !== weekDate(plan.startDate, 6)) continue;
-        const previous = plansByWeek.get(plan.startDate);
-        if (!previous || priority > weekPlanPriority(previous) ||
-            (priority === weekPlanPriority(previous) &&
-              (plan.publishedAt ?? '') > (previous.publishedAt ?? ''))) plansByWeek.set(plan.startDate, plan);
-      }
-      const sessions = [...plansByWeek.values()]
+      const sessions = effectiveWeekPlans(db, teamId, project, from, to)
         .flatMap(plan => plan.data.sessions)
         .filter(session => session.date >= from && session.date <= to)
         .sort((a, b) => a.date.localeCompare(b.date))

@@ -35,15 +35,19 @@ function recentDates(from, to, limit = 14) {
 function buildView(overview, comparison, from, to) {
   const analytics = overview.trainingAnalytics || { summary: {}, days: [] };
   const summary = analytics.summary || {};
+  const planned = overview.plan || { summary: {}, days: [] };
+  const planSummary = planned.summary || {};
+  const individual = overview.meta?.scope === 'individual';
   const loadRatio = overview.trainingLoadRatio || {};
   const meta = overview.meta || {};
   const valueOrDash = (value, divisor = 1) => typeof value === 'number' && Number.isFinite(value) ? metricValue(value / divisor) : '--';
-  // 核心指标 2×2：累计/专项/体能时长与训练负荷；恢复时长与损伤情况为次级行（规格 §三.2）。
+  // 计划时长以分钟展示，两类计划负荷沿用各自单位。
   const metrics = [
-    { label: '累计训练量', value: valueOrDash(summary.totalDurationMin, 60), unit: '小时', note: '当前周期', tone: '' },
-    { label: '专项训练', value: valueOrDash(summary.specialDurationMin, 60), unit: '小时', note: '训练时长', tone: 'tone-blue' },
-    { label: '体能训练', value: valueOrDash(summary.physicalDurationMin, 60), unit: '小时', note: '训练时长', tone: 'tone-teal' },
-    { label: '训练负荷', value: metricValue(loadRatio.totalLoad, 0), unit: 'AU', note: '专项 + 体能 + 恢复 sRPE', tone: 'tone-orange' },
+    { label: '累计计划时长', value: valueOrDash(planSummary.totalDurationMin), unit: '分钟', note: '专项与体能计划', tone: '' },
+    { label: '专项计划时长', value: valueOrDash(planSummary.specialDurationMin), unit: '分钟', note: '当前周期', tone: 'tone-blue' },
+    { label: '体能计划时长', value: valueOrDash(planSummary.physicalDurationMin), unit: '分钟', note: individual ? '本人计划' : '每日已填报队员人均时长累计', tone: 'tone-teal' },
+    { label: '专项计划负荷', value: metricValue(planSummary.specialLoadAu), unit: 'AU', note: '计划分钟 × RPE', tone: 'tone-orange' },
+    { label: '体能计划负荷', value: metricValue(planSummary.physicalLoadKg), unit: 'kg', note: '逐组计划重量 × 次数', tone: 'tone-teal' },
     { label: '恢复训练', value: valueOrDash(summary.recoveryDurationMin, 60), unit: '小时', note: '训练时长', tone: 'tone-green' },
     overview.injuries ? injuryMetricView(overview.injuries, meta.scope === 'individual') : { label: '损伤情况', value: '--', unit: '人', note: '暂无伤病数据', tone: '' }
   ];
@@ -54,49 +58,44 @@ function buildView(overview, comparison, from, to) {
   const teamDays = comparison && comparison.trainingAnalytics ? comparison.trainingAnalytics.days || [] : [];
   const teamByDate = new Map(teamDays.map((item) => [item.date, item]));
   const dailyRows = dates.map((date) => sourceByDate.get(date) || { date });
-  const teamRangeDays = dates.map((date) => teamByDate.get(date) || null);
-  const loadOf = (day) => day && (day.physicalLoad != null || day.specialLoad != null)
-    ? Number(day.physicalLoad || 0) + Number(day.specialLoad || 0)
-    : null;
-  const maxLoad = Math.max(1,
-    ...dailyRows.map((item) => loadOf(item) || 0),
-    ...teamRangeDays.map((item) => loadOf(item) || 0));
-  const trend = dailyRows.map((item, index) => {
-    const load = loadOf(item);
-    const teamDay = teamRangeDays[index];
-    const teamLoad = loadOf(teamDay);
-    return {
-      date: item.date,
-      label: shortDate(item.date),
-      duration: item.physicalDurationMin == null && item.specialDurationMin == null ? null : Number(item.physicalDurationMin || 0) + Number(item.specialDurationMin || 0),
-      load,
-      teamLoad,
-      ariaLabel: `${item.date}，${load == null ? '暂无专项或体能负荷记录' : `专项与体能负荷 ${number(load, 0)} AU`}${teamLoad == null ? '' : `，团队日均 ${number(teamLoad, 0)} AU`}`,
-      loadHeight: load == null ? 0 : Math.max(load > 0 ? 2 : 0, Math.round(load / maxLoad * 100)),
-      teamLoadHeight: teamLoad == null ? 0 : Math.max(teamLoad > 0 ? 2 : 0, Math.round(teamLoad / maxLoad * 100))
-    };
+  const plannedByDate = new Map((planned.days || []).map((item) => [item.date, item]));
+  const plannedRows = dates.map((date) => plannedByDate.get(date) || { date });
+  const trend = plannedRows.map((item) => ({
+    date: item.date, label: shortDate(item.date),
+    specialLoadAu: item.specialLoadAu ?? null,
+    physicalLoadKg: item.physicalLoadKg ?? null
+  }));
+  const planLoadCharts = [
+    { key: 'specialLoadAu', title: '专项计划负荷', unit: 'AU', color: 'special' },
+    { key: 'physicalLoadKg', title: '体能计划负荷', unit: 'kg', color: 'physical' }
+  ].map((chart) => {
+    const maxLoad = Math.max(1, ...trend.map((item) => item[chart.key] || 0));
+    const rows = trend.map((item) => {
+      const load = item[chart.key];
+      return {
+        date: item.date, label: item.label, load,
+        ariaLabel: `${item.date}，${chart.title} ${metricValue(load)} ${chart.unit}`,
+        height: load == null ? 0 : Math.max(load > 0 ? 2 : 0, Math.round(load / maxLoad * 100))
+      };
+    });
+    return { ...chart, rows, placeholder: rows.every((row) => row.load === null) };
   });
-  const trendHasData = trend.some((item) => item.load !== null);
+  const trendHasData = planLoadCharts.some((chart) => !chart.placeholder);
 
-  // 专项/体能训练时长并列柱状图：同日期、同单位（小时），与负荷图分列不混轴（规格 §三.3）。
   const maxDurationMin = Math.max(1,
-    ...dailyRows.map((item) => Math.max(Number(item.specialDurationMin || 0), Number(item.physicalDurationMin || 0))));
-  const durationTrend = dailyRows.map((item) => {
-    const specialMin = item.specialDurationMin == null ? null : Number(item.specialDurationMin);
-    const physicalMin = item.physicalDurationMin == null ? null : Number(item.physicalDurationMin);
-    const specialHours = specialMin == null ? null : specialMin / 60;
-    const physicalHours = physicalMin == null ? null : physicalMin / 60;
+    ...plannedRows.map((item) => Math.max(item.specialDurationMin || 0, item.physicalDurationMin || 0)));
+  const durationTrend = plannedRows.map((item) => {
+    const specialMinutes = item.specialDurationMin ?? null;
+    const physicalMinutes = item.physicalDurationMin ?? null;
     return {
-      date: item.date,
-      label: shortDate(item.date),
-      specialHours,
-      physicalHours,
-      ariaLabel: `${item.date}，${specialHours == null ? '暂无专项训练时长' : `专项 ${number(specialHours, 1)} 小时`}，${physicalHours == null ? '暂无体能训练时长' : `体能 ${number(physicalHours, 1)} 小时`}`,
-      specialHeight: specialMin == null ? 0 : Math.max(specialMin > 0 ? 2 : 0, Math.round(specialMin / maxDurationMin * 100)),
-      physicalHeight: physicalMin == null ? 0 : Math.max(physicalMin > 0 ? 2 : 0, Math.round(physicalMin / maxDurationMin * 100))
+      date: item.date, label: shortDate(item.date),
+      specialMinutes, physicalMinutes,
+      ariaLabel: `${item.date}，专项计划 ${metricValue(specialMinutes)} 分钟，体能计划${individual ? '' : '人均'} ${metricValue(physicalMinutes)} 分钟`,
+      specialHeight: specialMinutes == null ? 0 : Math.max(specialMinutes > 0 ? 2 : 0, Math.round(specialMinutes / maxDurationMin * 100)),
+      physicalHeight: physicalMinutes == null ? 0 : Math.max(physicalMinutes > 0 ? 2 : 0, Math.round(physicalMinutes / maxDurationMin * 100))
     };
   });
-  const durationHasData = durationTrend.some((item) => item.specialHours !== null || item.physicalHours !== null);
+  const durationHasData = durationTrend.some((item) => item.specialMinutes !== null || item.physicalMinutes !== null);
 
   const structure = [
     { key: 'special', name: '专项', load: loadRatio.specialLoad, percentage: loadRatio.specialPercentage, color: 'special' },
@@ -130,6 +129,8 @@ function buildView(overview, comparison, from, to) {
   const hasRpe = rpeDays.some((item) => item.mean !== null && item.mean !== undefined);
   return {
     metrics,
+    planLoadCharts,
+    planDurationNote: individual ? '本人计划 · 分钟' : '专项队伍计划累计 · 体能每日人均 · 分钟',
     trend,
     trendPlaceholder: !trendHasData,
     durationTrend,
@@ -634,19 +635,18 @@ Page({
   },
 
   showTrendDetail(event) {
-    const item = this.data.trend[Number(event.currentTarget.dataset.index)];
+    const chart = this.data.planLoadCharts.find((row) => row.key === event.currentTarget.dataset.kind);
+    const item = chart?.rows[Number(event.currentTarget.dataset.index)];
     if (!item) return;
-    const lines = [item.load == null ? '暂无有效专项或体能负荷记录' : `专项 + 体能 sRPE：${number(item.load, 0)} AU`];
-    if (item.teamLoad !== null && item.teamLoad !== undefined) lines.push(`团队日均 sRPE：${number(item.teamLoad, 0)} AU`);
-    wx.showModal({ title: item.date, content: lines.join('\n'), showCancel: false, confirmText: '知道了' });
+    wx.showModal({ title: item.date, content: `${chart.title}：${metricValue(item.load)} ${chart.unit}`, showCancel: false, confirmText: '知道了' });
   },
 
   showDurationDetail(event) {
     const item = this.data.durationTrend[Number(event.currentTarget.dataset.index)];
     if (!item) return;
     const lines = [
-      item.specialHours == null ? '专项训练时长：待采集' : `专项训练时长：${number(item.specialHours, 1)} 小时`,
-      item.physicalHours == null ? '体能训练时长：待采集' : `体能训练时长：${number(item.physicalHours, 1)} 小时`
+      `专项计划时长：${metricValue(item.specialMinutes)} 分钟`,
+      `体能计划时长：${metricValue(item.physicalMinutes)} 分钟`
     ];
     wx.showModal({ title: item.date, content: lines.join('\n'), showCancel: false, confirmText: '知道了' });
   },
