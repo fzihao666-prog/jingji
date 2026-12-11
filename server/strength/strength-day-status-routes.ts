@@ -13,6 +13,8 @@ import { isValidIsoDate } from '../core/date-utils.ts';
 import { db } from '../core/db.ts';
 import { accessibleAthleteIds, accountPermissions, hasAthleteAccess, permissionsAllowProjectTeam } from '../core/permissions.ts';
 import { readStrengthDayActual, saveStrengthDayActual } from './strength-day-actual.ts';
+import { dailySrpeByAthletes } from './daily-load-service.ts';
+import { strengthReadScope } from './strength-read-scope.ts';
 import { importStrengthDayPlans, StrengthDayPlanImportError } from './strength-day-plan-import.ts';
 import { buildStrengthDayPlanWorkbook, readStrengthDayPlanWorkbook, STRENGTH_DAY_PLAN_MAX_BYTES } from './strength-day-plan-workbook.ts';
 
@@ -65,8 +67,11 @@ const actualUpdate = planScope.extend({
     id: z.uuid(),
     actualReps: z.number().int().nonnegative().nullable(),
     actualWeightKg: z.number().nonnegative().nullable(),
-  }).strict().refine(({ actualReps, actualWeightKg }) =>
+    durationMin: duration.optional().nullable(),
+    rpe: z.number().min(0).max(10).optional().nullable(),
+  }).strict().refine(({ actualReps, actualWeightKg, durationMin, rpe }) =>
     Number.isFinite((actualReps ?? 0) * (actualWeightKg ?? 0))
+    && Number.isFinite((durationMin ?? 0) * (rpe ?? 0))
   )).min(1),
 });
 
@@ -163,6 +168,21 @@ function readPersonalAttendance(
 }
 
 export function registerStrengthDayStatusRoutes(app: Express) {
+  // 组级负荷：按运动员与日期聚合 SRPE，不依赖课次。
+  app.get('/api/strength/daily-srpe', requireAuth, (req, res) => {
+    const scope = strengthReadScope(req.query);
+    if (!scope) return res.status(400).json({ message: '运动员或日期范围无效。' });
+    const selectedProject = project.safeParse(req.query.project);
+    if (!selectedProject.success) return res.status(400).json({ message: '请选择有效的运动项目。' });
+    const allowedIds = new Set(accessibleAthleteIds(req.authUser!));
+    if (scope.ids.some((id) => !allowedIds.has(id)))
+      return res.status(403).json({ message: '无权查看所选运动员的体能负荷。' });
+    const roster = db.prepare('SELECT id FROM athletes WHERE project = ? AND active = 1 AND id IN (SELECT value FROM json_each(?))')
+      .all(selectedProject.data, JSON.stringify(scope.ids));
+    if (roster.length !== scope.ids.length) return res.status(403).json({ message: '运动员不属于当前项目。' });
+    return res.json({ days: dailySrpeByAthletes(scope.ids, selectedProject.data, scope.from, scope.to) });
+  });
+
   app.post('/api/strength-attendance-baseline', requireAuth, requireRole(...attendanceEditorRoles), (req, res) => {
     const input = baselineSetup.safeParse(req.body);
     if (!input.success) return res.status(400).json({ message: '请选择有效的项目、队伍和汇总范围。' });
@@ -295,7 +315,8 @@ export function registerStrengthDayStatusRoutes(app: Express) {
     RETURNING plan_version AS version`);
   function planResult(project: string, athleteId: number, date: string, actions: StrengthPlannedAction[], version: number,
     durations: Pick<PlanRow, 'plannedDurationMin' | 'actualDurationMin'> = { plannedDurationMin: null, actualDurationMin: null }) {
-    return { ...durations, actions, version, actual: readStrengthDayActual({ project, athleteId, date }, actions) };
+    return { plannedDurationMin: durations.plannedDurationMin, actualDurationMin: durations.actualDurationMin,
+      actions, version, actual: readStrengthDayActual({ project, athleteId, date }, actions) };
   }
 
   const planEditors = requireRole(...attendanceEditorRoles);
@@ -348,7 +369,7 @@ export function registerStrengthDayStatusRoutes(app: Express) {
     const row = readPlan.get(project, id.data, date) as PlanRow | undefined;
     const actions = row?.planJson ? JSON.parse(row.planJson) as StrengthPlannedAction[] : [];
     res.setHeader('Cache-Control', 'no-store');
-    return res.json(planResult(project, id.data, date, actions, row?.version ?? 0));
+    return res.json(planResult(project, id.data, date, actions, row?.version ?? 0, row));
   });
 
   app.put(planPath, requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {
@@ -402,11 +423,13 @@ export function registerStrengthDayStatusRoutes(app: Express) {
         db.exec('ROLLBACK');
         return res.status(409).json({ message: '计划组已变化，请重新打开弹窗后录入。' });
       }
-      const existing = planResult(project, athleteId, date, actions, row.version);
+      const existing = planResult(project, athleteId, date, actions, row.version, row);
       const actualById = new Map(existing.actual.map((set) => [set.id, set]));
-      if (sets.every(({ id, actualReps, actualWeightKg }) =>
+      if (sets.every(({ id, actualReps, actualWeightKg, durationMin, rpe }) =>
         (actualById.get(id)?.actualReps ?? null) === actualReps
-        && (actualById.get(id)?.actualWeightKg ?? null) === actualWeightKg)
+        && (actualById.get(id)?.actualWeightKg ?? null) === actualWeightKg
+        && (actualById.get(id)?.durationMin ?? null) === (durationMin ?? null)
+        && (actualById.get(id)?.rpe ?? null) === (rpe ?? null))
         && row.actualDurationMin === actualDurationMin) {
         db.exec('COMMIT');
         return res.json(existing);

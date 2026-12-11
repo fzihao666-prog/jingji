@@ -1,13 +1,12 @@
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ChartCard } from '../components/PageLayout';
-import type { StrengthTrainingSession } from '../types';
 import { addDays, formatNumber } from '../utils';
 
 type PlanLoad = { date: string; plannedLoad: number };
 type ActualLoad = { date: string; load: number };
-type SessionLoad = Pick<StrengthTrainingSession, 'trainingDate' | 'srpe'>;
+type DailySrpe = { date: string; srpe: number; legacySrpe?: number };
 
-export function strengthPlanTrendData(from: string, to: string, days: readonly PlanLoad[], actualLoads: readonly ActualLoad[], sessions: readonly SessionLoad[]) {
+export function strengthPlanTrendData(from: string, to: string, days: readonly PlanLoad[], actualLoads: readonly ActualLoad[], dailySrpe: readonly DailySrpe[]) {
   const daily = new Map<string, { date: string; planned: number | null; actual: number | null; srpe: number | null }>();
   for (let date = from; date <= to; date = addDays(date, 1)) {
     daily.set(date, { date, planned: null, actual: null, srpe: null });
@@ -21,9 +20,9 @@ export function strengthPlanTrendData(from: string, to: string, days: readonly P
     const item = daily.get(date);
     if (item) item.actual = load;
   }
-  for (const { trainingDate, srpe } of sessions) {
-    const item = daily.get(trainingDate);
-    if (item && srpe !== null) item.srpe = (item.srpe ?? 0) + srpe;
+  for (const { date, srpe } of dailySrpe) {
+    const item = daily.get(date);
+    if (item) item.srpe = srpe;
   }
   return [...daily.values()];
 }
@@ -32,27 +31,28 @@ const axisTick = { fontSize: 11, fill: 'var(--muted)' };
 const axisNumber = (value: number) => formatNumber(value, 2);
 const display = (value: number | null) => value === null ? '—' : axisNumber(value);
 
-export function StrengthPlanTrend({ from, to, days, actualLoads, sessions, planError, sessionsError }: {
+export function StrengthPlanTrend({ from, to, days, actualLoads, dailySrpe, planError, srpeError }: {
   from: string;
   to: string;
   days?: readonly PlanLoad[];
   actualLoads?: readonly ActualLoad[];
-  sessions?: readonly SessionLoad[];
+  dailySrpe?: readonly DailySrpe[];
   planError: boolean;
-  sessionsError: boolean;
+  srpeError: boolean;
 }) {
-  const data = strengthPlanTrendData(from, to, days ?? [], actualLoads ?? [], sessions ?? []);
+  const data = strengthPlanTrendData(from, to, days ?? [], actualLoads ?? [], dailySrpe ?? []);
   const hasLoad = data.some(({ planned, actual }) => planned !== null || actual !== null);
   const hasSrpe = data.some(({ srpe }) => srpe !== null);
-  const loading = ((!days || !actualLoads) && !planError) || (!sessions && !sessionsError);
+  const loading = ((!days || !actualLoads) && !planError) || (!dailySrpe && !srpeError);
 
   return (
     <ChartCard title="计划与实际负荷趋势" description="每日计划与实际负荷（kg）及整体 SRPE 负荷（AU）"
       className="strength-plan-trend">
+      {dailySrpe?.some(row => row.legacySrpe !== undefined) && <p>SRPE 包含历史课次已记录负荷。</p>}
       {planError && <p role="alert">计划与实际负荷读取失败。</p>}
-      {sessionsError && <p role="alert">整体 SRPE 负荷读取失败。</p>}
+      {srpeError && <p role="alert">整体 SRPE 负荷读取失败。</p>}
       {loading && <p role="status">正在读取训练负荷…</p>}
-      {!loading && !planError && !sessionsError && !hasLoad && !hasSrpe && <p role="status">当前范围暂无训练负荷数据。</p>}
+      {!loading && !planError && !srpeError && !hasLoad && !hasSrpe && <p role="status">当前范围暂无训练负荷数据。</p>}
       <div className="physical-chart-canvas">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} aria-label="每日计划负荷、实际负荷与整体 SRPE"

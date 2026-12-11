@@ -18,6 +18,7 @@ describe('外部阅览接口边界', () => {
     expect(observerRequestAllowed(method, '/api/team-plans')).toBe(false);
   });
   it('保留阅览、正常退出与密码维护', () => {
+    expect(observerRequestAllowed('GET', '/api/strength/daily-srpe')).toBe(true);
     expect(observerRequestAllowed('GET', '/api/athletes/1/training-sessions')).toBe(true);
     expect(
       observerRequestAllowed('GET', '/api/athletes/1/reports/12345678-1234-1234-1234-123456789abc')

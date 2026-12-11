@@ -1058,6 +1058,11 @@ export const api = {
       body: JSON.stringify({ project, date, version, sets, actualDurationMin }),
     });
   },
+  dailySrpe(athleteIds: number[], project: Project, from: string, to: string, signal?: AbortSignal) {
+    if (!athleteIds.length) return Promise.resolve({ days: [] as Array<{ date: string; srpe: number }> });
+    const params = new URLSearchParams({ athleteIds: athleteIds.join(','), project, from, to });
+    return request<{ days: Array<{ date: string; srpe: number; legacySrpe?: number }> }>(`/api/strength/daily-srpe?${params}`, { signal });
+  },
   trainingRecordTemplates(project: Project, team: string, signal?: AbortSignal) {
     return request<{ templates: TrainingRecordTemplate[]; commonNames: string[]; names: string[]; columns?: string[]; athleteCount: number }>(
       `/api/data-import/training-template?${new URLSearchParams({ project, team })}`, { signal });

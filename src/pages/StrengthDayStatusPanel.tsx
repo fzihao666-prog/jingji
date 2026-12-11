@@ -6,7 +6,7 @@ import type { Project } from '../types';
 import { withActual } from './StrengthDayPlanTable';
 import type { StrengthActualSet, StrengthDayPlan, StrengthPlannedAction } from '../../shared/strength-day-plan';
 import { StrengthDayPlanDialog } from './StrengthDayPlanDialog';
-import { StrengthDayActualDialog } from './StrengthDayActualDialog';
+import { hasRecordedActual, StrengthDayActualDialog } from './StrengthDayActualDialog';
 
 export function useStrengthDayStatuses(athleteId: number | null, project: Project, from: string, to: string) {
   const [revision, setRevision] = useState(0);
@@ -193,7 +193,7 @@ export function StrengthDayStatusPanel({
       {editingPlan && <StrengthDayPlanDialog name={name} date={date} actions={editingPlan.actions} plannedDurationMin={editingPlan.plannedDurationMin}
         onSave={savePlan} onClose={() => setEditingPlan(null)} />}
       {recordingActual && <StrengthDayActualDialog name={name} date={date} actions={withActual(recordingActual)}
-        actualDurationMin={recordingActual.actualDurationMin}
+        actualDurationMin={recordingActual.actualDurationMin} readOnly={hasRecordedActual(recordingActual)}
         onSave={saveActual} onClose={() => setRecordingActual(null)} />}
     </ChartCard>
   );

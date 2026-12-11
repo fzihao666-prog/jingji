@@ -12,6 +12,7 @@ const observerReads = new Set([
   '/api/strength-tests',
   '/api/strength-training/results',
   '/api/strength-day-summary',
+  '/api/strength/daily-srpe',
   '/api/special-training/overview',
   '/api/team-plans',
   '/api/training-plans',

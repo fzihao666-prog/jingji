@@ -5,7 +5,7 @@ import { api } from '../api';
 import type { Project } from '../types';
 import { formatNumber } from '../utils';
 import { buildPagerItems, pageRange } from '../utils/pagination';
-import { StrengthDayActualDialog } from './StrengthDayActualDialog';
+import { hasRecordedActual, StrengthDayActualDialog } from './StrengthDayActualDialog';
 import { StrengthDayPlanDialog } from './StrengthDayPlanDialog';
 import { withActual } from './StrengthDayPlanTable';
 import type { useStrengthPeriodSummary } from './StrengthPeriodSummary';
@@ -215,7 +215,7 @@ export function StrengthWorkbench({ project, teamName, date, summary, onSaved }:
         saved();
       }} />}
     {editor?.mode === 'actual' && <StrengthDayActualDialog name={editor.member.name} date={date}
-      actions={withActual(editor.plan)} actualDurationMin={editor.plan.actualDurationMin} onClose={close} onSave={async (sets, actualDurationMin) => {
+      actions={withActual(editor.plan)} actualDurationMin={editor.plan.actualDurationMin} readOnly={hasRecordedActual(editor.plan)} onClose={close} onSave={async (sets, actualDurationMin) => {
         await api.saveStrengthDayActual(editor.member.id, project, date, editor.plan.version, sets, actualDurationMin);
         saved();
       }} />}

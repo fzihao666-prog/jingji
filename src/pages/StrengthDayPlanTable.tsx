@@ -10,6 +10,8 @@ export type StrengthDayPlanAction = {
     plannedWeightKg: number;
     actualReps: number | null;
     actualWeightKg: number | null;
+    durationMin?: number | null;
+    rpe?: number | null;
   }[];
 };
 
@@ -60,6 +62,8 @@ export function withActual(plan: Pick<StrengthDayPlan, 'actions' | 'actual'>): S
       ...set,
       actualReps: actual.get(set.id)?.actualReps ?? null,
       actualWeightKg: actual.get(set.id)?.actualWeightKg ?? null,
+      durationMin: actual.get(set.id)?.durationMin ?? null,
+      rpe: actual.get(set.id)?.rpe ?? null,
     })),
   }));
 }

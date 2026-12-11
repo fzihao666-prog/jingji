@@ -65,15 +65,13 @@ it('趋势展示没有计划的实际组次负荷，已关联组次只计一次'
     { date: '2026-12-04', load: 0 },
     { date: '2026-12-05', load: 100 },
   ], [
-    { trainingDate: '2026-12-01', srpe: 75 },
-    { trainingDate: '2026-12-01', srpe: 45 },
-    { trainingDate: '2026-12-02', srpe: null },
-    { trainingDate: '2026-12-04', srpe: 0 },
-    { trainingDate: '2026-12-05', srpe: 100 },
+    { date: '2026-12-01', srpe: 120 },
+    { date: '2026-12-03', srpe: 0 },
+    { date: '2026-12-05', srpe: 100 },
   ])).toEqual([
     { date: '2026-12-01', planned: 100, actual: 40, srpe: 120 },
     { date: '2026-12-02', planned: 0, actual: null, srpe: null },
-    { date: '2026-12-03', planned: null, actual: 120, srpe: null },
-    { date: '2026-12-04', planned: null, actual: 0, srpe: 0 },
+    { date: '2026-12-03', planned: null, actual: 120, srpe: 0 },
+    { date: '2026-12-04', planned: null, actual: 0, srpe: null },
   ]);
 });

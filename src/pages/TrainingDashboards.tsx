@@ -470,7 +470,10 @@ export function StrengthTrainingDashboard({
   const [tests, setTests] = useState<StrengthTest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [loadedScope, setLoadedScope] = useState('');
+  const [dailySrpe, setDailySrpe] = useState<Array<{ date: string; srpe: number; legacySrpe?: number }>>([]);
+  const [srpeLoading, setSrpeLoading] = useState(true);
+  const [srpeError, setSrpeError] = useState(false);
+  const [srpeScope, setSrpeScope] = useState('');
   const [factsRevision, setFactsRevision] = useState(0);
   const [headerScrolled, setHeaderScrolled] = useState(false);
   const [analysisTab, setAnalysisTab] = useState<StrengthAnalysisTab>('analysis');
@@ -494,6 +497,8 @@ export function StrengthTrainingDashboard({
   });
   const athleteKey = athletes.map((item) => item.id).join(',');
   const sessionScope = JSON.stringify([project, teamId, athleteKey, from, to]);
+  const srpeAthleteKey = athleteId === null ? athleteKey : String(athleteId);
+  const srpeRequestScope = JSON.stringify([project, teamId, srpeAthleteKey, from, to]);
   useEffect(() => {
     let ignored = false;
     setLoading(true);
@@ -515,15 +520,38 @@ export function StrengthTrainingDashboard({
         }
       })
       .finally(() => {
-        if (!ignored) {
-          setLoadedScope(sessionScope);
-          setLoading(false);
-        }
+        if (!ignored) setLoading(false);
       });
     return () => {
       ignored = true;
     };
   }, [athleteKey, from, to, factsRevision, sessionScope]);
+  useEffect(() => {
+    let ignored = false;
+    const athleteIds = srpeAthleteKey ? srpeAthleteKey.split(',').map(Number) : [];
+    setSrpeLoading(true);
+    setSrpeError(false);
+    api
+      .dailySrpe(athleteIds, project, from, to)
+      .then((result) => {
+        if (!ignored) setDailySrpe(result.days);
+      })
+      .catch(() => {
+        if (!ignored) {
+          setSrpeError(true);
+          setDailySrpe([]);
+        }
+      })
+      .finally(() => {
+        if (!ignored) {
+          setSrpeScope(srpeRequestScope);
+          setSrpeLoading(false);
+        }
+      });
+    return () => {
+      ignored = true;
+    };
+  }, [srpeAthleteKey, project, from, to, factsRevision, srpeRequestScope]);
   const periodSessions = useMemo(
     () => sessions.filter((item) => item.trainingDate >= from && item.trainingDate <= to),
     [sessions, from, to]
@@ -559,8 +587,8 @@ export function StrengthTrainingDashboard({
             days={periodSummary.result?.days}
             actualLoads={periodSummary.result?.actualLoads}
             planError={Boolean(periodSummary.error)}
-            sessions={loadedScope === sessionScope && !loading && !error ? analysisSessions : undefined}
-            sessionsError={loadedScope === sessionScope && !loading && error}
+            dailySrpe={srpeScope === srpeRequestScope && !srpeLoading && !srpeError ? dailySrpe : undefined}
+            srpeError={srpeScope === srpeRequestScope && !srpeLoading && srpeError}
           />
         </>
       );
