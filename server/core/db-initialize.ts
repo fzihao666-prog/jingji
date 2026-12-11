@@ -5,6 +5,7 @@ import { initializeAthleteLastTeam, initializeSubmissionProvenance } from '../re
 import { initializeTeamTrainingStatistics } from '../team-training/team-training-stats.ts';
 import { initializeEnodeDatabase } from '../enode/enode.ts';
 import { migrateNullableSrpe } from './srpe-migration.ts';
+import { migrateStrengthDayStatuses } from './strength-day-status-migration.ts';
 import { initializeBirthMonth } from './birth-month-migration.ts';
 import { COMPACT_ATHLETE_COLUMNS } from '../../shared/compact-athlete-template.ts';
 import { IMPORT_BASE_METRICS } from '../../shared/import-base-metrics.ts';
@@ -414,49 +415,16 @@ export function initializeDatabase(
   if (!hasColumn('strength_day_statuses', 'actual_duration_min')) {
     db.exec('ALTER TABLE strength_day_statuses ADD COLUMN actual_duration_min INTEGER');
   }
+  migrateStrengthDayStatuses(db, databaseExistedBeforeStartup && databasePath !== ':memory:'
+    ? join(dirname(databasePath), 'backups', `before-strength-day-status-${randomUUID()}.db`)
+    : undefined);
 
-  // strength_day_statuses 旧 status 只有「在训/集训/休整/离队」，无法区分休息日、伤病限制等非训练原因。
-  // 重建表扩展 CHECK，并将存量状态映射到新口径：集训→在训、休整→休息日、离队→缺席。
-  if (tableExists('strength_day_statuses')) {
-    const statusSql = String(
-      (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'strength_day_statuses'").get() as { sql: string } | undefined)?.sql || ''
-    );
-    if (statusSql.includes("'集训'")) {
-      db.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;');
-      try {
-        db.exec(`
-          ALTER TABLE strength_day_statuses RENAME TO strength_day_statuses_legacy_status;
-          CREATE TABLE strength_day_statuses (
-            project TEXT NOT NULL,
-            athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
-            training_date TEXT NOT NULL,
-            status TEXT NOT NULL CHECK(status IN ('在训', '休息日', '伤病限制', '康复训练', '缺席', '临时调整', '未安排训练', '训练数据未录入')),
-            plan_json TEXT,
-            planned_duration_min INTEGER,
-            actual_duration_min INTEGER,
-            plan_version INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (project, athlete_id, training_date)
-          );
-          INSERT INTO strength_day_statuses (project, athlete_id, training_date, status, plan_json, planned_duration_min, actual_duration_min, plan_version)
-          SELECT project, athlete_id, training_date,
-            CASE status
-              WHEN '集训' THEN '在训'
-              WHEN '休整' THEN '休息日'
-              WHEN '离队' THEN '缺席'
-              ELSE status
-            END,
-            plan_json, planned_duration_min, actual_duration_min, plan_version
-          FROM strength_day_statuses_legacy_status;
-          DROP TABLE strength_day_statuses_legacy_status;
-        `);
-        db.exec('COMMIT');
-      } catch (error) {
-        if (db.isTransaction) db.exec('ROLLBACK');
-        throw error;
-      } finally {
-        db.exec('PRAGMA foreign_keys = ON;');
-      }
-    }
+  // 组级事实落到每日实际输入表，不依赖课次；旧库缺列时补齐。
+  if (tableExists('strength_day_actual_inputs')) {
+    if (!hasColumn('strength_day_actual_inputs', 'duration_min'))
+      db.exec('ALTER TABLE strength_day_actual_inputs ADD COLUMN duration_min REAL');
+    if (!hasColumn('strength_day_actual_inputs', 'rpe'))
+      db.exec('ALTER TABLE strength_day_actual_inputs ADD COLUMN rpe REAL');
   }
 
   // 空数据库首次启动时 data_import_batches 尚未创建；已有库才执行该兼容列迁移。
@@ -1243,6 +1211,8 @@ export function initializeDatabase(
     plan_set_id TEXT NOT NULL,
     partial_reps REAL,
     partial_weight_kg REAL,
+    duration_min REAL,
+    rpe REAL,
     result_set_id INTEGER UNIQUE REFERENCES strength_result_sets(id) ON DELETE SET NULL,
     PRIMARY KEY (project, athlete_id, training_date, plan_set_id),
     FOREIGN KEY (project, athlete_id, training_date)
