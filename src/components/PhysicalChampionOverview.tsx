@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { PencilLine, Save, X } from 'lucide-react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { PencilLine, Save, SlidersHorizontal, X } from 'lucide-react';
 import {
   Legend,
   PolarAngleAxis,
@@ -20,6 +20,17 @@ type Props = {
   group: PhysicalChampionPayload['groups'][number];
   canEdit: boolean;
   onSave: (values: PhysicalChampionValuesInput['values']) => Promise<void>;
+  availableMetrics?: Array<{
+    code: string;
+    label: string;
+    unit: string;
+    protocol: string;
+    protocolVersion: string;
+    testProjectName?: string;
+  }>;
+  onAddDimension?: (metricCode: string, value: number) => Promise<void>;
+  onOpenTestProjectManagement?: () => void;
+  toolbarContent?: ReactNode;
 };
 const numberFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 });
 const format = (value: number | null | undefined) =>
@@ -33,11 +44,23 @@ const unitLabels: Record<string, string> = {
   'ml/kg/min': '毫升/千克/分钟',
 };
 
-export function PhysicalChampionOverview({ group, canEdit, onSave }: Props) {
+export function PhysicalChampionOverview({
+  group,
+  canEdit,
+  onSave,
+  availableMetrics = [],
+  onAddDimension,
+  onOpenTestProjectManagement,
+  toolbarContent,
+}: Props) {
   const [editing, setEditing] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [metricCode, setMetricCode] = useState('');
+  const [metricValue, setMetricValue] = useState('');
+  const addDialog = useRef<HTMLDialogElement>(null);
   const columns =
     group.modelDimensions ??
     group.references.map((reference) => ({
@@ -93,8 +116,64 @@ export function PhysicalChampionOverview({ group, canEdit, onSave }: Props) {
       setSaving(false);
     }
   }
+  async function addDimension(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!onAddDimension || adding || !metricCode) return;
+    const value = Number(metricValue);
+    if (!Number.isFinite(value) || value <= 0) {
+      setError('冠军参考值必须是大于 0 的有效数值。');
+      return;
+    }
+    setAdding(true);
+    setError('');
+    try {
+      await onAddDimension(metricCode, value);
+      addDialog.current?.close();
+      setMetricCode('');
+      setMetricValue('');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '添加指标失败，请重试。');
+    } finally {
+      setAdding(false);
+    }
+  }
   return (
     <>
+      <div className="physical-champion-toolbar physical-champion-model-actions">
+        {toolbarContent}
+        {onAddDimension && (
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => {
+              setError('');
+              addDialog.current?.showModal();
+            }}
+          >
+            <SlidersHorizontal size={16} aria-hidden="true" />
+            配置冠军指标
+          </button>
+        )}
+        {canEdit && !editing && (
+          <button
+            className="primary-button"
+            type="button"
+            onClick={(event) => {
+              event.preventDefault();
+              setValues(
+                Object.fromEntries(
+                  columns.map((ref) => [ref.key, ref.value == null ? '' : String(ref.value)])
+                )
+              );
+              setError('');
+              setEditing(true);
+            }}
+          >
+            <PencilLine size={16} aria-hidden="true" />
+            修改冠军模型
+          </button>
+        )}
+      </div>
       <form onSubmit={save}>
         <div
           className="physical-champion-table-wrap"
@@ -153,52 +232,29 @@ export function PhysicalChampionOverview({ group, canEdit, onSave }: Props) {
             </tbody>
           </table>
         </div>
-        {canEdit && (
+        {canEdit && editing && (
           <div className="physical-champion-actions">
-            {editing ? (
-              <>
-                <button
-                  className="primary-button"
-                  type="submit"
-                  disabled={saving}
-                  aria-busy={saving}
-                >
-                  <Save size={16} aria-hidden="true" />
-                  {saving ? '保存中…' : '保存'}
-                </button>
-                <button
-                  className="secondary-button"
-                  type="button"
-                  disabled={saving}
-                  onClick={() => {
-                    setEditing(false);
-                    setError('');
-                  }}
-                >
-                  <X size={16} aria-hidden="true" />
-                  取消
-                </button>
-              </>
-            ) : (
-              <button
-                className="primary-button"
-                type="button"
-                onClick={(event) => {
-                  // 切换为提交按钮前取消本次点击的默认行为，避免立即提交并退出编辑。
-                  event.preventDefault();
-                  setValues(
-                    Object.fromEntries(
-                      columns.map((ref) => [ref.key, ref.value == null ? '' : String(ref.value)])
-                    )
-                  );
-                  setError('');
-                  setEditing(true);
-                }}
-              >
-                <PencilLine size={16} aria-hidden="true" />
-                修改冠军模型
-              </button>
-            )}
+            <button
+              className="primary-button"
+              type="submit"
+              disabled={saving}
+              aria-busy={saving}
+            >
+              <Save size={16} aria-hidden="true" />
+              {saving ? '保存中…' : '保存'}
+            </button>
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                setEditing(false);
+                setError('');
+              }}
+            >
+              <X size={16} aria-hidden="true" />
+              取消
+            </button>
           </div>
         )}
         {error && (
@@ -207,6 +263,85 @@ export function PhysicalChampionOverview({ group, canEdit, onSave }: Props) {
           </p>
         )}
       </form>
+      {onAddDimension && (
+        <dialog
+          ref={addDialog}
+          className="physical-champion-dialog"
+          aria-labelledby="physical-champion-add-title"
+          onClose={() => {
+            if (!adding) {
+              setMetricCode('');
+              setMetricValue('');
+            }
+          }}
+        >
+          <form onSubmit={addDimension}>
+            <h3 id="physical-champion-add-title">添加测试指标</h3>
+            <p className="physical-champion-note">
+              从现有测试项目库选择指标，并为当前参考分组填写冠军参考值。
+            </p>
+            <label>
+              测试项目和指标
+              <select
+                required
+                value={metricCode}
+                disabled={adding}
+                onChange={(event) => setMetricCode(event.target.value)}
+              >
+                <option value="">请选择</option>
+                {availableMetrics.map((metric) => (
+                  <option key={metric.code} value={metric.code}>
+                    {[metric.testProjectName, metric.label, metric.unit, metric.protocol]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              冠军参考值
+              <input
+                type="number"
+                min="0"
+                step="any"
+                required
+                value={metricValue}
+                disabled={adding}
+                onChange={(event) => setMetricValue(event.target.value)}
+              />
+            </label>
+            {availableMetrics.length === 0 && (
+              <p className="physical-champion-note">当前项目暂无可加入的测试指标，请先在测试项目库中维护。</p>
+            )}
+            <div className="physical-champion-dialog-actions">
+              {onOpenTestProjectManagement && (
+                <button
+                  className="secondary-button physical-champion-dialog-maintenance"
+                  type="button"
+                  disabled={adding}
+                  onClick={() => {
+                    addDialog.current?.close();
+                    onOpenTestProjectManagement();
+                  }}
+                >
+                  新建或维护测试项目指标
+                </button>
+              )}
+              <button className="primary-button" type="submit" disabled={adding || !availableMetrics.length}>
+                {adding ? '保存中…' : '加入模型'}
+              </button>
+              <button
+                className="secondary-button"
+                type="button"
+                disabled={adding}
+                onClick={() => addDialog.current?.close()}
+              >
+                取消
+              </button>
+            </div>
+          </form>
+        </dialog>
+      )}
       <div className="physical-champion-chart" aria-hidden="true">
         <ResponsiveContainer width="100%" height="100%">
           <RadarChart accessibilityLayer={false} data={radar} outerRadius="70%">

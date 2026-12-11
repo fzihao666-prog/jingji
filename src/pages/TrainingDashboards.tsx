@@ -73,6 +73,8 @@ type StrengthProps = {
   project: Project;
   canEditDailyStatus?: boolean;
   onRosterChanged?: () => void;
+  onOpenDataImport?: () => void;
+  onOpenTestProjectManagement?: () => void;
 };
 
 type StrengthAnalysisTab = 'analysis' | 'ability' | 'champion' | 'plan';
@@ -413,6 +415,8 @@ export function StrengthTrainingDashboard({
   project,
   canEditDailyStatus = false,
   onRosterChanged,
+  onOpenDataImport,
+  onOpenTestProjectManagement,
 }: StrengthProps) {
   const { today, date, from, to, period, chooseDate, toolbar, renderCalendar, calendarFrom, calendarTo } =
     useStrengthOverviewCalendar();
@@ -594,7 +598,18 @@ export function StrengthTrainingDashboard({
       );
     }
     if (tab === 'champion') {
-      return <PhysicalChampionModel project={project} from={from} to={to} teamId={teamId} />;
+      return (
+        <PhysicalChampionModel
+          project={project}
+          from={from}
+          to={to}
+          teamId={teamId}
+          teamName={teamName}
+          athletes={athletes}
+          onOpenDataImport={onOpenDataImport}
+          onOpenTestProjectManagement={onOpenTestProjectManagement}
+        />
+      );
     }
     if (loading) return <ContentState kind="loading" title="正在同步分析数据" />;
     if (error) {

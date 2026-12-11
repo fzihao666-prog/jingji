@@ -504,6 +504,16 @@ export default function App() {
             teamName={teams.find((team) => team.id === teamId)?.name}
             canEditDailyStatus={['SCC', 'REG', 'TD', 'DMD'].includes(user.role)}
             onRosterChanged={() => setRefreshKey(key => key + 1)}
+            onOpenDataImport={
+              ['SCC', 'REG', 'TD', 'DMD'].includes(user.role)
+                ? () => changePage('data-import')
+                : undefined
+            }
+            onOpenTestProjectManagement={
+              ['SCC', 'REG', 'TD', 'DMD'].includes(user.role)
+                ? () => changePage('data-management')
+                : undefined
+            }
           />
         )}
         {page === 'strength-enode' && (

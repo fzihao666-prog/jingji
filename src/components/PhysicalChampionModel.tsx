@@ -1,20 +1,43 @@
 import { useEffect, useId, useState } from 'react';
-import { api } from '../api';
-import type { Project } from '../types';
-import { projectLabel } from '../../shared/projects';
 import type { PhysicalChampionPayload } from '../../shared/physical-champion';
-import { PhysicalChampionOverview } from './PhysicalChampionOverview';
+import { projectLabel } from '../../shared/projects';
+import type { TestTemplateMetric } from '../../shared/test-template';
+import { api } from '../api';
+import type { Athlete, Project } from '../types';
 import { ChartCard, ContentState } from './PageLayout';
+import { Upload } from 'lucide-react';
 import './PhysicalChampionModel.css';
+import { PhysicalChampionOverview } from './PhysicalChampionOverview';
+import { PhysicalChampionUploadDialog } from './PhysicalChampionUploadDialog';
 
-type Props = { project: Project; from: string; to: string; teamId?: number | null };
+type Props = {
+  project: Project;
+  from: string;
+  to: string;
+  teamId?: number | null;
+  teamName?: string;
+  athletes: Athlete[];
+  onOpenDataImport?: () => void;
+  onOpenTestProjectManagement?: () => void;
+};
 
-export function PhysicalChampionModel({ project, from, to, teamId = null }: Props) {
+export function PhysicalChampionModel({
+  project,
+  from,
+  to,
+  teamId = null,
+  teamName,
+  athletes,
+  onOpenDataImport,
+  onOpenTestProjectManagement,
+}: Props) {
   const [payload, setPayload] = useState<PhysicalChampionPayload | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [groupId, setGroupId] = useState('');
   const [revision, setRevision] = useState(0);
+  const [availableMetrics, setAvailableMetrics] = useState<TestTemplateMetric[]>([]);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const selectorId = useId();
   useEffect(() => {
     let active = true;
@@ -36,6 +59,28 @@ export function PhysicalChampionModel({ project, from, to, teamId = null }: Prop
       active = false;
     };
   }, [project, from, to, teamId, revision]);
+  useEffect(() => {
+    if (!onOpenTestProjectManagement) return;
+    const controller = new AbortController();
+    api.testProjects(controller.signal).then(
+      (directory) => {
+        if (!controller.signal.aborted) {
+          const metrics = [
+            ...directory.metrics,
+            ...directory.projects.flatMap((item) => item.fields),
+          ];
+          setAvailableMetrics(
+            [...new Map(metrics.filter((metric) => metric.protocol).map((metric) => [metric.code, metric])).values()]
+              .filter((metric) => metric.projects?.includes(project) || metric.projects?.includes('*'))
+          );
+        }
+      },
+      () => {
+        if (!controller.signal.aborted) setAvailableMetrics([]);
+      }
+    );
+    return () => controller.abort();
+  }, [project, onOpenTestProjectManagement]);
   const current =
     payload?.project === project && payload.from === from && payload.to === to ? payload : null;
   const showLoading = loading || (!error && !current);
@@ -71,26 +116,54 @@ export function PhysicalChampionModel({ project, from, to, teamId = null }: Prop
         />
       ) : (
         <>
-          {current && current.groups.length > 1 && (
-            <div className="physical-champion-toolbar">
-              <label htmlFor={selectorId}>参考分组</label>
-              <select
-                id={selectorId}
-                value={group.id}
-                onChange={(event) => setGroupId(event.target.value)}
-              >
-                {current.groups.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
           <PhysicalChampionOverview
             key={`${project}:${group.id}:${revision}`}
             group={group}
             canEdit={current?.canEdit ?? false}
+            availableMetrics={availableMetrics}
+            onOpenTestProjectManagement={onOpenTestProjectManagement}
+            toolbarContent={
+              <>
+                {current && (
+                  <label htmlFor={selectorId}>
+                    冠军模型参考分组
+                    <select
+                      id={selectorId}
+                      value={group.id}
+                      disabled={current.groups.length <= 1}
+                      onChange={(event) => setGroupId(event.target.value)}
+                    >
+                      {current.groups.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {onOpenDataImport && (
+                  <button className="primary-button" type="button" onClick={() => setUploadOpen(true)}>
+                    <Upload size={16} aria-hidden="true" />
+                    批量上传体能测试
+                  </button>
+                )}
+              </>
+            }
+            onAddDimension={
+              current?.canEdit
+                ? async (metricCode, value) => {
+                    await api.addPhysicalChampionDimension({
+                      project,
+                      groupId: group.id,
+                      metricCode,
+                      value,
+                      effectiveFrom: from,
+                    });
+                    setPayload(null);
+                    setRevision((next) => next + 1);
+                  }
+                : undefined
+            }
             onSave={async (values) => {
               await api.updatePhysicalChampionValues({
                 project,
@@ -101,6 +174,17 @@ export function PhysicalChampionModel({ project, from, to, teamId = null }: Prop
               setPayload(null);
               setRevision((value) => value + 1);
             }}
+          />
+          <PhysicalChampionUploadDialog
+            open={uploadOpen}
+            project={project}
+            defaultDate={to}
+            teamId={teamId}
+            teamName={teamName}
+            athletes={athletes}
+            group={group}
+            onClose={() => setUploadOpen(false)}
+            onCompleted={() => setRevision((value) => value + 1)}
           />
         </>
       )}
