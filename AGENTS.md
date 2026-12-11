@@ -67,7 +67,7 @@
 - **未经用户明确同意，不执行任何 Git 操作**，包括 `git status`、`git diff`、`git log` 等只读命令，以及通过工具或脚本间接执行的 Git 操作。未获授权时，可直接读取相关文件并进行无需 Git 的验证。
 - 每次任务完成且必要验证通过后，先说明变更和验证结果，再询问是否提交。仅在用户同意后执行本次提交所需的 Git 操作。提交完成后，报告 Commit hash 并另行询问是否推送。仅在用户明确同意后执行本次推送。一次授权仅适用于对应操作。
 - 获得提交授权后，核对 `git status --short` 与本次 Diff，仅以指定路径或交互式暂存本任务修改。若文件中混有用户原有改动，不直接整文件暂存，须隔离本任务的 hunk。不能安全隔离时说明原因并停止提交。
-- Commit message 使用 Conventional Commits（`feat:`、`fix:`、`refactor:`、`style:`、`docs:`、`test:`、`chore:` 等），根据实际修改生成。
+- Commit message 使用 Conventional Commits 英文前缀（`feat:`、`fix:`、`refactor:`、`style:`、`docs:`、`test:`、`chore:` 等），冒号后的具体说明使用简体中文，例如：`feat: 支持冠军指标配置`。
 - 必要检查失败且尚未修复、存在关键未决风险或本次改动无法安全单独暂存时，说明原因并停止提交。
 - 禁止 `git add .`、`git reset --hard`、未经授权强推、删除真实数据或提交密钥。
 - 完成后简短说明 **修改内容、真实验证结果、Commit hash（若有）、剩余风险**；满足验收条件立即停止，不展开额外重构或审查。
