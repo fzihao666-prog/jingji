@@ -9,9 +9,11 @@ import {
   PHYSICAL_CHAMPION_DIMENSIONS,
   physicalReferenceDraftSchema,
   physicalChampionValuesSchema,
+  physicalChampionDimensionInputSchema,
   physicalChampionGroupScope,
 } from '../../shared/physical-champion.ts';
 import { PROJECTS } from '../../shared/projects.ts';
+import { readTestMetricDefinitions } from '../data-import/test-template-store.ts';
 
 const tables = ['radar_reference_sources', 'radar_reference_values'] as const;
 // 与前端项目字典保持一致，同时兼容历史数据中的皮划艇旧项目码。
@@ -585,6 +587,98 @@ function createPhysicalChampionValue(
   db.prepare(
     "INSERT INTO audit_logs(user_id,action,entity_type,entity_id,detail) VALUES(?,'CREATE_PHYSICAL_CHAMPION_VALUE','radar_reference_values',?,?)"
   ).run(actor.id, id, JSON.stringify({ before: null, after: saved }));
+}
+
+export function addPhysicalChampionDimension(
+  db: DatabaseSync,
+  actor: ReferenceActor,
+  input: unknown
+) {
+  const parsed = physicalChampionDimensionInputSchema.safeParse(input);
+  if (!parsed.success) throw new PhysicalReferenceError(400, '冠军模型指标参数无效。');
+  const { project, groupId, metricCode, value, effectiveFrom } = parsed.data;
+  if (!canEditPhysicalChampionValues(actor.role, actor.permissions, project))
+    throw new PhysicalReferenceError(403, '无权修改该项目冠军模型。');
+  const scope = physicalChampionGroupScope(groupId);
+  if (!scope) throw new PhysicalReferenceError(400, '请选择有效参考分组。');
+  const metric = readTestMetricDefinitions(db, metricCode, true)[0];
+  if (!metric || (!metric.projects.includes(project) && !metric.projects.includes('*')))
+    throw new PhysicalReferenceError(404, '未找到当前项目可用的测试指标。');
+  if (!metric.protocol.trim())
+    throw new PhysicalReferenceError(400, '该指标尚未配置测试协议，暂不能加入冠军模型。');
+  if (metric.direction !== 'higher_better' && metric.direction !== 'lower_better')
+    throw new PhysicalReferenceError(400, '该指标尚未配置可比较的好坏方向。');
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const [gender, event, weightClass, ageGroup, position, level] = scope;
+    const existing = db
+      .prepare(
+        "SELECT id FROM radar_reference_values WHERE project IN (?,?) AND radar_kind='physical' AND metric_key=? AND gender=? AND event_group=? AND weight_class=? AND age_group=? AND position=? AND reference_level=? AND active=1"
+      )
+      .get(
+        project,
+        project === 'CANOE_SPRINT' ? 'CANOE' : project === 'CANOE_SLALOM' ? 'SLALOM' : project,
+        `custom:${metric.code}`,
+        ...scope
+      ) as { id: number } | undefined;
+    if (existing) throw new PhysicalReferenceError(409, '该测试指标已加入当前冠军模型分组。');
+
+    const sourceId = manualPhysicalSource(db, project, metric.protocol);
+    const row = {
+      source_id: sourceId,
+      project,
+      radar_kind: 'physical',
+      metric_key: `custom:${metric.code}`,
+      gender,
+      boat_class: '',
+      applicability: `用户配置:${randomUUID()}`,
+      value_num: value,
+      unit: metric.unit,
+      source_type: 'estimated',
+      source_nature: 'estimated',
+      protocol: metric.protocol,
+      protocol_version: metric.protocolVersion,
+      test_context: '',
+      side: 'center',
+      event_group: event,
+      weight_class: weightClass,
+      age_group: ageGroup,
+      direction: metric.direction,
+      review_status: 'reviewed',
+      position,
+      reference_level: level,
+      reference_label: metric.label,
+      dimension_version: 'custom-physical-v1',
+      measurement_codes: JSON.stringify([metric.code]),
+      measurement_unit: metric.unit,
+      weight_relative: 0,
+      effective_from: effectiveFrom || new Date().toISOString().slice(0, 10),
+      effective_to: null,
+    };
+    const fields = Object.keys(row);
+    const result = db
+      .prepare(
+        `INSERT INTO radar_reference_values(${fields.join(',')}) VALUES(${fields
+          .map(() => '?')
+          .join(',')})`
+      )
+      .run(...Object.values(row));
+    const id = Number(result.lastInsertRowid);
+    const saved = db.prepare('SELECT * FROM radar_reference_values WHERE id=?').get(id) as Record<
+      string,
+      string | number | null
+    >;
+    assertNoReferenceOverlap(db, saved, id);
+    db.prepare(
+      "INSERT INTO audit_logs(user_id,action,entity_type,entity_id,detail) VALUES(?,'CREATE_PHYSICAL_CHAMPION_DIMENSION','radar_reference_values',?,?)"
+    ).run(actor.id, id, JSON.stringify({ metricCode, groupId, value }));
+    db.exec('COMMIT');
+    return { id, message: '测试指标已加入冠军模型。' };
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw error;
+  }
 }
 
 /** 两行模型的数值更新：同批事务、修订冲突保护，旧值与来源保存在审计中。 */

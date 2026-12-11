@@ -339,6 +339,24 @@ export const api = {
       })
     );
   },
+  async addPhysicalChampionDimension(
+    body: import('../shared/physical-champion').PhysicalChampionDimensionInput
+  ) {
+    return z.object({ id: z.number().int(), message: z.string() }).parse(
+      await request<unknown>('/api/physical-champion/dimensions', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+    );
+  },
+  async previewPhysicalChampionUpload(
+    body: import('../shared/physical-champion').PhysicalChampionUploadInput
+  ) {
+    return request<{ batch: import('./types').DataImportBatch }>(
+      '/api/physical-champion/upload-preview',
+      { method: 'POST', body: JSON.stringify(body) }
+    );
+  },
   async updatePhysicalReference(
     id: number,
     body: {

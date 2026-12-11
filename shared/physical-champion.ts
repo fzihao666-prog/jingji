@@ -326,3 +326,42 @@ export const physicalChampionValuesSchema = z.strictObject({
     ),
 });
 export type PhysicalChampionValuesInput = z.infer<typeof physicalChampionValuesSchema>;
+
+/** 从现有测试项目库中把一个指标加入当前冠军模型分组。 */
+export const physicalChampionDimensionInputSchema = z.strictObject({
+  project: z.string().max(80).refine(isProject),
+  groupId: z.string().max(1000),
+  metricCode: z.string().trim().min(1).max(96),
+  value: z.number().finite().positive(),
+  effectiveFrom: z.iso.date().optional(),
+});
+export type PhysicalChampionDimensionInput = z.infer<
+  typeof physicalChampionDimensionInputSchema
+>;
+
+export const physicalChampionUploadSchema = z.strictObject({
+  project: z.string().max(80).refine(isProject),
+  groupId: z.string().max(1000),
+  teamId: z.number().int().positive(),
+  date: z.iso.date(),
+  rows: z
+    .array(
+      z.strictObject({
+        athleteId: z.number().int().positive(),
+        weightKg: z.number().finite().positive().nullable().optional(),
+        values: z
+          .array(
+            z.strictObject({
+              metricCode: z.string().trim().min(1).max(96),
+              value: z.number().finite().nonnegative(),
+              unit: z.string().trim().min(1).max(24),
+              protocol: z.string().trim().max(160),
+            })
+          )
+          .max(100),
+      })
+    )
+    .min(1)
+    .max(500),
+});
+export type PhysicalChampionUploadInput = z.infer<typeof physicalChampionUploadSchema>;
