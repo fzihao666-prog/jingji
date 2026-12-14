@@ -19,7 +19,7 @@ import {
 import { isLegacyAthletePosition } from '../../shared/athlete-profile-position.ts';
 import { mergeAthleteProfileNotes, readAthleteProfileNotes } from '../../shared/athlete-profile-notes.ts';
 import { validBirthMonth } from '../../shared/age.ts';
-import { ATHLETE_PROFILE_HEADERS, ATHLETE_PROFILE_SHEET, BASIC_PROFILE_HEADERS, BASIC_PROFILE_SHEET, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET } from './basic-profile-workbook.ts';
+import { ATHLETE_PROFILE_DOWNLOAD_HEADERS, ATHLETE_PROFILE_HEADERS, ATHLETE_PROFILE_SHEET, BASIC_PROFILE_HEADERS, BASIC_PROFILE_SHEET, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET } from './basic-profile-workbook.ts';
 import { parseTrainingStartMonth, parseTrainingYears, resolveTrainingStartMonth } from '../../shared/training-years.ts';
 import { saveSubmissionProvenance } from '../report/submission-provenance.ts';
 import { assertImportWorkbookSize } from './import-workbook-limits.ts';
@@ -1163,7 +1163,7 @@ function parseStandardSheet(
     }
   }
   if (basicProfile) {
-    const knownHeaders = new Set([...BASIC_PROFILE_HEADERS, ...ATHLETE_PROFILE_HEADERS, '小项／场上位置', '位置/号位', '场上位置', '编号', '所属队伍']
+    const knownHeaders = new Set([...BASIC_PROFILE_HEADERS, ...ATHLETE_PROFILE_HEADERS, ...ATHLETE_PROFILE_DOWNLOAD_HEADERS, '小项／场上位置', '位置/号位', '场上位置', '编号', '所属队伍']
       .filter(label => label !== '录入检查').map(normalizedText));
     if (athleteProfile) knownHeaders.delete(normalizedText('身体测量日期'));
     for (const label of header.columns.keys()) {
@@ -1420,7 +1420,7 @@ function parseStandardSheet(
       const hasProfileData = [payload.gender, payload.birthDate, payload.nativePlace,
         payload.education, payload.originUnit, payload.bestResult, payload.notes, payload.eventItem,
         payload.representativeUnit, payload.trainingYears, payload.bestResultEvent, payload.bestResultDate,
-        payload.technicalLevel, payload.position, payload.startSportDate, payload.birthMonth, payload.currentEvent,
+        payload.technicalLevel, payload.position, payload.startSportDate, payload.birthMonth, payload.currentEvent, payload.trainingPhase,
         payload.trainingRestriction, payload.trainingStartMonth, payload.specialties].some(isProvided);
       if (!basicProfile || !existingProfileName || hasProfileData ||
           (athleteCode && resolvePerson({ name: rawName, project, team: selectedTeam, athleteCode }, athletes).kind !== 'matched')) items.push(

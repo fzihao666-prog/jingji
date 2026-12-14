@@ -18,6 +18,8 @@ const templateDefinitions: WorkbookHeaderTemplate[] = [
   { name: BASIC_PROFILE_SHEET, headers: BASIC_PROFILE_HEADERS },
   { name: ATHLETE_PROFILE_SHEET, headers: ATHLETE_PROFILE_HEADERS },
   { name: ATHLETE_PROFILE_SHEET, headers: ATHLETE_PROFILE_HEADERS.filter(header => header !== '运动员编号' && header !== '身体测量日期') },
+  { name: ATHLETE_PROFILE_SHEET, headers: ATHLETE_PROFILE_HEADERS.filter(header => header !== '运动员编号' && header !== '身体测量日期')
+    .map(header => header === '出生年月' ? '出生日期' : header) },
   { name: ATHLETE_PROFILE_SHEET, headers: LEGACY_ATHLETE_PROFILE_HEADERS },
   { name: ATHLETE_PROFILE_SHEET, headers: LEGACY_ATHLETE_PROFILE_HEADERS.filter(header => header !== '运动员编号' && header !== '身体测量日期') },
   { name: BASIC_TEST_SHEET, headers: BASIC_TEST_HEADERS },
