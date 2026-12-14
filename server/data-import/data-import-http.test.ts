@@ -1118,6 +1118,7 @@ it('动态模板实际回传按下载时的范围、指标单位和协议入库�
   expect(rowingDefault.athleteCount).toBe(1);
 
   const timed = await create(rower, { label: '2000米专项计时', unit: 's', valueKind: 'time', direction: 'lower_better', protocol: '测试协议A' });
+  db.prepare("UPDATE metric_definitions SET domain='special' WHERE code=?").run(timed.code);
   const snatchInput = { label: '抓举', unit: 'kg', valueKind: 'number', direction: 'higher_better', protocol: '  ' } as const;
   const snatch = await create(lifter, snatchInput);
   expect(snatch.protocol).toBe('');
@@ -1134,11 +1135,11 @@ it('动态模板实际回传按下载时的范围、指标单位和协议入库�
   expect(await load(lifter)).toMatchObject({ codes: [snatch.code], source: 'team' });
   const sheetName = '运动员测试成绩';
   expect(XLSX.utils.sheet_to_json(rowing.Sheets[sheetName], { header: 1 })).toEqual([
-    ['运动员编号', '姓名', '所属队伍', '测试日期', '2000米专项计时（s）', '深蹲（kg）'],
+    ['运动员编号', '姓名', '所属队伍', '测试日期', '2000米专项计时（s）\n专项测试', '深蹲（kg）\n体能测试'],
     [expect.any(String), '赛艇测试队员', team],
   ]);
   expect(XLSX.utils.sheet_to_json(lifting.Sheets[sheetName], { header: 1 })).toEqual([
-    ['运动员编号', '姓名', '所属队伍', '测试日期', '抓举（kg）'],
+    ['运动员编号', '姓名', '所属队伍', '测试日期', '抓举（kg）\n体能测试'],
     [expect.any(String), '举重测试队员', team],
   ]);
 
@@ -1151,6 +1152,8 @@ it('动态模板实际回传按下载时的范围、指标单位和协议入库�
   expect(await load(lifter)).toMatchObject({ codes: liftingDefault.codes, source: 'project' });
 
   XLSX.utils.sheet_add_aoa(rowing.Sheets[sheetName], [['2026-11-17', '6:42.5', 0]], { origin: 'D2' });
+  // 回传时仅信任服务端快照，修改表头第二行不能改变正式测试类型。
+  rowing.Sheets[sheetName].E1.v = '2000米专项计时（s）\n体能测试';
   XLSX.utils.sheet_add_aoa(lifting.Sheets[sheetName], [['2026-11-17', 85]], { origin: 'D2' });
   expect((await write(rower, lifting)).status).toBe(400);
   expect((await write(rower, rowing, '动态模板乙队')).status).toBe(400);
@@ -1172,6 +1175,8 @@ it('动态模板实际回传按下载时的范围、指标单位和协议入库�
   expect(revisedUpload.status).toBe(200);
   expect((await request(`/batches/${revisedUpload.body.batch!.id}/commit`, 'POST', {})).status).toBe(200);
 
+  expect(db.prepare(`SELECT t.test_type AS type FROM test_sessions t JOIN test_measurements m ON t.id=m.test_session_id
+    WHERE m.metric_code=?`).get(timed.code)).toMatchObject({ type: '专项测试' });
   const stored = db.prepare(`SELECT a.project, a.team, t.protocol, t.protocol_version AS version,
     t.test_date AS date, m.metric_code AS code, m.unit, m.value_num AS value
     FROM test_measurements m JOIN test_sessions t ON t.id=m.test_session_id
@@ -1340,7 +1345,7 @@ it('教练自建测试项目可重复选用，FMS 七项与自定义字段均从
   const book = XLSX.read(await response.arrayBuffer(), { type: 'array' });
   const sheet = book.Sheets['运动员测试成绩'];
   const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1 }) as unknown[][];
-  expect(matrix[0].slice(4, 8)).toEqual(['自建力量测试重量（kg）', '自建力量测试组数（组）', '自建力量测试次数（次）', '自建力量测试用时（s）']);
+  expect(matrix[0].slice(4, 8)).toEqual(['自建力量测试重量（kg）\n体能测试', '自建力量测试组数（组）\n体能测试', '自建力量测试次数（次）\n体能测试', '自建力量测试用时（s）\n体能测试']);
   expect(matrix[0].slice(8)).toHaveLength(16);
   const spreadsheetRow = matrix.findIndex(row => row[0] === 'ATL00701') + 1;
   expect(spreadsheetRow).toBeGreaterThan(1);
@@ -1383,7 +1388,7 @@ it('教练自建测试项目可重复选用，FMS 七项与自定义字段均从
   expect((await request(progress.replace('HTTP甲队', '不存在的队伍'))).status).toBe(403);
   expect((await request(progress.replace('2026-11-19', '2026-11-20'))).status).toBe(400);
   expect(values).toEqual(expect.arrayContaining([
-    ...group.codes.map((code, index) => ({ code, value: [75, 3, 5, 62.5][index], type: '专项测试', protocol: '' })),
+    ...group.codes.map((code, index) => ({ code, value: [75, 3, 5, 62.5][index], type: '体能测试', protocol: '' })),
     { code: 'fms_deep_squat', value: 0, type: 'FMS测试', protocol: '功能动作筛查（FMS）' },
     { code: 'fms_hurdle_step', value: 2, type: 'FMS测试', protocol: '功能动作筛查（FMS）' },
     { code: 'fms_shoulder_mobility', value: 0, type: 'FMS测试', protocol: '功能动作筛查（FMS）' },
@@ -2419,7 +2424,7 @@ it('真实队伍模板支持独立左右侧、单侧缺测、原始试次和最�
   await book.xlsx.load(await downloaded.arrayBuffer());
   const sheet = book.getWorksheet('运动员测试成绩')!;
   expect(sheet.getColumn(1).hidden).toBe(true);
-  expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(['试次序号', '左侧虚构左右握力（kg）', '右侧虚构左右握力（kg）']));
+  expect(sheet.getRow(1).values).toEqual(expect.arrayContaining(['试次序号', '左侧虚构左右握力（kg）\n体能测试', '右侧虚构左右握力（kg）\n体能测试']));
   const first = sheet.getRows(2, sheet.rowCount - 1)!.find(row => row.getCell(1).value === formatAthleteNumber(701))!;
   first.getCell(4).value = '2026-08-15';
   first.getCell(6).value = 42.123;
@@ -2474,7 +2479,7 @@ it('真实队伍模板支持独立左右侧、单侧缺测、原始试次和最�
   const revisedBook = new ExcelJS.Workbook();
   await revisedBook.xlsx.load(await fresh.arrayBuffer());
   const revisedSheet = revisedBook.getWorksheet('运动员测试成绩')!;
-  expect((revisedSheet.getRow(1).values as unknown[]).slice(5)).toEqual(['试次序号', '双侧虚构左右握力（kg）']);
+  expect((revisedSheet.getRow(1).values as unknown[]).slice(5)).toEqual(['试次序号', '双侧虚构左右握力（kg）\n体能测试']);
   revisedSheet.addRow([formatAthleteNumber(701), '虚构队员', 'HTTP甲队', '2026-08-16', 1, 6]);
   revisedSheet.addRow([formatAthleteNumber(701), '虚构队员', 'HTTP甲队', '2026-08-16', 2, 10]);
   const revisedForm = new FormData();
@@ -2575,8 +2580,8 @@ it('教练在本队一次创建单项、左右侧及多指标测试，模板使�
     await book.xlsx.load(await downloaded.arrayBuffer());
     const sheet = book.getWorksheet('运动员测试成绩')!;
     expect((sheet.getRow(1).values as unknown[]).slice(5)).toEqual([
-      '虚构完成次数（次）', '左侧虚构握力（kg）', '右侧虚构握力（kg）',
-      '虚构峰值功率（W）', '虚构平均功率（W）', '虚构疲劳指数（%）',
+      '虚构完成次数（次）\n体能测试', '左侧虚构握力（kg）\n体能测试', '右侧虚构握力（kg）\n体能测试',
+      '虚构峰值功率（W）\n体能测试', '虚构平均功率（W）\n体能测试', '虚构疲劳指数（%）\n体能测试',
     ]);
 
     expect((await call('/config', 'HTTP甲队', 'PUT', { action: 'team', codes: [grip.fields[0].code] })).status).toBe(200);
@@ -2594,7 +2599,7 @@ it('教练在本队一次创建单项、左右侧及多指标测试，模板使�
     expect(bilateral.status).toBe(200);
     const bilateralBook = new ExcelJS.Workbook();
     await bilateralBook.xlsx.load(await bilateral.arrayBuffer());
-    expect((bilateralBook.getWorksheet('运动员测试成绩')!.getRow(1).values as unknown[]).slice(5)).toEqual(['双侧虚构握力（kg）']);
+    expect((bilateralBook.getWorksheet('运动员测试成绩')!.getRow(1).values as unknown[]).slice(5)).toEqual(['双侧虚构握力（kg）\n体能测试']);
 
     expect((await call(`/projects/${grip.id}`, 'HTTP甲队', 'PATCH', { active: false })).status).toBe(200);
     const disabled = await call('').then(response => response.json()) as import('../../shared/test-template.ts').TestTemplatePreview;
@@ -2732,10 +2737,10 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
   const sheet = book.getWorksheet('运动员测试成绩')!;
   expect(book.worksheets.filter(sheet => sheet.state === 'visible')).toHaveLength(1);
   expect((sheet.getRow(1).values as unknown[]).slice(1)).toEqual([
-    '运动员编号', '姓名', '所属队伍', '测试日期', '试次序号', '左侧闭环握力（kg） [1]', '右侧闭环握力（kg） [2]',
-    '闭环峰值功率（W）', '闭环平均功率（W）', '闭环疲劳指数（%）', '左侧闭环握 力（kg） [6]',
-    '右侧闭环握 力（kg） [7]', '闭环往返计时（s）', '双侧闭环双侧拉力（kg）',
-    'FMS 深蹲', '体重（kg）', '闭环力量早测 · 深蹲（kg）', '闭环力量晚测 · 深蹲（kg）',
+    '运动员编号', '姓名', '所属队伍', '测试日期', '试次序号', '左侧闭环握力（kg） [1]\n体能测试', '右侧闭环握力（kg） [2]\n体能测试',
+    '闭环峰值功率（W）\n体能测试', '闭环平均功率（W）\n体能测试', '闭环疲劳指数（%）\n体能测试', '左侧闭环握 力（kg） [6]\n体能测试',
+    '右侧闭环握 力（kg） [7]\n体能测试', '闭环往返计时（s）\n体能测试', '双侧闭环双侧拉力（kg）\n体能测试',
+    'FMS 深蹲\nFMS测试', '体重（kg）\n身体测量', '闭环力量早测 · 深蹲（kg）\n体能测试', '闭环力量晚测 · 深蹲（kg）\n体能测试',
   ]);
   const row = sheet.getRows(2, 2)!.find(candidate => candidate.getCell(1).value === formatAthleteNumber(athlete))!;
   expect(row.getCell(2).text).toBe('同名虚构运动员');
@@ -2752,7 +2757,7 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
   expect(revised.status).toBe(200);
   await revisedBook.xlsx.load(await revised.arrayBuffer());
   expect((revisedBook.getWorksheet('运动员测试成绩')!.getRow(1).values as unknown[]).slice(5)).toEqual([
-    '闭环平均功率（W）', '左侧闭环握力（kg）', '右侧闭环握力（kg）', '体重（kg）',
+    '闭环平均功率（W）\n体能测试', '左侧闭环握力（kg）\n体能测试', '右侧闭环握力（kg）\n体能测试', '体重（kg）\n身体测量',
   ]);
 
   const retained = await download(onlyGrip);
@@ -3135,7 +3140,7 @@ it('Excel 测试字典统一共享，重复上传保留编辑并接入测试模�
     const generated = new ExcelJS.Workbook();
     await generated.xlsx.load(await downloaded.arrayBuffer());
     const sheet = generated.getWorksheet('运动员测试成绩')!;
-    expect(sheet.getRow(1).values).toContain('字典测试赛艇改名 · 完成时间（s）');
+    expect(sheet.getRow(1).values).toContain('字典测试赛艇改名 · 完成时间（s）\n体能测试');
     const athlete = sheet.getRows(2, sheet.rowCount - 1)!.find(row => row.getCell(1).value === formatAthleteNumber(701))!;
     const date = '2026-12-01';
     athlete.getCell(4).value = date;

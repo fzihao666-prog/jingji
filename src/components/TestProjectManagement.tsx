@@ -379,7 +379,7 @@ function TestProjectEditor({
           />
         </label>
         <label>
-          分类
+          测试项目分类
           <select
             required
             value={category}

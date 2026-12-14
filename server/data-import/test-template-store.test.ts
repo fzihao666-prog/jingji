@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
-import { testTemplateCombinationIssue, type TestTemplateMetric } from '../../shared/test-template.ts';
+import { resolveTestTemplateField, testTemplateCombinationIssue, testTemplateHeaders, testWorkbookHeaderKey, type TestTemplateMetric } from '../../shared/test-template.ts';
 import { initializeTestTemplates, namedTestTemplates, readTestTemplateDownload, testTemplateCodes } from './test-template-store.ts';
 
 it('升级旧版测试模板快照表，保留原记录并允许保存新快照', () => {
@@ -63,6 +63,23 @@ it('旧运动项目组合升级后仍为启用的项目级组合，原编码及�
   } finally {
     db.close();
   }
+});
+
+it('混合模板按所选项目区分同一计时指标，保留原表头识别及力量测试口径', () => {
+  const metric: TestTemplateMetric = {
+    code: 'fixture_time', label: '用时', direction: 'lower_better', unit: 's', domain: 'fitness',
+    protocol: '', protocolVersion: '', valueKind: 'time', testType: '体能测试', editable: false,
+  };
+  const catalog = new Map([[metric.code, metric]]);
+  const groups = new Map([
+    ['a', { name: '短跑', category: 'fitness', codes: [metric.code] }],
+    ['b', { name: '划艇', category: 'special', codes: [metric.code] }],
+  ]);
+  const fields = ['a', 'b'].map(projectId => resolveTestTemplateField({ code: metric.code, projectId }, catalog, groups)!);
+  const headers = testTemplateHeaders([...fields, { ...metric, domain: 'strength', testType: '力量素质测试',
+    code: 'squat_kg', label: '深蹲', unit: 'kg', valueKind: 'number' }]).slice(-3);
+  expect(headers).toEqual(['短跑 · 用时（s）\n体能测试', '划艇 · 用时（s）\n专项测试', '深蹲（kg）\n体能测试']);
+  expect(testWorkbookHeaderKey(headers[1])).toBe(testWorkbookHeaderKey('划艇 · 用时（s）'));
 });
 
 it('按实际展开的侧别与队伍人数核对工作表容量', () => {

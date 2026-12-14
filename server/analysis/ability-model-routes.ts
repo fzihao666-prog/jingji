@@ -3,6 +3,7 @@ import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import {
   abilityMeasurementKey,
+  abilityMetricKind,
   abilityMetricKey,
   defaultAbilityDimensions,
   defaultAbilityModelName,
@@ -31,7 +32,7 @@ import {
   hasAthleteAccess,
   permissionsAllowProjectTeam,
 } from '../core/permissions.ts';
-import { testTemplateCatalog, testTemplateGroups } from '../data-import/test-template-store.ts';
+import { testTemplateCatalog, testTemplateGroups, wasLegacySpecialMetric } from '../data-import/test-template-store.ts';
 import { evaluateAbilityModel, type AbilityAthlete } from './ability-model-service.ts';
 
 const editors = ['SCC', 'REG', 'TD', 'DMD'] as const;
@@ -50,6 +51,7 @@ const querySchema = z
   })
   .refine(({ from, to }) => from <= to);
 const modelSchema = z.strictObject({
+  kind: z.enum(['fitness', 'special']).optional(),
   name: z.string().trim().min(1).max(80),
   dimensions: z
     .array(
@@ -180,7 +182,7 @@ function metricCatalog({ project, teamId }: Pick<AbilityAthlete, 'project' | 'te
             unit: metric.unit,
             protocol: metric.code === 'body_fat_pct' ? '' : metric.protocol,
             protocolVersion: metric.code === 'body_fat_pct' ? '' : metric.protocolVersion,
-            testType: metric.code === 'body_fat_pct' ? '身体测量' : metric.testType,
+            testType: testTemplateBodyField(metric.code) ? '身体测量' : metric.testType,
             testContext: testTemplateMetricContext(metric),
             trialMode: metric.trialMode ?? 'single',
             direction: metric.direction,
@@ -221,13 +223,14 @@ function teamModels(teamId: number): AbilityModel[] {
   return db
     .prepare(
       `
-    SELECT id,name,dimensions_json AS dimensions,revision FROM athlete_ability_models
+    SELECT id,name,model_kind AS kind,dimensions_json AS dimensions,revision FROM athlete_ability_models
     WHERE team_id=? ORDER BY name,id
   `
     )
     .all(teamId)
     .map((row) => ({
       id: String(row.id),
+      kind: (row.kind ?? undefined) as AbilityModel['kind'],
       name: String(row.name),
       revision: Number(row.revision),
       dimensions: JSON.parse(String(row.dimensions)),
@@ -276,22 +279,30 @@ function resolveDraftMetric(
 }
 
 function resolveModel(
-  { name, dimensions }: AbilityModelInput<AbilityDraftMetric>,
+  { name, dimensions, kind }: AbilityModelInput<AbilityDraftMetric>,
   catalog: ReadonlyMap<string, AbilityMetricOption>,
   current?: AbilityModel
 ): AbilityModelInput | null {
   const previous = current?.dimensions.flatMap((dimension) => dimension.metrics) ?? [];
+  if (current && kind && kind !== current.kind) return null;
+  kind ??= current?.kind;
   const resolved: AbilityModelInput['dimensions'] = [];
   for (const dimension of dimensions) {
     const metrics: AbilityStoredMetric[] = [];
     for (const input of dimension.metrics) {
       const metric = resolveDraftMetric(input, catalog, previous);
       if (!metric) return null;
+      const option = catalog.get(testTemplateFieldKey(input));
+      const measurement = metric.measurement ?? option?.measurement;
+      if (kind && (!measurement || abilityMetricKind(measurement.testType) !== kind)) return null;
+      if (!kind && option && metric.measurement === option.measurement && wasLegacySpecialMetric(option)) {
+        metric.measurement = { ...option.measurement, legacySpecial: true };
+      }
       metrics.push(metric);
     }
     resolved.push({ name: dimension.name, metrics });
   }
-  return { name, dimensions: resolved };
+  return { name, kind, dimensions: resolved };
 }
 
 function storeModel(
@@ -313,8 +324,8 @@ function storeModel(
   }
   const id = randomUUID();
   db.prepare(
-    'INSERT INTO athlete_ability_models (id,team_id,name,dimensions_json) VALUES (?,?,?,?)'
-  ).run(id, teamId, draft.name, dimensions);
+    'INSERT INTO athlete_ability_models (id,team_id,name,dimensions_json,model_kind) VALUES (?,?,?,?,?)'
+  ).run(id, teamId, draft.name, dimensions, draft.kind ?? null);
   return { ...draft, id, revision: 1 };
 }
 
@@ -322,7 +333,7 @@ function revisionConflict(res: Response, message = '能力模型已更新，请�
   return res.status(409).json({ code: 'ABILITY_REVISION_CONFLICT', message });
 }
 
-const invalidDraft = '请核对测试指标、侧别、所选版本及评分依据。';
+const invalidDraft = '请核对模型类型、测试指标、侧别、所选版本及评分依据。';
 
 function registerAbilityManagementRoutes(app: Express) {
   const path = '/api/admin/ability-models';
@@ -333,17 +344,17 @@ function registerAbilityManagementRoutes(app: Express) {
     const summaries = db
       .prepare(
         `
-      SELECT team_id AS teamId,id,name,revision FROM athlete_ability_models
+      SELECT team_id AS teamId,id,name,revision,model_kind AS kind FROM athlete_ability_models
       WHERE team_id IN (SELECT value FROM json_each(?)) ORDER BY name,id
     `
       )
       .all(JSON.stringify(teams.map(({ id }) => id))) as Array<
-      Pick<AbilityModel, 'id' | 'name' | 'revision'> & { teamId: number }
+      Pick<AbilityModel, 'id' | 'name' | 'revision'> & { teamId: number; kind: AbilityModel['kind'] | null }
     >;
-    const byTeam = new Map<number, Array<Pick<AbilityModel, 'id' | 'name' | 'revision'>>>();
-    for (const { teamId, ...model } of summaries) {
+    const byTeam = new Map<number, Array<Pick<AbilityModel, 'id' | 'name' | 'revision' | 'kind'>>>();
+    for (const { teamId, kind, ...model } of summaries) {
       const models = byTeam.get(teamId) ?? [];
-      models.push(model);
+      models.push({ ...model, ...(kind && { kind }) });
       byTeam.set(teamId, models);
     }
     return res.json(teams.map((team) => ({ ...team, models: byTeam.get(team.id) ?? [] })));
@@ -371,6 +382,7 @@ function registerAbilityManagementRoutes(app: Express) {
       const sourceCatalog = metricCatalog({ project: sourceTeam.project, teamId: sourceTeamId });
       const batchDraft: AbilityModelInput<AbilityDraftMetric> = {
         name: source.name,
+        kind: source.kind,
         dimensions: source.dimensions.map(({ name, metrics }) => ({
           name,
           metrics: metrics.map(({ measurement, ...input }) => {
@@ -391,8 +403,8 @@ function registerAbilityManagementRoutes(app: Express) {
         const models = teamModels(team.id);
         const current = models.find(({ id }) => id === target.id);
         if (
-          (target.id && (!current || current.revision !== target.revision)) ||
-          (!target.id && models.some(({ name }) => name === source.name))
+          (target.id && (!current || current.kind !== source.kind || current.revision !== target.revision)) ||
+          (!target.id && models.some(({ name, kind }) => name === source.name && kind === source.kind))
         )
           return revisionConflict(
             res,

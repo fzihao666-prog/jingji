@@ -1581,6 +1581,11 @@ export function initializeDatabase(
   CREATE INDEX IF NOT EXISTS idx_athletes_roster_name ON athletes (name, project, team);
 `);
 
+  // 旧模型可混合多类指标，保留空类型及原有维度、评分签名。
+  if (!hasColumn('athlete_ability_models', 'model_kind')) {
+    db.exec("ALTER TABLE athlete_ability_models ADD COLUMN model_kind TEXT CHECK(model_kind IN ('fitness','special'))");
+  }
+
   // 时长、距离数值沿用既有字段；单独保存是否填报，避免将导入空单元格误判为真实 0。
   // 老数据没有可靠的缺失来源，按历史已填报处理，后续导入会准确写入标记。
   for (const [column, definition] of [

@@ -627,7 +627,7 @@ export function registerTestTemplateRoutes(app: Express, legacyTestFixtures = fa
       ];
       sheet.getColumn(1).hidden = true;
       const heading = sheet.getRow(1);
-      heading.height = 34;
+      heading.height = 56;
       heading.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       heading.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF183655' } };
       heading.alignment = { vertical: 'middle', wrapText: true };

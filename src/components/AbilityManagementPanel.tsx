@@ -1,4 +1,5 @@
 import { Pencil, Plus, RefreshCw, Save } from 'lucide-react';
+import { abilityKindLabels } from '../../shared/ability-model';
 import { useEffect, useState, type FormEvent } from 'react';
 import type {
   AbilityModel,
@@ -332,7 +333,7 @@ export function AbilityManagementPanel() {
             <ul className="ability-management-models">
               {team.models.map((model) => (
                 <li key={model.id}>
-                  <strong>{model.name}</strong>
+                  <strong>{model.kind ? abilityKindLabels[model.kind] : '原有模型'} · {model.name}</strong>
                   <div className="test-template-actions">
                     <button
                       type="button"
@@ -385,7 +386,9 @@ export function AbilityManagementPanel() {
             <SyncDialog
               source={team}
               model={syncing}
-              candidates={candidates}
+              candidates={candidates.map(candidate => ({
+                ...candidate, models: candidate.models.filter(model => model.kind === syncing.kind),
+              }))}
               onClose={() => setSyncing(undefined)}
               onSaved={(count) => {
                 setSyncing(undefined);

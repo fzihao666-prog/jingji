@@ -645,6 +645,9 @@ it('队伍能力模型复用测试事实，支持预览、保存、重排和按�
     { name: '力量耐力', metrics: [left, speed] },
   ];
   const draft = { name: '阶段能力', dimensions };
+  const typedPreview = await request(9001, 'POST', { ...draft, kind: 'fitness' });
+  expect(typedPreview.status).toBe(200);
+  expect((await typedPreview.json() as AbilityResult).dimensions[0].metrics[0].value).toBeNull();
   const preview = await request(9001, 'POST', draft);
   expect(preview.status).toBe(200);
   const previewResult = await preview.json() as AbilityResult;
@@ -899,6 +902,55 @@ it('个人档案的伤病摘要跳过截止日之后的记录和模拟记录', a
   expect(await read(`/api/athletes/9001/overview?project=ROWING&${range}`)).toMatchObject({
     overview: { injuries: [{ injuryName: '已记录伤病', status: 'rehab' }] },
   });
+});
+
+it('旧版队伍模型升级可重复执行，保留已有维度和修订号', () => {
+  db.exec(`
+    ALTER TABLE athlete_ability_models DROP COLUMN model_kind;
+    INSERT INTO project_teams(id,project,name) VALUES(9911,'ROWING','旧模型队');
+    INSERT INTO athlete_ability_models(id,team_id,name,dimensions_json,revision)
+      VALUES('legacy',9911,'旧版模型','[{"name":"历史维度","metrics":[]}]',5);
+  `);
+  for (let i = 0; i < 2; i++) initializeDatabase(db, { databasePath: ':memory:', databaseExistedBeforeStartup: true });
+  expect(db.prepare("SELECT model_kind, dimensions_json, revision FROM athlete_ability_models WHERE id='legacy'").get())
+    .toEqual({ model_kind: null, dimensions_json: '[{"name":"历史维度","metrics":[]}]', revision: 5 });
+});
+
+it('队伍模型区分体能和专项，档案与管理端共享类型，拒绝混用和跨类型覆盖', async () => {
+  db.exec(`
+    INSERT INTO project_teams(id,project,name) VALUES(9911,'ROWING','模型甲队'),(9912,'ROWING','模型乙队');
+    UPDATE athletes SET team_id=9911 WHERE id=9001;
+    INSERT INTO metric_definitions(code,label,domain,unit,direction,frequency)
+      VALUES('ability_special_time','专项计时','special','s','lower_better','phase');
+  `);
+  const admin = '/api/admin/ability-models';
+  const profile = `/api/athletes/9001/ability-models?${range}`;
+  const put = (path: string, body: unknown) => fetch(baseUrl + path, {
+    method: 'PUT', headers: { Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}`,
+      'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const draft = (kind: string, code: string) => ({ kind, name: '同名模型',
+    dimensions: ['一', '二', '三'].map(name => ({ name, metrics: [{ code, side: 'center', target: null }] })) });
+  const fitness = draft('fitness', 'squat_kg');
+  const special = draft('special', 'ability_special_time');
+  expect((await put(admin + '/9911', { ...fitness, kind: 'special' })).status).toBe(400);
+  expect((await put(profile, { ...special, teamId: 9911, kind: 'fitness' })).status).toBe(400);
+  const source = await (await put(profile, { ...special, teamId: 9911 })).json() as AbilityModel;
+  expect(source.kind).toBe('special');
+  expect((await put(admin + '/9911', fitness)).status).toBe(200);
+  const target = await (await put(admin + '/9912', fitness)).json() as AbilityModel;
+  expect(target.kind).toBe('fitness');
+  for (const path of [profile, admin + '/9911']) {
+    expect(await read(path)).toMatchObject({ models: expect.arrayContaining([
+      expect.objectContaining({ kind: 'fitness' }), expect.objectContaining({ kind: 'special' }),
+    ]) });
+  }
+  const sync = { sourceTeamId: 9911, sourceId: source.id, sourceRevision: source.revision };
+  expect((await put(admin + '/sync', { ...sync, targets: [{ teamId: 9912, id: target.id, revision: 1 }] })).status).toBe(409);
+  expect((await put(admin + '/sync', { ...sync, targets: [{ teamId: 9912 }] })).status).toBe(200);
+  expect((await put(admin + '/9912', { ...special, id: target.id, revision: 1 })).status).toBe(400);
+  expect((await put(admin + '/9912', { name: special.name, dimensions: special.dimensions,
+    id: target.id, revision: 1 })).status).toBe(400);
 });
 
 it('参数管理可配置空队伍并原子同步模型，拒绝并发冲突和未授权队伍', async () => {

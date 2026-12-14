@@ -14,6 +14,7 @@ import {
   testTemplateFieldKey,
 } from '../../shared/test-template.ts';
 import { matchingAbilityReference, readPhysicalReferences } from './physical-champion-service.ts';
+import { wasLegacySpecialMetric } from '../data-import/test-template-store.ts';
 import {
   readProfileRadarMeasurements,
   type ProfileRadarMeasurement,
@@ -39,20 +40,23 @@ function phaseMeasurement(
   rows: ProfileRadarMeasurement[],
   input: AbilityMetricInput,
   metric: AbilityMeasurement,
-  phase: 'before' | 'after'
+  phase: 'before' | 'after',
+  legacySpecial: boolean
 ) {
   const trialMode = metric.trialMode ?? 'single';
-  const matching = rows.filter(
+  const compatible = rows.filter(
     (row) =>
       row.code === input.code &&
       row.side === input.side &&
       row.unit === metric.unit &&
-      row.testType === metric.testType &&
       row.protocol === metric.protocol &&
       (row.protocolVersion ?? '') === metric.protocolVersion &&
       row.testContext === metric.testContext &&
       (trialMode !== 'single' || row.attempt === 1)
   );
+  let matching = compatible.filter(row => row.testType === metric.testType);
+  // 同一周期只选一种测试类型，避免前后两次混用不同口径。
+  if (!matching.length && legacySpecial) matching = compatible.filter(row => row.testType === '专项测试');
   const latest = matching[0];
   if (!latest) return null;
   const endpoint = phase === 'before' ? matching.find((row) => row.testDate !== latest.testDate) : latest;
@@ -195,7 +199,9 @@ export function evaluateAbilityModel(
             : undefined);
         const candidates =
           input.code === 'body_fat_pct' && metric?.testType === '身体测量' ? bodyRows : rows;
-        const measurement = metric ? phaseMeasurement(candidates, input, metric, phase) : null;
+        const legacySpecial = !model.kind && (metric?.legacySpecial ||
+          (!input.measurement && !!live && wasLegacySpecialMetric(live)));
+        const measurement = metric ? phaseMeasurement(candidates, input, metric, phase, legacySpecial) : null;
         const value = measurement?.value ?? null;
         const weight =
           measurement &&

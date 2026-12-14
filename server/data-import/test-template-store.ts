@@ -1,4 +1,5 @@
 import type { FmsInputKey } from '../../shared/fms-import.ts';
+import { resolveTemplateTestType } from '../../shared/test-template.ts';
 import type { TrainingRecordTemplate } from '../../shared/training-record-template.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
@@ -161,6 +162,12 @@ const projectDefaults: Record<string, string[]> = {
   WEIGHTLIFTING: ['squat_kg', 'vertical_jump_cm'],
 };
 
+// 分类调整前，常规体测列和体能字典列以外的普通指标统一记为专项测试。
+export function wasLegacySpecialMetric(metric: TestTemplateMetric) {
+  return metric.testType === '体能测试' && !compactProtocols.has(metric.code) &&
+    !(metric.libraryProject && metric.domain === 'fitness') && !metric.templateProjectId;
+}
+
 export function readTestMetricDefinitions(db: DatabaseSync, metricCode?: string, activeOnly = false) {
   const rows = db.prepare(`
     SELECT m.code, m.label, m.domain, m.unit, m.direction, m.projects_json AS projectsJson,
@@ -183,7 +190,7 @@ export function readTestMetricDefinitions(db: DatabaseSync, metricCode?: string,
       trialMode: trialMode ?? 'single',
       protocolVersion: version?.toString() ?? '',
       testType: isFms ? 'FMS测试' : resolvedProtocol === '实测1RM' ? '力量素质测试'
-        : compactProtocols.has(metric.code) || (metric.groupKey?.startsWith('excel:') && metric.domain === 'fitness') ? '体能测试' : '专项测试',
+        : resolveTemplateTestType(compactProtocols.has(metric.code) ? '体能测试' : '专项测试', undefined, metric.domain),
     };
   });
 }
@@ -198,16 +205,16 @@ export function testTemplateMetricFields(metric: ReturnType<typeof readTestMetri
 
 export function testTemplateCatalog(db: DatabaseSync, project: string, metricCode?: string, teamId?: number): TestTemplateMetric[] {
   const owned = new Map(db.prepare(`
-    WITH RECURSIVE configured(groupKey,name,teamId,shared,code) AS (
-      SELECT g.name_key,g.name,g.team_id,g.project='*',c.value
+    WITH RECURSIVE configured(groupKey,name,teamId,shared,category,code) AS (
+      SELECT g.name_key,g.name,g.team_id,g.project='*',g.category,c.value
       FROM test_template_groups g, json_each(g.codes_json) c
       WHERE g.project IN (?, '*') AND g.active=1 AND (g.team_id IS NULL OR g.team_id=?) AND g.category<>''
       UNION
-      SELECT c.groupKey,c.name,c.teamId,c.shared,d.previous_code
+      SELECT c.groupKey,c.name,c.teamId,c.shared,c.category,d.previous_code
       FROM configured c JOIN test_template_metric_details d ON d.metric_code=c.code AND d.group_key=c.groupKey
       WHERE d.previous_code IS NOT NULL
     )
-    SELECT c.code,c.name,c.teamId,c.shared FROM configured c
+    SELECT c.code,c.name,c.teamId,c.shared,c.category FROM configured c
     JOIN test_template_metric_details d ON d.metric_code=c.code AND d.group_key=c.groupKey
   `).all(project, teamId ?? null).map(row => [String(row.code), row]));
   return readTestMetricDefinitions(db, metricCode, true).flatMap(metric => {
@@ -217,6 +224,7 @@ export function testTemplateCatalog(db: DatabaseSync, project: string, metricCod
     return [{
       ...testTemplateMetricFields(metric),
       ...(group ? { testProjectName: String(group.name), teamScoped: group.teamId !== null,
+        testType: resolveTemplateTestType(metric.testType, String(group.category), metric.domain),
         ...(group.shared ? { sharedProject: true } : {}) } : {}),
       editable: !group && metric.projects.length === 1 && normalizeProject(metric.projects[0]) === project,
     }];
@@ -254,8 +262,8 @@ export function namedTestTemplates(db: DatabaseSync, teamId: number, id?: string
 
 export function testTemplateGroups(db: DatabaseSync, project: string, catalog: TestTemplateMetric[], teamId?: number, includeIds = false): TestTemplateGroup[] {
   const available = new Set(catalog.map(metric => metric.code));
-  const stored = db.prepare("SELECT project,name_key AS id,name,codes_json AS codes,team_id AS teamId FROM test_template_groups WHERE project IN (?, '*') AND active=1 AND (team_id IS NULL OR team_id=?) ORDER BY name")
-    .all(project, teamId ?? null) as Array<{ project: string; id: string; name: string; codes: string; teamId: number | null }>;
+  const stored = db.prepare("SELECT project,name_key AS id,name,category,codes_json AS codes,team_id AS teamId FROM test_template_groups WHERE project IN (?, '*') AND active=1 AND (team_id IS NULL OR team_id=?) ORDER BY name")
+    .all(project, teamId ?? null) as Array<{ project: string; id: string; name: string; category: string; codes: string; teamId: number | null }>;
   const usedNames = new Set(stored.map(row => row.name));
   const common = [
     { ...fmsGroup, id: 'system:fms' },
@@ -265,7 +273,7 @@ export function testTemplateGroups(db: DatabaseSync, project: string, catalog: T
   ].filter(group => group.id === 'system:fms' || !usedNames.has(group.name)).map(group => ({
     ...group, codes: group.id === 'system:fms' ? group.codes : group.codes.filter(code => available.has(code)), common: true,
   })).filter(group => group.codes.length);
-  const groups = [...common, ...stored.map(row => ({ id: `stored:${row.id}`, name: row.name,
+  const groups = [...common, ...stored.map(row => ({ id: `stored:${row.id}`, name: row.name, ...(includeIds && row.category ? { category: row.category } : {}),
     codes: JSON.parse(row.codes) as string[], ...(row.teamId === null ? {} : { teamScoped: true }),
     ...(row.project === '*' ? { shared: true } : {}) }))];
   if (includeIds) return groups.map(group => ({ ...group, codes: group.codes.filter(code => available.has(code)) }))
@@ -307,7 +315,7 @@ export function nextTestMetricVersion(db: DatabaseSync, code: string) {
 function insertTestTemplateMetric(db: DatabaseSync, project: string, input: TestTemplateMetricInput, previous?: TestTemplateMetric,
   code = `custom_${randomUUID().replaceAll('-', '')}`, version = previous ? nextTestMetricVersion(db, previous.code) : 1) {
   db.prepare(`INSERT INTO metric_definitions (code,label,domain,unit,direction,frequency,projects_json)
-    VALUES (?,?,'fitness',?,?,'phase',?)`).run(code, input.label, input.unit, input.direction, JSON.stringify([project]));
+    VALUES (?,?,?,?,?,'phase',?)`).run(code, input.label, previous?.domain ?? 'fitness', input.unit, input.direction, JSON.stringify([project]));
   db.prepare(`INSERT INTO test_template_metric_details (metric_code,value_kind,protocol,version,previous_code,measurement_mode,trial_mode,display_precision)
     VALUES (?,?,?,?,?,?,?,?)`).run(code, input.valueKind, input.protocol, version, previous?.code ?? null, input.measurementMode ?? previous?.measurementMode ?? 'single', input.trialMode ?? previous?.trialMode ?? 'single', input.displayPrecision ?? previous?.displayPrecision ?? null);
   return code;

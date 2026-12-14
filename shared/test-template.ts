@@ -108,6 +108,7 @@ export type TestTemplateGroupInput = {
 };
 
 export type TestTemplateGroup = {
+  category?: string;
   id?: string;
   name: string;
   codes: string[];
@@ -129,7 +130,8 @@ export function resolveTestTemplateField(
   if (!metric || !field.projectId) return metric;
   const group = groups.get(field.projectId);
   if (!group || (!group.codes.includes(field.code) && metric.testProjectName !== group.name)) return;
-  return { ...metric, templateProjectId: field.projectId, templateProjectName: group.name };
+  return { ...metric, templateProjectId: field.projectId, templateProjectName: group.name,
+    testType: resolveTemplateTestType(metric.testType, group.category, metric.domain) };
 }
 
 export function testTemplateBodyField(code: string) {
@@ -223,8 +225,29 @@ export function testTemplateIdentityHeaders(metrics: readonly { trialMode?: Test
     ? [...TEST_TEMPLATE_IDENTITY_HEADERS, '试次序号'] : [...TEST_TEMPLATE_IDENTITY_HEADERS];
 }
 
+const fitnessDomains = new Set(['fitness', 'strength', 'strength_endurance', 'power', 'explosive',
+  'endurance', 'anaerobic', 'vo2max', 'core', 'flexibility', 'balance', 'symmetry', 'asymmetry', 'foundation', 'speed']);
+const specialDomains = new Set(['special', 'project', 'technique', 'slalom']);
+
+// 项目分类优先于通用指标领域，实测 1RM、FMS 等专用测试保留原记录口径。
+export function resolveTemplateTestType(type: string, category?: string, metricDomain?: string) {
+  if (type !== '体能测试' && type !== '专项测试') return type;
+  for (const domain of [category, metricDomain]) {
+    if (!domain) continue;
+    if (fitnessDomains.has(domain)) return '体能测试';
+    if (specialDomains.has(domain)) return '专项测试';
+  }
+  return type;
+}
+
+function testTemplateCategory(metric: TestTemplateMetric) {
+  if (testTemplateBodyField(metric.code)) return '身体测量';
+  return metric.testType === '力量素质测试' ? '体能测试' : metric.testType;
+}
+
 export function testTemplateHeaders(metrics: readonly TestTemplateMetric[]) {
-  const labels = testTemplateInputColumns(metrics).map(column => column.label.replace(/\s+/g, ' ').trim());
+  const inputs = testTemplateInputColumns(metrics);
+  const labels = inputs.map(column => column.label.replace(/\s+/g, ' ').trim());
   const identityHeaders = testTemplateIdentityHeaders(metrics);
   const key = testWorkbookHeaderKey;
   const used = new Set(identityHeaders.map(key));
@@ -237,7 +260,7 @@ export function testTemplateHeaders(metrics: readonly TestTemplateMetric[]) {
       header = `${base} [${index + 1}]`;
     while (used.has(key(header))) header += '·';
     used.add(key(header));
-    return header;
+    return `${header}\n${testTemplateCategory(inputs[index].metric)}`;
   });
   return [...identityHeaders, ...columns];
 }

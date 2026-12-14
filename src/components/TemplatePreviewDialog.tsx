@@ -92,7 +92,7 @@ export function TemplatePreviewColumns({ headers, fixedColumns = headers.length,
           const showControls = Boolean(onMove || onRemove) && position >= 0 && (!columnGroups || columnGroups[position - 1] !== group);
           return <th key={header} scope="col">
           <div className="template-preview-column">
-            <span>{header}</span>
+            <span style={{ whiteSpace: header.includes('\n') ? 'pre-line' : undefined }}>{header}</span>
             {showControls && <div className="template-preview-column-actions">
               {onMove && <>
                 <button type="button" className="secondary-button template-preview-remove" disabled={busy || group === 0}

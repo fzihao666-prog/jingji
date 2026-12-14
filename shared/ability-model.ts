@@ -20,6 +20,7 @@ export type AbilityMeasurement = Pick<
   'label' | 'unit' | 'protocol' | 'protocolVersion' | 'testType' | 'direction'
 > & {
   testContext: string;
+  legacySpecial?: boolean;
   trialMode: TestTrialMode;
   allowsTarget: boolean;
 };
@@ -55,7 +56,16 @@ export type AbilityDraftMetric = AbilityMetricInput & {
   catalogMeasurementKey?: string;
 };
 
+export const abilityKindLabels = { fitness: '体能', special: '专项' } as const;
+export type AbilityKind = keyof typeof abilityKindLabels;
+
+export function abilityMetricKind(testType: string): AbilityKind | undefined {
+  if (testType === '专项测试') return 'special';
+  if (testType === '体能测试' || testType === '力量素质测试') return 'fitness';
+}
+
 export type AbilityModelInput<Metric = AbilityStoredMetric> = {
+  kind?: AbilityKind;
   name: string;
   dimensions: Array<{ name: string; metrics: Metric[] }>;
 };
@@ -128,7 +138,7 @@ export type AbilityTeamSummary = {
   id: number;
   project: Project;
   name: string;
-  models: Array<Pick<AbilityModel, 'id' | 'name' | 'revision'>>;
+  models: Array<Pick<AbilityModel, 'id' | 'name' | 'revision' | 'kind'>>;
 };
 
 export type AbilityTeamEditorData = {

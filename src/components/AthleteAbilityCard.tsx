@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import {
   abilityMeasurementKey,
   abilityMetricKey,
+  abilityKindLabels,
+  abilityMetricKind,
+  type AbilityKind,
   legacyAbilityMeasurementKey,
   type AbilityDraftMetric,
   type AbilityMeasurement,
@@ -256,6 +259,7 @@ export function AbilityEditor({
 }) {
   const nextKey = useRef(30);
   const initialModel = model ?? defaultModel;
+  const [kind, setKind] = useState<AbilityKind | undefined>(initialModel ? initialModel.kind : 'fitness');
   const [name, setName] = useState(initialModel?.name ?? '');
   const [dimensions, setDimensions] = useState<DraftDimension[]>(() =>
     initialModel
@@ -280,9 +284,11 @@ export function AbilityEditor({
   const [conflict, setConflict] = useState(false);
   const [latest, setLatest] = useState<AbilityModel>();
   const [updatedCatalog, setUpdatedCatalog] = useState<AbilityMetricOption[]>();
-  const draftSignature = JSON.stringify([name, dimensions]);
+  const draftSignature = JSON.stringify([name, kind, dimensions]);
   const initialSignature = useRef(draftSignature);
-  const options = (updatedCatalog ?? catalog).flatMap((metric) =>
+  const options = (updatedCatalog ?? catalog).filter(metric =>
+    !kind || abilityMetricKind(metric.measurement.testType) === kind
+  ).flatMap((metric) =>
     testMeasurementSides[metric.measurementMode ?? 'single'].map((side) => {
       const selection = { code: metric.code, projectId: metric.templateProjectId, side };
       return { metric, side, selection, key: abilityMetricKey(selection) };
@@ -342,6 +348,7 @@ export function AbilityEditor({
   const draft = useMemo<AbilityModelDraft>(
     () => ({
       name: name.trim(),
+      kind,
       ...(model && { id: model.id, revision }),
       dimensions: dimensions.map((dimension) => ({
         name: dimension.name.trim(),
@@ -362,7 +369,7 @@ export function AbilityEditor({
         }),
       })),
     }),
-    [name, model, revision, dimensions]
+    [name, kind, model, revision, dimensions]
   );
   const invalidTarget = draft.dimensions.some(({ metrics }) =>
     metrics.some(({ basisMode, target }) =>
@@ -476,6 +483,21 @@ export function AbilityEditor({
                   }}
                 />
               </label>
+              {kind && (
+                <label>
+                  模型类型
+                  <select value={kind} disabled={!!model} onChange={(event) => {
+                    const next = event.target.value === 'special' ? 'special' : 'fitness';
+                    if (dimensions.some(d => d.metrics.some(m => m.selection)) &&
+                      !window.confirm('切换模型类型将清空已选指标，保留维度名称。继续切换？')) return;
+                    setKind(next);
+                    changeDimensions(dimensions.map(d => ({ ...d, metrics: [blankMetric(nextKey.current++)] })));
+                  }}>
+                    <option value="fitness">体能</option>
+                    <option value="special">专项</option>
+                  </select>
+                </label>
+              )}
               {model && deleteModel && (
                 <button
                   type="button"
@@ -860,31 +882,11 @@ function AbilityModelConfiguration({
   }, [choice, originalChoice, editing, loadModel, retry]);
 
   if (editing && data.canEdit && model) {
-    const seed =
-      editing === 'new'
-        ? {
-            name: '',
-            dimensions: model.dimensions.map(({ name, metrics }) => ({
-              name,
-              metrics: metrics.filter((item) =>
-                data.catalog.some(
-                  (option) =>
-                    option.code === item.code &&
-                    option.templateProjectId === item.projectId &&
-                    testMeasurementSides[option.measurementMode ?? 'single'].includes(item.side) &&
-                    (!item.measurement ||
-                      abilityMeasurementKey(option.measurement) ===
-                        abilityMeasurementKey(item.measurement))
-                )
-              ),
-            })),
-          }
-        : data.defaultModel;
     return (
       <AbilityEditor
         model={editing === 'existing' ? selected : null}
-        defaultModel={seed}
-        structureOnly
+        defaultModel={editing === 'existing' ? data.defaultModel : undefined}
+        structureOnly={editing === 'existing' && !selected?.kind}
         catalog={data.catalog}
         loadModel={loadModel}
         previewDraft={previewDraft}
@@ -909,9 +911,9 @@ function AbilityModelConfiguration({
           选择模型
           <select value={choice} onChange={(event) => setChoice(event.target.value)}>
             {data.defaultModel && <option value="">{data.defaultModel.name}</option>}
-            {data.models.map(({ id, name }) => (
+            {data.models.map(({ id, name, kind }) => (
               <option key={id} value={id}>
-                {name}
+                {kind ? abilityKindLabels[kind] : '原有模型'} · {name}
               </option>
             ))}
           </select>
@@ -936,12 +938,10 @@ function AbilityModelConfiguration({
               <Pencil size={16} aria-hidden />
               编辑模型
             </button>
-            {selected && (
-              <button type="button" className="secondary-button" onClick={() => setEditing('new')}>
-                <Plus size={16} aria-hidden />
-                新建模型
-              </button>
-            )}
+            <button type="button" className="secondary-button" onClick={() => setEditing('new')}>
+              <Plus size={16} aria-hidden />
+              新建模型
+            </button>
           </>
         )}
       </div>
