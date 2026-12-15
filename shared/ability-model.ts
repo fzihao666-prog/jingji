@@ -173,7 +173,21 @@ export type AbilityEntry = {
   multipleAttempts: boolean;
 };
 
+export type TeamComparisonMetric = {
+  dimension: number;
+  metric: number;
+  label: string;
+  unit: string;
+  standard: number | null;
+  average: number | null;
+  sampleCount: number;
+  percent: number | null;
+  mixed: boolean;
+};
+
 export type AbilityModelsPayload = {
+  teamDefaultId?: string;
+  comparison?: TeamComparisonMetric[];
   historicalScores?: { date: string; scores: number[] }[];
   canEditStandards?: boolean;
   teamId?: number | null;

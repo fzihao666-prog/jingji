@@ -1242,6 +1242,13 @@ export function initializeDatabase(
   );
   CREATE INDEX IF NOT EXISTS idx_athlete_ability_models_team ON athlete_ability_models (team_id, name);
 
+  CREATE TABLE IF NOT EXISTS team_ability_defaults (
+    team_id INTEGER NOT NULL REFERENCES project_teams(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('fitness','special')),
+    model_id TEXT NOT NULL REFERENCES athlete_ability_models(id) ON DELETE CASCADE,
+    PRIMARY KEY(team_id, kind)
+  );
+
   CREATE TABLE IF NOT EXISTS athlete_ability_scores (
     athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
     team_id INTEGER NOT NULL REFERENCES project_teams(id) ON DELETE CASCADE,

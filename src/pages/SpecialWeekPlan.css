@@ -31,13 +31,6 @@
   display: none;
 }
 
-.week-plan-date {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.week-plan-date input,
 .week-plan-fields input,
 .week-plan-fields select,
 .week-plan-fields textarea,
@@ -51,12 +44,6 @@
   background: var(--week-plan-surface);
   color: inherit;
   font: inherit;
-}
-
-.week-plan-date input {
-  min-height: 32px;
-  padding-block: 3px;
-  font-size: var(--text-small);
 }
 
 .special-week-plan,

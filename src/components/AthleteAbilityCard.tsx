@@ -1,6 +1,6 @@
 import type { EChartsOption, RadarSeriesOption } from 'echarts';
 import { ArrowDown, ArrowUp, Pencil, Plus, Settings2, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   abilityMeasurementKey,
   abilityMetricKey,
@@ -84,7 +84,7 @@ export function abilityRadarScale(result: AbilityResult) {
   return { max: splitNumber * step, splitNumber };
 }
 
-function metricLabel(label: string, side: AbilityMetricInput['side']) {
+export function metricLabel(label: string, side: AbilityMetricInput['side']) {
   const suffix = testMeasurementSideLabels[side];
   return suffix ? `${label} · ${suffix}` : label;
 }
@@ -1016,26 +1016,32 @@ export function AbilityEditor({
 }
 
 function AbilityModelConfiguration({
+  teamView,
   fixedKind,
   data,
   loadModel,
   previewDraft,
   saveDraft,
   deleteModel,
+  onDefault,
   onApply,
   onSaved,
   onClose,
 }: {
+  teamView: boolean;
   data: AbilityModelsPayload;
   fixedKind?: AbilityKind;
   loadModel: (id: string, signal?: AbortSignal) => Promise<AbilityModelsPayload>;
   previewDraft: (draft: AbilityModelDraft, signal: AbortSignal) => Promise<AbilityResult>;
   saveDraft: (draft: AbilityModelDraft) => Promise<AbilityModel>;
   deleteModel: (id: string, revision: number) => Promise<void>;
+  onDefault: (id: string | null) => Promise<void>;
   onApply: (id: string) => void;
   onSaved: (model: AbilityModel) => void;
   onClose: () => void;
 }) {
+  const [pending, setPending] = useState(false);
+  const [defaultError, setDefaultError] = useState('');
   const [choice, setChoice] = useState(data.selectedId ?? '');
   const [editing, setEditing] = useState<'existing' | 'new' | null>(null);
   const [preview, setPreview] = useState<{ id: string; result: AbilityResult | null }>();
@@ -1046,7 +1052,7 @@ function AbilityModelConfiguration({
   const current = choice === originalChoice ? data : preview?.id === choice ? preview : undefined;
 
   useEffect(() => {
-    if (!choice || choice === originalChoice || editing) return;
+    if (teamView || !choice || choice === originalChoice || editing) return;
     const controller = new AbortController();
     loadModel(choice, controller.signal).then(
       ({ result }) => {
@@ -1057,7 +1063,7 @@ function AbilityModelConfiguration({
       }
     );
     return () => controller.abort();
-  }, [choice, originalChoice, editing, loadModel, retry]);
+  }, [teamView, choice, originalChoice, editing, loadModel, retry]);
 
   if (data.canEdit && (editing || (!model && fixedKind))) {
     return (
@@ -1068,7 +1074,7 @@ function AbilityModelConfiguration({
         structureOnly={!fixedKind && editing === 'existing' && !selected?.kind}
         catalog={data.catalog}
         loadModel={loadModel}
-        previewDraft={previewDraft}
+        previewDraft={teamView ? undefined : previewDraft}
         saveDraft={saveDraft}
         deleteModel={deleteModel}
         onSaved={onSaved}
@@ -1107,6 +1113,18 @@ function AbilityModelConfiguration({
             应用模型
           </button>
         )}
+        {data.canEdit && choice && (
+          <button type="button" className="secondary-button" disabled={pending}
+            onClick={async () => {
+              setPending(true);
+              try { await onDefault(choice === data.teamDefaultId ? null : choice); }
+              catch (error) { setDefaultError(error instanceof Error ? error.message : '默认模型保存失败'); }
+              finally { setPending(false); }
+            }}>
+            {choice === data.teamDefaultId ? '取消小队默认' : '设为小队默认'}
+          </button>
+        )}
+        {defaultError && <span role="alert">{defaultError}</span>}
         {data.canEdit && model && (
           <>
             <button
@@ -1124,13 +1142,13 @@ function AbilityModelConfiguration({
           </>
         )}
       </div>
-      <div className="ability-model-layout ability-model-editor-split">
+      <div className={teamView ? "ability-model-layout" : "ability-model-layout ability-model-editor-split"}>
         <ol className="ability-model-dimension-list" aria-label="模型维度">
           {model?.dimensions.map(({ name }, index) => (
             <li key={index}>{name}</li>
           ))}
         </ol>
-        <section className="ability-model-live-preview" aria-label="雷达图预览">
+        {!teamView && <section className="ability-model-live-preview" aria-label="雷达图预览">
           <h3>雷达图预览</h3>
           {!current ? (
             <ContentState kind="loading" title="正在读取预览" />
@@ -1154,47 +1172,24 @@ function AbilityModelConfiguration({
               }
             />
           )}
-        </section>
+        </section>}
       </div>
     </TemplatePreviewDialog>
   );
 }
 
-type ChampionPanelProps = Pick<Scope, 'teamId' | 'from' | 'to' | 'refreshKey' | 'onStandardSaved'> & {
-  athletes: readonly { id: number; name: string; team?: string | null; teamId?: number | null }[];
-  kind: AbilityKind;
-  preferredId?: number | null;
-  testView?: boolean;
-};
-
-export function ChampionAbilityPanel({
-  athletes, kind, teamId, preferredId, testView, ...period
-}: ChampionPanelProps) {
-  const [choice, setChoice] = useState<number>();
-  const roster = athletes.filter(a => (teamId === null || a.teamId === undefined || a.teamId === teamId)
-    && (preferredId == null || a.id === preferredId));
-  const athlete = roster.find(a => a.id === choice) ?? roster[0];
-  const title = abilityKindLabels[kind] + (testView ? '冠军模型' : '队伍能力模型');
-  return (
-    <section className="champion-ability-panel" aria-label={title}>
-      <div className="champion-ability-filters">
-        {athlete && (
-          <label>对标运动员
-            <select value={athlete.id} disabled={roster.length === 1} onChange={event => setChoice(Number(event.target.value))}>
-              {roster.map(a => <option key={a.id} value={a.id}>{a.name}{!teamId && a.team ? ' · ' + a.team : ''}</option>)}
-            </select>
-          </label>
-        )}
-      </div>
-      {athlete ? (
-        <AthleteAbilityCard key={kind + ':' + athlete.id} athleteId={athlete.id}
-          teamId={teamId ?? athlete.teamId ?? null} kind={kind} title={title} {...period} />
-      ) : <ContentState kind="empty" title={title} description="当前范围暂无可对标的运动员。" />}
-    </section>
-  );
+export function AthleteAbilityCard(scope: Scope) {
+  return <AbilityModelWorkspace {...scope} />;
 }
 
-export function AthleteAbilityCard(scope: Scope) {
+export function AbilityModelWorkspace(scope: Scope & {
+  renderTeam?: (data: AbilityModelsPayload, actions: {
+    configure: () => void;
+    select: (id: string) => void;
+    edit: (item: StandardEdit) => void;
+  }) => ReactNode;
+}) {
+  const comparison = Boolean(scope.renderTeam);
   const { athleteId, from, to, kind, profile } = scope;
   const [edit,setEdit] = useState<(StandardEdit & {key:string}) | null>(null);
   const [standardError,setStandardError] = useState('');
@@ -1236,7 +1231,7 @@ export function AthleteAbilityCard(scope: Scope) {
   useEffect(() => {
     const controller = new AbortController();
     api
-      .abilityModels(athleteId, requestedTeam, from, to, selectedId, controller.signal, kind, profile)
+      .abilityModels(athleteId, requestedTeam, from, to, selectedId, controller.signal, kind, profile, comparison)
       .then((data) => {
         if (!controller.signal.aborted) setResponse({ key: queryKey, teamId: requestedTeam ?? data.teamId ?? null, data });
       })
@@ -1251,7 +1246,7 @@ export function AthleteAbilityCard(scope: Scope) {
         setResponse({ key: queryKey, teamId: requestedTeam, data: null });
       });
     return () => controller.abort();
-  }, [athleteId, requestedTeam, from, to, selectedId, queryKey, kind, profile]);
+  }, [athleteId, requestedTeam, from, to, selectedId, queryKey, kind, profile, comparison]);
 
   const current = response?.key === queryKey ? response : null;
   const data = current?.data;
@@ -1295,6 +1290,15 @@ export function AthleteAbilityCard(scope: Scope) {
   }
 
   return (
+    <>
+    {scope.renderTeam ? !current ? <ContentState kind="loading" title="正在读取队伍模型" /> :
+      !data ? <ContentState kind="error" title="读取队伍模型失败" action={
+        <button type="button" className="secondary-button" onClick={() => setVersion(v => v+1)}>重试</button>
+      } /> : scope.renderTeam(data, {
+        configure: () => setConfigurationKey(queryKey),
+        select: id => setSelection({teamId, id}),
+        edit: item => { setStandardError(''); setEdit({...item,key:queryKey}); },
+      }) : (
     <AppCard
       variant="chart"
       className="professional-panel analysis-feature-panel personal-ability-card"
@@ -1374,6 +1378,7 @@ export function AthleteAbilityCard(scope: Scope) {
           )}
         </div>
       </div>
+    </AppCard>)}
       {entryKey === queryKey && data?.canEdit && data.result && teamId !== null && (
         <AbilityResultDialog
           athleteId={athleteId}
@@ -1430,12 +1435,20 @@ export function AthleteAbilityCard(scope: Scope) {
       )}
       {configurationKey === queryKey && data && (
         <AbilityModelConfiguration
+          teamView={comparison}
           fixedKind={kind}
           data={data}
           loadModel={loadModel}
           previewDraft={previewDraft}
           saveDraft={saveDraft}
           deleteModel={deleteModel}
+          onDefault={async id => {
+            if (!teamId) return;
+            await api.setTeamAbilityDefault(athleteId, teamId, kind, from, to, id);
+            closeDialog();
+            setSelection(null);
+            setVersion(v => v + 1);
+          }}
           onApply={(id) => {
             closeDialog();
             setSelection({ teamId, id });
@@ -1444,6 +1457,6 @@ export function AthleteAbilityCard(scope: Scope) {
           onClose={closeDialog}
         />
       )}
-    </AppCard>
+    </>
   );
 }

@@ -1,6 +1,6 @@
-import { Activity, Check, ChevronDown, Search, X } from 'lucide-react';
+import { Activity } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bar,
   CartesianGrid,
@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { filterAnalysisAthletes } from '../../shared/athlete-analysis-filter';
+import { TrainingHeader, TrainingTabs, type TrainingTab } from './TrainingControls';
 import { metricAppliesToProject } from '../../shared/import-metric-choice';
 import type { StrengthPlannedAction } from '../../shared/strength-day-plan';
 import { STRENGTH_METRICS, type StrengthMetricKey } from '../../shared/strength-model';
@@ -27,7 +27,6 @@ import {
   PageHeader,
 } from '../components/PageLayout';
 import { PhysicalChampionModel } from '../components/PhysicalChampionModel';
-import { ChampionAbilityPanel } from '../components/AthleteAbilityCard';
 import { PhysicalTestModule } from '../components/PhysicalTestModule';
 import { latestStrengthMetricTests } from '../components/strength-test-samples';
 import { strengthSessionSummary } from '../components/StrengthSessionAnalysis';
@@ -35,7 +34,6 @@ import '../pages/SpecialTrainingPage.css';
 import type { Athlete, Project, StrengthTest, StrengthTrainingSession } from '../types';
 import { formatNumber } from '../utils';
 import { StrengthDayStatusPanel, useStrengthDayStatuses } from './StrengthDayStatusPanel';
-import './StrengthOverview.css';
 import {
   strengthOverviewPeriodLabel,
   useStrengthOverviewCalendar,
@@ -77,15 +75,6 @@ type StrengthProps = {
   onOpenDataImport?: () => void;
   onOpenTestProjectManagement?: () => void;
 };
-
-type StrengthAnalysisTab = 'analysis' | 'ability' | 'champion' | 'plan';
-
-const strengthAnalysisTabs: Array<{ id: StrengthAnalysisTab; label: string }> = [
-  { id: 'plan', label: '计划情况' },
-  { id: 'analysis', label: '训练分析' },
-  { id: 'ability', label: '能力与测试' },
-  { id: 'champion', label: '冠军模型' },
-];
 
 function configuredMetrics(project: Project) {
   return STRENGTH_METRICS.filter((metric) => metricAppliesToProject(metric, project));
@@ -427,20 +416,6 @@ export function StrengthTrainingDashboard({
     teamId: number | null | undefined;
     athleteId: number;
   } | null>(null);
-  const [query, setQuery] = useState('');
-  const athleteMenu = useRef<HTMLDetailsElement>(null);
-  const athleteSearch = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    function dismissOutside(event: PointerEvent) {
-      const menu = athleteMenu.current;
-      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) {
-        menu.open = false;
-        setQuery('');
-      }
-    }
-    document.addEventListener('pointerdown', dismissOutside);
-    return () => document.removeEventListener('pointerdown', dismissOutside);
-  }, []);
   const selectedAthlete =
     teamId != null && selection?.project === project && selection.teamId === teamId
       ? athletes.find((athlete) => athlete.id === selection.athleteId)
@@ -454,22 +429,12 @@ export function StrengthTrainingDashboard({
   useEffect(() => {
     if (planMessageText) planMessage.current?.showModal();
   }, [planMessageText]);
-  const athleteOptions = filterAnalysisAthletes(teamId == null ? [] : athletes, query);
   useEffect(() => {
     setSelection(null);
-    setQuery('');
   }, [project, teamId]);
-
-  function closeAthleteMenu(returnFocus = false) {
-    if (!athleteMenu.current?.open) return;
-    athleteMenu.current.open = false;
-    setQuery('');
-    if (returnFocus) athleteMenu.current.querySelector('summary')?.focus();
-  }
 
   function chooseAthlete(id: number | null) {
     setSelection(id === null ? null : { project, teamId, athleteId: id });
-    closeAthleteMenu(true);
   }
   const [sessions, setSessions] = useState<ScopedStrengthSession[]>([]);
   const [tests, setTests] = useState<StrengthTest[]>([]);
@@ -480,18 +445,10 @@ export function StrengthTrainingDashboard({
   const [srpeError, setSrpeError] = useState(false);
   const [srpeScope, setSrpeScope] = useState('');
   const [factsRevision, setFactsRevision] = useState(0);
-  const [headerScrolled, setHeaderScrolled] = useState(false);
-  const [analysisTab, setAnalysisTab] = useState<StrengthAnalysisTab>('analysis');
+  const [analysisTab, setAnalysisTab] = useState<TrainingTab>('analysis');
   useEffect(() => {
     if (athleteId !== null) setAnalysisTab('plan');
   }, [athleteId]);
-  const analysisId = useId();
-  useEffect(() => {
-    const update = () => setHeaderScrolled(window.scrollY > 0);
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-    return () => window.removeEventListener('scroll', update);
-  }, []);
   const periodSummary = useStrengthPeriodSummary({
     project,
     teamId: teamId ?? null,
@@ -581,7 +538,7 @@ export function StrengthTrainingDashboard({
     [selectedTests, project]
   );
 
-  function renderAnalysis(tab: StrengthAnalysisTab) {
+  function renderAnalysis(tab: TrainingTab) {
     if (tab === 'plan') {
       return (
         <>
@@ -639,16 +596,6 @@ export function StrengthTrainingDashboard({
         </ChartCard>
         <PhysicalTestModule tests={periodTests} project={project} from={from} to={to}
           athleteId={athleteId} athletes={athletes} />
-        <ChampionAbilityPanel
-          key={`${project}:${teamId}`}
-          kind="fitness"
-          testView
-          teamId={teamId ?? null}
-          preferredId={athleteId}
-          athletes={athletes}
-          from={from}
-          to={to}
-        />
       </div>
     );
   }
@@ -700,90 +647,9 @@ export function StrengthTrainingDashboard({
   return (
     <PageContainer className="professional-overview training-dashboard-page strength-dashboard-page">
       <PageHeader variant="dashboard" className="overview-page-heading" title="体能训练" />
-      <div className={`strength-overview-fixed${headerScrolled ? ' is-scrolled' : ''}`}>
-        <div className="app-page-header-filters strength-overview-filters">
-          {renderFilters(
-            <>
-              <details
-                ref={athleteMenu}
-                className="strength-overview-athlete-filter"
-                onBlur={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget)) closeAthleteMenu();
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape' && athleteMenu.current?.open) {
-                    event.preventDefault();
-                    closeAthleteMenu(true);
-                  }
-                }}
-              >
-                <summary className="project-select-trigger">
-                  运动员：{selectedAthlete?.name ?? '全部运动员'}
-                  <ChevronDown size={14} aria-hidden="true" />
-                </summary>
-                <div className="strength-overview-athlete-options">
-                  <div className="strength-athlete-search">
-                    <Search size={17} aria-hidden="true" />
-                    <input
-                      ref={athleteSearch}
-                      type="search"
-                      aria-label="搜索运动员"
-                      value={query}
-                      onChange={(event) => setQuery(event.target.value)}
-                      placeholder="姓名、编号、队伍或小项"
-                    />
-                    {query && (
-                      <button
-                        type="button"
-                        aria-label="清空搜索"
-                        onClick={() => {
-                          athleteSearch.current?.focus();
-                          setQuery('');
-                        }}
-                      >
-                        <X size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                  <div className="strength-athlete-results">
-                    <button
-                      type="button"
-                      className="strength-athlete-option"
-                      aria-pressed={athleteId === null}
-                      onClick={() => chooseAthlete(null)}
-                    >
-                      <strong>全部运动员</strong>
-                      {athleteId === null && <Check size={16} aria-hidden="true" />}
-                    </button>
-                    {athleteOptions.map((athlete) => (
-                      <button
-                        key={athlete.id}
-                        type="button"
-                        className="strength-athlete-option"
-                        aria-pressed={athlete.id === athleteId}
-                        onClick={() => chooseAthlete(athlete.id)}
-                      >
-                        <strong>{athlete.name}</strong>
-                        <small>
-                          {[athlete.athleteNumber, athlete.team].filter(Boolean).join(' · ')}
-                        </small>
-                        {athlete.id === athleteId && <Check size={16} aria-hidden="true" />}
-                      </button>
-                    ))}
-                    {!athleteOptions.length && (
-                      <p role="status">
-                        {teamId == null ? '请先选择队伍。' : '当前范围内没有匹配的运动员。'}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </details>
-              {toolbar}
-            </>
-          )}
-        </div>
-        {renderCalendar(dailyStatus.result?.days ?? null)}
-      </div>
+      <TrainingHeader key={project + ':' + teamId} athletes={athletes} selectedAthlete={selectedAthlete}
+        onSelect={chooseAthlete} renderFilters={renderFilters} toolbar={toolbar} requireTeam={teamId == null}
+        calendar={renderCalendar(dailyStatus.result?.days ?? null)} />
 
       {canEditDailyStatus && athleteId === null && period === 'day' && date === today && (
         <StrengthWorkbench key={`${project}:${teamId}:${date}`} project={project} teamName={teamName}
@@ -840,54 +706,7 @@ export function StrengthTrainingDashboard({
         </form>
       </dialog>
 
-      <section className="strength-analysis-section" aria-label="体能训练分析">
-        <div className="strength-analysis-tabs">
-          <div role="tablist" aria-label="体能分析模块">
-            {strengthAnalysisTabs.map((tab, index) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                className="strength-analysis-tab"
-                aria-selected={analysisTab === tab.id}
-                aria-controls={`${analysisId}-panel-${tab.id}`}
-                id={`${analysisId}-tab-${tab.id}`}
-                tabIndex={analysisTab === tab.id ? 0 : -1}
-                onClick={() => setAnalysisTab(tab.id)}
-                onKeyDown={(event) => {
-                  const count = strengthAnalysisTabs.length;
-                  let next: number;
-                  switch (event.key) {
-                    case 'ArrowLeft': next = (index - 1 + count) % count; break;
-                    case 'ArrowRight': next = (index + 1) % count; break;
-                    case 'Home': next = 0; break;
-                    case 'End': next = count - 1; break;
-                    default: return;
-                  }
-                  event.preventDefault();
-                  event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
-                }}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {strengthAnalysisTabs.map(({ id }) => (
-          <div
-            key={id}
-            id={`${analysisId}-panel-${id}`}
-            role="tabpanel"
-            aria-labelledby={`${analysisId}-tab-${id}`}
-            tabIndex={0}
-            hidden={analysisTab !== id}
-            className="strength-analysis-panel"
-          >
-            {analysisTab === id && renderAnalysis(id)}
-          </div>
-        ))}
-      </section>
+      <TrainingTabs label="体能" analysisTab={analysisTab} setAnalysisTab={setAnalysisTab} renderAnalysis={renderAnalysis} />
     </PageContainer>
   );
 }

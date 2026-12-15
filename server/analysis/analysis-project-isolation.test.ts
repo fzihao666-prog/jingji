@@ -504,6 +504,29 @@ it.each([
   const nextPath = formPath.replace('01-15','01-16');
   const next = await read(nextPath) as AbilityEntry;
   expect((await request(nextPath,{token:next.token,changes:[{key:next.fields[0].key,value:better}]})).status).toBe(200);
+  const comparison = await read(path+query+'&comparison=1') as AbilityModelsPayload;
+  expect(comparison.comparison).toMatchObject([{average:better,standard,sampleCount:1,percent:120}]);
+  db.exec(`INSERT INTO athletes(id,name,project,gender,birth_date,team_id)
+    VALUES(9002,'合成队友','ROWING','男','2000-01-01',9901);
+    INSERT INTO users(id,username,password_hash,display_name,role,athlete_id)
+    VALUES(9010,'test_member','synthetic','合成运动员','ATL',9001);`);
+  const teammate = formPath.replace('9001','9002');
+  const otherEntry = await read(teammate) as AbilityEntry;
+  expect((await request(teammate,{token:otherEntry.token,changes:[{key:otherEntry.fields[0].key,value}]})).status).toBe(200);
+  expect((await read(path+query+'&comparison=1') as AbilityModelsPayload).comparison)
+    .toMatchObject([{average:(better+value)/2,sampleCount:2}]);
+  const headers = {Authorization:'Bearer '+jwt.sign({id:9010,sessionVersion:1},secret),'Content-Type':'application/json'};
+  const own = await fetch(baseUrl+path+query+'&comparison=1',{headers});
+  expect(await own.json()).toMatchObject({comparison:[{average:better,sampleCount:1}]});
+  const defaultPath = path+'/default'+query;
+  expect((await fetch(baseUrl+defaultPath,{method:'PUT',headers,body:JSON.stringify({id:model.id})})).status).toBe(403);
+  expect((await request(defaultPath.replace('9901','9902'),{id:model.id})).status).toBe(409);
+  expect((await request(defaultPath.replace(kind,kind==='fitness'?'special':'fitness'),{id:model.id})).status).toBe(404);
+  expect((await request(defaultPath,{id:model.id})).status).toBe(200);
+  expect(await read(path+profile)).toMatchObject({teamDefaultId:model.id,selectedId:model.id});
+  expect(await read(path.replace('9001','9002')+profile)).toMatchObject({teamDefaultId:model.id,selectedId:model.id});
+  expect((await request(defaultPath,{id:null})).status).toBe(200);
+  expect(await read(path+profile)).not.toHaveProperty('teamDefaultId');
   for (const q of [profile,query]) {
     const radar = (await read(path+q) as AbilityModelsPayload).result!;
     expect(radar.dimensions[0]).toMatchObject({score:120,metrics:[{value:better,score:120,reference:standard}]});
@@ -513,6 +536,10 @@ it.each([
     token:graded.standard!.token,dimension:0,metric:0,value:standard+1,expectedRevision:1});
   expect(edit.status).toBe(200);
   expect(await result(profile)).toMatchObject({value:better,standard:{value:standard+1}});
+  expect((await request(defaultPath,{id:model.id})).status).toBe(200);
+  db.prepare('DELETE FROM athlete_ability_models WHERE id=?').run(model.id);
+  expect(db.prepare('SELECT 1 FROM team_ability_defaults WHERE team_id=9901 AND kind=?').get(kind)).toBeUndefined();
+  expect(db.prepare('SELECT 1 FROM test_sessions WHERE athlete_id=9001').get()).toBeDefined();
 });
 
 it('默认和旧模型新增指标不替换原口径，失败回滚项目库，未授权不可创建',async()=>{

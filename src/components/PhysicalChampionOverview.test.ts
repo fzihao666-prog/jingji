@@ -183,3 +183,20 @@ it.each([
     expect(html.includes('修改冠军模型')).toBe(canEdit);
   }
 );
+
+it('小队对标复用冠军表，少于三项只显示实测均值并保留真实零', () => {
+  const html = renderToStaticMarkup(createElement(PhysicalChampionOverview, {
+    group: {
+      references: [],
+      modelDimensions:[{id:null,key:'grip',revision:0,label:'握力',value:50,unit:'kg',estimated:false}],
+      team:[{key:'grip',value:0,sampleCount:1,achievedPercent:0}],
+    },
+    canEdit:false,
+    editableKeys:['grip'],
+    editValue:()=>{},
+  }));
+  expect(html).toContain('修改冠军模型');
+  expect(html).toContain('<td>50</td>');
+  expect(html).toContain('<td>0</td>');
+  expect(html).not.toMatch(/physical-champion-chart|对标运动员/);
+});

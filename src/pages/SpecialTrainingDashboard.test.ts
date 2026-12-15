@@ -2,40 +2,36 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import type { Project } from '../types';
-vi.mock('../components/SpecialChampionModel', () => ({
-  SpecialChampionModel: ({ project }: { project: string }) => createElement('section', { 'data-champion-project': project }, '冠军模型：世界最好成绩与男女陆上模型'),
-}));
 vi.mock('../components/EChart', () => ({ EChart: () => null }));
 import { SpecialTrainingDashboard } from './SpecialTrainingDashboard';
 import { StrengthTrainingDashboard } from './TrainingDashboards';
 import { StrengthDayStatusPanel } from './StrengthDayStatusPanel';
-function render(project: Project) {
-  return renderToStaticMarkup(createElement(SpecialTrainingDashboard, { project, from: '2026-10-01', to: '2026-10-31' }));
-}
-it('赛艇专项首页在训练数据未加载时也挂载原冠军模型', () => {
-  const html = render('ROWING');
-  expect(html).toContain('data-champion-project="ROWING"');
-  expect(html).not.toContain('专业参考标准需审核');
-});
-it.each(['CYCLING_ROAD', 'VOLLEYBALL'] as const)('%s不装配水上专项冠军模型', project => {
-  expect(render(project)).not.toContain('data-champion-project');
-});
-
-it('全局队伍筛选由应用维护，专项首页不再显示局部队伍选择', () => {
+it.each(['ROWING', 'CYCLING_ROAD', 'VOLLEYBALL'] as const)('%s 专项训练复用顶部筛选、日历和四个功能标签', (project: Project) => {
   const html = renderToStaticMarkup(createElement(SpecialTrainingDashboard, {
-    project: 'ROWING', teamId: 12, from: '2026-10-01', to: '2026-10-31',
+    project, teamId: 12, athletes: [],
+    renderFilters: controls => createElement('div', null, '全局训练筛选', controls),
   }));
-  expect(html).not.toContain('专项训练队伍筛选');
+  expect(html).toMatch(/strength-overview-fixed[\s\S]*全局训练筛选[\s\S]*运动员：[\s\S]*回到今日/);
+  expect(html.match(/aria-label="搜索运动员"/g)).toHaveLength(1);
+  expect(html).toContain('aria-label="专项训练日历"');
+  expect(html).toContain('aria-label="日历视图"');
   expect(html).toContain('正在同步专项训练数据');
+  expect(html).toMatch(/aria-selected="true"[^>]*>训练分析<\/button>/);
+  for (const label of ['计划情况','能力与测试','冠军模型']) expect(html).toContain('>'+label+'</button>');
+  expect(html).not.toMatch(/athlete-analysis-selector|对标运动员|选择周日期|体能训练日历/);
 });
 
-it('专项首页下线训练计划入口后保留全局筛选', () => {
-  const filters = createElement('div', null, '全局训练筛选');
-  const shared = { project: 'ROWING' as const, from: '2026-10-01', to: '2026-10-31', filters };
-  const html = renderToStaticMarkup(createElement(SpecialTrainingDashboard, shared));
-  const header = html.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0] ?? '';
-  expect(header).toMatch(/训练<\/h1>[\s\S]*app-page-header-filter-row[\s\S]*全局训练筛选/);
-  expect(header).not.toContain('训练计划</button>');
+it('从队伍统计入口打开专项页时日历定位到目标日期，不沿用体能状态', () => {
+  const html = renderToStaticMarkup(createElement(SpecialTrainingDashboard, {
+    project: 'ROWING', teamId: 12, athletes: [],
+    renderFilters: controls => controls,
+    teamTraining: {teamId: 12, date: '2026-12-15', focus: true},
+  }));
+  expect(html).toMatch(/aria-label="训练日期"[^>]+value="2026-12-15"/);
+  expect(html).toMatch(/aria-label="2026-12-15"[^>]+aria-pressed="true"/);
+  expect(html).toContain('队伍有计划');
+  expect(html).toContain('有实训记录');
+  expect(html).not.toContain('未完成');
 });
 
 it('体能总览在顶部提供单一运动员筛选', () => {

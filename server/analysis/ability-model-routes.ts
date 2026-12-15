@@ -1,3 +1,4 @@
+import { buildRadarComparison } from '../../shared/athlete-radar-model.ts';
 import { createHash } from 'node:crypto';
 import { metricCatalog, teamModels, storeModel } from './ability-model-store.ts';
 import { readProfileRadarMeasurements } from './profile-radar-measurements.ts';
@@ -33,6 +34,7 @@ import { isValidIsoDate } from '../core/date-utils.ts';
 import { db } from '../core/db.ts';
 import { logger } from '../core/logger.ts';
 import {
+  accessibleAthleteIds,
   accessibleTeams,
   accountPermissions,
   hasAthleteAccess,
@@ -57,6 +59,7 @@ const querySchema = z
     modelId: modelId.optional(),
     kind: z.enum(['fitness','special']).optional(),
     profile: z.literal('1').optional(),
+    comparison: z.literal('1').optional(),
     teamId: idSchema.optional(),
   })
   .refine(({ from, to }) => from <= to);
@@ -450,6 +453,25 @@ function preferredModel(models: AbilityModel[], id: number, athlete: AbilityAthl
 export function registerAbilityModelRoutes(app: Express) {
   registerAbilityManagementRoutes(app);
   const path = '/api/athletes/:id/ability-models';
+  app.put(`${path}/default`, requireAuth, (req, res) => {
+    const s = scope(req, res);
+    if (!s) return;
+    if (!s.canEdit || !s.athlete?.teamId || s.athlete.teamId !== s.teamId)
+      return res.status(403).json({message:'无权配置该队伍默认模型。'});
+    const body = z.strictObject({ id: modelId.nullable() }).safeParse(req.body);
+    if (!s.kind || !body.success) return res.status(400).json({message:'请选择测试类型和模型。'});
+    const id = body.data.id;
+    if (id === null) {
+      db.prepare('DELETE FROM team_ability_defaults WHERE team_id=? AND kind=?').run(s.teamId,s.kind);
+    } else {
+      const result = db.prepare(`INSERT INTO team_ability_defaults(team_id,kind,model_id)
+        SELECT team_id,?,id FROM athlete_ability_models
+        WHERE team_id=? AND id=? AND COALESCE(model_kind,'fitness')=?
+        ON CONFLICT(team_id,kind) DO UPDATE SET model_id=excluded.model_id`).run(s.kind,s.teamId,id,s.kind);
+      if (!result.changes) return res.status(404).json({message:'当前队伍没有该类型的模型。'});
+    }
+    return res.json({message:'队伍默认模型已更新。'});
+  });
   app.get(path, requireAuth, (req, res) => {
     const s = scope(req, res);
     if (!s) return;
@@ -464,8 +486,13 @@ export function registerAbilityModelRoutes(app: Express) {
       } satisfies AbilityModelsPayload);
     }
     const models = visibleModels(s.athlete.teamId, s);
-    const selected = s.modelId ? models.find((model) => model.id === s.modelId)
-      : preferredModel(models, s.athleteId, s.athlete, s.from, s.to);
+    const teamDefaultId = s.kind && s.athlete.teamId
+      ? db.prepare('SELECT model_id FROM team_ability_defaults WHERE team_id=? AND kind=?')
+          .get(s.athlete.teamId, s.kind)?.model_id as string | undefined
+      : undefined;
+    const selected = s.modelId ? models.find(model => model.id === s.modelId)
+      : models.find(model => model.id === teamDefaultId) ??
+        (s.comparison ? models[0] : preferredModel(models, s.athleteId, s.athlete, s.from, s.to));
     if (s.modelId && !selected)
       return res.status(404).json({ message: '当前队伍没有该能力模型。' });
     const catalog = metricCatalog(s.athlete);
@@ -484,6 +511,40 @@ export function registerAbilityModelRoutes(app: Express) {
       scores: string;
     }>;
     const evaluated = evaluateAbilityModel(db, s.athleteId, s.athlete, s.from, s.to, displayed, catalog);
+    let comparison: AbilityModelsPayload['comparison'];
+    if (s.comparison && s.kind && selected && s.athlete.teamId) {
+      const {project, teamId, gender, event} = s.athlete;
+      // 同一项目、队伍、参考分组内每人只取一次有效实测。权限在服务器端取交集。
+      const members = db.prepare(`SELECT a.id,a.project,a.gender,a.birth_date AS birthDate,
+        a.team_id AS teamId,t.name AS teamName,COALESCE(p.event_item,'') AS event,
+        COALESCE(p.position,'') AS position,COALESCE(p.technical_level,'') AS level
+        FROM athletes a JOIN project_teams t ON t.id=a.team_id AND t.project=a.project AND t.active=1
+        LEFT JOIN athlete_profiles p ON p.athlete_id=a.id
+        WHERE a.active=1 AND a.project=? AND a.team_id=? AND a.gender IS ?
+          AND (?='fitness' OR COALESCE(p.event_item,'')=?)
+          AND a.id IN (SELECT value FROM json_each(?))`).all(project,teamId,gender ?? null,s.kind,event,
+            JSON.stringify(accessibleAthleteIds(req.authUser!))) as Array<AbilityAthlete & {id:number}>;
+      const results = members.map(member => member.id === s.athleteId ? evaluated :
+        evaluateAbilityModel(db, member.id, member, s.from, s.to, selected, catalog));
+      comparison = evaluated.dimensions.flatMap((axis, dimension) => axis.metrics.map((item,metric) => {
+        const definition = selected.dimensions[dimension].metrics[metric];
+        const direction = definition.measurement?.direction ?? catalog.get(testTemplateFieldKey(definition))?.measurement.direction;
+        const unit = item.standard?.unit ?? item.unit;
+        const samples = results.map(row => row.dimensions[dimension].metrics[metric]);
+        const mixed = samples.some(sample => sample.standard?.value !== item.standard?.value ||
+          sample.standard?.scope !== item.standard?.scope || sample.standard?.unit !== item.standard?.unit);
+        const standard = mixed ? null : item.standard?.value ?? null;
+        const values = samples.flatMap(sample => {
+          const value = unit === sample.unit ? sample.value :
+            sample.referenceUnit === unit ? sample.evaluatedValue : null;
+          return value === null ? [] : [value];
+        });
+        const average = values.length ? values.reduce((a,b) => a+b,0) / values.length : null;
+        const percent = average !== null && average >= 0 && standard !== null && direction && direction !== 'neutral'
+          ? buildRadarComparison(direction, average, standard).achievedPercent : null;
+        return {dimension,metric,label:item.label,unit,standard,average,percent,sampleCount:values.length,mixed};
+      }));
+    }
     const measured = evaluated.dimensions.some(d => d.metrics.some(m => m.value !== null));
     const result = recorded.length && (!s.kind || (s.profile && !measured))
       ? {
@@ -505,6 +566,7 @@ export function registerAbilityModelRoutes(app: Express) {
     return res.json({
       models,
       project: s.athlete.project,
+      teamDefaultId, comparison,
       teamId: s.athlete.teamId,
       canEditStandards: s.canEdit && canEditPhysicalChampionValues(req.authUser!.role, accountPermissions(req.authUser!.id), s.athlete.project),
       modelKey: s.canEdit ? modelKey : undefined,

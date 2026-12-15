@@ -8,7 +8,7 @@ import { ChartCard, ContentState } from './PageLayout';
 import { Upload } from 'lucide-react';
 import './PhysicalChampionModel.css';
 import { PhysicalChampionOverview } from './PhysicalChampionOverview';
-import { ChampionAbilityPanel } from './AthleteAbilityCard';
+import { TeamChampionModel } from './TeamChampionModel';
 import { PhysicalChampionUploadDialog } from './PhysicalChampionUploadDialog';
 
 type Props = {
@@ -37,6 +37,8 @@ export function PhysicalChampionModel({
   const [payload, setPayload] = useState<PhysicalChampionPayload | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [scope, setScope] = useState<{project: Project; teamId: number | null; team: boolean}>();
+  const teamView = scope?.project === project && scope.teamId === teamId && scope.team;
   const [groupId, setGroupId] = useState('');
   const [revision, setRevision] = useState(0);
   const [availableMetrics, setAvailableMetrics] = useState<TestTemplateMetric[]>([]);
@@ -94,7 +96,23 @@ export function PhysicalChampionModel({
       description={`${projectLabel(project)} · ${from} — ${to}`}
       className="physical-champion"
     >
-      {showLoading ? (
+      {teamId != null && athletes.length > 0 && (
+        <div className="physical-champion-toolbar">
+          <label>模型范围
+            <select value={teamView ? 'team' : 'project'} onChange={event => {
+              setScope({project,teamId,team:event.target.value === 'team'});
+              if (event.target.value === 'project') setRevision(v => v+1);
+            }}>
+              <option value="project">项目参考分组</option>
+              <option value="team">小队模型</option>
+            </select>
+          </label>
+        </div>
+      )}
+      {teamView && teamId != null && athletes.length ? (
+        <TeamChampionModel key={project + ':' + teamId} project={project} teamId={teamId} athletes={athletes}
+          from={from} to={to} kind="fitness" athleteId={athleteId} onOpenDataImport={onOpenDataImport} />
+      ) : showLoading ? (
         <ContentState kind="loading" title="正在加载冠军模型" />
       ) : error ? (
         <ContentState
@@ -191,8 +209,6 @@ export function PhysicalChampionModel({
           />
         </>
       )}
-      <ChampionAbilityPanel key={`${project}:${teamId}`} refreshKey={revision} athletes={athletes} teamId={teamId}
-        preferredId={athleteId} from={from} to={to} kind="fitness" onStandardSaved={() => setRevision(v => v+1)} />
     </ChartCard>
   );
 }

@@ -1,6 +1,4 @@
 import {
-  ChevronLeft,
-  ChevronRight,
   Download,
   FileSpreadsheet,
   Pencil,
@@ -21,7 +19,6 @@ import {
   planWeekSlotLabel,
   planWeekTextLimits,
   weekDate,
-  weekStart,
   type PlanWeekPeriod,
 } from '../../shared/team-plan-week';
 import { ApiRequestError, api } from '../api';
@@ -54,12 +51,12 @@ type Props = {
   project: Project;
   teamId: number | null;
   teamName?: string;
+  week: string;
+  setWeek: (week: string) => void;
   onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
   onPlanSaved?: (plan: TeamPlan) => void;
 };
 
-const chinaDate = () =>
-  new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
 const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败，请重试。');
 
 function activePlan(plans: TeamPlan[], editing = false) {
@@ -85,12 +82,10 @@ export function SpecialWeekPlan(props: Props) {
 function WeekPlanCard({
   project,
   teamId,
-  teamName,
+  teamName, week, setWeek,
   onNavigationGuardChange,
   onPlanSaved,
 }: Props & { teamId: number }) {
-  const currentWeek = weekStart(chinaDate());
-  const [week, setWeek] = useState(currentWeek);
   const [result, setResult] = useState<(WeekResult & { week: string }) | null>(null);
   const [loadError, setLoadError] = useState('');
   const [reload, setReload] = useState(0);
@@ -171,17 +166,6 @@ function WeekPlanCard({
   function closeCell() {
     setCell(undefined);
     window.requestAnimationFrame(() => cellTrigger.current?.focus());
-  }
-
-  function selectWeek(next: string) {
-    if (next === week || !allowNavigation()) return;
-    closeHover();
-    setWeek(next);
-    setEdit(undefined);
-    setCell(undefined);
-    setError('');
-    setLoadError('');
-    setStale(false);
   }
 
   function begin() {
@@ -417,49 +401,6 @@ function WeekPlanCard({
 
   return (
     <ChartCard title="训练计划" className="special-week-plan" actions={actions}>
-      <div className="week-plan-actions week-plan-toolbar">
-        <button
-          type="button"
-          className="secondary-button"
-          disabled={busy}
-          onClick={() => selectWeek(weekDate(week, -7))}
-        >
-          <ChevronLeft size={16} aria-hidden />
-          上一周
-        </button>
-        <label className="week-plan-date">
-          周日期
-          <input
-            aria-label="选择周日期"
-            type="date"
-            value={week}
-            disabled={busy}
-            onChange={(event) => {
-              const value = event.target.value;
-              if (/^\d{4}-\d{2}-\d{2}$/u.test(value) && !Number.isNaN(Date.parse(value)))
-                selectWeek(weekStart(value));
-            }}
-          />
-        </label>
-        <button
-          type="button"
-          className="secondary-button"
-          disabled={busy}
-          onClick={() => selectWeek(weekDate(week, 7))}
-        >
-          下一周
-          <ChevronRight size={16} aria-hidden />
-        </button>
-        <button
-          type="button"
-          className="secondary-button"
-          disabled={busy || currentWeek === week}
-          onClick={() => selectWeek(currentWeek)}
-        >
-          回到本周
-        </button>
-      </div>
-
       {!loaded && !loadError && <p role="status">正在读取周计划…</p>}
       {loadError && (
         <div className="week-plan-actions">

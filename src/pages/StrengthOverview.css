@@ -1,7 +1,3 @@
-.strength-dashboard-page .date-toolbar {
-  flex-wrap: wrap;
-}
-
 .strength-overview-fixed {
   position: sticky;
   top: 0;
@@ -104,6 +100,7 @@
 }
 
 .strength-overview-fixed .date-toolbar {
+  flex-wrap: wrap;
   display: flex;
 }
 

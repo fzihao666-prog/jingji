@@ -1427,6 +1427,12 @@
   min-width: 0;
 }
 
+.special-dashboard-page .strength-analysis-panel:not([hidden]) {
+  display: grid;
+  gap: var(--overview-gap);
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .special-dashboard-page .training-dashboard-metrics {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 }

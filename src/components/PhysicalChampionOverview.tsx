@@ -17,9 +17,13 @@ import {
 } from '../../shared/physical-champion';
 
 type Props = {
-  group: PhysicalChampionPayload['groups'][number];
+  group: Pick<PhysicalChampionPayload['groups'][number], 'modelDimensions' | 'references'> & {
+    team: Array<{key:string; value:number|null; achievedPercent:number|null; sampleCount:number}>;
+  };
+  editValue?: (key:string) => void;
+  editableKeys?: string[];
   canEdit: boolean;
-  onSave: (values: PhysicalChampionValuesInput['values']) => Promise<void>;
+  onSave?: (values: PhysicalChampionValuesInput['values']) => Promise<void>;
   availableMetrics?: Array<{
     code: string;
     label: string;
@@ -45,7 +49,7 @@ const unitLabels: Record<string, string> = {
 };
 
 export function PhysicalChampionOverview({
-  group,
+  group, editValue, editableKeys,
   canEdit,
   onSave,
   availableMetrics = [],
@@ -53,6 +57,7 @@ export function PhysicalChampionOverview({
   onOpenTestProjectManagement,
   toolbarContent,
 }: Props) {
+  const [choosing, setChoosing] = useState(false);
   const [editing, setEditing] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -81,11 +86,13 @@ export function PhysicalChampionOverview({
     champion: row.reference.value == null ? null : 100,
     team: row.team?.achievedPercent ?? null,
   }));
+  const fullReference = radar.every(point => point.champion !== null);
+  const fullTeam = radar.every(point => point.team !== null);
   const radarMax = Math.max(100, ...radar.map((point) => point.team ?? 0));
   const estimated = columns.some((reference) => reference.estimated);
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canEdit || saving) return;
+    if (!canEdit || !onSave || saving) return;
     const changed = columns
       .filter((ref) => {
         const raw = values[ref.key] ?? '';
@@ -154,6 +161,12 @@ export function PhysicalChampionOverview({
             配置冠军指标
           </button>
         )}
+        {editValue && !!editableKeys?.length && (
+          <button type="button" className={choosing ? 'secondary-button' : 'primary-button'}
+            aria-pressed={choosing} onClick={() => setChoosing(value => !value)}>
+            <PencilLine size={16} aria-hidden />{choosing ? '取消修改' : '修改冠军模型'}
+          </button>
+        )}
         {canEdit && !editing && (
           <button
             className="primary-button"
@@ -218,7 +231,10 @@ export function PhysicalChampionOverview({
                         }
                       />
                     ) : (
-                      format(reference.value)
+                      choosing && editValue && editableKeys?.includes(reference.key) ? (
+                        <button type="button" className="secondary-button" aria-label={'修改冠军标准 · ' + reference.label}
+                          onClick={() => editValue(reference.key)}>{format(reference.value)} <PencilLine size={16} aria-hidden /></button>
+                      ) : format(reference.value)
                     )}
                   </td>
                 ))}
@@ -342,7 +358,7 @@ export function PhysicalChampionOverview({
           </form>
         </dialog>
       )}
-      <div className="physical-champion-chart" aria-hidden="true">
+      {radar.length >= 3 && <div className="physical-champion-chart" aria-hidden="true">
         <ResponsiveContainer width="100%" height="100%">
           <RadarChart accessibilityLayer={false} data={radar} outerRadius="70%">
             <PolarGrid stroke="var(--line)" />
@@ -353,8 +369,10 @@ export function PhysicalChampionOverview({
             <Radar
               name="冠军模型"
               dataKey="champion"
-              stroke="var(--amber)"
-              fill="var(--amber)"
+              stroke={fullReference ? 'var(--amber)' : 'none'}
+              fill={fullReference ? 'var(--amber)' : 'none'}
+              dot={fullReference ? false : ({cx,cy,index,payload}) => payload.champion == null
+                ? <g key={index}/> : <circle key={index} cx={cx} cy={cy} r={3} fill="var(--amber)"/>}
               fillOpacity={0.08}
               strokeDasharray="5 3"
               strokeWidth={2}
@@ -363,17 +381,19 @@ export function PhysicalChampionOverview({
             <Radar
               name="团队平均"
               dataKey="team"
-              stroke="var(--river)"
-              fill="var(--river)"
+              stroke={fullTeam ? 'var(--river)' : 'none'}
+              fill={fullTeam ? 'var(--river)' : 'none'}
+              dot={fullTeam ? false : ({cx,cy,index,payload}) => payload.team == null
+                ? <g key={index}/> : <circle key={index} cx={cx} cy={cy} r={3} fill="var(--river)"/>}
               fillOpacity={0.16}
               strokeWidth={3}
               isAnimationActive={false}
             />
           </RadarChart>
         </ResponsiveContainer>
-      </div>
+      </div>}
       <p className="physical-champion-note">
-        雷达图以冠军值为100%，团队平均自动计算。
+        {radar.length >= 3 ? '雷达图以冠军值为100%，团队平均自动计算。' : '满三个指标后显示雷达图。'}
         {columns.some((ref) => ref.value === null) && '未配置冠军值的指标暂不对比。'}
         {estimated && '估算参考，不参与正式评分。'}
       </p>

@@ -471,11 +471,11 @@ export default function App() {
         {page === 'overview' && <OverviewPage {...shared} user={user} filters={trainingFilters} />}
         {page === 'special-overview' && (
           <SpecialTrainingDashboard
-            filters={trainingFilters}
+            renderFilters={(controls) => renderTrainingFilters(controls, false)}
+            athletes={projectAthletes}
+            onOpenDataImport={['SCC', 'REG', 'TD', 'DMD'].includes(user.role) ? () => changePage('data-import') : undefined}
             project={project}
             teamId={teamId}
-            from={from}
-            to={to}
             teamName={teams.find(team => team.id === teamId)?.name}
             onNavigationGuardChange={setNavigationGuard}
             teamTraining={canViewTrainingStats ? {

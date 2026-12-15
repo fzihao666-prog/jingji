@@ -970,13 +970,19 @@ export const api = {
       method: 'PUT', body: JSON.stringify(input),
     });
   },
-  abilityModels(athleteId: number, teamId: number | null, from: string, to: string, modelId?: string, signal?: AbortSignal, kind?: AbilityModel['kind'], profile = false) {
+  abilityModels(athleteId: number, teamId: number | null, from: string, to: string, modelId?: string, signal?: AbortSignal, kind?: AbilityModel['kind'], profile = false, comparison = false) {
     const params = new URLSearchParams({ from, to });
     if (kind) params.set('kind',kind);
     if (profile) params.set('profile','1');
+    if (comparison) params.set('comparison','1');
     if (teamId !== null) params.set('teamId', String(teamId));
     if (modelId) params.set('modelId', modelId);
     return request<AbilityModelsPayload>(`/api/athletes/${athleteId}/ability-models?${params}`, { signal });
+  },
+  setTeamAbilityDefault(athleteId:number, teamId:number, kind:string, from:string, to:string, id:string|null) {
+    const params = new URLSearchParams({from,to,kind,teamId:String(teamId)});
+    return request<{message:string}>(`/api/athletes/${athleteId}/ability-models/default?${params}`,
+      {method:'PUT',body:JSON.stringify({id})});
   },
   saveAbilityStandard(athleteId: number, from: string, to: string, modelId: string,
     input: {teamId:number; revision:number; dimension:number; metric:number; token:string; expectedRevision:number; value:number}) {
