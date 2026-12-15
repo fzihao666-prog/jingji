@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 export type ProfileRadarMeasurement = {
+  batchId?: string | null;
   code: string;
   value: number;
   testDate: string;
@@ -33,7 +34,7 @@ export function readProfileRadarMeasurements(
   return db
     .prepare(
       `
-    SELECT tm.metric_code AS code, tm.value_num AS value, ts.test_date AS testDate,
+    SELECT tm.data_import_batch_id AS batchId, tm.metric_code AS code, tm.value_num AS value, ts.test_date AS testDate,
       ts.test_type AS testType, ts.protocol, ts.protocol_version AS protocolVersion,
       ts.context_key AS testContext, ts.attempt_order AS attempt, ts.id AS sessionId, tm.side, tm.unit, md.domain,
       ts.quality AS sessionQuality, tm.quality AS measurementQuality,

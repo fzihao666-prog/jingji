@@ -164,7 +164,7 @@ function AbilityRadar({
           </button>
         ))}
       </div>
-      <EChart
+      {dimensions.length < 3 ? <p>当前有 {dimensions.length} 个维度，满 3 个可绘制雷达图。</p> : <EChart
         option={option}
         label={[
           shownPhases.length
@@ -172,7 +172,7 @@ function AbilityRadar({
             : `${baseline} 100 分`,
           ...scoreDescriptions,
         ].join('。')}
-      />
+      />}
       {showDetails && shownPhases.length > 0 && (
         <dl
           className={compact ? 'ability-preview-scores' : 'ability-radar-metrics'}
@@ -187,7 +187,7 @@ function AbilityRadar({
                   <ul className="ability-radar-reference-list" aria-label={`${dimension.name}参考标准`}>
                     {dimension.metrics.map((item, i) => (
                       <li key={abilityMetricKey(item)}>
-                        {metricLabel(item.label,item.side)}（{item.unit || '—'}） · {standardText(item.standard)}
+                        {metricLabel(item.label,item.side)} · {item.value ?? '未测'} {item.unit} · {standardText(item.standard)}
                         {item.basisSource === 'team' && <small>{item.basis} · {item.reference} {item.referenceUnit}</small>}
                         {item.method === 'threshold' && <small>{item.basis}</small>}
                         {editStandard && item.standard && (item.standard.token || item.standard.physicalId || item.standard.physicalGroup) &&
@@ -411,13 +411,15 @@ export function AbilityEditor({
   );
   const invalidModel =
     !draft.name ||
-    draft.dimensions.length < 3 ||
+    draft.dimensions.length < (kind ? 1 : 3) ||
     draft.dimensions.some(({ name }) => !name) ||
     !draft.dimensions.some(({ metrics }) => metrics.length);
   const draftError = invalidTarget
     ? '队伍目标值须大于零。'
     : invalidModel
-      ? structureOnly
+      ? kind
+        ? '请填写模型名称和维度，并选择至少一项测试指标。'
+        : structureOnly
         ? '请填写模型名称和至少三个维度，并保留至少一个已配置评分的维度。'
         : '请填写模型名称和至少三个维度，并选择至少一项测试指标。'
       : '';
@@ -861,7 +863,7 @@ export function AbilityEditor({
                 ? '模型已更新，请先核对最新版本。'
                 : (currentPreview?.error ?? (draftError || (!currentPreview ? '正在计算…' : '')))}
             </p>
-            {previewAxes.length >= 3 && (
+            {previewAxes.length > 0 && (
               <AbilityRadar
                 result={
                   currentPreview?.result ?? {
@@ -1144,7 +1146,7 @@ export function AthleteAbilityCard(scope: Scope) {
         <h3>{kind ? abilityKindLabels[kind] + '队伍能力模型' : '多要素雷达图'}</h3>
         {(available?.canEdit || (available?.models.length ?? 0) > 1) && (
           <div className="ability-card-actions">
-            {!kind && data?.canEdit && data.modelKey && (
+            {!kind && data?.canEdit && data.modelKey && (data.result?.dimensions.length ?? 0) >= 3 && (
               <button
                 type="button"
                 className="secondary-button"

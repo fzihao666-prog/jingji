@@ -1162,19 +1162,34 @@ it('动态模板实际回传按下载时的范围、指标单位和协议入库�
     expect(parsed.status, JSON.stringify(parsed.body)).toBe(200);
     const batch = parsed.body.batch!;
     expect(batch.errorCount).toBe(0);
+    expect(db.prepare(`SELECT 1 FROM athlete_ability_models m JOIN project_teams t ON t.id=m.team_id
+      WHERE t.project=? AND t.name=?`).get(project,team)).toBeUndefined();
     expect((await request(`/batches/${batch.id}/commit`, 'POST', {})).status).toBe(200);
   }
 
+  const liftingModel = db.prepare(`SELECT m.id FROM athlete_ability_models m JOIN project_teams t ON t.id=m.team_id
+    WHERE t.project=? AND t.name=?`).get(lifter,team)!;
+  db.prepare("UPDATE athlete_ability_models SET name='自定义抓举',revision=2 WHERE id=?").run(liftingModel.id);
   XLSX.utils.sheet_add_aoa(lifting.Sheets[sheetName], [[87]], { origin: 'E2' });
   const retry = await write(lifter, lifting);
   expect(retry.status).toBe(200);
   expect((await request(`/batches/${retry.body.batch!.id}/commit`, 'POST', {})).status).toBe(200);
+  expect(db.prepare('SELECT name,revision FROM athlete_ability_models WHERE id=?').get(liftingModel.id))
+    .toMatchObject({name:'自定义抓举',revision:2});
   const revisedWorkbook = await download(lifter, [revised.code], false);
   XLSX.utils.sheet_add_aoa(revisedWorkbook.Sheets[sheetName], [['2026-11-17', 88]], { origin: 'D2' });
   const revisedUpload = await write(lifter, revisedWorkbook);
   expect(revisedUpload.status).toBe(200);
   expect((await request(`/batches/${revisedUpload.body.batch!.id}/commit`, 'POST', {})).status).toBe(200);
 
+  const importedModels = db.prepare(`SELECT t.project, m.model_kind AS kind, m.dimensions_json AS dimensions
+    FROM athlete_ability_models m JOIN project_teams t ON t.id=m.team_id WHERE t.name=?`).all(team);
+  expect(importedModels.filter(m => m.project === rower).map(m => m.kind).sort()).toEqual(['fitness','special']);
+  expect(importedModels.filter(m => m.project === lifter)).toHaveLength(2);
+  const specialModel = importedModels.find(m => m.kind === 'special')!;
+  expect(JSON.parse(String(specialModel.dimensions))).toMatchObject([
+    { metrics:[{code:timed.code, target:null, measurement:{unit:'s',protocol:'测试协议A',protocolVersion:'1'}}] },
+  ]);
   expect(db.prepare(`SELECT t.test_type AS type FROM test_sessions t JOIN test_measurements m ON t.id=m.test_session_id
     WHERE m.metric_code=?`).get(timed.code)).toMatchObject({ type: '专项测试' });
   const stored = db.prepare(`SELECT a.project, a.team, t.protocol, t.protocol_version AS version,
@@ -2880,7 +2895,10 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
 
   const abilityPath = `${radarPath}/ability-models?${radarQuery}`;
   const optionResponse = await fetch(abilityPath, { headers });
-  const options = (await optionResponse.json() as import('../../shared/ability-model.ts').AbilityModelsPayload).catalog;
+  const auto = await optionResponse.json() as import('../../shared/ability-model.ts').AbilityModelsPayload;
+  const options = auto.catalog;
+  expect(auto.models.some(m => m.kind === 'fitness')).toBe(true);
+  expect(auto.result?.dimensions.flatMap(d => d.metrics).map(m => m.value)).toEqual(expect.arrayContaining([100, 105, 43, 0]));
   expect(options).toEqual(expect.arrayContaining([
     expect.objectContaining({ code: 'squat_kg', templateProjectId: projectId(strengthA.name) }),
     expect.objectContaining({ code: 'squat_kg', templateProjectId: projectId(strengthB.name) }),
@@ -2896,8 +2914,9 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
   const savedModel = await fetch(abilityPath, { method: 'PUT', headers, body: JSON.stringify(ability) });
   expect(savedModel.status, savedModel.ok ? undefined : await savedModel.clone().text()).toBe(200);
   const model = await savedModel.json() as import('../../shared/ability-model.ts').AbilityModel;
-  expect(await fetch(abilityPath, { headers }).then(res => res.json())).toMatchObject({
-    models: [model],
+  const selectedPath = abilityPath + '&modelId=' + model.id;
+  expect(await fetch(selectedPath, { headers }).then(res => res.json())).toMatchObject({
+    models: expect.arrayContaining([model, ...auto.models]),
     result: { dimensions: [
       { score: 50, metrics: [{ value: 100 }] },
       { score: 88.4, metrics: [{ value: 45.359237 }, { value: 43 }] },
@@ -2910,7 +2929,7 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
     ...ability, id: model.id, revision: model.revision,
   }) });
   expect(editedModel.status).toBe(200);
-  expect(await fetch(abilityPath, { headers }).then(res => res.json())).toMatchObject({
+  expect(await fetch(selectedPath, { headers }).then(res => res.json())).toMatchObject({
     result: { dimensions: expect.arrayContaining([
       expect.objectContaining({ name: '力量', score: 52.5, metrics: [expect.objectContaining({ value: 105 })] }),
       expect.objectContaining({ name: '缺测', score: null, metrics: [expect.objectContaining({ value: null })] }),

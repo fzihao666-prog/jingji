@@ -1,4 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { metricCatalog, teamModels, storeModel } from './ability-model-store.ts';
+import { readProfileRadarMeasurements } from './profile-radar-measurements.ts';
 import { ERGOMETER_LEVELS } from '../../shared/champion-model.ts';
 import { canEditPhysicalChampionValues } from '../../shared/physical-champion-policy.ts';
 import type { Express, Request, Response } from 'express';
@@ -18,11 +20,8 @@ import {
   type AbilityModelsPayload,
 } from '../../shared/ability-model.ts';
 import {
-  resolveTestTemplateField,
   testMeasurementSides,
-  testTemplateBodyField,
   testTemplateFieldKey,
-  testTemplateMetricContext,
 } from '../../shared/test-template.ts';
 import { requireAuth, requireRole } from '../core/auth.ts';
 import { isValidIsoDate } from '../core/date-utils.ts';
@@ -34,7 +33,7 @@ import {
   hasAthleteAccess,
   permissionsAllowProjectTeam,
 } from '../core/permissions.ts';
-import { testTemplateCatalog, testTemplateGroups, wasLegacySpecialMetric } from '../data-import/test-template-store.ts';
+import { wasLegacySpecialMetric } from '../data-import/test-template-store.ts';
 import { evaluateAbilityModel, type AbilityAthlete } from './ability-model-service.ts';
 import { abilityStandard } from './ability-standards.ts';
 import { readPhysicalReferences } from './physical-champion-service.ts';
@@ -79,7 +78,7 @@ const modelSchema = z.strictObject({
           .refine((metrics) => new Set(metrics.map(abilityMetricKey)).size === metrics.length),
       })
     )
-    .min(3)
+    .min(1)
     .max(20)
     .refine((dimensions) => dimensions.some(({ metrics }) => metrics.length > 0)),
 });
@@ -150,56 +149,6 @@ function scope(req: Request, res: Response) {
   return { ...query.data, athleteId: id.data, athlete, canEdit };
 }
 
-function metricCatalog({ project, teamId }: Pick<AbilityAthlete, 'project' | 'teamId'>) {
-  const negativeMetrics = new Set(
-    db
-      .prepare('SELECT code FROM metric_definitions WHERE minimum<0')
-      .all()
-      .map((row) => String(row.code))
-  );
-  const base = testTemplateCatalog(db, project, undefined, teamId ?? undefined);
-  const byCode = new Map(base.map((metric) => [metric.code, metric]));
-  const groups = testTemplateGroups(db, project, base, teamId ?? undefined, true);
-  const byGroup = new Map(
-    groups.flatMap((group) => (group.id ? [[group.id, group] as const] : []))
-  );
-  const contextual = [...byGroup].flatMap(([projectId, group]) =>
-    group.codes.flatMap((code) => {
-      if (testTemplateBodyField(code)) return [];
-      const metric = resolveTestTemplateField({ code, projectId }, byCode, byGroup);
-      return metric && testTemplateMetricContext(metric) ? [metric] : [];
-    })
-  );
-  return new Map(
-    [...base, ...contextual].map((metric) => {
-      const allowsTarget =
-        metric.direction !== 'neutral' &&
-        metric.testType !== 'FMS测试' &&
-        !negativeMetrics.has(metric.code);
-      return [
-        testTemplateFieldKey({ code: metric.code, projectId: metric.templateProjectId }),
-        {
-          ...metric,
-          allowsTarget,
-          measurement: {
-            label: [metric.templateProjectName || metric.testProjectName, metric.label]
-              .filter(Boolean)
-              .join(' · '),
-            unit: metric.unit,
-            protocol: metric.code === 'body_fat_pct' ? '' : metric.protocol,
-            protocolVersion: metric.code === 'body_fat_pct' ? '' : metric.protocolVersion,
-            testType: testTemplateBodyField(metric.code) ? '身体测量' : metric.testType,
-            testContext: testTemplateMetricContext(metric),
-            trialMode: metric.trialMode ?? 'single',
-            direction: metric.direction,
-            allowsTarget,
-          },
-        } satisfies AbilityMetricOption,
-      ];
-    })
-  );
-}
-
 function defaultModel(catalog: ReadonlyMap<string, AbilityMetricOption>): AbilityModelInput {
   return {
     name: defaultAbilityModelName,
@@ -223,25 +172,6 @@ function defaultModel(catalog: ReadonlyMap<string, AbilityMetricOption>): Abilit
       };
     }),
   };
-}
-
-function teamModels(teamId: number): AbilityModel[] {
-  return db
-    .prepare(
-      `
-    SELECT id,name,model_kind AS kind,erg_level AS ergLevel,dimensions_json AS dimensions,revision FROM athlete_ability_models
-    WHERE team_id=? ORDER BY name,id
-  `
-    )
-    .all(teamId)
-    .map((row) => ({
-      id: String(row.id),
-      kind: (row.kind ?? undefined) as AbilityModel['kind'],
-      ergLevel: (row.ergLevel ?? undefined) as AbilityModel['ergLevel'],
-      name: String(row.name),
-      revision: Number(row.revision),
-      dimensions: JSON.parse(String(row.dimensions)),
-    }));
 }
 
 function resolveDraftMetric(
@@ -293,6 +223,7 @@ function resolveModel(
   const previous = current?.dimensions.flatMap((dimension) => dimension.metrics) ?? [];
   if (current && kind && kind !== current.kind) return null;
   kind ??= current?.kind;
+  if (!kind && dimensions.length < 3) return null;
   if (ergLevel && kind !== 'special') return null;
   const resolved: AbilityModelInput['dimensions'] = [];
   for (const dimension of dimensions) {
@@ -311,30 +242,6 @@ function resolveModel(
     resolved.push({ name: dimension.name, metrics });
   }
   return { name, kind, dimensions: resolved, ergLevel: ergLevel ?? current?.ergLevel };
-}
-
-function storeModel(
-  teamId: number,
-  draft: AbilityModelInput,
-  current?: AbilityModel
-): AbilityModel | null {
-  const dimensions = JSON.stringify(draft.dimensions);
-  if (current) {
-    const update = db
-      .prepare(
-        `
-      UPDATE athlete_ability_models SET name=?,dimensions_json=?,erg_level=?,revision=revision+1
-      WHERE id=? AND team_id=? AND revision=?
-    `
-      )
-      .run(draft.name, dimensions, draft.ergLevel ?? null, current.id, teamId, current.revision);
-    return update.changes ? { ...draft, id: current.id, revision: current.revision + 1 } : null;
-  }
-  const id = randomUUID();
-  db.prepare(
-    'INSERT INTO athlete_ability_models (id,team_id,name,dimensions_json,model_kind,erg_level) VALUES (?,?,?,?,?,?)'
-  ).run(id, teamId, draft.name, dimensions, draft.kind ?? null, draft.ergLevel ?? null);
-  return { ...draft, id, revision: 1 };
 }
 
 function revisionConflict(res: Response, message = '能力模型已更新，请查看最新版本后重试。') {
@@ -490,6 +397,33 @@ function registerAbilityManagementRoutes(app: Express) {
   });
 }
 
+function preferredModel(models: AbilityModel[], id: number, athlete: AbilityAthlete, from: string, to: string) {
+  if (!athlete.teamId || models.length < 2) return models[0];
+  const rows = readProfileRadarMeasurements(db, id, athlete.project, from, to, {
+    teamId: athlete.teamId, teamName: athlete.teamName,
+  }).filter(row => row.batchId && row.measurementQuality === 'valid' && abilityMetricKind(row.testType));
+  const latest = rows.find(row => models.some(m => m.kind === abilityMetricKind(row.testType)));
+  if (!latest) return models[0];
+  const keys = new Set(rows.filter(r => r.batchId === latest.batchId).map(r =>
+    JSON.stringify([r.code,r.side,r.unit,r.protocol,r.protocolVersion,r.testContext,r.testType])));
+  let best = models[0], count = 0;
+  for (const model of models) {
+    if (model.kind !== abilityMetricKind(latest.testType)) continue;
+    const matches = new Set<string>();
+    for (const metric of model.dimensions.flatMap(d => d.metrics)) {
+      const m = metric.measurement;
+      if (!m) continue;
+      const key = JSON.stringify([metric.code,metric.side,m.unit,m.protocol,m.protocolVersion,m.testContext,m.testType]);
+      if (keys.has(key)) matches.add(key);
+    }
+    if (matches.size > count) {
+      count = matches.size;
+      best = model;
+    }
+  }
+  return best;
+}
+
 export function registerAbilityModelRoutes(app: Express) {
   registerAbilityManagementRoutes(app);
   const path = '/api/athletes/:id/ability-models';
@@ -507,7 +441,8 @@ export function registerAbilityModelRoutes(app: Express) {
       } satisfies AbilityModelsPayload);
     }
     const models = s.athlete.teamId === null ? [] : teamModels(s.athlete.teamId).filter(m => !s.kind || m.kind === s.kind);
-    const selected = s.modelId ? models.find((model) => model.id === s.modelId) : models[0];
+    const selected = s.modelId ? models.find((model) => model.id === s.modelId)
+      : preferredModel(models, s.athleteId, s.athlete, s.from, s.to);
     if (s.modelId && !selected)
       return res.status(404).json({ message: '当前队伍没有该能力模型。' });
     const catalog = metricCatalog(s.athlete);
@@ -610,7 +545,8 @@ export function registerAbilityModelRoutes(app: Express) {
       if (s.athlete.teamId !== teamId)
         return res.status(409).json({ message: '运动员队伍已变更。' });
       const models = teamModels(teamId);
-      const selected = s.modelId ? models.find(({ id }) => id === s.modelId) : models[0];
+      const selected = s.modelId ? models.find(({ id }) => id === s.modelId)
+        : preferredModel(models, s.athleteId, s.athlete, s.from, s.to);
       if (s.modelId && !selected) return revisionConflict(res);
       const model = selected ?? defaultModel(metricCatalog(s.athlete));
       if (scoreKey(selected?.id, model) !== modelKey) return revisionConflict(res);

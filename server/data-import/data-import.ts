@@ -31,6 +31,7 @@ import { DAILY_TRAINING_SHEET } from '../../shared/daily-training.ts';
 import { STRENGTH_DAY_ACTUAL_SOURCE } from '../../shared/strength-day-plan.ts';
 import { projectNameResolver, readProjectNameMappings } from '../core/project-name-mappings.ts';
 import { projectCatalogSettingsLookup } from '../core/project-catalog-settings.ts';
+import { ensureImportModels } from './import-ability-models.ts';
 import { findTestSession, saveTestSession } from '../core/test-session-store.ts';
 import { normalizeProject } from '../../shared/projects.ts';
 import { importStatistics, type ImportStatistics } from '../../shared/import-statistics.js';
@@ -6082,6 +6083,7 @@ export function commitDataImport(input: {
   let overwrittenProfileFields = 0;
   const previewAthleteIds = new Set(batch.items.filter(item => item.athleteId).map(item => item.id));
   const sessionIds = new Set<number>();
+  const importedTests = new Map<number, TestTemplateDownload['columns'][number] | undefined>();
   const explicitTotalIds = new Set<number>();
   // 赋值发生在事务内且失败即回滚抛出，后续返回必然已赋值。
   let createdAthletes!: number;
@@ -6176,6 +6178,8 @@ export function commitDataImport(input: {
           saveImportedTestField(db, batch.project, item.payload.newTestField as ImportedTestField, item.unit);
         result = upsertTestItem(item, input.batchId, input.userId, input.conflictPolicy);
         entityType = item.payload.fmsObservation && result.sessionId === result.entityId ? 'test_session' : 'test_measurement';
+        if (entityType === 'test_measurement' && (!result.skipped || fresh.identical))
+          importedTests.set(result.entityId, item.payload.testTemplateColumn as TestTemplateDownload['columns'][number] | undefined);
       } else if (item.itemType === 'body_measurement') {
         // 档案身高体重按当日最后一次成功提交更新。
         const dailyProfile = isDailyProfileMeasurement(item);
@@ -6210,7 +6214,9 @@ export function commitDataImport(input: {
       ).run(entityType, result.entityId, item.id);
     }
     receipt = { ...initialStatistics, newCount: createdRecords, updateCount: updatedRecords, unchangedCount: unchangedRecords, errorCount: 0 };
-    db.prepare("UPDATE data_import_batches SET summary_json=json_set(summary_json,'$.receipt',json(?)) WHERE id=?").run(JSON.stringify(receipt), input.batchId);
+    const modelIds = ensureImportModels(batch.project, importedTests);
+    db.prepare("UPDATE data_import_batches SET summary_json=json_set(summary_json,'$.receipt',json(?),'$.createdAbilityModels',json(?)) WHERE id=?")
+      .run(JSON.stringify(receipt), JSON.stringify(modelIds), input.batchId);
     for (const sessionId of sessionIds) if (!explicitTotalIds.has(sessionId)) updateSessionTotals(sessionId);
     db.prepare(
       `UPDATE data_import_batches SET status = 'committed', imported_count = ?, skipped_count = ?, committed_at = CURRENT_TIMESTAMP WHERE id = ?`
