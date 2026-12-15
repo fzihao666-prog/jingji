@@ -21,6 +21,7 @@
     "seed:special-training-demo": "node scripts/generate-special-training-demo.mjs",
     "training-content-ratio-check": "tsx scripts/training-content-ratio-check.ts",
     "api-check": "node scripts/api-check.mjs",
+    "ability-layout-check": "node scripts/ability-layout-check.mjs",
     "mini:dictionary-sync": "tsx scripts/sync-mini-register-data.mjs",
     "mini:dictionary-check": "tsx scripts/sync-mini-register-data.mjs --check",
     "mini:typecheck": "tsc -p tsconfig.mini.json --pretty false",
