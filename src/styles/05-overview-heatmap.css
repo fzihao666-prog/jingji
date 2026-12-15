@@ -896,7 +896,7 @@
 }
 
 .personal-fms-card {
-  grid-column: 1;
+  grid-column: 1 / -1;
 }
 
 .aerobic-endurance-card {

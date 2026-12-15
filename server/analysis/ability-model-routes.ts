@@ -51,6 +51,7 @@ const querySchema = z
     to: z.string().refine(isValidIsoDate),
     modelId: modelId.optional(),
     kind: z.enum(['fitness','special']).optional(),
+    profile: z.literal('1').optional(),
     teamId: idSchema.optional(),
   })
   .refine(({ from, to }) => from <= to);
@@ -397,6 +398,15 @@ function registerAbilityManagementRoutes(app: Express) {
   });
 }
 
+function visibleModels(teamId: number | null, {kind, profile}: z.infer<typeof querySchema>) {
+  if (!teamId) return [];
+  const models = teamModels(teamId);
+  if (!kind) return models;
+  const typed = models.filter(model => model.kind === kind);
+  // 未分类的历史模型仅在档案体能卡片提供入口，不改变原模型的归属或评分。
+  return profile && kind === 'fitness' ? [...typed, ...models.filter(model => !model.kind)] : typed;
+}
+
 function preferredModel(models: AbilityModel[], id: number, athlete: AbilityAthlete, from: string, to: string) {
   if (!athlete.teamId || models.length < 2) return models[0];
   const rows = readProfileRadarMeasurements(db, id, athlete.project, from, to, {
@@ -440,13 +450,13 @@ export function registerAbilityModelRoutes(app: Express) {
         result: null,
       } satisfies AbilityModelsPayload);
     }
-    const models = s.athlete.teamId === null ? [] : teamModels(s.athlete.teamId).filter(m => !s.kind || m.kind === s.kind);
+    const models = visibleModels(s.athlete.teamId, s);
     const selected = s.modelId ? models.find((model) => model.id === s.modelId)
       : preferredModel(models, s.athleteId, s.athlete, s.from, s.to);
     if (s.modelId && !selected)
       return res.status(404).json({ message: '当前队伍没有该能力模型。' });
     const catalog = metricCatalog(s.athlete);
-    if (s.kind && !selected) return res.json({ models, teamId:s.athlete.teamId, selectedId:null, result:null, canEdit:s.canEdit,
+    if (s.kind && !selected && !(s.profile && s.kind === 'fitness')) return res.json({ models, teamId:s.athlete.teamId, selectedId:null, result:null, canEdit:s.canEdit,
       catalog:s.canEdit ? [...catalog.values()] : [] } satisfies AbilityModelsPayload);
     const displayed = selected ?? defaultModel(catalog);
     const modelKey = scoreKey(selected?.id, displayed);
@@ -461,7 +471,7 @@ export function registerAbilityModelRoutes(app: Express) {
       scores: string;
     }>;
     const evaluated = evaluateAbilityModel(db, s.athleteId, s.athlete, s.from, s.to, displayed, catalog);
-    const result = recorded.length && !s.kind
+    const result = recorded.length && (!s.kind || s.profile)
       ? {
           dimensions: displayed.dimensions.map(({ name }, index) => ({
             name,
@@ -544,7 +554,7 @@ export function registerAbilityModelRoutes(app: Express) {
         return res.status(403).json({ message: '无权录入该运动员的评分。' });
       if (s.athlete.teamId !== teamId)
         return res.status(409).json({ message: '运动员队伍已变更。' });
-      const models = teamModels(teamId);
+      const models = visibleModels(teamId, s);
       const selected = s.modelId ? models.find(({ id }) => id === s.modelId)
         : preferredModel(models, s.athleteId, s.athlete, s.from, s.to);
       if (s.modelId && !selected) return revisionConflict(res);

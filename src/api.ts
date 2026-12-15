@@ -959,9 +959,10 @@ export const api = {
       method: 'PUT', body: JSON.stringify(input),
     });
   },
-  abilityModels(athleteId: number, teamId: number | null, from: string, to: string, modelId?: string, signal?: AbortSignal, kind?: AbilityModel['kind']) {
+  abilityModels(athleteId: number, teamId: number | null, from: string, to: string, modelId?: string, signal?: AbortSignal, kind?: AbilityModel['kind'], profile = false) {
     const params = new URLSearchParams({ from, to });
     if (kind) params.set('kind',kind);
+    if (profile) params.set('profile','1');
     if (teamId !== null) params.set('teamId', String(teamId));
     if (modelId) params.set('modelId', modelId);
     return request<AbilityModelsPayload>(`/api/athletes/${athleteId}/ability-models?${params}`, { signal });
@@ -972,8 +973,12 @@ export const api = {
       {method:'PUT', body:JSON.stringify(input)});
   },
   saveAbilityScores(athleteId: number, from: string, to: string, modelId: string | null,
-    input: { teamId: number; modelKey: string; date: string; scores: number[] }) {
+    input: { teamId: number; modelKey: string; date: string; scores: number[] }, kind?: AbilityModel['kind']) {
     const query = new URLSearchParams({ from, to });
+    if (kind) {
+      query.set('kind',kind);
+      query.set('profile','1');
+    }
     if (modelId) query.set('modelId', modelId);
     return request<{ message: string }>(`/api/athletes/${athleteId}/ability-models/scores?${query}`, {
       method: 'PUT', body: JSON.stringify(input),

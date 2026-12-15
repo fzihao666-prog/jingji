@@ -1,6 +1,5 @@
 .personal-ability-slot {
   display: grid;
-  grid-column: 2;
   min-width: 0;
 }
 
@@ -111,11 +110,23 @@
   margin-block-start: 16px;
 }
 
-.champion-ability-panel > label {
+.champion-ability-filters,
+.champion-ability-filters label {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+.champion-ability-filters {
+  flex-wrap: wrap;
+  column-gap: 16px;
   margin-bottom: 10px;
+}
+
+.champion-ability-filters select {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ability-model-editor,
@@ -261,11 +272,5 @@
     top: 0;
     max-height: min(710px, calc(100dvh - 144px));
     overflow: auto;
-  }
-}
-
-@container (width <= 760px) {
-  .personal-ability-slot {
-    grid-column: 1 / -1;
   }
 }

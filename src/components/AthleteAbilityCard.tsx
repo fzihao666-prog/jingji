@@ -30,7 +30,17 @@ import { ergometerType } from '../../shared/ability-model';
 import { isProject } from '../../shared/projects';
 import type { AbilityStandard, ErgLevel } from '../../shared/ability-model';
 
-type Scope = { athleteId: number; teamId: number | null; from: string; to: string; kind?: AbilityKind; refreshKey?: number; onStandardSaved?: () => void };
+type Scope = {
+  athleteId: number;
+  teamId: number | null;
+  from: string;
+  to: string;
+  kind: AbilityKind;
+  profile?: boolean;
+  title?: string;
+  refreshKey?: number;
+  onStandardSaved?: () => void;
+};
 type StandardEdit = { standard:AbilityStandard; dimension:number; metric:number; label:string };
 const standardFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 });
 function standardText(standard?: AbilityStandard) {
@@ -1027,26 +1037,52 @@ function AbilityModelConfiguration({
   );
 }
 
-export function ChampionAbilityPanel({athletes, kind, teamId, from, to, onStandardSaved, refreshKey, preferredId}: {
-  athletes: readonly {id:number; name:string; team?:string | null}[]; kind:AbilityKind; teamId:number|null;
-  from:string; to:string; onStandardSaved?:()=>void; preferredId?:number|null; refreshKey?:number;
-}) {
-  const [choice,setChoice] = useState<number>();
-  const athlete = athletes.find(a => a.id === choice) ?? athletes.find(a => a.id === preferredId) ?? athletes[0];
-  if (!athlete) return null;
-  return <section className="champion-ability-panel">
-    <label>对标运动员
-      <select value={athlete.id} onChange={event => setChoice(Number(event.target.value))}>
-        {athletes.map(a => <option key={a.id} value={a.id}>{a.name}{!teamId && a.team ? ' · ' + a.team : ''}</option>)}
-      </select>
-    </label>
-    <AthleteAbilityCard key={athlete.id} athleteId={athlete.id} teamId={teamId ?? ('teamId' in athlete && typeof athlete.teamId === 'number' ? athlete.teamId : null)}
-      from={from} to={to} kind={kind} refreshKey={refreshKey} onStandardSaved={onStandardSaved}/>
-  </section>;
+type ChampionPanelProps = Pick<Scope, 'teamId' | 'from' | 'to' | 'refreshKey' | 'onStandardSaved'> & {
+  athletes: readonly { id: number; name: string; team?: string | null; teamId?: number | null }[];
+  kind?: AbilityKind;
+  preferredId?: number | null;
+  testView?: boolean;
+};
+
+export function ChampionAbilityPanel({
+  athletes, kind, teamId, preferredId, testView, ...period
+}: ChampionPanelProps) {
+  const [choice, setChoice] = useState<number>();
+  const [overviewKind, setOverviewKind] = useState<AbilityKind>('fitness');
+  const activeKind = kind ?? overviewKind;
+  const roster = athletes.filter(a => (teamId === null || a.teamId === undefined || a.teamId === teamId)
+    && (preferredId == null || a.id === preferredId));
+  const athlete = roster.find(a => a.id === choice) ?? roster[0];
+  const title = abilityKindLabels[activeKind] + (testView || !kind ? '冠军模型' : '队伍能力模型');
+  return (
+    <section className="champion-ability-panel" aria-label={title}>
+      <div className="champion-ability-filters">
+        {!kind && (
+          <label>测试类型
+            <select value={activeKind} onChange={event => setOverviewKind(event.target.value === 'special' ? 'special' : 'fitness')}>
+              <option value="fitness">体能测试</option>
+              <option value="special">专项测试</option>
+            </select>
+          </label>
+        )}
+        {athlete && (
+          <label>对标运动员
+            <select value={athlete.id} disabled={roster.length === 1} onChange={event => setChoice(Number(event.target.value))}>
+              {roster.map(a => <option key={a.id} value={a.id}>{a.name}{!teamId && a.team ? ' · ' + a.team : ''}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+      {athlete ? (
+        <AthleteAbilityCard key={activeKind + ':' + athlete.id} athleteId={athlete.id}
+          teamId={teamId ?? athlete.teamId ?? null} kind={activeKind} title={title} {...period} />
+      ) : <ContentState kind="empty" title={title} description="当前范围暂无可对标的运动员。" />}
+    </section>
+  );
 }
 
 export function AthleteAbilityCard(scope: Scope) {
-  const { athleteId, from, to, kind } = scope;
+  const { athleteId, from, to, kind, profile } = scope;
   const [edit,setEdit] = useState<(StandardEdit & {key:string}) | null>(null);
   const [standardError,setStandardError] = useState('');
   const [saving,setSaving] = useState(false);
@@ -1061,9 +1097,19 @@ export function AthleteAbilityCard(scope: Scope) {
     teamId: number | null;
     data: AbilityModelsPayload | null;
   }>();
-  const teamId = scope.teamId ?? (kind ? response?.data?.teamId ?? null : null);
+  const requestedTeam = scope.teamId;
+  const teamId = requestedTeam ?? response?.data?.teamId ?? null;
   const selectedId = selection?.teamId === teamId ? selection.id : undefined;
-  const queryKey = `${athleteId}:${teamId}:${from}:${to}:${selectedId ?? ''}:${version}:${scope.refreshKey ?? 0}`;
+  const queryKey = `${athleteId}:${requestedTeam}:${kind}:${from}:${to}:${selectedId ?? ''}:${version}:${scope.refreshKey ?? 0}`;
+  // 其他标签页可能已保存模型或导入成绩。返回时刷新，编辑中的草稿仍由版本校验保护。
+  useEffect(() => {
+    if (configurationKey === queryKey || scoreEntryKey === queryKey || edit?.key === queryKey) return;
+    const refresh = () => {
+      if (document.visibilityState === 'visible') setVersion(value => value + 1);
+    };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [configurationKey, scoreEntryKey, edit, queryKey]);
   const previewDraft = useCallback(
     (draft: AbilityModelDraft, signal: AbortSignal) =>
       teamId === null
@@ -1073,28 +1119,28 @@ export function AthleteAbilityCard(scope: Scope) {
   );
   const loadModel = useCallback(
     (id: string, signal?: AbortSignal) =>
-      api.abilityModels(athleteId, teamId, from, to, id, signal, kind),
-    [athleteId, teamId, from, to, kind]
+      api.abilityModels(athleteId, teamId, from, to, id, signal, kind, profile),
+    [athleteId, teamId, from, to, kind, profile]
   );
   useEffect(() => {
     const controller = new AbortController();
     api
-      .abilityModels(athleteId, teamId, from, to, selectedId, controller.signal, kind)
+      .abilityModels(athleteId, requestedTeam, from, to, selectedId, controller.signal, kind, profile)
       .then((data) => {
-        if (!controller.signal.aborted) setResponse({ key: queryKey, teamId, data });
+        if (!controller.signal.aborted) setResponse({ key: queryKey, teamId: requestedTeam ?? data.teamId ?? null, data });
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         if (selectedId && error instanceof ApiRequestError && error.status === 404) {
           setSelection((current) =>
-            current?.teamId === teamId && current.id === selectedId ? null : current
+            current?.id === selectedId ? null : current
           );
           return;
         }
-        setResponse({ key: queryKey, teamId, data: null });
+        setResponse({ key: queryKey, teamId: requestedTeam, data: null });
       });
     return () => controller.abort();
-  }, [athleteId, teamId, from, to, selectedId, queryKey, kind]);
+  }, [athleteId, requestedTeam, from, to, selectedId, queryKey, kind, profile]);
 
   const current = response?.key === queryKey ? response : null;
   const data = current?.data;
@@ -1143,10 +1189,10 @@ export function AthleteAbilityCard(scope: Scope) {
       className="professional-panel analysis-feature-panel personal-ability-card"
     >
       <header className="personal-analysis-card-heading">
-        <h3>{kind ? abilityKindLabels[kind] + '队伍能力模型' : '多要素雷达图'}</h3>
+        <h3>{scope.title ?? (kind === 'fitness' ? '体能雷达图' : '专项能力雷达图')}</h3>
         {(available?.canEdit || (available?.models.length ?? 0) > 1) && (
           <div className="ability-card-actions">
-            {!kind && data?.canEdit && data.modelKey && (data.result?.dimensions.length ?? 0) >= 3 && (
+            {profile && data?.canEdit && data.modelKey && (data.result?.dimensions.length ?? 0) >= 3 && (
               <button
                 type="button"
                 className="secondary-button"
@@ -1190,10 +1236,13 @@ export function AthleteAbilityCard(scope: Scope) {
               }
             />
           ) : !data.result ? (
-            <ContentState kind="empty" title="暂无队伍能力模型" />
+            <ContentState kind="empty" title={kind ? '暂无' + abilityKindLabels[kind] + '模型' : '暂无队伍能力模型'} />
           ) : (
             <>
-              <p className="ability-model-name">{selectedModel?.name ?? data.defaultModel?.name}</p>
+              <p className="ability-model-name">
+                {selectedModel && !selectedModel.kind && '原有模型 · '}
+                {selectedModel?.name ?? data.defaultModel?.name}
+              </p>
               {data.result.scoreDates && (
                 <p>
                   上一次测试 {data.result.scoreDates.previous ?? '—'} · 本次测试{' '}
@@ -1233,7 +1282,7 @@ export function AthleteAbilityCard(scope: Scope) {
                     modelKey: data.modelKey!,
                     date: String(fields.get('date')),
                     scores: fields.getAll('score').map(Number),
-                  });
+                  }, kind);
                   setScoreEntryKey(null);
                   setVersion((value) => value + 1);
                 } catch (cause) {

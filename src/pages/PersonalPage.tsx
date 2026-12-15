@@ -438,14 +438,23 @@ export function PersonalPage(props: Props) {
                   </DeferredProfileContent>
                 )}
               </AppCard>
-              <DeferredProfileContent label="多要素雷达图" className="personal-ability-slot">
-                <AthleteAbilityCard
-                  athleteId={selectedAthlete.id}
-                  teamId={selectedAthlete.teamId ?? null}
-                  from={props.from}
-                  to={props.to}
-                />
-              </DeferredProfileContent>
+              {(['fitness', 'special'] as const).map(kind => (
+                <DeferredProfileContent
+                  key={kind}
+                  label={kind === 'fitness' ? '体能雷达图' : '专项能力雷达图'}
+                  className="personal-ability-slot"
+                >
+                  <AthleteAbilityCard
+                    key={selectedAthlete.id}
+                    profile
+                    kind={kind}
+                    athleteId={selectedAthlete.id}
+                    teamId={selectedAthlete.teamId ?? null}
+                    from={props.from}
+                    to={props.to}
+                  />
+                </DeferredProfileContent>
+              ))}
             </div>
           </section>
 

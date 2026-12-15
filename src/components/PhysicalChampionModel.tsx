@@ -18,6 +18,7 @@ type Props = {
   teamId?: number | null;
   teamName?: string;
   athletes: Athlete[];
+  athleteId?: number | null;
   onOpenDataImport?: () => void;
   onOpenTestProjectManagement?: () => void;
 };
@@ -29,6 +30,7 @@ export function PhysicalChampionModel({
   teamId = null,
   teamName,
   athletes,
+  athleteId,
   onOpenDataImport,
   onOpenTestProjectManagement,
 }: Props) {
@@ -190,7 +192,7 @@ export function PhysicalChampionModel({
         </>
       )}
       <ChampionAbilityPanel key={`${project}:${teamId}`} refreshKey={revision} athletes={athletes} teamId={teamId}
-        from={from} to={to} kind="fitness" onStandardSaved={() => setRevision(v => v+1)} />
+        preferredId={athleteId} from={from} to={to} kind="fitness" onStandardSaved={() => setRevision(v => v+1)} />
     </ChartCard>
   );
 }

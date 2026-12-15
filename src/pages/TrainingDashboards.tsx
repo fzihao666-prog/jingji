@@ -27,6 +27,7 @@ import {
   PageHeader,
 } from '../components/PageLayout';
 import { PhysicalChampionModel } from '../components/PhysicalChampionModel';
+import { ChampionAbilityPanel } from '../components/AthleteAbilityCard';
 import { PhysicalTestModule } from '../components/PhysicalTestModule';
 import { latestStrengthMetricTests } from '../components/strength-test-samples';
 import { strengthSessionSummary } from '../components/StrengthSessionAnalysis';
@@ -601,6 +602,7 @@ export function StrengthTrainingDashboard({
       return (
         <PhysicalChampionModel
           project={project}
+          athleteId={athleteId}
           from={from}
           to={to}
           teamId={teamId}
@@ -637,6 +639,16 @@ export function StrengthTrainingDashboard({
         </ChartCard>
         <PhysicalTestModule tests={periodTests} project={project} from={from} to={to}
           athleteId={athleteId} athletes={athletes} />
+        <ChampionAbilityPanel
+          key={`${project}:${teamId}`}
+          kind="fitness"
+          testView
+          teamId={teamId ?? null}
+          preferredId={athleteId}
+          athletes={athletes}
+          from={from}
+          to={to}
+        />
       </div>
     );
   }

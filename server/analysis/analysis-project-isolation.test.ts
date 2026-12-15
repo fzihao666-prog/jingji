@@ -470,6 +470,12 @@ it('默认模型评分显示最近两次日期及真实零分', async () => {
   expect(data.result?.scoreDates).toEqual({ current: '2026-01-03', previous: '2026-01-02' });
   expect(data.result?.dimensions.map(({ score }) => score)).toEqual(Array(8).fill(80));
   expect(data.result?.beforeDimensions.map(({ score }) => score)).toEqual(Array(8).fill(0));
+  const fitness = await read(`${path}?${range}&profile=1&kind=fitness`) as AbilityModelsPayload;
+  expect(fitness.result?.scoreDates).toEqual(data.result?.scoreDates);
+  expect(fitness.result?.beforeDimensions.map(({ score }) => score)).toEqual(Array(8).fill(0));
+  expect(await read(`${path}?${range}&profile=1&kind=special`)).toMatchObject({
+    models: [], selectedId: null, result: null,
+  });
 });
 
 it('默认八维按授权目录与正式实测预览，可保存队伍评分设置', async () => {
@@ -1002,6 +1008,23 @@ it('队伍模型区分体能和专项，档案与管理端共享类型，拒绝�
   expect((await specialResult()).standard?.value).toBeNull();
   db.exec("UPDATE athletes SET gender='男' WHERE id=9001");
   expect((await put(admin + '/9911', fitness)).status).toBe(200);
+  const fitnessPath = profile + '&profile=1&kind=fitness';
+  const specialPath = profile + '&profile=1&kind=special';
+  const physical = await read(fitnessPath) as AbilityModelsPayload;
+  expect(physical.models.map(m => m.kind)).toEqual(['fitness']);
+  expect(physical.result?.dimensions[0].metrics[0]).toMatchObject({code:'squat_kg',value:null});
+  const specific = await read(specialPath) as AbilityModelsPayload;
+  expect(specific.models.map(m => m.kind)).toEqual(['special']);
+  expect(specific.result?.dimensions[0].metrics[0]).toMatchObject({code:'ability_special_time',value:100,score:80});
+  const crossKind = await fetch(baseUrl + fitnessPath + '&modelId=' + source.id, {
+    headers: { Authorization: `Bearer ${jwt.sign({ id: 9001, sessionVersion: 1 }, secret)}` },
+  });
+  expect(crossKind.status).toBe(404);
+  const scoresPath = endpoint + '/scores?' + range + '&profile=1&kind=special&modelId=' + source.id;
+  expect((await put(scoresPath, {teamId:9911, modelKey:specific.modelKey, date:'2026-01-12', scores:[0,80,90]})).status).toBe(200);
+  expect((await read(specialPath) as AbilityModelsPayload).result?.dimensions.map(d => d.score)).toEqual([0,80,90]);
+  expect((await read(fitnessPath) as AbilityModelsPayload).result?.scoreDates).toBeUndefined();
+  expect(await specialResult()).toMatchObject({value:100,score:80});
   const target = await (await put(admin + '/9912', fitness)).json() as AbilityModel;
   expect(target.kind).toBe('fitness');
   for (const path of [profile, admin + '/9911']) {
@@ -1015,6 +1038,21 @@ it('队伍模型区分体能和专项，档案与管理端共享类型，拒绝�
   expect((await put(admin + '/9912', { ...special, id: target.id, revision: 1 })).status).toBe(400);
   expect((await put(admin + '/9912', { name: special.name, dimensions: special.dimensions,
     id: target.id, revision: 1 })).status).toBe(400);
+
+  const testPath = profile + '&kind=special';
+  const change = { ...special, teamId:9911, id:source.id, name:'专项测试修改', revision:1 };
+  expect((await put(testPath, change)).status).toBe(200);
+  expect(await read(specialPath)).toMatchObject({
+    models:[{id:source.id,name:change.name,revision:2}], result:{scoreDates:{current:'2026-01-12'}},
+  });
+  expect((await put(specialPath, change)).status).toBe(409);
+  expect((await put(specialPath, {...change,revision:2,name:'档案修改'})).status).toBe(200);
+  expect(await read(testPath)).toMatchObject({models:[{id:source.id,name:'档案修改',revision:3}]});
+  expect(await specialResult()).toMatchObject({value:100,score:80});
+  db.exec("UPDATE users SET role='OBS' WHERE id=9001");
+  expect(await read(testPath)).toMatchObject({canEdit:false,canEditStandards:false,catalog:[]});
+  expect((await put(testPath, {...change,revision:3})).status).toBe(403);
+  expect((await put(editPath, {...standard,revision:3,expectedRevision:2})).status).toBe(403);
 });
 
 it('参数管理可配置空队伍并原子同步模型，拒绝并发冲突和未授权队伍', async () => {

@@ -2899,6 +2899,10 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
   const options = auto.catalog;
   expect(auto.models.some(m => m.kind === 'fitness')).toBe(true);
   expect(auto.result?.dimensions.flatMap(d => d.metrics).map(m => m.value)).toEqual(expect.arrayContaining([100, 105, 43, 0]));
+  for (const query of ['&kind=fitness', '&kind=fitness&profile=1']) {
+    const response = await fetch(abilityPath + query, { headers });
+    expect(await response.json()).toMatchObject({ selectedId: auto.selectedId, result: auto.result });
+  }
   expect(options).toEqual(expect.arrayContaining([
     expect.objectContaining({ code: 'squat_kg', templateProjectId: projectId(strengthA.name) }),
     expect.objectContaining({ code: 'squat_kg', templateProjectId: projectId(strengthB.name) }),

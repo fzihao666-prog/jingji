@@ -205,6 +205,16 @@ export function SpecialTrainingDashboard({ project, from, to, teamId = null, tea
                 )}
               </ChartCard>
             )}
+            <ChampionAbilityPanel
+              key={`${project}:${teamId}`}
+              kind="special"
+              testView
+              teamId={teamId}
+              preferredId={selectedAthleteId}
+              athletes={athletes}
+              from={from}
+              to={to}
+            />
             <ChartCard title="运动员" description={`当前范围共 ${athletes.length} 名运动员 · 默认显示约5条`}>
               <AthleteAnalysisSelector
                 athletes={athletes.map((athlete) => ({ ...athlete, specialties: '' }))}
@@ -230,8 +240,6 @@ export function SpecialTrainingDashboard({ project, from, to, teamId = null, tea
         </Suspense>
       )}
       {hasProjectReference && <SpecialChampionModel key={project} project={project} />}
-      <ChampionAbilityPanel key={`${project}:${teamId}:${selectedAthleteId}`} athletes={athletes} teamId={teamId}
-        preferredId={selectedAthleteId} from={from} to={to} kind="special" />
     </PageContainer>
   );
 }
