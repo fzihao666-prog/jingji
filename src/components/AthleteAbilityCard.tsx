@@ -1162,7 +1162,7 @@ function AbilityModelConfiguration({
 
 type ChampionPanelProps = Pick<Scope, 'teamId' | 'from' | 'to' | 'refreshKey' | 'onStandardSaved'> & {
   athletes: readonly { id: number; name: string; team?: string | null; teamId?: number | null }[];
-  kind?: AbilityKind;
+  kind: AbilityKind;
   preferredId?: number | null;
   testView?: boolean;
 };
@@ -1171,23 +1171,13 @@ export function ChampionAbilityPanel({
   athletes, kind, teamId, preferredId, testView, ...period
 }: ChampionPanelProps) {
   const [choice, setChoice] = useState<number>();
-  const [overviewKind, setOverviewKind] = useState<AbilityKind>('fitness');
-  const activeKind = kind ?? overviewKind;
   const roster = athletes.filter(a => (teamId === null || a.teamId === undefined || a.teamId === teamId)
     && (preferredId == null || a.id === preferredId));
   const athlete = roster.find(a => a.id === choice) ?? roster[0];
-  const title = abilityKindLabels[activeKind] + (testView || !kind ? '冠军模型' : '队伍能力模型');
+  const title = abilityKindLabels[kind] + (testView ? '冠军模型' : '队伍能力模型');
   return (
     <section className="champion-ability-panel" aria-label={title}>
       <div className="champion-ability-filters">
-        {!kind && (
-          <label>测试类型
-            <select value={activeKind} onChange={event => setOverviewKind(event.target.value === 'special' ? 'special' : 'fitness')}>
-              <option value="fitness">体能测试</option>
-              <option value="special">专项测试</option>
-            </select>
-          </label>
-        )}
         {athlete && (
           <label>对标运动员
             <select value={athlete.id} disabled={roster.length === 1} onChange={event => setChoice(Number(event.target.value))}>
@@ -1197,8 +1187,8 @@ export function ChampionAbilityPanel({
         )}
       </div>
       {athlete ? (
-        <AthleteAbilityCard key={activeKind + ':' + athlete.id} athleteId={athlete.id}
-          teamId={teamId ?? athlete.teamId ?? null} kind={activeKind} title={title} {...period} />
+        <AthleteAbilityCard key={kind + ':' + athlete.id} athleteId={athlete.id}
+          teamId={teamId ?? athlete.teamId ?? null} kind={kind} title={title} {...period} />
       ) : <ContentState kind="empty" title={title} description="当前范围暂无可对标的运动员。" />}
     </section>
   );

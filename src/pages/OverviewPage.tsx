@@ -16,7 +16,6 @@ import { average, formatNumber, percentage } from '../utils';
 import { ROLE_META } from '../../shared/access';
 import { projectLabel } from '../../shared/projects';
 import { PerformanceRadarChart } from '../components/LoadCharts';
-import { ChampionAbilityPanel } from '../components/AthleteAbilityCard';
 import {
   FmsTeamChart,
   InjuryAssessmentChart,
@@ -524,16 +523,6 @@ export function OverviewPage(props: Props) {
           )}
           {panelCardIds.map((id) => renderShell(id, cards[id]))}
         </section>
-      )}
-      {!props.loading && (
-        <ChampionAbilityPanel
-          key={`${props.project}:${props.teamId}`}
-          teamId={props.teamId ?? null}
-          athletes={props.athletes}
-          preferredId={overviewAthleteId}
-          from={props.from}
-          to={props.to}
-        />
       )}
     </PageContainer>
   );

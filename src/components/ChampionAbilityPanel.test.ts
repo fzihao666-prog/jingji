@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { AbilityEditor, ChampionAbilityPanel } from './AthleteAbilityCard';
 
-function render(options: Partial<ComponentProps<typeof ChampionAbilityPanel>>) {
+function render(options: Pick<ComponentProps<typeof ChampionAbilityPanel>, 'kind' | 'testView' | 'preferredId'>) {
   return renderToStaticMarkup(
     createElement(ChampionAbilityPanel, {
       teamId: 10,
@@ -51,10 +51,10 @@ it.each(['fitness', 'special'] as const)(
   }
 );
 
-it('训练总览提供两类模型，队伍范围内可切换运动员', () => {
-  const html = render({});
-  for (const text of ['体能测试', '专项测试', '甲队一号', '甲队二号']) expect(html).toContain(text);
-  expect(html).not.toContain('乙队队员');
+it('体能冠军模型仅可切换本队运动员', () => {
+  const html = render({ kind: 'fitness' });
+  for (const text of ['体能队伍能力模型', '甲队一号', '甲队二号']) expect(html).toContain(text);
+  expect(html).not.toMatch(/乙队队员|测试类型/);
 });
 
 it('所选运动员不在队伍范围时不回退到他人', () => {
