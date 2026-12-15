@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AbilityEntry, AbilityKind } from '../shared/ability-model';
 import type { AbilityModel, AbilityModelDraft, AbilityModelSync, AbilityModelsPayload, AbilityResult, AbilityTeamEditorData, AbilityTeamSummary } from '../shared/ability-model';
 import {
   resetAccountPasswordResponseSchema,
@@ -210,6 +211,16 @@ type TeamPlanWeekQuery = { project: string; teamId: number; week: string };
 
 function teamPlanWeekQuery({ project, teamId, week }: TeamPlanWeekQuery) {
   return new URLSearchParams({ project, teamId: String(teamId), week });
+}
+
+export type AbilityEntryQuery = {
+  athleteId: number; teamId: number; modelId: string | null; kind: AbilityKind;
+  from: string; to: string; date: string; attempt: number;
+};
+function abilityEntryPath({ athleteId, teamId, modelId, kind, from, to, date, attempt }: AbilityEntryQuery) {
+  const params = new URLSearchParams({ from, to, kind, teamId: String(teamId), profile: '1' });
+  if (modelId) params.set('modelId', modelId);
+  return `/api/athletes/${athleteId}/ability-models/results/${encodeURIComponent(date)}/${attempt}?${params}`;
 }
 
 export const api = {
@@ -972,16 +983,12 @@ export const api = {
     return request<{message:string}>(`/api/athletes/${athleteId}/ability-models/standard?${new URLSearchParams({from,to,modelId})}`,
       {method:'PUT', body:JSON.stringify(input)});
   },
-  saveAbilityScores(athleteId: number, from: string, to: string, modelId: string | null,
-    input: { teamId: number; modelKey: string; date: string; scores: number[] }, kind?: AbilityModel['kind']) {
-    const query = new URLSearchParams({ from, to });
-    if (kind) {
-      query.set('kind',kind);
-      query.set('profile','1');
-    }
-    if (modelId) query.set('modelId', modelId);
-    return request<{ message: string }>(`/api/athletes/${athleteId}/ability-models/scores?${query}`, {
-      method: 'PUT', body: JSON.stringify(input),
+  abilityEntry(input: AbilityEntryQuery, signal: AbortSignal) {
+    return request<AbilityEntry>(abilityEntryPath(input), { signal });
+  },
+  saveAbilityResults(input: AbilityEntryQuery, token: string, changes: { key: string; value: number }[]) {
+    return request<{ message: string }>(abilityEntryPath(input), {
+      method: 'PUT', body: JSON.stringify({ token, changes }),
     });
   },
   previewAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft, signal?: AbortSignal) {

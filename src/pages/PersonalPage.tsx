@@ -448,6 +448,8 @@ export function PersonalPage(props: Props) {
                     key={selectedAthlete.id}
                     profile
                     kind={kind}
+                    onResultsSaved={props.onChanged}
+                    refreshKey={props.refreshKey}
                     athleteId={selectedAthlete.id}
                     teamId={selectedAthlete.teamId ?? null}
                     from={props.from}

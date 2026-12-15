@@ -1,3 +1,4 @@
+import type { AbilityEntry } from '../../shared/ability-model.ts';
 import { abilityMeasurementKey, type AbilityModel, type AbilityModelsPayload, type AbilityResult } from '../../shared/ability-model.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { Server } from 'node:http';
@@ -451,6 +452,171 @@ it('两类总览接口返回同一计划口径，并裁剪队伍、项目和运�
   });
   expect(self.status).toBe(200);
   expect(await self.json()).toMatchObject({ overview: { plan: { summary: { physicalDurationMin: 30, specialLoadAu: 375 } } } });
+});
+
+it.each([
+  ['fitness','握力','kg','higher_better',50,40],
+  ['special','2000米测功仪','s','lower_better',360,400],
+] as const)('雷达新增 %s 指标后可直接录入，标准在档案和冠军模型双向同步', async (kind,label,unit,direction,standard,value) => {
+  db.exec(`INSERT INTO project_teams(id,project,name) VALUES(9901,'ROWING','合成队');
+    UPDATE athletes SET team_id=9901 WHERE id=9001;`);
+  const path='/api/athletes/9001/ability-models';
+  const query='?'+range+'&teamId=9901&kind='+kind;
+  const profile=query+'&profile=1';
+  const request=(url:string,body:unknown,method='PUT')=>fetch(baseUrl+url,{
+    method,headers:{Authorization:`Bearer ${jwt.sign({id:9001,sessionVersion:1},secret)}`,'Content-Type':'application/json'},
+    body:JSON.stringify(body),
+  });
+  const code='inline:31';
+  const addition={code,label,unit,direction};
+  const draft={teamId:9901,kind,name:'队伍测试',additions:[addition],
+    dimensions:[{name:label,metrics:[{code,side:'center',target:null,basisMode:'system'}]}]};
+  const count=()=>db.prepare('SELECT count(*) AS n FROM metric_definitions').get()!.n;
+  const before=count();
+  const preview=await request(path+profile,draft,'POST');
+  expect(preview.status,await preview.clone().text()).toBe(200);
+  expect(count()).toBe(before);
+  const saved=await request(path+profile, draft);
+  expect(saved.status,await saved.clone().text()).toBe(200);
+  const model=await saved.json() as AbilityModel;
+  const metric=model.dimensions[0].metrics[0];
+  expect(metric.code).not.toBe(code);
+  expect(metric.measurement).toMatchObject({unit,direction,testType:kind==='fitness'?'体能测试':'专项测试'});
+  if(kind==='special') expect(metric.code).toBe('erg_2k_sec');
+  else expect(db.prepare("SELECT category,team_id FROM test_template_groups WHERE name='握力'").get())
+    .toMatchObject({category:'fitness',team_id:9901});
+  const formPath=path+'/results/2026-01-15/1'+profile+'&modelId='+model.id;
+  const entry=await read(formPath) as AbilityEntry;
+  expect(entry.fields).toHaveLength(1);
+  expect(entry.fields[0]).toMatchObject({label,value:null,unit});
+  expect(entry.fields[0].issue).toBeUndefined();
+  expect((await request(formPath,{token:entry.token,changes:[{key:entry.fields[0].key,value}]})).status).toBe(200);
+  const result=async (q:string)=>(await read(path+q) as AbilityModelsPayload).result!.dimensions[0].metrics[0];
+  expect(await result(query)).toMatchObject({value,score:null});
+  const existing=count();
+  const updated=await request(path+profile,{...draft,id:model.id,revision:1,additions:[{...addition,standard}]});
+  expect(updated.status,await updated.clone().text()).toBe(200);
+  expect(count()).toBe(existing);
+  const graded=await result(query);
+  expect(graded).toMatchObject({value,score:kind==='fitness'?80:90,standard:{value:standard}});
+  const edit=await request(path+'/standard?'+range+'&modelId='+model.id,{teamId:9901,revision:2,
+    token:graded.standard!.token,dimension:0,metric:0,value:standard+1,expectedRevision:1});
+  expect(edit.status).toBe(200);
+  expect(await result(profile)).toMatchObject({value,standard:{value:standard+1}});
+});
+
+it('默认和旧模型新增指标不替换原口径，失败回滚项目库，未授权不可创建',async()=>{
+  db.exec(`INSERT INTO project_teams(id,project,name) VALUES(9901,'ROWING','合成队');
+    UPDATE athletes SET team_id=9901 WHERE id=9001;`);
+  const path='/api/athletes/9001/ability-models';
+  const query='?'+range+'&teamId=9901&kind=fitness&profile=1';
+  const initial=(await read(path+query) as AbilityModelsPayload).defaultModel!;
+  const dimensions=initial.dimensions.map(d=>({name:d.name,metrics:d.metrics.map(({measurement,...metric})=>({
+    ...metric,catalogMeasurementKey:abilityMeasurementKey(measurement!),
+  }))}));
+  const addition={code:'inline:30',label:'握力',unit:'kg',direction:'higher_better',standard:50};
+  const draft={teamId:9901,name:'旧版模型',additions:[addition],dimensions:[...dimensions,
+    {name:'握力',metrics:[{code:addition.code,side:'center',target:null,basisMode:'system'}]}]};
+  const save=(body:unknown)=>fetch(baseUrl+path+query,{
+    method:'PUT',headers:{Authorization:`Bearer ${jwt.sign({id:9001,sessionVersion:1},secret)}`,'Content-Type':'application/json'},
+    body:JSON.stringify(body),
+  });
+  const count=()=>db.prepare("SELECT count(*) AS n FROM test_template_groups WHERE team_id=9901").get()!.n;
+  expect((await save({...draft,dimensions:[...draft.dimensions,{name:'无效',metrics:[{code:'bad',side:'center',target:null}]}]})).status).toBe(400);
+  expect(count()).toBe(0);
+  const res=await save(draft);
+  expect(res.status,await res.clone().text()).toBe(200);
+  const model=await res.json() as AbilityModel;
+  expect(model.kind).toBeUndefined();
+  expect(count()).toBe(1);
+  const edit={...draft,id:model.id,revision:model.revision,additions:[{...addition,label:'新指标',standard:75}],
+    dimensions:[...model.dimensions.map(d=>({name:d.name,metrics:d.metrics.map(({measurement,...metric})=>({
+      ...metric,savedMeasurementKey:abilityMeasurementKey(measurement!),
+    }))})),{name:'新指标',metrics:draft.dimensions.at(-1)!.metrics}]};
+  const saved=await save(edit);
+  expect(saved.status,await saved.clone().text()).toBe(200);
+  expect((await saved.json() as AbilityModel).dimensions.slice(0,-1)).toEqual(model.dimensions);
+  const form=await read(path+'/results/2026-01-10/1'+query+'&modelId='+model.id) as AbilityEntry;
+  for (const label of ['握力','新指标']) {
+    const field=form.fields.find(f=>f.label===label);
+    expect(field).toMatchObject({unit:'kg',value:null});
+    expect(field?.issue).toBeUndefined();
+  }
+  const training=await read(path+query.replace('&profile=1','')) as AbilityModelsPayload;
+  expect(training.result?.dimensions.at(-1)?.metrics[0].standard?.value).toBe(75);
+  db.exec("UPDATE users SET role='OBS' WHERE id=9001");
+  expect((await save(draft)).status).toBe(403);
+  expect(count()).toBe(2);
+});
+
+it('档案分项保存实测并回显，错误与冲突不覆盖同日记录，体脂保留同日体重', async () => {
+  db.exec(`INSERT INTO project_teams(id,project,name) VALUES(9901,'ROWING','合成队');
+    UPDATE athletes SET team_id=9901 WHERE id=9001;
+    INSERT INTO athlete_body_measurements(athlete_id,measurement_date,weight_kg,source,quality,is_demo)
+      VALUES(9001,'2026-01-10',75,'manual','valid',0);`);
+  const path = '/api/athletes/9001/ability-models';
+  const query = '?' + range + '&kind=fitness&profile=1&teamId=9901';
+  const url = path + '/results/2026-01-10/1' + query;
+  const entry = await read(url) as AbilityEntry;
+  const fat = entry.fields.find(f => f.key.includes('body_fat_pct'))!;
+  const squat = entry.fields.find(f => f.key.includes('squat_kg'))!;
+  expect(fat).toMatchObject({unit:'%',value:null});
+  expect(squat).toMatchObject({unit:'kg',value:null});
+  const put = (token:string, changes:unknown, target=url) => fetch(baseUrl+target, {
+    method:'PUT',headers:{Authorization:`Bearer ${jwt.sign({id:9001,sessionVersion:1},secret)}`,'Content-Type':'application/json'},
+    body:JSON.stringify({token,changes}),
+  });
+  const strength = {key:squat.key,value:120};
+  expect((await put(entry.token,[strength,{key:fat.key,value:101}])).status).toBe(400);
+  expect((await put(entry.token,[strength,strength])).status).toBe(400);
+  expect((await put(entry.token,[{key:'伪造',value:5}])).status).toBe(400);
+  expect((await put(entry.token,[strength],url.replace('9901','9902'))).status).toBe(409);
+  expect((await put(entry.token,[strength],url.replace('01-10','02-10'))).status).toBe(400);
+  expect(await read(url)).toEqual(entry);
+  expect((await put(entry.token,[strength,{key:fat.key,value:12}])).status).toBe(200);
+  expect((await put(entry.token,[strength])).status).toBe(409);
+  const saved = await read(url) as AbilityEntry;
+  expect(saved.fields.find(f=>f.key===squat.key)?.value).toBe(120);
+  expect((await put(saved.token,[{key:squat.key,value:125}])).status).toBe(200);
+  expect(db.prepare('SELECT weight_kg,body_fat_pct FROM athlete_body_measurements WHERE athlete_id=9001').get())
+    .toMatchObject({weight_kg:75,body_fat_pct:12});
+  const profile = await read(path+query) as AbilityModelsPayload;
+  expect(profile.result!.dimensions.flatMap(d=>d.metrics).filter(m=>m.value!==null).map(m=>m.value)).toEqual([12,125]);
+  db.exec("UPDATE users SET role='OBS' WHERE id=9001");
+  expect((await put(saved.token,[strength])).status).toBe(403);
+});
+
+it('专项实测按试次回显与汇总，其他队伍导入的同日成绩不可改写', async () => {
+  db.exec(`INSERT INTO project_teams(id,project,name) VALUES(9901,'ROWING','合成队');
+    UPDATE athletes SET team_id=9901 WHERE id=9001;
+    INSERT INTO metric_definitions(code,label,domain,unit,direction,frequency)
+      VALUES('ability_trials','专项多次计时','special','s','lower_better','phase');
+    INSERT INTO test_template_metric_details(metric_code,value_kind,protocol,version,trial_mode)
+      VALUES('ability_trials','time','计时协议',1,'average');`);
+  const path = '/api/athletes/9001/ability-models';
+  const query = '?' + range + '&kind=special&profile=1&teamId=9901';
+  const put = (url:string, body:unknown) => fetch(baseUrl+url, {
+    method:'PUT',headers:{Authorization:`Bearer ${jwt.sign({id:9001,sessionVersion:1},secret)}`,'Content-Type':'application/json'},
+    body:JSON.stringify(body),
+  });
+  const model = await (await put(path+query,{teamId:9901,kind:'special',name:'专项计时',
+    dimensions:[{name:'速度',metrics:[{code:'ability_trials',side:'center',target:50,basisMode:'team'}]}]})).json() as AbilityModel;
+  const url = (attempt:number) => path+'/results/2026-01-15/'+attempt+query+'&modelId='+model.id;
+  for (const [attempt,value] of [[1,60],[2,80]]) {
+    const entry = await read(url(attempt)) as AbilityEntry;
+    expect(entry.multipleAttempts).toBe(true);
+    const {key} = entry.fields[0];
+    expect((await put(url(attempt),{token:entry.token,changes:[{key,value}]})).status).toBe(200);
+    expect((await read(url(attempt)) as AbilityEntry).fields[0].value).toBe(value);
+  }
+  const radar = await read(path+query) as AbilityModelsPayload;
+  expect(radar.result!.dimensions[0].metrics[0].value).toBe(70);
+  db.exec(`INSERT INTO data_import_batches(id,file_hash,source_filename,project,parser_version,status,summary_json,created_by)
+      VALUES('other_team','other_hash','合成录入','ROWING','test','committed','{"teamId":9902}',9001);
+    UPDATE test_measurements SET data_import_batch_id='other_team' WHERE metric_code='ability_trials';`);
+  const protectedEntry = await read(url(1)) as AbilityEntry;
+  expect(protectedEntry.fields[0]).toMatchObject({value:null,issue:expect.any(String)});
+  expect((await put(url(1),{token:protectedEntry.token,changes:[{key:protectedEntry.fields[0].key,value:90}]})).status).toBe(400);
 });
 
 it('默认模型评分显示最近两次日期及真实零分', async () => {
@@ -1022,7 +1188,8 @@ it('队伍模型区分体能和专项，档案与管理端共享类型，拒绝�
   expect(crossKind.status).toBe(404);
   const scoresPath = endpoint + '/scores?' + range + '&profile=1&kind=special&modelId=' + source.id;
   expect((await put(scoresPath, {teamId:9911, modelKey:specific.modelKey, date:'2026-01-12', scores:[0,80,90]})).status).toBe(200);
-  expect((await read(specialPath) as AbilityModelsPayload).result?.dimensions.map(d => d.score)).toEqual([0,80,90]);
+  expect(await read(specialPath)).toMatchObject({historicalScores:[{date:'2026-01-12',scores:[0,80,90]}]});
+  expect((await read(specialPath) as AbilityModelsPayload).result?.dimensions.map(d => d.score)).toEqual([80,80,80]);
   expect((await read(fitnessPath) as AbilityModelsPayload).result?.scoreDates).toBeUndefined();
   expect(await specialResult()).toMatchObject({value:100,score:80});
   const target = await (await put(admin + '/9912', fitness)).json() as AbilityModel;
@@ -1043,12 +1210,22 @@ it('队伍模型区分体能和专项，档案与管理端共享类型，拒绝�
   const change = { ...special, teamId:9911, id:source.id, name:'专项测试修改', revision:1 };
   expect((await put(testPath, change)).status).toBe(200);
   expect(await read(specialPath)).toMatchObject({
-    models:[{id:source.id,name:change.name,revision:2}], result:{scoreDates:{current:'2026-01-12'}},
+    models:[{id:source.id,name:change.name,revision:2}], historicalScores:[{date:'2026-01-12'}],
   });
   expect((await put(specialPath, change)).status).toBe(409);
   expect((await put(specialPath, {...change,revision:2,name:'档案修改'})).status).toBe(200);
   expect(await read(testPath)).toMatchObject({models:[{id:source.id,name:'档案修改',revision:3}]});
   expect(await specialResult()).toMatchObject({value:100,score:80});
+  const resultsPath = endpoint + '/results/2026-01-15/1?' + range + '&kind=special&profile=1&teamId=9911&modelId=' + source.id;
+  const form = await read(resultsPath) as AbilityEntry;
+  expect(form.fields).toHaveLength(1);
+  const resultBody = {token:form.token,changes:[{key:form.fields[0].key,value:0}]};
+  expect((await put(resultsPath.replace('kind=special','kind=fitness'),resultBody)).status).toBe(409);
+  expect((await put(resultsPath,resultBody)).status).toBe(200);
+  expect(await specialResult()).toMatchObject({value:0,score:null});
+  const after = await read(specialPath) as AbilityModelsPayload;
+  expect(after.result!.beforeDimensions[0].metrics[0].value).toBe(100);
+  expect(after.historicalScores?.[0].scores).toEqual([0,80,90]);
   db.exec("UPDATE users SET role='OBS' WHERE id=9001");
   expect(await read(testPath)).toMatchObject({canEdit:false,canEditStandards:false,catalog:[]});
   expect((await put(testPath, {...change,revision:3})).status).toBe(403);

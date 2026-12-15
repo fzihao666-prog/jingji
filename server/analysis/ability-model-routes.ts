@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import { metricCatalog, teamModels, storeModel } from './ability-model-store.ts';
 import { readProfileRadarMeasurements } from './profile-radar-measurements.ts';
+import { prepareAbilityEntry } from './ability-result-entry.ts';
+import { addStandards, attachMetrics } from './ability-metric-additions.ts';
+import { ImportRequestError } from '../data-import/import-request-error.ts';
+import { MetricDefinitionError } from '../data-import/data-management-store.ts';
+import { dataImportScope } from '../data-import/data-import-access.ts';
 import { ERGOMETER_LEVELS } from '../../shared/champion-model.ts';
 import { canEditPhysicalChampionValues } from '../../shared/physical-champion-policy.ts';
 import type { Express, Request, Response } from 'express';
@@ -89,7 +94,15 @@ const pairedRevision = ({ id, revision }: { id?: string; revision?: number }) =>
   Boolean(id) === Boolean(revision);
 const saveSchema = modelSchema.extend(revisionSchema.shape).refine(pairedRevision);
 const athleteSaveSchema = modelSchema
-  .extend({ ...revisionSchema.shape, teamId: numericId })
+  .extend({ ...revisionSchema.shape, teamId: numericId,
+    additions: z.array(z.strictObject({
+      code: z.string().regex(/^inline:[0-9]+$/),
+      label: z.string().trim().min(1).max(80),
+      unit: z.string().trim().min(1).max(24),
+      direction: z.enum(['higher_better','lower_better']),
+      standard: z.number().finite().positive().optional(),
+    })).min(1).max(600).optional(),
+  })
   .refine(pairedRevision);
 const deleteSchema = z.strictObject({ teamId: numericId, id: modelId, revision: numericId });
 const scoreSchema = z.strictObject({
@@ -224,7 +237,7 @@ function resolveModel(
   const previous = current?.dimensions.flatMap((dimension) => dimension.metrics) ?? [];
   if (current && kind && kind !== current.kind) return null;
   kind ??= current?.kind;
-  if (!kind && dimensions.length < 3) return null;
+  if (!kind && !current && dimensions.length < 3) return null;
   if (ergLevel && kind !== 'special') return null;
   const resolved: AbilityModelInput['dimensions'] = [];
   for (const dimension of dimensions) {
@@ -398,13 +411,13 @@ function registerAbilityManagementRoutes(app: Express) {
   });
 }
 
-function visibleModels(teamId: number | null, {kind, profile}: z.infer<typeof querySchema>) {
+function visibleModels(teamId: number | null, {kind}: z.infer<typeof querySchema>) {
   if (!teamId) return [];
   const models = teamModels(teamId);
   if (!kind) return models;
   const typed = models.filter(model => model.kind === kind);
-  // 未分类的历史模型仅在档案体能卡片提供入口，不改变原模型的归属或评分。
-  return profile && kind === 'fitness' ? [...typed, ...models.filter(model => !model.kind)] : typed;
+  // 未分类的历史模型沿用档案体能卡片入口，各页面均可切换，不更改历史类型。
+  return kind === 'fitness' ? [...typed, ...models.filter(model => !model.kind)] : typed;
 }
 
 function preferredModel(models: AbilityModel[], id: number, athlete: AbilityAthlete, from: string, to: string) {
@@ -471,7 +484,8 @@ export function registerAbilityModelRoutes(app: Express) {
       scores: string;
     }>;
     const evaluated = evaluateAbilityModel(db, s.athleteId, s.athlete, s.from, s.to, displayed, catalog);
-    const result = recorded.length && (!s.kind || s.profile)
+    const measured = evaluated.dimensions.some(d => d.metrics.some(m => m.value !== null));
+    const result = recorded.length && (!s.kind || (s.profile && !measured))
       ? {
           dimensions: displayed.dimensions.map(({ name }, index) => ({
             name,
@@ -494,6 +508,8 @@ export function registerAbilityModelRoutes(app: Express) {
       teamId: s.athlete.teamId,
       canEditStandards: s.canEdit && canEditPhysicalChampionValues(req.authUser!.role, accountPermissions(req.authUser!.id), s.athlete.project),
       modelKey: s.canEdit ? modelKey : undefined,
+      historicalScores: s.profile && measured && recorded.length
+        ? recorded.map(row => ({date:row.date,scores:JSON.parse(row.scores)})) : undefined,
       defaultModel: selected ? undefined : displayed,
       result,
       selectedId: selected?.id ?? null,
@@ -519,11 +535,11 @@ export function registerAbilityModelRoutes(app: Express) {
         return res.status(403).json({ message: '无权修改该项目标准。' });
       const model = teamModels(body.teamId).find(m => m.id === s.modelId);
       const input = model?.dimensions[body.dimension]?.metrics[body.metric];
-      if (!model?.kind || model.revision !== body.revision || !input?.measurement) return revisionConflict(res);
+      if (!model || model.revision !== body.revision || !input?.measurement) return revisionConflict(res);
       const { project } = s.athlete;
       const live = metricCatalog(s.athlete).get(testTemplateFieldKey(input));
       if (!live || abilityMeasurementKey(live.measurement) !== abilityMeasurementKey(input.measurement) ||
-          abilityMetricKind(live.measurement.testType) !== model.kind) return revisionConflict(res);
+          abilityMetricKind(live.measurement.testType) !== (model.kind ?? 'fitness')) return revisionConflict(res);
       const { identity, display } = abilityStandard(db, s.athleteId, s.athlete, model, input,
         input.measurement, s.to, readPhysicalReferences(db,project));
       if (!identity || display.token !== body.token || display.revision !== body.expectedRevision)
@@ -541,6 +557,52 @@ export function registerAbilityModelRoutes(app: Express) {
       if (db.isTransaction) db.exec('ROLLBACK');
     }
   });
+  const entryPath = `${path}/results/:date/:attempt`;
+  const entrySchema = z.strictObject({
+    token: z.string().regex(/^[a-f0-9]{64}$/),
+    changes: z.array(z.strictObject({key:z.string().min(1),value:z.number().finite()})).min(1).max(600)
+      .refine(rows => new Set(rows.map(row => row.key)).size === rows.length),
+  });
+  function results(req: Request, res: Response) {
+    const write = req.method === 'PUT';
+    const date = String(req.params.date);
+    const attempt = idSchema.safeParse(req.params.attempt);
+    if (!attempt.success || attempt.data>10000 || !isValidIsoDate(date))
+      return res.status(400).json({message:'请核对测试日期和试次。'});
+    res.setHeader('Cache-Control','no-store');
+    db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
+    try {
+      const s = scope(req,res);
+      if (!s) return;
+      if (!s.canEdit || !s.athlete || !s.teamId) return res.status(403).json({message:'无权维护该运动员的测试结果。'});
+      if (!s.kind || date<s.from || date>s.to) return res.status(400).json({message:'请选择测试类型及周期内的日期。'});
+      const models = visibleModels(s.teamId,s);
+      const selected = models.find(m=>m.id===s.modelId);
+      if (!selected && (s.modelId || models.length || s.kind!=='fitness' || !s.profile)) return revisionConflict(res);
+      const catalog = metricCatalog(s.athlete);
+      const model = selected ?? defaultModel(catalog);
+      const prepared = prepareAbilityEntry(s.athleteId,s.athlete,model,catalog,date,attempt.data,
+        scoreKey(selected?.id,model),req.authUser!.id);
+      if (!write) return res.json(prepared.entry);
+      const parsed = entrySchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({message:'请填写有效且不重复的测试结果。'});
+      if (parsed.data.token !== prepared.entry.token) return revisionConflict(res,'模型或当日测试结果已更新，请重新打开后核对。');
+      const issue = prepared.save(parsed.data.changes);
+      if (issue) return res.status(400).json({message:issue});
+      db.prepare(`INSERT INTO audit_logs(user_id,action,entity_type,entity_id,detail)
+        VALUES(?,'SAVE_ABILITY_RESULTS','athlete',?,?)`).run(req.authUser!.id,s.athleteId,
+          JSON.stringify({date,attempt:attempt.data,teamId:s.teamId,modelId:s.modelId,kind:s.kind,count:parsed.data.changes.length}));
+      db.exec('COMMIT');
+      return res.json({message:'测试结果已保存。'});
+    } catch {
+      logger.error('ability results failed');
+      return res.status(500).json({message:'测试结果处理失败，请重试。'});
+    } finally {
+      if (db.isTransaction) db.exec('ROLLBACK');
+    }
+  }
+  app.get(entryPath,requireAuth,requireRole(...editors),results);
+  app.put(entryPath,requireAuth,requireRole(...editors),results);
   app.put(`${path}/scores`, requireAuth, requireRole(...editors), (req, res) => {
     const body = scoreSchema.safeParse(req.body);
     if (!body.success)
@@ -629,24 +691,53 @@ export function registerAbilityModelRoutes(app: Express) {
     if (!parsed.success) {
       return res
         .status(400)
-        .json({ message: '请填写模型名称，配置至少三个维度及一项指标，并核对重复指标和目标值。' });
+        .json({ message: '请核对模型名称、维度、指标、单位及标准值。' });
     }
     const { id, revision } = parsed.data;
     const teamId = s.athlete.teamId;
     if (parsed.data.teamId !== teamId)
       return res.status(409).json({ message: '运动员队伍已变更，请刷新档案后重试。' });
+    const { additions } = parsed.data;
+    if (additions) {
+      const user = req.authUser!;
+      const { project,teamName } = s.athlete;
+      const access = dataImportScope(user,project);
+      if (!access.allowed || !access.allowedTeams.has(teamName) ||
+          (additions.some(m=>m.standard!==undefined) && !canEditPhysicalChampionValues(user.role,accountPermissions(user.id),project)))
+        return res.status(403).json({message:'无权新增该队伍测试指标或维护项目标准。'});
+      db.exec('BEGIN IMMEDIATE');
+    }
+    try {
     const current = id ? teamModels(teamId).find((model) => model.id === id) : undefined;
     if (id && !current) return res.status(404).json({ message: '当前队伍没有该能力模型。' });
     if (current && current.revision !== revision) return revisionConflict(res);
-    const catalog = metricCatalog(s.athlete);
+    parsed.data.kind ??= current?.kind;
+    const linked = additions ? attachMetrics(s.athlete,parsed.data,additions) : undefined;
+    const catalog = linked?.catalog ?? metricCatalog(s.athlete);
     const draft = resolveModel(parsed.data, catalog, current);
     if (!draft) return res.status(400).json({ message: invalidDraft });
+    if (linked) addStandards(s.athleteId,s.athlete,draft,s.to,linked.standards);
     res.setHeader('Cache-Control', 'no-store');
     if (!save)
       return res.json(
         evaluateAbilityModel(db, s.athleteId, s.athlete, s.from, s.to, draft, catalog)
       );
     const saved = storeModel(teamId, draft, current);
+    if (saved && linked) {
+      db.prepare('INSERT INTO audit_logs(user_id,action,entity_type,detail) VALUES(?,?,?,?)')
+        .run(req.authUser!.id,'ADD_ABILITY_METRICS','athlete_ability_models',JSON.stringify({
+          teamId,modelId:saved.id,kind:draft.kind ?? 'fitness',standards:[...linked.standards.keys()],
+        }));
+      db.exec('COMMIT');
+    }
     return saved ? res.json(saved) : revisionConflict(res);
+    } catch (error) {
+      if (error instanceof ImportRequestError || error instanceof MetricDefinitionError)
+        return res.status(error.status).json({message:error.message});
+      logger.error('ability model write failed');
+      return res.status(500).json({message:'能力模型保存失败，请重试。'});
+    } finally {
+      if (additions && db.isTransaction) db.exec('ROLLBACK');
+    }
   }
 }

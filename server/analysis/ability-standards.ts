@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { ERGOMETER_LEVELS } from '../../shared/champion-model.ts';
 import { radarMetricAliases } from '../../shared/athlete-radar-model.ts';
-import { ergometerType } from '../../shared/ability-model.ts';
+import { abilityMetricKind, ergometerType } from '../../shared/ability-model.ts';
 import type { AbilityMeasurement, AbilityMetricInput, AbilityModelInput, AbilityStandard } from '../../shared/ability-model.ts';
 import type { PhysicalReference } from '../../shared/physical-champion.ts';
 import { PHYSICAL_CHAMPION_DIMENSIONS } from '../../shared/physical-champion.ts';
@@ -67,10 +67,9 @@ export function abilityStandard(db: DatabaseSync, athleteId: number, athlete: Ab
   const { unit, protocol, protocolVersion, testContext, direction } = metric;
   const { code, side } = input;
   const empty = (label: string) => ({display: { label, value: null, unit }});
-  if (model.kind === 'special') {
-    const builtIn = rowingStandard(db,athleteId,athlete,model,input,metric,date,weight);
-    if (builtIn) return { display: builtIn };
-  } else {
+  const kind = model.kind ?? (abilityMetricKind(metric.testType) === 'fitness' ? 'fitness' : undefined);
+  const builtIn = kind === 'special' ? rowingStandard(db,athleteId,athlete,model,input,metric,date,weight) : undefined;
+  if (kind !== 'special') {
     const ref = matchingAbilityReference(refs, athlete, { code, side, unit, protocol, protocolVersion, testContext, date }, true, true);
     if (ref && ref.direction === direction) {
       return { display: { label: ref.sourceType === 'estimated' ? '手填参考' : '冠军标准', value: ref.value,
@@ -79,7 +78,7 @@ export function abilityStandard(db: DatabaseSync, athleteId: number, athlete: Ab
         relative: ref.weightRelative };
     }
   }
-  if (!model.kind || !metric.allowsTarget || direction === 'neutral') return empty('未配置');
+  if (!kind || !metric.allowsTarget || direction === 'neutral') return builtIn ? {display:builtIn} : empty('未配置');
   if (!['男','女'].includes(athlete.gender ?? '')) return empty('缺少性别');
   if (model.kind === 'fitness' && !testContext && side === 'center' && protocol &&
       adultAt(athlete.birthDate,date) && !/(轻量级|lightweight|\bLW)/i.test(athlete.event)) {
@@ -93,12 +92,14 @@ export function abilityStandard(db: DatabaseSync, athleteId: number, athlete: Ab
     return {display:{label:'未配置',value:null,unit:common?.unit ?? unit,physicalGroup,
       physicalKey:common?.key,physicalCode:common ? undefined : code,scope:athlete.gender + ' · 成人组'}};
   }
-  const event = model.kind === 'special' ? athlete.event : '';
-  const identity = JSON.stringify([model.kind, athlete.gender, event, code, input.projectId ?? '', side,
+  const event = kind === 'special' ? athlete.event : '';
+  const identity = JSON.stringify([kind, athlete.gender, event, code, input.projectId ?? '', side,
     unit, protocol, protocolVersion, testContext, direction, metric.trialMode]);
   const row = db.prepare('SELECT value_num,revision FROM ability_test_references WHERE project=? AND identity_key=?')
     .get(athlete.project,identity);
   const token = createHash('sha256').update(JSON.stringify([athlete.project,identity])).digest('hex');
+  if (!row && builtIn) return {identity,display:{...builtIn,token,revision:0,
+    scope:[athlete.gender,event].filter(Boolean).join(' · ')}};
   return { identity, display: { label: row ? '手填参考' : '未配置', value: row ? Number(row.value_num) : null,
     unit, token, revision: Number(row?.revision ?? 0), scope: [athlete.gender,event].filter(Boolean).join(' · ') } };
 }

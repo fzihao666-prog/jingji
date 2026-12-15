@@ -94,8 +94,17 @@ export type AbilityModelInput<Metric = AbilityStoredMetric> = {
 
 export type AbilityModel = AbilityModelInput & { id: string; revision: number };
 export type AbilityModelDraft = AbilityModelInput<AbilityDraftMetric> & {
+  additions?: AbilityMetricAddition[];
   id?: string;
   revision?: number;
+};
+
+export type AbilityMetricAddition = {
+  code: string;
+  label: string;
+  unit: string;
+  direction: 'higher_better' | 'lower_better';
+  standard?: number;
 };
 
 export const defaultAbilityModelName = '默认八维能力模型';
@@ -147,7 +156,25 @@ export type AbilityResult = {
   scoreDates?: { current: string; previous?: string };
 };
 
+export type AbilityEntryField = {
+  key: string;
+  label: string;
+  unit: string;
+  protocol: string;
+  value: number | null;
+  min?: number;
+  max?: number;
+  issue?: string;
+};
+
+export type AbilityEntry = {
+  token: string;
+  fields: AbilityEntryField[];
+  multipleAttempts: boolean;
+};
+
 export type AbilityModelsPayload = {
+  historicalScores?: { date: string; scores: number[] }[];
   canEditStandards?: boolean;
   teamId?: number | null;
   project?: string;

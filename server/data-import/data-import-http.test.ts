@@ -2942,6 +2942,31 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
   const deniedModel = await fetch(abilityPath, { headers: { authorization: `Bearer ${otherToken}` } });
   expect(deniedModel.status).toBe(403);
 
+  const generated = auto.models.find(item => item.id === auto.selectedId)!;
+  const extension = { code: 'inline:50', label: '闭环新握力', unit: 'kg', direction: 'higher_better' };
+  const extendResponse = await fetch(abilityPath, { method:'PUT', headers, body: JSON.stringify({
+    teamId, ...generated, additions: [extension], dimensions: [
+      ...generated.dimensions.map(d => ({name:d.name, metrics:d.metrics.map(({measurement,...metric}) => metric)})),
+      {name:extension.label,metrics:[{code:extension.code,side:'center',target:null,basisMode:'system'}]},
+    ],
+  }) });
+  expect(extendResponse.status,await extendResponse.clone().text()).toBe(200);
+  const extended = await extendResponse.json() as import('../../shared/ability-model.ts').AbilityModel;
+  expect(extended.dimensions.slice(0,-1)).toEqual(generated.dimensions);
+  const entryPath = radarPath + '/ability-models/results/' + date + '/1?' + radarQuery +
+    '&kind=fitness&profile=1&modelId=' + generated.id;
+  const entryResponse = await fetch(entryPath,{headers});
+  const entry = await entryResponse.json() as import('../../shared/ability-model.ts').AbilityEntry;
+  const addedGrip = entry.fields.find(field => field.label === extension.label)!;
+  expect(addedGrip).toMatchObject({unit:'kg',value:null});
+  const saveGrip = await fetch(entryPath,{method:'PUT',headers,body:JSON.stringify({
+    token:entry.token,changes:[{key:addedGrip.key,value:42}],
+  })});
+  expect(saveGrip.status).toBe(200);
+  const refreshed = await fetch(abilityPath+'&kind=fitness&modelId='+generated.id,{headers})
+    .then(res=>res.json()) as import('../../shared/ability-model.ts').AbilityModelsPayload;
+  expect(refreshed.result?.dimensions.flatMap(d=>d.metrics.map(m=>m.value))).toEqual(expect.arrayContaining([100,105,43,0,42]));
+
   const renamed = await call(`/projects/${strengthA.id}`, 'PUT', {
     name: '闭环力量早测改名', category: 'fitness', fields: [{ code: 'squat_kg' }], active: true, aliases: [],
   });

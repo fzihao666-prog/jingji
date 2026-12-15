@@ -129,6 +129,26 @@
   max-width: 100%;
 }
 
+.ability-model-editor .ability-new-metric {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  align-items: end;
+}
+
+.ability-new-metric label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ability-new-metric :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
 .ability-model-editor,
 .ability-model-editor .ability-model-fields {
   display: grid;
@@ -273,4 +293,9 @@
     max-height: min(710px, calc(100dvh - 144px));
     overflow: auto;
   }
+}
+
+.ability-model-editor input.field-invalid {
+  border-color: var(--signal);
+  box-shadow: 0 0 0 2px rgb(230 93 67 / 15%);
 }

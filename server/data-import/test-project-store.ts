@@ -200,7 +200,8 @@ export function saveTestProject(
 ) {
   if (!id && scope.teamId === null && !scope.canManageProject)
     throw new ImportRequestError('当前账号无权新增共享测试项目。', 403);
-  db.exec('BEGIN IMMEDIATE');
+  const ownsTransaction = !db.isTransaction;
+  if (ownsTransaction) db.exec('BEGIN IMMEDIATE');
   try {
     const rows = projectRows(db, scope);
     const current = id ? editableProject(scope, rows, id) : undefined;
@@ -321,10 +322,10 @@ export function saveTestProject(
       new Map(readTestMetricDefinitions(db).map((metric) => [metric.code, metric])),
       directory.projects.find((entry) => entry.id === key)?.source
     );
-    db.exec('COMMIT');
+    if (ownsTransaction) db.exec('COMMIT');
     return result;
   } catch (error) {
-    db.exec('ROLLBACK');
+    if (ownsTransaction && db.isTransaction) db.exec('ROLLBACK');
     throw error;
   }
 }

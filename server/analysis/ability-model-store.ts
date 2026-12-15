@@ -46,7 +46,7 @@ export function metricCatalog({ project, teamId }: Pick<AbilityAthlete, 'project
           ...metric,
           allowsTarget,
           measurement: {
-            label: [metric.templateProjectName || metric.testProjectName, metric.label]
+            label: [...new Set([metric.templateProjectName || metric.testProjectName, metric.label])]
               .filter(Boolean)
               .join(' · '),
             unit: metric.unit,
