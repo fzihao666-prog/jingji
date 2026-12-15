@@ -1,6 +1,6 @@
 import type { EChartsOption, RadarSeriesOption } from 'echarts';
-import { ArrowDown, ArrowUp, Pencil, Plus, Settings2, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Pencil, Plus, Search, Settings2, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
   abilityMeasurementKey,
   abilityMetricKey,
@@ -315,6 +315,130 @@ function storedDraftMetric(
     measurement,
     source,
   };
+}
+
+type MetricComboOption = {
+  key: string;
+  label: string;
+  searchText: string;
+  disabled: boolean;
+};
+
+function MetricCombobox({
+  options,
+  value,
+  onSelect,
+}: {
+  options: MetricComboOption[];
+  value: string;
+  onSelect: (key: string) => void;
+}) {
+  const listId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const selected = options.find((item) => item.key === value);
+  const keyword = query.trim().toLowerCase();
+  const matches = keyword
+    ? options.filter((item) => item.searchText.toLowerCase().includes(keyword))
+    : options;
+  const visible = selected && !matches.some((item) => item.key === value)
+    ? [selected, ...matches]
+    : matches;
+  const index = Math.min(active, Math.max(0, visible.length - 1));
+  const expanded = open && visible.length > 0;
+  const optionId = (position: number) => `${listId}-${position}`;
+
+  function commit(option: MetricComboOption) {
+    if (option.disabled) return;
+    onSelect(option.key);
+    setQuery('');
+    setOpen(false);
+    setActive(0);
+    inputRef.current?.blur();
+  }
+
+  function handleKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape') {
+      if (open) {
+        event.preventDefault();
+        setOpen(false);
+        setQuery('');
+      }
+      return;
+    }
+    if (event.key === 'Enter') {
+      // 吞掉回车：既不提交所在表单，也只在展开时选中当前项
+      event.preventDefault();
+      if (expanded && visible[index]) commit(visible[index]);
+      else setOpen(false);
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      setOpen(true);
+      const next = expanded
+        ? Math.max(0, Math.min(visible.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))
+        : 0;
+      setActive(next);
+      requestAnimationFrame(() =>
+        document.getElementById(optionId(next))?.scrollIntoView({ block: 'nearest' })
+      );
+    }
+  }
+
+  return (
+    <div className="ability-metric-combo">
+      <input
+        ref={inputRef}
+        type="text"
+        role="combobox"
+        aria-label="测试指标"
+        aria-autocomplete="list"
+        aria-expanded={expanded}
+        aria-controls={expanded ? listId : undefined}
+        aria-activedescendant={expanded && visible[index] ? optionId(index) : undefined}
+        required
+        autoComplete="off"
+        placeholder="选择指标"
+        value={open ? query : selected?.label ?? ''}
+        onFocus={() => setOpen(true)}
+        onBlur={() => {
+          setOpen(false);
+          setQuery('');
+        }}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setActive(0);
+          setOpen(true);
+        }}
+        onKeyDown={handleKey}
+      />
+      <Search size={16} aria-hidden />
+      {expanded && (
+        <ul role="listbox" id={listId} aria-label="匹配的测试指标" className="ability-metric-combo-list">
+          {visible.map((item, position) => (
+            <li
+              key={item.key}
+              id={optionId(position)}
+              role="option"
+              aria-selected={position === index}
+              aria-disabled={item.disabled || undefined}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setActive(position)}
+              onClick={() => commit(item)}
+              className={position === index ? 'is-active' : undefined}
+            >
+              {item.label}
+            </li>
+          ))}
+          {!visible.length && <li role="status">未找到匹配的测试指标</li>}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 export function AbilityEditor({
@@ -687,6 +811,47 @@ export function AbilityEditor({
                     const option = choices.get(selectionKey);
                     const measurement = row.measurement ?? option?.metric.measurement;
                     const catalogMeasurement = option?.metric.measurement;
+                    const metricOptions: MetricComboOption[] = [
+                      ...(row.selection && !option
+                        ? [{
+                            key: selectionKey,
+                            label: `${measurement?.label ?? row.selection.code} · 目录不可选`,
+                            searchText: measurement?.label ?? row.selection.code,
+                            disabled: false,
+                          }]
+                        : []),
+                      ...options.map(({ metric, side, key }) => ({
+                        key,
+                        label: [
+                          selectionKey === key && row.measurement
+                            ? metricLabel(row.measurement.label, side)
+                            : metricLabel(metric.measurement.label, side),
+                          (selectionKey === key ? measurement : metric.measurement)?.unit,
+                        ].filter(Boolean).join(' · '),
+                        searchText: [
+                          metric.measurement.label,
+                          metric.measurement.protocol,
+                          metric.domain,
+                          metric.templateProjectName,
+                        ].filter(Boolean).join(' '),
+                        disabled:
+                          selectionKey !== key &&
+                          dimension.metrics.some(
+                            (item) =>
+                              item.selection && abilityMetricKey(item.selection) === key
+                          ),
+                      })),
+                    ];
+                    const selectMetric = (key: string) => {
+                      const choice = choices.get(key);
+                      update({
+                        selection: choice?.selection ?? null,
+                        measurement: choice?.metric.measurement,
+                        source: choice ? 'catalog' : undefined,
+                        basisMode: 'system',
+                        target: '',
+                      });
+                    };
                     const newVersion =
                       catalogMeasurement &&
                       (!row.measurement ||
@@ -738,54 +903,11 @@ export function AbilityEditor({
                       <div key={row.key} className="test-template-actions">
                         <label>
                           测试指标
-                          <select
-                            required
+                          <MetricCombobox
+                            options={metricOptions}
                             value={selectionKey}
-                            onChange={(event) => {
-                              const choice = choices.get(event.target.value);
-                              update({
-                                selection: choice?.selection ?? null,
-                                measurement: choice?.metric.measurement,
-                                source: choice ? 'catalog' : undefined,
-                                basisMode: 'system',
-                                target: '',
-                              });
-                            }}
-                          >
-                            <option value="">选择指标</option>
-                            {row.selection && !option && (
-                              <option value={selectionKey}>
-                                {measurement?.label ?? row.selection.code} · 目录不可选
-                              </option>
-                            )}
-                            {options.map(({ metric, side, key }) => (
-                              <option
-                                key={key}
-                                value={key}
-                                disabled={
-                                  selectionKey !== key &&
-                                  dimension.metrics.some(
-                                    (item) =>
-                                      item.selection && abilityMetricKey(item.selection) === key
-                                  )
-                                }
-                              >
-                                {[
-                                  selectionKey === key && row.measurement
-                                    ? metricLabel(row.measurement.label, side)
-                                    : metricLabel(metric.measurement.label, side),
-                                  (selectionKey === key ? measurement : metric.measurement)?.unit,
-                                  (selectionKey === key ? measurement : metric.measurement)
-                                    ?.protocol,
-                                  (selectionKey === key ? measurement : metric.measurement)
-                                    ?.protocolVersion &&
-                                    `v${(selectionKey === key ? measurement : metric.measurement)?.protocolVersion}`,
-                                ]
-                                  .filter(Boolean)
-                                  .join(' · ')}
-                              </option>
-                            ))}
-                          </select>
+                            onSelect={selectMetric}
+                          />
                         </label>
                         {row.selection && (
                           <div className="ability-metric-configuration">

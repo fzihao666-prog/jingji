@@ -308,3 +308,65 @@
   border-color: var(--signal);
   box-shadow: 0 0 0 2px rgb(230 93 67 / 15%);
 }
+
+.ability-metric-combo {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ability-metric-combo svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.ability-metric-combo input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.ability-metric-combo input:focus-visible {
+  outline: 2px solid var(--river);
+  outline-offset: 2px;
+}
+
+.ability-metric-combo-list {
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  margin: 4px 0 0;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 15%);
+}
+
+.ability-metric-combo-list li {
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.ability-metric-combo-list li.is-active {
+  background: var(--secondary);
+}
+
+.ability-metric-combo-list li[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
