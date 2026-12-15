@@ -25,8 +25,19 @@ import { AppCard, ContentState } from './PageLayout';
 import { profileRadarFrame } from './profile-radar-frame';
 import { TemplatePreviewDialog } from './TemplatePreviewDialog';
 import './AthleteAbilityCard.css';
+import { ERGOMETER_LEVELS } from '../../shared/champion-model';
+import { ergometerType } from '../../shared/ability-model';
+import { isProject } from '../../shared/projects';
+import type { AbilityStandard, ErgLevel } from '../../shared/ability-model';
 
-type Scope = { athleteId: number; teamId: number | null; from: string; to: string };
+type Scope = { athleteId: number; teamId: number | null; from: string; to: string; kind?: AbilityKind; refreshKey?: number; onStandardSaved?: () => void };
+type StandardEdit = { standard:AbilityStandard; dimension:number; metric:number; label:string };
+const standardFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 });
+function standardText(standard?: AbilityStandard) {
+  if (!standard) return '未配置';
+  return [standard.label, standard.value == null ? '' : standardFormat.format(standard.value) + ' ' + standard.unit,
+    standard.source].filter(Boolean).join(' · ');
+}
 const scoreFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 
 function metricLabel(label: string, side: AbilityMetricInput['side']) {
@@ -46,14 +57,19 @@ const scoreStatus = {
 
 function AbilityRadar({
   result,
+  editStandard,
   showDetails = true,
   compact = false,
 }: {
   result: AbilityResult;
+  editStandard?: (edit: StandardEdit) => void;
   showDetails?: boolean;
   compact?: boolean;
 }) {
   const { dimensions, beforeDimensions } = result;
+  const baseline = !result.scoreDates && dimensions.every(d => d.metrics.length && d.metrics.every(m =>
+    m.standard?.label === '冠军标准' && m.basisMode !== 'team' && m.method !== 'threshold' && m.basisSource !== 'team'))
+    ? '冠军标准' : '满分标准';
   const [visiblePhases, setVisiblePhases] = useState({ before: true, after: true });
   const phases = [
     {
@@ -80,7 +96,7 @@ function AbilityRadar({
   const shownPhases = phases.filter(({ key }) => visiblePhases[key]);
   const data: NonNullable<RadarSeriesOption['data']> = [
     {
-      name: '满分标准',
+      name: baseline,
       value: dimensions.map(() => 100),
       symbol: 'none',
       itemStyle: { color: '#c16815' },
@@ -129,7 +145,7 @@ function AbilityRadar({
       <div className="ability-radar-legend" role="group" aria-label="显示测试成绩">
         <span>
           <span className="ability-radar-legend-standard" aria-hidden />
-          满分标准
+          {baseline}（100 分）
         </span>
         {phases.map(({ key, name, color }) => (
           <button
@@ -152,8 +168,8 @@ function AbilityRadar({
         option={option}
         label={[
           shownPhases.length
-            ? `各能力维度·${shownPhases.map(({ name }) => name).join('与')}，满分 100 分`
-            : '满分标准 100 分',
+            ? `各能力维度·${shownPhases.map(({ name }) => name).join('与')}，${baseline}为 100 分`
+            : `${baseline} 100 分`,
           ...scoreDescriptions,
         ].join('。')}
       />
@@ -166,10 +182,23 @@ function AbilityRadar({
             <div key={`${index}:${dimension.name}`}>
               <dt>{dimension.name}</dt>
               <dd>
-                {!compact &&
-                  !result.scoreDates &&
-                  (dimension.metrics.map((item) => metricLabel(item.label, item.side)).join('、') ||
-                    '未配置指标')}
+                {!compact && !result.scoreDates && !dimension.metrics.length && '未配置指标'}
+                {!compact && dimension.metrics.length > 0 && (
+                  <ul className="ability-radar-reference-list" aria-label={`${dimension.name}参考标准`}>
+                    {dimension.metrics.map((item, i) => (
+                      <li key={abilityMetricKey(item)}>
+                        {metricLabel(item.label,item.side)}（{item.unit || '—'}） · {standardText(item.standard)}
+                        {item.basisSource === 'team' && <small>{item.basis} · {item.reference} {item.referenceUnit}</small>}
+                        {item.method === 'threshold' && <small>{item.basis}</small>}
+                        {editStandard && item.standard && (item.standard.token || item.standard.physicalId || item.standard.physicalGroup) &&
+                          <button className="secondary-button" type="button" aria-label={`编辑${metricLabel(item.label,item.side)}共享标准`}
+                            onClick={() => editStandard({standard:item.standard!,dimension:index,metric:i,label:metricLabel(item.label,item.side)})}>
+                            <Pencil size={16} aria-hidden />{item.standard.value == null ? '填写标准' : '编辑标准'}
+                          </button>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <small>
                   {shownPhases
                     .map((phase) => {
@@ -233,6 +262,7 @@ function storedDraftMetric(
 }
 
 export function AbilityEditor({
+  fixedKind,
   title = '配置队伍能力模型',
   saveDraft,
   previewDraft,
@@ -246,6 +276,7 @@ export function AbilityEditor({
   deleteModel,
 }: {
   title?: string;
+  fixedKind?: AbilityKind;
   saveDraft: (draft: AbilityModelDraft) => Promise<AbilityModel>;
   previewDraft?: (draft: AbilityModelDraft, signal: AbortSignal) => Promise<AbilityResult>;
   loadModel: (id: string) => Promise<{ models: AbilityModel[]; catalog: AbilityMetricOption[] }>;
@@ -259,7 +290,8 @@ export function AbilityEditor({
 }) {
   const nextKey = useRef(30);
   const initialModel = model ?? defaultModel;
-  const [kind, setKind] = useState<AbilityKind | undefined>(initialModel ? initialModel.kind : 'fitness');
+  const [kind, setKind] = useState<AbilityKind | undefined>(initialModel ? initialModel.kind : fixedKind ?? 'fitness');
+  const [ergLevel,setErgLevel] = useState<ErgLevel>(initialModel?.ergLevel ?? 'INTERNATIONAL_EXCELLENT');
   const [name, setName] = useState(initialModel?.name ?? '');
   const [dimensions, setDimensions] = useState<DraftDimension[]>(() =>
     initialModel
@@ -284,7 +316,7 @@ export function AbilityEditor({
   const [conflict, setConflict] = useState(false);
   const [latest, setLatest] = useState<AbilityModel>();
   const [updatedCatalog, setUpdatedCatalog] = useState<AbilityMetricOption[]>();
-  const draftSignature = JSON.stringify([name, kind, dimensions]);
+  const draftSignature = JSON.stringify([name, kind, ergLevel, dimensions]);
   const initialSignature = useRef(draftSignature);
   const options = (updatedCatalog ?? catalog).filter(metric =>
     !kind || abilityMetricKind(metric.measurement.testType) === kind
@@ -349,6 +381,7 @@ export function AbilityEditor({
     () => ({
       name: name.trim(),
       kind,
+      ...(kind === 'special' && {ergLevel}),
       ...(model && { id: model.id, revision }),
       dimensions: dimensions.map((dimension) => ({
         name: dimension.name.trim(),
@@ -369,7 +402,7 @@ export function AbilityEditor({
         }),
       })),
     }),
-    [name, kind, model, revision, dimensions]
+    [name, kind, ergLevel, model, revision, dimensions]
   );
   const invalidTarget = draft.dimensions.some(({ metrics }) =>
     metrics.some(({ basisMode, target }) =>
@@ -486,7 +519,7 @@ export function AbilityEditor({
               {kind && (
                 <label>
                   模型类型
-                  <select value={kind} disabled={!!model} onChange={(event) => {
+                  <select value={kind} disabled={!!model || !!fixedKind} onChange={(event) => {
                     const next = event.target.value === 'special' ? 'special' : 'fitness';
                     if (dimensions.some(d => d.metrics.some(m => m.selection)) &&
                       !window.confirm('切换模型类型将清空已选指标，保留维度名称。继续切换？')) return;
@@ -498,6 +531,12 @@ export function AbilityEditor({
                   </select>
                 </label>
               )}
+              {kind === 'special' && draft.dimensions.some(d => d.metrics.some(m => ergometerType(m.code))) &&
+                <label>测功仪参考等级
+                  <select value={ergLevel} onChange={e => setErgLevel(e.target.value as ErgLevel)}>
+                    {ERGOMETER_LEVELS.map(level => <option key={level.code} value={level.code}>{level.label}</option>)}
+                  </select>
+                </label>}
               {model && deleteModel && (
                 <button
                   type="button"
@@ -634,7 +673,6 @@ export function AbilityEditor({
                               {measurement
                                 ? [
                                     metricLabel(measurement.label, row.selection.side),
-                                    measurement.unit,
                                     measurement.protocol,
                                     measurement.protocolVersion &&
                                       `v${measurement.protocolVersion}`,
@@ -644,6 +682,9 @@ export function AbilityEditor({
                                 : `${row.selection.code} · 测试配置需核对`}
                               {!row.measurement && option && ' · 旧口径'}
                             </p>
+                            {previewDraft && <span>单位 {measurement?.unit || '—'} · 冠军标准或参考值{' '}
+                              {currentPreview?.result ? standardText(currentPreview.result.dimensions[index]?.metrics
+                                .find(m => abilityMetricKey(m) === selectionKey)?.standard) : '—'}</span>}
                             {newVersion && (
                               <button
                                 type="button"
@@ -840,6 +881,7 @@ export function AbilityEditor({
 }
 
 function AbilityModelConfiguration({
+  fixedKind,
   data,
   loadModel,
   previewDraft,
@@ -850,6 +892,7 @@ function AbilityModelConfiguration({
   onClose,
 }: {
   data: AbilityModelsPayload;
+  fixedKind?: AbilityKind;
   loadModel: (id: string, signal?: AbortSignal) => Promise<AbilityModelsPayload>;
   previewDraft: (draft: AbilityModelDraft, signal: AbortSignal) => Promise<AbilityResult>;
   saveDraft: (draft: AbilityModelDraft) => Promise<AbilityModel>;
@@ -881,9 +924,10 @@ function AbilityModelConfiguration({
     return () => controller.abort();
   }, [choice, originalChoice, editing, loadModel, retry]);
 
-  if (editing && data.canEdit && model) {
+  if (data.canEdit && (editing || (!model && fixedKind))) {
     return (
       <AbilityEditor
+        fixedKind={fixedKind}
         model={editing === 'existing' ? selected : null}
         defaultModel={editing === 'existing' ? data.defaultModel : undefined}
         structureOnly={editing === 'existing' && !selected?.kind}
@@ -893,7 +937,7 @@ function AbilityModelConfiguration({
         saveDraft={saveDraft}
         deleteModel={deleteModel}
         onSaved={onSaved}
-        onClose={() => setEditing(null)}
+        onClose={() => model ? setEditing(null) : onClose()}
       />
     );
   }
@@ -981,8 +1025,29 @@ function AbilityModelConfiguration({
   );
 }
 
+export function ChampionAbilityPanel({athletes, kind, teamId, from, to, onStandardSaved, refreshKey, preferredId}: {
+  athletes: readonly {id:number; name:string; team?:string | null}[]; kind:AbilityKind; teamId:number|null;
+  from:string; to:string; onStandardSaved?:()=>void; preferredId?:number|null; refreshKey?:number;
+}) {
+  const [choice,setChoice] = useState<number>();
+  const athlete = athletes.find(a => a.id === choice) ?? athletes.find(a => a.id === preferredId) ?? athletes[0];
+  if (!athlete) return null;
+  return <section className="champion-ability-panel">
+    <label>对标运动员
+      <select value={athlete.id} onChange={event => setChoice(Number(event.target.value))}>
+        {athletes.map(a => <option key={a.id} value={a.id}>{a.name}{!teamId && a.team ? ' · ' + a.team : ''}</option>)}
+      </select>
+    </label>
+    <AthleteAbilityCard key={athlete.id} athleteId={athlete.id} teamId={teamId ?? ('teamId' in athlete && typeof athlete.teamId === 'number' ? athlete.teamId : null)}
+      from={from} to={to} kind={kind} refreshKey={refreshKey} onStandardSaved={onStandardSaved}/>
+  </section>;
+}
+
 export function AthleteAbilityCard(scope: Scope) {
-  const { athleteId, teamId, from, to } = scope;
+  const { athleteId, from, to, kind } = scope;
+  const [edit,setEdit] = useState<(StandardEdit & {key:string}) | null>(null);
+  const [standardError,setStandardError] = useState('');
+  const [saving,setSaving] = useState(false);
   const [selection, setSelection] = useState<{ teamId: number | null; id: string } | null>(null);
   const [version, setVersion] = useState(0);
   const [configurationKey, setConfigurationKey] = useState<string | null>(null);
@@ -994,8 +1059,9 @@ export function AthleteAbilityCard(scope: Scope) {
     teamId: number | null;
     data: AbilityModelsPayload | null;
   }>();
+  const teamId = scope.teamId ?? (kind ? response?.data?.teamId ?? null : null);
   const selectedId = selection?.teamId === teamId ? selection.id : undefined;
-  const queryKey = `${athleteId}:${teamId}:${from}:${to}:${selectedId ?? ''}:${version}`;
+  const queryKey = `${athleteId}:${teamId}:${from}:${to}:${selectedId ?? ''}:${version}:${scope.refreshKey ?? 0}`;
   const previewDraft = useCallback(
     (draft: AbilityModelDraft, signal: AbortSignal) =>
       teamId === null
@@ -1005,13 +1071,13 @@ export function AthleteAbilityCard(scope: Scope) {
   );
   const loadModel = useCallback(
     (id: string, signal?: AbortSignal) =>
-      api.abilityModels(athleteId, teamId, from, to, id, signal),
-    [athleteId, teamId, from, to]
+      api.abilityModels(athleteId, teamId, from, to, id, signal, kind),
+    [athleteId, teamId, from, to, kind]
   );
   useEffect(() => {
     const controller = new AbortController();
     api
-      .abilityModels(athleteId, teamId, from, to, selectedId, controller.signal)
+      .abilityModels(athleteId, teamId, from, to, selectedId, controller.signal, kind)
       .then((data) => {
         if (!controller.signal.aborted) setResponse({ key: queryKey, teamId, data });
       })
@@ -1026,7 +1092,7 @@ export function AthleteAbilityCard(scope: Scope) {
         setResponse({ key: queryKey, teamId, data: null });
       });
     return () => controller.abort();
-  }, [athleteId, teamId, from, to, selectedId, queryKey]);
+  }, [athleteId, teamId, from, to, selectedId, queryKey, kind]);
 
   const current = response?.key === queryKey ? response : null;
   const data = current?.data;
@@ -1075,10 +1141,10 @@ export function AthleteAbilityCard(scope: Scope) {
       className="professional-panel analysis-feature-panel personal-ability-card"
     >
       <header className="personal-analysis-card-heading">
-        <h3>多要素雷达图</h3>
+        <h3>{kind ? abilityKindLabels[kind] + '队伍能力模型' : '多要素雷达图'}</h3>
         {(available?.canEdit || (available?.models.length ?? 0) > 1) && (
           <div className="ability-card-actions">
-            {data?.canEdit && data.modelKey && (
+            {!kind && data?.canEdit && data.modelKey && (
               <button
                 type="button"
                 className="secondary-button"
@@ -1132,7 +1198,10 @@ export function AthleteAbilityCard(scope: Scope) {
                   {data.result.scoreDates.current}
                 </p>
               )}
-              <AbilityRadar result={data.result} />
+              <AbilityRadar result={data.result} editStandard={data.canEditStandards ? item => {
+                setStandardError('');
+                setEdit({...item,key:queryKey});
+              } : undefined} />
             </>
           )}
         </div>
@@ -1192,8 +1261,46 @@ export function AthleteAbilityCard(scope: Scope) {
             </form>
           </TemplatePreviewDialog>
         )}
+      {edit?.key === queryKey && data && teamId && (
+        <TemplatePreviewDialog title={edit.label + ' · 项目共享标准'} closeLabel="关闭" busy={saving} onClose={() => setEdit(null)}>
+          <form className="test-template-editor" onSubmit={async event => {
+            event.preventDefault();
+            const value = Number(new FormData(event.currentTarget).get('value'));
+            if (!(value > 0 && Number.isFinite(value))) return setStandardError('请输入大于零的参考值。');
+            const {standard,dimension,metric} = edit;
+            setSaving(true);
+            try {
+              if (standard.physicalGroup && data.project && isProject(data.project)) {
+                const group = {project:data.project,groupId:standard.physicalGroup,effectiveFrom:from};
+                if (standard.physicalKey) await api.updatePhysicalChampionValues({...group, values:[{key:standard.physicalKey,value}]});
+                else await api.addPhysicalChampionDimension({...group,metricCode:standard.physicalCode!,value});
+              } else if (standard.physicalId && data.project && isProject(data.project)) {
+                await api.updatePhysicalChampionValues({project:data.project, values:[{id:standard.physicalId,expectedRevision:standard.revision!,value}]});
+              } else if (selectedModel && standard.token) {
+                await api.saveAbilityStandard(athleteId,from,to,selectedModel.id,{
+                  teamId,revision:selectedModel.revision,dimension,metric,token:standard.token,expectedRevision:standard.revision!,value,
+                });
+              } else throw new Error('模型已更新，请刷新。');
+              setEdit(null);
+              setVersion(v => v+1);
+              scope.onStandardSaved?.();
+            } catch (cause) {setStandardError(cause instanceof Error ? cause.message : '保存失败。');}
+            finally {setSaving(false);}
+          }}>
+            <label>{edit.standard.scope} · 手填参考（{edit.standard.unit}）
+              <input type="number" step="any" name="value" defaultValue={edit.standard.value ?? ''} required disabled={saving}/>
+            </label>
+            {standardError && <p role="alert">{standardError}</p>}
+            <div className="test-template-actions">
+              <button className="secondary-button" disabled={saving} type="button" onClick={() => setEdit(null)}>取消</button>
+              <button className="primary-button" disabled={saving} type="submit">保存标准</button>
+            </div>
+          </form>
+        </TemplatePreviewDialog>
+      )}
       {configurationKey === queryKey && data && (
         <AbilityModelConfiguration
+          fixedKind={kind}
           data={data}
           loadModel={loadModel}
           previewDraft={previewDraft}

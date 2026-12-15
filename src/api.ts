@@ -959,11 +959,17 @@ export const api = {
       method: 'PUT', body: JSON.stringify(input),
     });
   },
-  abilityModels(athleteId: number, teamId: number | null, from: string, to: string, modelId?: string, signal?: AbortSignal) {
+  abilityModels(athleteId: number, teamId: number | null, from: string, to: string, modelId?: string, signal?: AbortSignal, kind?: AbilityModel['kind']) {
     const params = new URLSearchParams({ from, to });
+    if (kind) params.set('kind',kind);
     if (teamId !== null) params.set('teamId', String(teamId));
     if (modelId) params.set('modelId', modelId);
     return request<AbilityModelsPayload>(`/api/athletes/${athleteId}/ability-models?${params}`, { signal });
+  },
+  saveAbilityStandard(athleteId: number, from: string, to: string, modelId: string,
+    input: {teamId:number; revision:number; dimension:number; metric:number; token:string; expectedRevision:number; value:number}) {
+    return request<{message:string}>(`/api/athletes/${athleteId}/ability-models/standard?${new URLSearchParams({from,to,modelId})}`,
+      {method:'PUT', body:JSON.stringify(input)});
   },
   saveAbilityScores(athleteId: number, from: string, to: string, modelId: string | null,
     input: { teamId: number; modelKey: string; date: string; scores: number[] }) {

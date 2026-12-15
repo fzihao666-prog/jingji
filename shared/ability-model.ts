@@ -1,4 +1,25 @@
 import type { Project } from './projects.js';
+import { radarMetricAliases } from './athlete-radar-model.js';
+export function ergometerType(code: string) {
+  if (radarMetricAliases.rowing_erg_2000_time?.some(alias => alias === code)) return '2000M';
+  if (radarMetricAliases.rowing_erg_5000_time?.some(alias => alias === code)) return '5000M';
+  if (radarMetricAliases.rowing_erg_30min_20spm_split?.some(alias => alias === code)) return '30MIN_20SPM';
+}
+import type { ERGOMETER_LEVELS } from './champion-model.js';
+export type ErgLevel = (typeof ERGOMETER_LEVELS)[number]['code'];
+export type AbilityStandard = {
+  label: string;
+  value: number | null;
+  unit: string;
+  source?: string;
+  physicalId?: number;
+  physicalGroup?: string;
+  physicalKey?: (typeof import('./physical-champion.js').PHYSICAL_CHAMPION_DIMENSIONS)[number]['key'];
+  physicalCode?: string;
+  revision?: number;
+  scope?: string;
+  token?: string;
+};
 import type {
   TestMeasurementSide,
   TestTemplateField,
@@ -66,6 +87,7 @@ export function abilityMetricKind(testType: string): AbilityKind | undefined {
 
 export type AbilityModelInput<Metric = AbilityStoredMetric> = {
   kind?: AbilityKind;
+  ergLevel?: ErgLevel;
   name: string;
   dimensions: Array<{ name: string; metrics: Metric[] }>;
 };
@@ -115,6 +137,7 @@ export type AbilityResult = {
         basisSource: 'system' | 'team' | null;
         reference: number | null;
         referenceUnit: string;
+        standard?: AbilityStandard;
         evaluatedValue: number | null;
         method: 'higher_better' | 'lower_better' | 'threshold' | null;
       }
@@ -125,6 +148,9 @@ export type AbilityResult = {
 };
 
 export type AbilityModelsPayload = {
+  canEditStandards?: boolean;
+  teamId?: number | null;
+  project?: string;
   modelKey?: string;
   models: AbilityModel[];
   defaultModel?: AbilityModelInput;

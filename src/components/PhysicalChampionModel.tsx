@@ -8,6 +8,7 @@ import { ChartCard, ContentState } from './PageLayout';
 import { Upload } from 'lucide-react';
 import './PhysicalChampionModel.css';
 import { PhysicalChampionOverview } from './PhysicalChampionOverview';
+import { ChampionAbilityPanel } from './AthleteAbilityCard';
 import { PhysicalChampionUploadDialog } from './PhysicalChampionUploadDialog';
 
 type Props = {
@@ -188,6 +189,8 @@ export function PhysicalChampionModel({
           />
         </>
       )}
+      <ChampionAbilityPanel key={`${project}:${teamId}`} refreshKey={revision} athletes={athletes} teamId={teamId}
+        from={from} to={to} kind="fitness" onStandardSaved={() => setRevision(v => v+1)} />
     </ChartCard>
   );
 }

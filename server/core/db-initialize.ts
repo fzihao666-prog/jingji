@@ -1585,6 +1585,14 @@ export function initializeDatabase(
   if (!hasColumn('athlete_ability_models', 'model_kind')) {
     db.exec("ALTER TABLE athlete_ability_models ADD COLUMN model_kind TEXT CHECK(model_kind IN ('fitness','special'))");
   }
+  if (!hasColumn('athlete_ability_models', 'erg_level')) {
+    db.exec('ALTER TABLE athlete_ability_models ADD COLUMN erg_level TEXT');
+  }
+  db.exec(`CREATE TABLE IF NOT EXISTS ability_test_references (
+    project TEXT NOT NULL, identity_key TEXT NOT NULL,
+    value_num REAL NOT NULL CHECK(value_num > 0), revision INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY(project, identity_key)
+  )`);
 
   // 时长、距离数值沿用既有字段；单独保存是否填报，避免将导入空单元格误判为真实 0。
   // 老数据没有可靠的缺失来源，按历史已填报处理，后续导入会准确写入标记。
@@ -5812,6 +5820,25 @@ export function initializeDatabase(
   initializeTrainingReports(db);
   // 旧初始化和历史种子完成后调整测试唯一键；部署时在开始接受写入前完成迁移。
   initializeTestTemplates(db);
+  // 只补齐有内置等级或赛事资料的赛艇项目，不覆盖已有测试口径。
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const [code, label] of [
+      ['erg_5000_sec', '5000米测功仪'],
+      ['erg_30min_20spm_split_sec', '30分钟测功仪（20桨/分）每500米配速'],
+      ['rowing_on_water_time_sec', '赛艇水上2000米'],
+    ]) {
+      if (code === 'erg_5000_sec' && db.prepare("SELECT 1 FROM metric_definitions WHERE code='erg_5k_sec'").get()) continue;
+      const created = db.prepare(`INSERT OR IGNORE INTO metric_definitions(code,label,domain,unit,direction,frequency,projects_json)
+        VALUES(?,?,'special','s','lower_better','phase','["ROWING"]')`).run(code,label);
+      if (created.changes) db.prepare(`INSERT INTO test_template_metric_details(metric_code,value_kind,protocol,version)
+        VALUES(?,'time',?,1)`).run(code,label);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
   updateSchema(migrateMetricAliases);
   migrateMultiSportFacts(db, databaseExistedBeforeStartup && databasePath !== ':memory:'
     ? join(dirname(databasePath), 'backups', `before-multi-sport-${randomUUID()}.db`) : undefined);

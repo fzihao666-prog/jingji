@@ -1,0 +1,104 @@
+import { createHash } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import { ERGOMETER_LEVELS } from '../../shared/champion-model.ts';
+import { radarMetricAliases } from '../../shared/athlete-radar-model.ts';
+import { ergometerType } from '../../shared/ability-model.ts';
+import type { AbilityMeasurement, AbilityMetricInput, AbilityModelInput, AbilityStandard } from '../../shared/ability-model.ts';
+import type { PhysicalReference } from '../../shared/physical-champion.ts';
+import { PHYSICAL_CHAMPION_DIMENSIONS } from '../../shared/physical-champion.ts';
+import { adultAt } from './physical-champion-service.ts';
+import type { AbilityAthlete } from './ability-model-service.ts';
+import { matchingAbilityReference } from './physical-champion-service.ts';
+import { isOfficialBodyMeasurement } from '../core/body-measurement-quality.ts';
+
+function seconds(raw: unknown) {
+  const parts = /^(\d+):([0-5]\d(?:\.\d+)?)$/.exec(String(raw).trim());
+  if (!parts) return null;
+  const result = Number(parts[1]) * 60 + Number(parts[2]);
+  return Number.isFinite(result) && result > 0 ? result : null;
+}
+
+function rowingStandard(db: DatabaseSync, athleteId: number, athlete: AbilityAthlete,
+  model: AbilityModelInput, input: AbilityMetricInput, metric: AbilityMeasurement,
+  date: string, weight?: number): AbilityStandard | undefined {
+  if (athlete.project !== 'ROWING' || input.side !== 'center' || metric.direction !== 'lower_better') return;
+  const { code } = input;
+  const erg = ergometerType(code);
+  const water = radarMetricAliases.rowing_on_water_time?.some(alias => alias === code);
+  if (!erg && !water) return;
+  const unit = metric.unit;
+  const missing = (label: string) => ({ value: null, unit, label });
+  if (!['s','秒', ...(erg === '30MIN_20SPM' ? ['s/500m','秒/500m'] : [])].includes(unit)) return missing('请核对计时单位');
+  const gender = athlete.gender === '男' ? 'MALE' : athlete.gender === '女' ? 'FEMALE' : null;
+  if (!gender) return missing('缺少性别');
+  if (water) {
+    const event = athlete.event.trim().toUpperCase().replace(/−/g,'-').replace(/-(?=_|$)/,'_MINUS').replace(/\+(?=_|$)/,'_PLUS');
+    const match = /^(L?[MW][1248](?:X|_MINUS|_PLUS)?)(?:_(\d+))?$/.exec(event);
+    if (!match || !match[1].replace(/^L/, '').startsWith(gender[0])) return missing('请核对船型和性别');
+    const distances = new Set([...metric.protocol.matchAll(/(\d+)\s*(?:米|m\b)/gi)].map(m => m[1]));
+    if (match[2]) distances.add(match[2]);
+    if (distances.size !== 1) return missing('请核对比赛距离');
+    const row = db.prepare('SELECT best_performance, event_name,competition FROM special_champion_models WHERE project=? AND event_code=? AND active=1')
+      .get(athlete.project, match[1] + '_' + [...distances][0]);
+    const value = seconds(row?.best_performance);
+    return value ? { label: '赛事标杆', source: [row?.event_name,row?.competition].filter(Boolean).join(' · '), value, unit } : missing('无匹配赛事成绩');
+  }
+  if (!erg) return;
+  const level = ERGOMETER_LEVELS.find(item => item.code === (model.ergLevel ?? 'INTERNATIONAL_EXCELLENT'));
+  if (!level) return missing('请核对参考等级');
+  if (!weight) {
+    const rows = db.prepare(`SELECT weight_kg AS weight,quality,is_demo AS isDemo,source FROM athlete_body_measurements
+      WHERE athlete_id=? AND measurement_date<=? AND weight_kg>0 AND quality='valid' AND is_demo=0
+      ORDER BY measurement_date DESC,id DESC`).all(athleteId,date) as Array<{weight:number;quality:string;isDemo:number;source:string}>;
+    weight = rows.find(isOfficialBodyMeasurement)?.weight;
+  }
+  if (!weight) return missing('缺少有效体重');
+  const kg = Math.round(weight);
+  const row = db.prepare(`SELECT standard_value FROM ergometer_champion_models WHERE project=? AND gender=? AND test_type=?
+    AND body_weight_kg=? AND level_code=? AND active=1`).get(athlete.project,gender,erg,kg,level.code);
+  const value = seconds(row?.standard_value);
+  return value ? { label: '等级参考', source: level.label + ' · ' + kg + ' kg' + (erg === '30MIN_20SPM' ? ' · 每500米' : ''), value, unit }
+    : missing('该体重档暂无等级参考');
+}
+
+export function abilityStandard(db: DatabaseSync, athleteId: number, athlete: AbilityAthlete,
+  model: AbilityModelInput, input: AbilityMetricInput, metric: AbilityMeasurement, date: string,
+  refs: PhysicalReference[], weight?: number): { display: AbilityStandard; relative?: boolean; identity?: string } {
+  const { unit, protocol, protocolVersion, testContext, direction } = metric;
+  const { code, side } = input;
+  const empty = (label: string) => ({display: { label, value: null, unit }});
+  if (model.kind === 'special') {
+    const builtIn = rowingStandard(db,athleteId,athlete,model,input,metric,date,weight);
+    if (builtIn) return { display: builtIn };
+  } else {
+    const ref = matchingAbilityReference(refs, athlete, { code, side, unit, protocol, protocolVersion, testContext, date }, true, true);
+    if (ref && ref.direction === direction) {
+      return { display: { label: ref.sourceType === 'estimated' ? '手填参考' : '冠军标准', value: ref.value,
+        unit: ref.unit, source: ref.sourceNote, physicalId: ref.id, revision: ref.revision,
+        scope: [ref.gender,ref.event,ref.ageGroup,ref.position,ref.referenceLevel].filter(v => v !== 'open').join(' · ') || '项目通用' },
+        relative: ref.weightRelative };
+    }
+  }
+  if (!model.kind || !metric.allowsTarget || direction === 'neutral') return empty('未配置');
+  if (!['男','女'].includes(athlete.gender ?? '')) return empty('缺少性别');
+  if (model.kind === 'fitness' && !testContext && side === 'center' && protocol &&
+      adultAt(athlete.birthDate,date) && !/(轻量级|lightweight|\bLW)/i.test(athlete.event)) {
+    const physicalGroup = JSON.stringify([athlete.gender,'open','open','adult','open','open']);
+    const common = PHYSICAL_CHAMPION_DIMENSIONS.find(d => d.codes.some(c => c === code) &&
+      d.protocol === protocol && !protocolVersion && d.measurementUnit === unit && d.direction === direction);
+    const key = common?.key ?? 'custom:' + code;
+    if (refs.some(ref => ref.gender === athlete.gender && ref.key === key && ref.ageGroup === 'adult' &&
+        ref.event === 'open' && ref.position === 'open' && ref.referenceLevel === 'open' && ref.weightClass === 'open'))
+      return empty('请核对参考版本或有效期');
+    return {display:{label:'未配置',value:null,unit:common?.unit ?? unit,physicalGroup,
+      physicalKey:common?.key,physicalCode:common ? undefined : code,scope:athlete.gender + ' · 成人组'}};
+  }
+  const event = model.kind === 'special' ? athlete.event : '';
+  const identity = JSON.stringify([model.kind, athlete.gender, event, code, input.projectId ?? '', side,
+    unit, protocol, protocolVersion, testContext, direction, metric.trialMode]);
+  const row = db.prepare('SELECT value_num,revision FROM ability_test_references WHERE project=? AND identity_key=?')
+    .get(athlete.project,identity);
+  const token = createHash('sha256').update(JSON.stringify([athlete.project,identity])).digest('hex');
+  return { identity, display: { label: row ? '手填参考' : '未配置', value: row ? Number(row.value_num) : null,
+    unit, token, revision: Number(row?.revision ?? 0), scope: [athlete.gender,event].filter(Boolean).join(' · ') } };
+}

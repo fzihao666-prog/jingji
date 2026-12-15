@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { ERGOMETER_LEVELS } from '../../shared/champion-model.ts';
+import { canEditPhysicalChampionValues } from '../../shared/physical-champion-policy.ts';
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import {
@@ -34,6 +36,8 @@ import {
 } from '../core/permissions.ts';
 import { testTemplateCatalog, testTemplateGroups, wasLegacySpecialMetric } from '../data-import/test-template-store.ts';
 import { evaluateAbilityModel, type AbilityAthlete } from './ability-model-service.ts';
+import { abilityStandard } from './ability-standards.ts';
+import { readPhysicalReferences } from './physical-champion-service.ts';
 
 const editors = ['SCC', 'REG', 'TD', 'DMD'] as const;
 const modelId = z.uuid();
@@ -47,10 +51,12 @@ const querySchema = z
     from: z.string().refine(isValidIsoDate),
     to: z.string().refine(isValidIsoDate),
     modelId: modelId.optional(),
+    kind: z.enum(['fitness','special']).optional(),
     teamId: idSchema.optional(),
   })
   .refine(({ from, to }) => from <= to);
 const modelSchema = z.strictObject({
+  ergLevel: z.enum(ERGOMETER_LEVELS.map(level => level.code)).optional(),
   kind: z.enum(['fitness', 'special']).optional(),
   name: z.string().trim().min(1).max(80),
   dimensions: z
@@ -223,7 +229,7 @@ function teamModels(teamId: number): AbilityModel[] {
   return db
     .prepare(
       `
-    SELECT id,name,model_kind AS kind,dimensions_json AS dimensions,revision FROM athlete_ability_models
+    SELECT id,name,model_kind AS kind,erg_level AS ergLevel,dimensions_json AS dimensions,revision FROM athlete_ability_models
     WHERE team_id=? ORDER BY name,id
   `
     )
@@ -231,6 +237,7 @@ function teamModels(teamId: number): AbilityModel[] {
     .map((row) => ({
       id: String(row.id),
       kind: (row.kind ?? undefined) as AbilityModel['kind'],
+      ergLevel: (row.ergLevel ?? undefined) as AbilityModel['ergLevel'],
       name: String(row.name),
       revision: Number(row.revision),
       dimensions: JSON.parse(String(row.dimensions)),
@@ -279,13 +286,14 @@ function resolveDraftMetric(
 }
 
 function resolveModel(
-  { name, dimensions, kind }: AbilityModelInput<AbilityDraftMetric>,
+  { name, dimensions, kind, ergLevel }: AbilityModelInput<AbilityDraftMetric>,
   catalog: ReadonlyMap<string, AbilityMetricOption>,
   current?: AbilityModel
 ): AbilityModelInput | null {
   const previous = current?.dimensions.flatMap((dimension) => dimension.metrics) ?? [];
   if (current && kind && kind !== current.kind) return null;
   kind ??= current?.kind;
+  if (ergLevel && kind !== 'special') return null;
   const resolved: AbilityModelInput['dimensions'] = [];
   for (const dimension of dimensions) {
     const metrics: AbilityStoredMetric[] = [];
@@ -302,7 +310,7 @@ function resolveModel(
     }
     resolved.push({ name: dimension.name, metrics });
   }
-  return { name, kind, dimensions: resolved };
+  return { name, kind, dimensions: resolved, ergLevel: ergLevel ?? current?.ergLevel };
 }
 
 function storeModel(
@@ -315,17 +323,17 @@ function storeModel(
     const update = db
       .prepare(
         `
-      UPDATE athlete_ability_models SET name=?,dimensions_json=?,revision=revision+1
+      UPDATE athlete_ability_models SET name=?,dimensions_json=?,erg_level=?,revision=revision+1
       WHERE id=? AND team_id=? AND revision=?
     `
       )
-      .run(draft.name, dimensions, current.id, teamId, current.revision);
+      .run(draft.name, dimensions, draft.ergLevel ?? null, current.id, teamId, current.revision);
     return update.changes ? { ...draft, id: current.id, revision: current.revision + 1 } : null;
   }
   const id = randomUUID();
   db.prepare(
-    'INSERT INTO athlete_ability_models (id,team_id,name,dimensions_json,model_kind) VALUES (?,?,?,?,?)'
-  ).run(id, teamId, draft.name, dimensions, draft.kind ?? null);
+    'INSERT INTO athlete_ability_models (id,team_id,name,dimensions_json,model_kind,erg_level) VALUES (?,?,?,?,?,?)'
+  ).run(id, teamId, draft.name, dimensions, draft.kind ?? null, draft.ergLevel ?? null);
   return { ...draft, id, revision: 1 };
 }
 
@@ -383,6 +391,7 @@ function registerAbilityManagementRoutes(app: Express) {
       const batchDraft: AbilityModelInput<AbilityDraftMetric> = {
         name: source.name,
         kind: source.kind,
+        ergLevel: source.ergLevel,
         dimensions: source.dimensions.map(({ name, metrics }) => ({
           name,
           metrics: metrics.map(({ measurement, ...input }) => {
@@ -497,11 +506,13 @@ export function registerAbilityModelRoutes(app: Express) {
         result: null,
       } satisfies AbilityModelsPayload);
     }
-    const models = s.athlete.teamId === null ? [] : teamModels(s.athlete.teamId);
+    const models = s.athlete.teamId === null ? [] : teamModels(s.athlete.teamId).filter(m => !s.kind || m.kind === s.kind);
     const selected = s.modelId ? models.find((model) => model.id === s.modelId) : models[0];
     if (s.modelId && !selected)
       return res.status(404).json({ message: '当前队伍没有该能力模型。' });
     const catalog = metricCatalog(s.athlete);
+    if (s.kind && !selected) return res.json({ models, teamId:s.athlete.teamId, selectedId:null, result:null, canEdit:s.canEdit,
+      catalog:s.canEdit ? [...catalog.values()] : [] } satisfies AbilityModelsPayload);
     const displayed = selected ?? defaultModel(catalog);
     const modelKey = scoreKey(selected?.id, displayed);
     const recorded = db
@@ -514,12 +525,13 @@ export function registerAbilityModelRoutes(app: Express) {
       date: string;
       scores: string;
     }>;
-    const result = recorded.length
+    const evaluated = evaluateAbilityModel(db, s.athleteId, s.athlete, s.from, s.to, displayed, catalog);
+    const result = recorded.length && !s.kind
       ? {
           dimensions: displayed.dimensions.map(({ name }, index) => ({
             name,
             score: (JSON.parse(recorded[0].scores) as number[])[index],
-            metrics: [],
+            metrics: evaluated.dimensions[index].metrics,
             validCount: 0,
           })),
           beforeDimensions: displayed.dimensions.map(({ name }, index) => ({
@@ -530,9 +542,12 @@ export function registerAbilityModelRoutes(app: Express) {
           })),
           scoreDates: { current: recorded[0].date, previous: recorded[1]?.date },
         }
-      : evaluateAbilityModel(db, s.athleteId, s.athlete, s.from, s.to, displayed, catalog);
+      : evaluated;
     return res.json({
       models,
+      project: s.athlete.project,
+      teamId: s.athlete.teamId,
+      canEditStandards: s.canEdit && canEditPhysicalChampionValues(req.authUser!.role, accountPermissions(req.authUser!.id), s.athlete.project),
       modelKey: s.canEdit ? modelKey : undefined,
       defaultModel: selected ? undefined : displayed,
       result,
@@ -540,6 +555,46 @@ export function registerAbilityModelRoutes(app: Express) {
       canEdit: s.canEdit,
       catalog: s.canEdit ? [...catalog.values()] : [],
     } satisfies AbilityModelsPayload);
+  });
+  app.put(`${path}/standard`, requireAuth, requireRole(...editors), (req, res) => {
+    const parsed = z.strictObject({
+      teamId: numericId, revision: numericId, token: z.string().regex(/^[a-f0-9]{64}$/),
+      expectedRevision: z.number().int().nonnegative(), value: z.number().finite().positive(),
+      dimension: z.number().int().nonnegative(), metric: z.number().int().nonnegative(),
+    }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: '请核对模型和参考数值。' });
+    const body = parsed.data;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const s = scope(req, res);
+      if (!s) return;
+      const user = req.authUser!;
+      if (!s.canEdit || !s.athlete || s.athlete.teamId !== body.teamId ||
+          !canEditPhysicalChampionValues(user.role, accountPermissions(user.id), s.athlete.project))
+        return res.status(403).json({ message: '无权修改该项目标准。' });
+      const model = teamModels(body.teamId).find(m => m.id === s.modelId);
+      const input = model?.dimensions[body.dimension]?.metrics[body.metric];
+      if (!model?.kind || model.revision !== body.revision || !input?.measurement) return revisionConflict(res);
+      const { project } = s.athlete;
+      const live = metricCatalog(s.athlete).get(testTemplateFieldKey(input));
+      if (!live || abilityMeasurementKey(live.measurement) !== abilityMeasurementKey(input.measurement) ||
+          abilityMetricKind(live.measurement.testType) !== model.kind) return revisionConflict(res);
+      const { identity, display } = abilityStandard(db, s.athleteId, s.athlete, model, input,
+        input.measurement, s.to, readPhysicalReferences(db,project));
+      if (!identity || display.token !== body.token || display.revision !== body.expectedRevision)
+        return revisionConflict(res, '标准或适用范围已更新，请重新加载。');
+      db.prepare(`INSERT INTO ability_test_references(project,identity_key,value_num) VALUES(?,?,?)
+        ON CONFLICT(project,identity_key) DO UPDATE SET value_num=excluded.value_num,revision=revision+1`)
+        .run(project,identity,body.value);
+      db.prepare('INSERT INTO audit_logs(user_id,action,entity_type,detail) VALUES(?,?,?,?)')
+        .run(user.id,'SAVE_TEST_REFERENCE','ability_test_references',JSON.stringify({
+          project,identity,previous:display.value,value:body.value,revision:body.expectedRevision+1,
+        }));
+      db.exec('COMMIT');
+      return res.json({ message: '已保存共享参考。' });
+    } finally {
+      if (db.isTransaction) db.exec('ROLLBACK');
+    }
   });
   app.put(`${path}/scores`, requireAuth, requireRole(...editors), (req, res) => {
     const body = scoreSchema.safeParse(req.body);

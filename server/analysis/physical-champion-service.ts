@@ -155,9 +155,12 @@ export function matchingAbilityReference(
   athlete: Parameters<typeof applies>[1],
   row: Parameters<typeof measurementContextMatches>[0] & { date: string; code: string; unit: string },
   hasBodyWeight: boolean,
+  includeManual = false,
 ) {
   const compatible = references.filter(ref =>
-    (!ref.weightRelative || hasBodyWeight) && isUsablePhysicalReference(ref, row.date) &&
+    (!ref.weightRelative || hasBodyWeight) && (isUsablePhysicalReference(ref, row.date) ||
+      (includeManual && ref.reviewStatus === 'reviewed' && ref.sourceType === 'estimated' &&
+        ref.sourceNote === '教练手工维护冠军模型' && isDisplayPhysicalReference(ref, row.date))) &&
     applies(ref, athlete, row.date) && ref.measurementCodes.includes(row.code) &&
     row.unit === ref.measurementUnit && measurementContextMatches(row, ref)
   );

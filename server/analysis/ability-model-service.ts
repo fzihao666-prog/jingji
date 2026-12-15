@@ -15,6 +15,7 @@ import {
 } from '../../shared/test-template.ts';
 import { matchingAbilityReference, readPhysicalReferences } from './physical-champion-service.ts';
 import { wasLegacySpecialMetric } from '../data-import/test-template-store.ts';
+import { abilityStandard } from './ability-standards.ts';
 import {
   readProfileRadarMeasurements,
   type ProfileRadarMeasurement,
@@ -213,19 +214,11 @@ export function evaluateAbilityModel(
               row.unit === 'kg' &&
               row.value > 0
           );
-        const standard =
-          input.basisMode !== 'team' &&
-          measurement &&
-          matchingAbilityReference(
-            references,
-            athlete,
-            {
-              ...measurement,
-              date: measurement.testDate,
-              protocolVersion: measurement.protocolVersion ?? '',
-            },
-            Boolean(weight)
-          );
+        const match = metric && (measurement || phase === 'after')
+          ? abilityStandard(db, athleteId, athlete, model, input, metric, measurement?.testDate ?? to,
+              references, weight ? weight.value : undefined)
+          : undefined;
+        const standard = input.basisMode !== 'team' ? match?.display : undefined;
         const threshold =
           input.basisMode !== 'team' && measurement && thresholdScore(rules, measurement);
         let score: number | null = null;
@@ -235,16 +228,17 @@ export function evaluateAbilityModel(
         let referenceUnit = metric?.unit ?? '';
         let evaluatedValue: number | null = null;
         let method: AbilityResult['dimensions'][number]['metrics'][number]['method'] = null;
-        if (standard && metric?.allowsTarget && value !== null) {
-          const comparisonValue = standard.weightRelative && weight ? value / weight.value : value;
-          score = ratioScore(standard.direction, comparisonValue, standard.value);
+        if (standard?.value != null && metric?.allowsTarget && metric.direction !== 'neutral' &&
+            value !== null && (!match?.relative || weight)) {
+          const comparisonValue = match?.relative && weight ? value / weight.value : value;
+          score = ratioScore(metric.direction, comparisonValue, standard.value);
           if (score !== null) {
             reference = standard.value;
             referenceUnit = standard.unit;
-            evaluatedValue = standard.weightRelative ? comparisonValue : null;
-            basis = standard.sourceNote;
+            evaluatedValue = match?.relative ? comparisonValue : null;
+            basis = standard.source ?? standard.label;
             basisSource = 'system';
-            method = standard.direction;
+            method = metric.direction;
           }
         }
         if (score === null && threshold) {
@@ -277,7 +271,7 @@ export function evaluateAbilityModel(
               ? 'check_configuration'
               : value === null
                 ? 'unmeasured'
-                : (input.target !== null && metric.allowsTarget) || standard
+                : (input.target !== null && metric.allowsTarget) || standard?.value != null
                   ? 'unscorable'
                   : 'no_reference';
         return {
@@ -301,6 +295,7 @@ export function evaluateAbilityModel(
           basisSource,
           reference,
           referenceUnit,
+          standard: match?.display,
           evaluatedValue,
           method,
         };

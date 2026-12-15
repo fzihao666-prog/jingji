@@ -16,6 +16,7 @@ import {
 } from '../components/PageLayout';
 import { EChart } from '../components/EChart';
 import { SpecialChampionModel } from '../components/SpecialChampionModel';
+import { ChampionAbilityPanel } from '../components/AthleteAbilityCard';
 import { projectCapability } from '../../shared/projects';
 import { contentOption } from '../components/special-chart-options';
 import type { Project } from '../types';
@@ -229,6 +230,8 @@ export function SpecialTrainingDashboard({ project, from, to, teamId = null, tea
         </Suspense>
       )}
       {hasProjectReference && <SpecialChampionModel key={project} project={project} />}
+      <ChampionAbilityPanel key={`${project}:${teamId}:${selectedAthleteId}`} athletes={athletes} teamId={teamId}
+        preferredId={selectedAthleteId} from={from} to={to} kind="special" />
     </PageContainer>
   );
 }
