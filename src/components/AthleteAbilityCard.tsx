@@ -47,11 +47,42 @@ type Scope = {
 type StandardEdit = { standard:AbilityStandard; dimension:number; metric:number; label:string };
 const standardFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 });
 function standardText(standard?: AbilityStandard) {
-  if (!standard) return '未配置';
+  if (!standard || standard.label === '未配置') return '未配置冠军标准';
   return [standard.label, standard.value == null ? '' : standardFormat.format(standard.value) + ' ' + standard.unit,
     standard.source].filter(Boolean).join(' · ');
 }
 const scoreFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
+
+type MetricResult = AbilityResult['dimensions'][number]['metrics'][number];
+
+function referenceText(item: MetricResult) {
+  if (item.basisSource === 'team' || item.basisMode === 'team') {
+    return `${item.basis ?? '队伍目标'} · ${item.reference ?? item.target} ${item.referenceUnit || item.unit}`;
+  }
+  if (item.method === 'threshold') return `${item.basis} ${item.reference} ${item.unit}`;
+  return standardText(item.standard);
+}
+
+function achievementText(item: MetricResult) {
+  if (item.basisSource !== 'system' || !item.method || item.method === 'threshold' || item.score === null ||
+      item.reference === null || item.value === null) return null;
+  const rate = `达成率 ${scoreFormat.format(item.score)}%`;
+  const value = item.evaluatedValue ?? item.value;
+  const difference = item.method === 'lower_better' ? item.reference - value : value - item.reference;
+  if (difference < 0) return rate;
+  if (difference === 0) return rate + ' · 达标';
+  const delta = standardFormat.format(difference);
+  return rate + ' · 优于标准' + (delta === '0' ? '' : ` ${delta} ${item.referenceUnit}`);
+}
+
+export function abilityRadarScale(result: AbilityResult) {
+  const axes = [...result.beforeDimensions, ...result.dimensions];
+  const highest = Math.max(100, ...axes.map(axis => axis.score ?? 0));
+  // 两个周期共用量程，隐藏某次成绩时坐标不跳动。
+  const step = highest <= 200 ? 20 : 100 * Math.ceil(highest / 1000);
+  const splitNumber = Math.ceil(highest / step);
+  return { max: splitNumber * step, splitNumber };
+}
 
 function metricLabel(label: string, side: AbilityMetricInput['side']) {
   const suffix = testMeasurementSideLabels[side];
@@ -68,7 +99,7 @@ const scoreStatus = {
   unscorable: '无法计分',
 } satisfies Record<AbilityResult['dimensions'][number]['metrics'][number]['status'], string>;
 
-function AbilityRadar({
+export function AbilityRadar({
   result,
   editStandard,
   showDetails = true,
@@ -80,9 +111,13 @@ function AbilityRadar({
   compact?: boolean;
 }) {
   const { dimensions, beforeDimensions } = result;
-  const baseline = !result.scoreDates && dimensions.every(d => d.metrics.length && d.metrics.every(m =>
+  const scale = abilityRadarScale(result);
+  const baseline = result.scoreDates ? '历史满分' : dimensions.every(d => d.metrics.length && d.metrics.every(m =>
     m.standard?.label === '冠军标准' && m.basisMode !== 'team' && m.method !== 'threshold' && m.basisSource !== 'team'))
-    ? '冠军标准' : '满分标准';
+    ? '冠军标准' : '参考线';
+  const hasScores = [...dimensions, ...beforeDimensions].some(d => d.score !== null);
+  const showLine = dimensions.length >= 3 && (hasScores || dimensions.every(d =>
+    d.metrics.length && d.metrics.every(m => m.standard?.value != null || m.target != null)));
   const [visiblePhases, setVisiblePhases] = useState({ before: true, after: true });
   const phases = [
     {
@@ -107,7 +142,7 @@ function AbilityRadar({
     },
   ] as const;
   const shownPhases = phases.filter(({ key }) => visiblePhases[key]);
-  const data: NonNullable<RadarSeriesOption['data']> = [
+  const data: NonNullable<RadarSeriesOption['data']> = showLine ? [
     {
       name: baseline,
       value: dimensions.map(() => 100),
@@ -115,16 +150,16 @@ function AbilityRadar({
       itemStyle: { color: '#c16815' },
       lineStyle: { color: '#c16815', type: 'dashed', width: 2 },
     },
-  ];
+  ] : [];
   const scoreDescriptions: string[] = [];
   for (const phase of shownPhases) {
     const value = phase.dimensions.map((dimension) => dimension.score);
     const scored = phase.dimensions.flatMap(({ name, score }) =>
       score === null ? [] : [`${name} ${scoreFormat.format(score)} 分`]
     );
-    const hasScores = scored.length > 0;
-    const complete = hasScores && scored.length === value.length;
-    if (hasScores) scoreDescriptions.push(`${phase.name} ${scored.join('、')}`);
+    if (!scored.length) continue;
+    const complete = scored.length === value.length;
+    scoreDescriptions.push(`${phase.name} ${scored.join('、')}`);
     data.push({
       name: phase.name,
       value,
@@ -136,7 +171,7 @@ function AbilityRadar({
         ? { lineStyle: { type: phase.lineType, width: 2 }, areaStyle: { color: phase.fill } }
         : {
             lineStyle: { opacity: 0 },
-            label: { show: hasScores, color: phase.color, position: phase.partialLabelPosition },
+            label: { show: true, color: phase.color, position: phase.partialLabelPosition },
           }),
     });
   }
@@ -145,10 +180,10 @@ function AbilityRadar({
     radar: {
       ...profileRadarFrame(
         dimensions.map((dimension) => dimension.name),
-        100
+        scale.max
       ),
       radius: '59%',
-      splitNumber: 5,
+      splitNumber: scale.splitNumber,
       splitArea: { show: false },
     },
     series: [{ type: 'radar', data }],
@@ -156,10 +191,11 @@ function AbilityRadar({
   return (
     <section className="ability-radar-result" aria-label="能力维度评分">
       <div className="ability-radar-legend" role="group" aria-label="显示测试成绩">
-        <span>
+        {showLine && <span>
           <span className="ability-radar-legend-standard" aria-hidden />
           {baseline}（100 分）
-        </span>
+        </span>}
+        {showLine && scale.max > 100 && <span>外圈 {scoreFormat.format(scale.max)} 分</span>}
         {phases.map(({ key, name, color }) => (
           <button
             key={key}
@@ -180,9 +216,8 @@ function AbilityRadar({
       {dimensions.length < 3 ? <p>当前有 {dimensions.length} 个维度，满 3 个可绘制雷达图。</p> : <EChart
         option={option}
         label={[
-          shownPhases.length
-            ? `各能力维度·${shownPhases.map(({ name }) => name).join('与')}，${baseline}为 100 分`
-            : `${baseline} 100 分`,
+          '各能力维度',
+          ...(showLine ? [`${baseline} 100 分，外圈 ${scale.max} 分`] : []),
           ...scoreDescriptions,
         ].join('。')}
       />}
@@ -198,18 +233,25 @@ function AbilityRadar({
                 {!compact && !result.scoreDates && !dimension.metrics.length && '未配置指标'}
                 {!compact && dimension.metrics.length > 0 && (
                   <ul className="ability-radar-reference-list" aria-label={`${dimension.name}参考标准`}>
-                    {dimension.metrics.map((item, i) => (
+                    {dimension.metrics.map((item, i) => {
+                      const achievement = achievementText(item);
+                      return (
                       <li key={abilityMetricKey(item)}>
-                        {metricLabel(item.label,item.side)} · {item.value ?? '未测'} {item.unit} · {standardText(item.standard)}
-                        {item.basisSource === 'team' && <small>{item.basis} · {item.reference} {item.referenceUnit}</small>}
-                        {item.method === 'threshold' && <small>{item.basis}</small>}
+                        {metricLabel(item.label,item.side)} · {item.value == null ? '未测' : `${item.value} ${item.unit}`}
+                        {' · '}{referenceText(item)}
+                        {achievement && (
+                          <small className={(item.score ?? 0) > 100 ? 'ability-above-standard' : undefined}>
+                            {achievement}
+                          </small>
+                        )}
                         {editStandard && item.standard && (item.standard.token || item.standard.physicalId || item.standard.physicalGroup) &&
                           <button className="secondary-button" type="button" aria-label={`编辑${metricLabel(item.label,item.side)}共享标准`}
                             onClick={() => editStandard({standard:item.standard!,dimension:index,metric:i,label:metricLabel(item.label,item.side)})}>
                             <Pencil size={16} aria-hidden />{item.standard.value == null ? '填写标准' : '编辑标准'}
                           </button>}
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 )}
                 <small>

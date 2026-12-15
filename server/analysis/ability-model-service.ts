@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { buildRadarComparison } from '../../shared/athlete-radar-model.ts';
 import { isOfficialBodyMeasurement } from '../core/body-measurement-quality.ts';
 import type {
   AbilityMetricInput,
@@ -105,7 +106,7 @@ function thresholdScore(rules: Rule[], measurement: ProfileRadarMeasurement) {
   );
 }
 
-function ratioScore(direction: 'higher_better' | 'lower_better', value: number, target: number) {
+function targetScore(direction: 'higher_better' | 'lower_better', value: number, target: number) {
   if (
     !Number.isFinite(target) ||
     !Number.isFinite(value) ||
@@ -231,7 +232,11 @@ export function evaluateAbilityModel(
         if (standard?.value != null && metric?.allowsTarget && metric.direction !== 'neutral' &&
             value !== null && (!match?.relative || weight)) {
           const comparisonValue = match?.relative && weight ? value / weight.value : value;
-          score = ratioScore(metric.direction, comparisonValue, standard.value);
+          // 与冠军模型共用达成率口径。队伍目标、旧版后备目标仍按原规则计分。
+          if (comparisonValue >= 0 && standard.value > 0) {
+            const comparison = buildRadarComparison(metric.direction, comparisonValue, standard.value);
+            if (Number.isFinite(comparison.achievedPercent)) score = comparison.achievedPercent;
+          }
           if (score !== null) {
             reference = standard.value;
             referenceUnit = standard.unit;
@@ -256,7 +261,7 @@ export function evaluateAbilityModel(
           input.target !== null &&
           value !== null
         ) {
-          score = ratioScore(metric.direction, value, input.target);
+          score = targetScore(metric.direction, value, input.target);
           if (score !== null) {
             reference = input.target;
             basis = input.basisMode === 'team' ? '队伍目标' : '自定义评价依据';

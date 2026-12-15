@@ -499,10 +499,20 @@ it.each([
   expect(count()).toBe(existing);
   const graded=await result(query);
   expect(graded).toMatchObject({value,score:kind==='fitness'?80:90,standard:{value:standard}});
+  // 握力 60/50 与测功仪 360/300 均为 120%，历史测试仍使用原成绩。
+  const better = kind === 'fitness' ? 60 : 300;
+  const nextPath = formPath.replace('01-15','01-16');
+  const next = await read(nextPath) as AbilityEntry;
+  expect((await request(nextPath,{token:next.token,changes:[{key:next.fields[0].key,value:better}]})).status).toBe(200);
+  for (const q of [profile,query]) {
+    const radar = (await read(path+q) as AbilityModelsPayload).result!;
+    expect(radar.dimensions[0]).toMatchObject({score:120,metrics:[{value:better,score:120,reference:standard}]});
+    expect(radar.beforeDimensions[0]).toMatchObject({score:kind==='fitness'?80:90,metrics:[{value}]});
+  }
   const edit=await request(path+'/standard?'+range+'&modelId='+model.id,{teamId:9901,revision:2,
     token:graded.standard!.token,dimension:0,metric:0,value:standard+1,expectedRevision:1});
   expect(edit.status).toBe(200);
-  expect(await result(profile)).toMatchObject({value,standard:{value:standard+1}});
+  expect(await result(profile)).toMatchObject({value:better,standard:{value:standard+1}});
 });
 
 it('默认和旧模型新增指标不替换原口径，失败回滚项目库，未授权不可创建',async()=>{
