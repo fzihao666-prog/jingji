@@ -1,19 +1,54 @@
 .personal-ability-slot {
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   min-width: 0;
+  min-height: 0;
 }
 
 .functional-test-grid .personal-ability-card {
   padding: 0;
 }
 
+/* 卡片等高时内部正文可纵向滚动 */
+.personal-ability-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .personal-ability-card .personal-analysis-card-heading {
-  flex-wrap: wrap;
+  flex: none;
   padding-block: 16px;
 }
 
-.personal-ability-card .ability-card-actions {
-  flex-wrap: wrap;
+.personal-ability-card .ability-card-actions,
+.fms-card-actions {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+/* 三卡头部按钮统一尺寸，保证 460px 卡宽下与标题同一行 */
+.personal-ability-row .personal-analysis-card-heading button {
+  min-height: 28px;
+  padding: 0 9px;
+  gap: 5px;
+  border-radius: 7px;
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.personal-ability-row .personal-analysis-card-heading button svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* 无模型时点「录入/编辑」的短暂高亮 */
+.ability-empty-flash {
+  border-radius: 8px;
+  outline: 2px solid var(--action-fill);
+  outline-offset: 4px;
+  transition: outline-color 0.2s ease;
 }
 
 .ability-card-actions button svg {
@@ -22,6 +57,10 @@
 
 .ability-radar-body {
   padding: 12px 20px 18px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .ability-model-name {
@@ -68,8 +107,8 @@
 .ability-radar-metrics > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: 12px;
-  padding-block: 8px;
+  gap: 10px;
+  padding-block: 6px;
   border-top: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
@@ -97,7 +136,7 @@
 }
 
 .ability-radar-reference-list li + li {
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .ability-radar-reference-list small {
@@ -110,7 +149,17 @@
 }
 
 .ability-radar-reference-list button {
-  margin-inline-start: 8px;
+  margin-inline-start: 6px;
+  min-height: 28px;
+  padding: 0 9px;
+  gap: 5px;
+  border-radius: 7px;
+  font-size: var(--text-caption);
+}
+
+.ability-radar-reference-list button svg {
+  width: 13px;
+  height: 13px;
 }
 
 .champion-ability-panel {

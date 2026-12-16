@@ -389,74 +389,75 @@ export function PersonalPage(props: Props) {
                   )}
                 </section>
               </AppCard>
-              <AppCard
-                variant="chart"
-                className="professional-panel analysis-feature-panel personal-fms-card"
-              >
-                <header className="personal-analysis-card-heading">
-                  <div>
-                    <span>
-                      <h3>功能动作筛查（FMS）</h3>
-                    </span>
-                  </div>
-                  <div className="fms-card-actions">
-                    <strong>
-                      {overview.status === 'loading' ? '读取中' : `${fmsMeasurementCount} 项有效`}
-                    </strong>
-                    {canEditProfile && (
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        onClick={() => setFmsEditorId(selectedAthlete.id)}
-                      >
-                        <Pencil size={16} aria-hidden="true" />
-                        录入 / 编辑 FMS
-                      </button>
-                    )}
-                  </div>
-                </header>
-                {canEditProfile && fmsEditorId === selectedAthlete.id && (
-                  <FmsEditDialog
-                    key={selectedAthlete.id}
-                    athleteId={selectedAthlete.id}
-                    athleteName={selectedAthlete.name}
-                    onClose={() => setFmsEditorId(null)}
-                    onSaved={props.onChanged}
-                  />
-                )}
-                {overview.status === 'loading' ? (
-                  <div className="professional-chart-empty">正在读取个人FMS测试…</div>
-                ) : overview.status === 'error' ? (
-                  <ContentState
-                    kind="error"
-                    title="FMS测试读取失败"
-                    description="请刷新页面重试。"
-                  />
-                ) : (
-                  <DeferredProfileContent label="功能动作筛查">
+              <div className="personal-ability-row">
+                <AppCard
+                  variant="chart"
+                  className="professional-panel analysis-feature-panel personal-fms-card"
+                >
+                  <header className="personal-analysis-card-heading">
+                    <h3>功能动作筛查（FMS）</h3>
+                    <div className="fms-card-actions">
+                      <strong>
+                        {overview.status === 'loading' ? '读取中' : `${fmsMeasurementCount} 项有效`}
+                      </strong>
+                      {canEditProfile && (
+                        <button
+                          type="button"
+                          className="primary-button"
+                          onClick={() => setFmsEditorId(selectedAthlete.id)}
+                        >
+                          <Pencil size={14} aria-hidden="true" />
+                          录入/编辑
+                        </button>
+                      )}
+                    </div>
+                  </header>
+                  {canEditProfile && fmsEditorId === selectedAthlete.id && (
+                    <FmsEditDialog
+                      key={selectedAthlete.id}
+                      athleteId={selectedAthlete.id}
+                      athleteName={selectedAthlete.name}
+                      onClose={() => setFmsEditorId(null)}
+                      onSaved={props.onChanged}
+                    />
+                  )}
+                  {overview.status === 'loading' ? (
+                    <div className="professional-chart-empty">正在读取个人FMS测试…</div>
+                  ) : overview.status === 'error' ? (
+                    <ContentState
+                      kind="error"
+                      title="FMS测试读取失败"
+                      description="请刷新页面重试。"
+                    />
+                  ) : (
+                  <DeferredProfileContent
+                    label="功能动作筛查"
+                    className="personal-fms-content"
+                  >
                     <FmsPersonalChart measurements={profileMeasurements} />
                   </DeferredProfileContent>
-                )}
-              </AppCard>
-              {(['fitness', 'special'] as const).map(kind => (
-                <DeferredProfileContent
-                  key={kind}
-                  label={kind === 'fitness' ? '体能雷达图' : '专项能力雷达图'}
-                  className="personal-ability-slot"
-                >
-                  <AthleteAbilityCard
-                    key={selectedAthlete.id}
-                    profile
-                    kind={kind}
-                    onResultsSaved={props.onChanged}
-                    refreshKey={props.refreshKey}
-                    athleteId={selectedAthlete.id}
-                    teamId={selectedAthlete.teamId ?? null}
-                    from={props.from}
-                    to={props.to}
-                  />
-                </DeferredProfileContent>
-              ))}
+                  )}
+                </AppCard>
+                {(['fitness', 'special'] as const).map(kind => (
+                  <DeferredProfileContent
+                    key={kind}
+                    label={kind === 'fitness' ? '体能雷达图' : '专项能力雷达图'}
+                    className="personal-ability-slot"
+                  >
+                    <AthleteAbilityCard
+                      key={selectedAthlete.id}
+                      profile
+                      kind={kind}
+                      onResultsSaved={props.onChanged}
+                      refreshKey={props.refreshKey}
+                      athleteId={selectedAthlete.id}
+                      teamId={selectedAthlete.teamId ?? null}
+                      from={props.from}
+                      to={props.to}
+                    />
+                  </DeferredProfileContent>
+                ))}
+              </div>
             </div>
           </section>
 

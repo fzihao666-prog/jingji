@@ -53,14 +53,14 @@ try {
           }))));
       </script></body></html>`}));
     await page.goto(server.resolvedUrls.local[0]+'layout.html');
-    await page.getByRole('button',{name:'录入测试结果'}).first().waitFor();
+    await page.getByRole('button',{name:'录入/编辑'}).first().waitFor();
     await page.locator('.ability-radar-result canvas, .ability-radar-result svg').first().waitFor();
     await page.evaluate(()=>document.fonts.ready);
     const cards=page.locator('.personal-ability-card');
     await cards.first().screenshot({path:output+'/radar-'+width+'.png'});
     for(const [index,kind] of ['fitness','special'].entries()){
       const card=cards.nth(index);
-      await card.getByRole('button',{name:'录入测试结果'}).click();
+      await card.getByRole('button',{name:'录入/编辑'}).click();
       const dialog=page.getByRole('dialog',{name:'录入测试结果'});
       await dialog.getByRole('spinbutton',{name:/引体向上/}).waitFor();
       await dialog.screenshot({path:output+'/'+kind+'-'+width+'.png'});

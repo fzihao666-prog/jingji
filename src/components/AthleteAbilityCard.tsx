@@ -1320,6 +1320,13 @@ export function AbilityModelWorkspace(scope: Scope & {
   const [version, setVersion] = useState(0);
   const [configurationKey, setConfigurationKey] = useState<string | null>(null);
   const [entryKey, setEntryKey] = useState<string | null>(null);
+  const [emptyFlash, setEmptyFlash] = useState(false);
+  const emptyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!emptyFlash) return;
+    const timer = window.setTimeout(() => setEmptyFlash(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [emptyFlash]);
   const [response, setResponse] = useState<{
     key: string;
     teamId: number | null;
@@ -1429,23 +1436,29 @@ export function AbilityModelWorkspace(scope: Scope & {
         <h3>{scope.title ?? (kind === 'fitness' ? '体能雷达图' : '专项能力雷达图')}</h3>
         {(available?.canEdit || (available?.models.length ?? 0) > 1) && (
           <div className="ability-card-actions">
-            {profile && data?.canEdit && data.result?.dimensions.some(d => d.metrics.length) && (
+            {profile && data?.canEdit && (
               <button
                 type="button"
-                className="secondary-button"
-                onClick={() => setEntryKey(queryKey)}
+                className="primary-button"
+                onClick={() => {
+                  if (data.result) setEntryKey(queryKey);
+                  else {
+                    emptyRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    setEmptyFlash(true);
+                  }
+                }}
               >
-                <Pencil size={16} aria-hidden />
-                录入测试结果
+                <Pencil size={14} aria-hidden />
+                录入/编辑
               </button>
             )}
             <button
               type="button"
-              className="primary-button"
+              className="secondary-button"
               aria-disabled={!data}
               onClick={() => data && setConfigurationKey(queryKey)}
             >
-              <Settings2 size={16} aria-hidden />
+              <Settings2 size={14} aria-hidden />
               {available?.canEdit ? '配置能力模型' : '切换模型'}
             </button>
           </div>
@@ -1470,7 +1483,13 @@ export function AbilityModelWorkspace(scope: Scope & {
               }
             />
           ) : !data.result ? (
-            <ContentState kind="empty" title={kind ? '暂无' + abilityKindLabels[kind] + '模型' : '暂无队伍能力模型'} />
+            <div ref={emptyRef} className={emptyFlash ? 'ability-empty-flash' : undefined}>
+              <ContentState
+                kind="empty"
+                title={`尚未配置${kind ? abilityKindLabels[kind] : '队伍'}能力模型`}
+                description="请先配置模型后再录入成绩。"
+              />
+            </div>
           ) : (
             <>
               <p className="ability-model-name">

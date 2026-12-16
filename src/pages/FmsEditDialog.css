@@ -110,10 +110,6 @@
   margin-inline-start: auto;
 }
 
-.personal-fms-card .personal-analysis-card-heading {
-  flex-wrap: wrap;
-}
-
 .fms-card-actions {
   display: flex;
   flex-wrap: wrap;
