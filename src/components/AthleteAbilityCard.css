@@ -139,6 +139,46 @@
   margin-top: 6px;
 }
 
+/* 已填/未填指标的视觉区分 */
+.ability-radar-reference-list li.ability-metric-unmeasured,
+.ability-radar-reference-list li.ability-metric-measured {
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.ability-radar-reference-list li.ability-metric-unmeasured {
+  background: #f2f5f6;
+  color: #8b9ba0;
+}
+
+.ability-radar-reference-list li.ability-metric-measured {
+  background: #f7fbfa;
+  border-left: 2px solid var(--mint);
+}
+
+/* 多条空指标占位行合并为一条紧凑提示 */
+.ability-radar-metrics-note {
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #f2f5f6;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+/* 维度不足时改为卡片内空状态，不绘制半截雷达图 */
+.ability-radar-result .ability-radar-empty-state {
+  min-height: 180px;
+  padding: 20px;
+}
+
+.ability-radar-short-hint {
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  text-align: center;
+}
+
 .ability-radar-reference-list small {
   font-size: var(--text-caption);
 }
@@ -291,6 +331,18 @@
   max-width: 100%;
 }
 
+.ability-model-editor-config fieldset fieldset.ability-model-fields {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px 10px;
+  border: 1px solid #d8e3e6;
+  border-radius: 8px;
+  background: var(--paper);
+  box-shadow: 0 1px 3px rgb(13 55 69 / 6%);
+}
+
 .ability-model-structure-editor fieldset fieldset .test-template-actions {
   width: 100%;
 }
@@ -299,11 +351,154 @@
   flex: 1 1 150px;
 }
 
-.ability-metric-configuration {
-  display: grid;
+.template-preview-dialog .test-template-panel .ability-model-editor :is(input:not([type='checkbox']), select) {
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: var(--text-small);
+}
+
+.ability-model-editor .ability-dimension-heading {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.ability-model-editor .ability-dimension-heading::before {
+  content: '';
+  width: 3px;
+  height: 18px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--river);
+}
+
+.ability-model-editor .ability-dimension-name-field {
+  display: block;
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+.template-preview-dialog .test-template-panel .ability-dimension-name {
+  width: 100%;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
+.ability-model-editor .ability-dimension-actions {
+  display: flex;
+  flex: none;
   gap: 6px;
-  justify-items: start;
+}
+
+.ability-model-editor .ability-inline-field {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+  font-size: var(--text-small);
+}
+
+.ability-model-editor .ability-inline-field > span:first-child {
+  flex: none;
+  color: var(--muted);
+}
+
+.ability-model-editor .ability-metric-row {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ability-model-editor .ability-metric-first-row,
+.ability-model-editor .ability-metric-standard-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ability-model-editor .ability-metric-first-row {
+  overflow-x: auto;
+}
+
+.ability-model-editor .ability-metric-first-row .ability-inline-field:first-child {
+  flex: 1 1 210px;
+  min-width: 180px;
+}
+
+.ability-model-editor .ability-metric-first-row .ability-inline-field:first-child .ability-metric-combo {
+  flex: 1 1 auto;
+}
+
+.ability-model-editor .ability-metric-first-row select {
+  width: 120px;
+}
+
+.ability-model-editor .ability-metric-target input {
+  width: 88px;
+}
+
+.ability-model-editor .ability-metric-standard-row .ability-metric-champion-field {
+  flex: 0 0 auto;
+}
+
+.ability-model-editor .ability-champion-control {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.ability-model-editor .ability-champion-control input {
+  width: 82px;
+  text-align: right;
+}
+
+.ability-model-editor .ability-champion-control small {
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.ability-model-editor .ability-icon-button {
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  color: var(--river);
+}
+
+.ability-model-editor .ability-icon-danger {
+  color: #b64033;
+  border-color: #e4b8af;
+  background: #fff8f6;
+}
+
+.ability-model-editor .ability-metric-action {
+  flex: none;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: var(--text-small);
+}
+
+.ability-model-editor .ability-metric-tool {
+  flex: none;
+}
+
+.ability-model-editor .ability-metric-standard-row {
+  overflow-x: auto;
 }
 
 .ability-model-editor .ability-radar-result {
@@ -311,7 +506,19 @@
 }
 
 .ability-model-preview-dialog {
-  width: min(1150px, calc(100% - 24px));
+  width: min(1500px, calc(100% - 24px));
+}
+
+.ability-model-editor-config > fieldset > .test-template-actions:last-child {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  width: 100%;
+  justify-content: flex-start;
+  padding: 10px 0 2px;
+  margin-top: -4px;
+  background: var(--paper);
+  box-shadow: 0 -6px 12px rgb(13 55 69 / 6%);
 }
 
 .ability-model-live-preview {
@@ -340,9 +547,14 @@
 
 @media (width >= 860px) {
   .ability-model-editor-split {
-    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
     align-items: start;
     gap: 16px;
+  }
+
+  .ability-model-editor .ability-metric-first-row,
+  .ability-model-editor .ability-metric-standard-row {
+    overflow: visible;
   }
 
   .ability-model-live-preview {

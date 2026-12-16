@@ -20,7 +20,7 @@ it.each(['fitness', 'special'] as const)(
       })
     );
     expect(html).toContain('选择已有指标');
-    expect(html).toContain('新增测试指标');
+    expect(html).toContain('新建测试指标');
     expect(html).toContain('保存模型');
   }
 );

@@ -895,7 +895,7 @@
   min-width: 0;
 }
 
-/* FMS 与两张雷达图同排：三卡等宽等高，放不下横向滚动，卡内超出各自纵向滚动 */
+/* FMS 与两张雷达图同排：等高，桌面端 FMS 固定较窄，两张雷达图等分填充剩余宽度 */
 .personal-ability-row {
   grid-column: 1 / -1;
   display: flex;
@@ -1154,6 +1154,23 @@
 
   .aerobic-endurance-card {
     grid-column: 1 / -1;
+  }
+}
+@container (width > 760px) {
+  .personal-ability-row {
+    overflow-x: hidden;
+  }
+
+  .personal-ability-row > .personal-fms-card {
+    flex: 0 0 clamp(260px, 35%, 420px);
+    min-width: clamp(260px, 35%, 420px);
+    max-width: clamp(260px, 35%, 420px);
+  }
+
+  .personal-ability-row > .personal-ability-slot {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
   }
 }
 
