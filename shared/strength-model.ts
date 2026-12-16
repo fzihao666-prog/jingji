@@ -363,6 +363,42 @@ export const STRENGTH_METRIC_MAP = Object.fromEntries(
   STRENGTH_METRICS.map((metric) => [metric.key, metric])
 ) as Record<StrengthMetricKey, (typeof STRENGTH_METRICS)[number]>;
 
+/**
+ * 体能测试卡片的指标目录：固定清单指标与测试模板指标字典的并集。
+ * key 仅固定清单指标才有；字典指标一律按 code 读写。
+ */
+export type StrengthCatalogMetric = {
+  code: string;
+  key?: StrengthMetricKey;
+  label: string;
+  unit: string;
+  group: string;
+  min: number | null;
+  max: number | null;
+  targetEnabled: boolean;
+  direction: 'higher_better' | 'lower_better' | 'neutral';
+  source: 'legacy' | 'dictionary';
+};
+
+export type StrengthExtraValues = Record<string, { value: number; target: number | null }>;
+
+/**
+ * 在线录入表单：勾选要录入的指标及顺序，可设为某个小队的默认表单。
+ * metricCodes 保存指标编码；目录里已不存在的编码在读取时自动忽略。
+ */
+export type StrengthEntryForm = {
+  id: number;
+  project: string;
+  name: string;
+  metricCodes: string[];
+  showTargets: boolean;
+  updatedAt: string;
+};
+
+export function strengthMetricCodeOf(key: string) {
+  return key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+}
+
 export function metricDifference(value?: number, target?: number) {
   if (typeof value !== 'number' || typeof target !== 'number' || target === 0) return null;
   return Math.round(((value - target) / target) * 1000) / 10;

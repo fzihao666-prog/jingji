@@ -2023,3 +2023,59 @@
   background: #ffebe7;
   overflow-wrap: anywhere;
 }
+
+.data-import-new-metrics {
+  margin: 0 16px 12px;
+  padding: 12px 14px;
+  border: 1px solid #dce6e7;
+  border-radius: 12px;
+  background: #f8fbfb;
+}
+
+.data-import-new-metrics h3 {
+  margin: 0 0 4px;
+  font-size: var(--text-body);
+}
+
+.data-import-new-metrics p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.data-import-new-metrics ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.data-import-new-metrics li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #e2e9ea;
+  border-radius: 10px;
+  background: var(--surface, #fff);
+}
+
+.data-import-new-metrics li small {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.data-import-new-metrics label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-caption);
+}
+
+.data-import-new-metrics select {
+  min-height: 30px;
+}

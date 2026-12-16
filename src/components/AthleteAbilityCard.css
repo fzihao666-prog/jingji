@@ -473,6 +473,36 @@
   font-size: var(--text-caption);
 }
 
+.ability-model-editor .ability-champion-hint {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+}
+
+.ability-sync-notice {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e4b8af;
+  border-radius: 8px;
+  background: #fff8f6;
+}
+
+.ability-sync-notice p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.ability-sync-notice ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--text-small);
+}
+
 .ability-model-editor .ability-icon-button {
   width: 32px;
   min-height: 32px;
@@ -630,4 +660,18 @@
 .ability-metric-combo-list li[aria-disabled='true'] {
   color: var(--muted);
   cursor: not-allowed;
+}
+
+.ability-model-editor .ability-champion-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ability-new-metric-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
 }

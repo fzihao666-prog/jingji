@@ -13,7 +13,7 @@ import {
 } from '../../shared/training-record-template.ts';
 import { readTrainingRecordDownload, type TrainingRecordDownload } from './test-template-store.ts';
 import {
-  basicTestProjects, importedTestFieldCode, saveImportedTestField, type ImportedTestField, testTemplateCatalog, readTestTemplateDownload, testTemplateTeamId, TEST_TEMPLATE_SHEET, TEST_TEMPLATE_META, TEST_TEMPLATE_FORMAT,
+  basicTestProjects, importedTestFieldCode, importedTestFieldDirection, saveImportedTestField, type ImportedTestField, testTemplateCatalog, readTestTemplateDownload, testTemplateTeamId, TEST_TEMPLATE_SHEET, TEST_TEMPLATE_META, TEST_TEMPLATE_FORMAT,
   type TestTemplateDownload,
 } from './test-template-store.ts';
 import { isLegacyAthletePosition } from '../../shared/athlete-profile-position.ts';
@@ -1839,7 +1839,8 @@ function parseStandardSheet(
         : canCreateTest ? { projectName: grouped[0]?.projectName ?? projectName, field: field || '成绩' } : undefined;
       const configuredProtocol = catalogMetric?.protocolVersion || catalogMetric?.protocol === '实测1RM' ? catalogMetric.protocol : '';
       const metricCode = rawCode ? (explicitTestType ? rawCode : canonicalImportMetricCode(rawCode))
-        : newTestField ? importedTestFieldCode(project, newTestField) : selected?.metric?.code || '';
+        // 与校验和入库统一使用归一化项目编码，避免传入历史项目名时新指标编码对不上。
+        : newTestField ? importedTestFieldCode(normalizeProject(project) ?? project, newTestField) : selected?.metric?.code || '';
       const sourceValue = readNumber('数值');
       const basicTestType = basicTest
         ? COMMON_FITNESS_TEMPLATE_METRICS.find(([, code]) => code === metricCode)?.[4] ??
@@ -4150,7 +4151,7 @@ const PAYLOAD_EDITABLE: Record<DataImportItemType, Set<string>> = {
     'strokeRateSpm', 'cadenceRpm', 'activityCode', 'intensitySystem',
   ]),
   training_set: new Set(['rpe', 'sessionOrder', 'exerciseCode', 'plannedWeightKg', 'completed', 'trainingEnvironment', 'durationMin', 'distanceKm', 'intensityZone', 'trainingCategory', 'bodyPosition', 'note']),
-  test_measurement: new Set(['durationMin', 'targetValue', 'protocol', 'protocolVersion', 'testContext', 'attemptOrder', 'note']),
+  test_measurement: new Set(['durationMin', 'targetValue', 'protocol', 'protocolVersion', 'testContext', 'attemptOrder', 'note', 'newTestFieldDirection']),
   body_measurement: new Set([...BODY_COMPOSITION_FIELDS.map(([key]) => key), 'note']),
   injury_record: new Set([
     'injuryName',
@@ -4233,6 +4234,7 @@ function applyCorrection(
     next.unit = metric.unit;
     delete next.payload.metricSelectionError;
     delete next.payload.newTestField;
+    delete next.payload.newTestFieldDirection;
     delete next.payload.unitConflict;
   }
   if ('side' in correction) {
@@ -4250,6 +4252,16 @@ function applyCorrection(
   }
   const bodyField = (current.payload.testTemplateColumn as TestTemplateDownload['columns'][number] | undefined)?.bodyField;
   const editable = bodyField ? new Set<string>([bodyField]) : (PAYLOAD_EDITABLE[next.itemType] || new Set<string>());
+  // 成绩方向只在指标尚未建立时可选：已有指标的方向属于全局口径，只能走指标字典建立新版本。
+  if (correction.payload && Object.hasOwn(correction.payload, 'newTestFieldDirection')) {
+    const pending = next.itemType === 'test_measurement' && next.payload.newTestField && !next.payload.testTemplateColumn;
+    if (!pending) throw new Error('只有本次导入新建的测试指标可以设置成绩方向');
+    if (!['neutral', 'higher_better', 'lower_better'].includes(String(correction.payload.newTestFieldDirection)))
+      throw new Error('成绩方向只能是不评价、越大越好或越小越好');
+    const code = text(next.metricCode) || importedTestFieldCode(text(next.payload.projectCode), next.payload.newTestField as ImportedTestField);
+    if (code && db.prepare('SELECT 1 FROM metric_definitions WHERE code = ?').get(code))
+      throw new Error('该测试指标已建立，不能在导入时修改成绩方向，请在指标字典中处理');
+  }
   if (correction.payload) {
     for (const [key, value] of Object.entries(correction.payload)) {
       if (!editable.has(key)) continue;
@@ -4626,6 +4638,16 @@ export function updateDataImportItems(input: {
         item.resolution = correction.resolution ?? '';
         if (item.payload.trainingRecordTeamId) item.payload.trainingRecordExcluded = item.resolution === 'skip';
         if (item.resolution !== 'skip' && item.quality === 'skipped') item.quality = 'valid';
+      }
+    }
+    for (const correction of input.corrections) {
+      if (!correction.payload || !Object.hasOwn(correction.payload, 'newTestFieldDirection')) continue;
+      const target = nextItems.find(item => item.id === correction.id);
+      if (!target?.payload.newTestField) continue;
+      // 同一新指标的所有记录共用一个方向，避免逐行设置出现互相覆盖。
+      for (const item of nextItems) {
+        if (item.itemType === 'test_measurement' && item.payload.newTestField && item.metricCode === target.metricCode)
+          item.payload.newTestFieldDirection = correction.payload.newTestFieldDirection;
       }
     }
     for (const correction of input.corrections) {
@@ -6175,7 +6197,8 @@ export function commitDataImport(input: {
         if (result.sessionId && !result.skipped) sessionIds.add(result.sessionId);
       } else if (item.itemType === 'test_measurement') {
         if (importTemplateSheet(item) === BASIC_TEST_SHEET && item.payload.newTestField)
-          saveImportedTestField(db, batch.project, item.payload.newTestField as ImportedTestField, item.unit);
+          saveImportedTestField(db, normalizeProject(batch.project) ?? batch.project, item.payload.newTestField as ImportedTestField, item.unit,
+            importedTestFieldDirection(item.payload.newTestFieldDirection));
         result = upsertTestItem(item, input.batchId, input.userId, input.conflictPolicy);
         entityType = item.payload.fmsObservation && result.sessionId === result.entityId ? 'test_session' : 'test_measurement';
         if (entityType === 'test_measurement' && (!result.skipped || fresh.identical))

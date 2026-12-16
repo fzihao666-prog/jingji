@@ -323,6 +323,16 @@ function insertTestTemplateMetric(db: DatabaseSync, project: string, input: Test
 
 export type ImportedTestField = { projectName: string; field: string; definition?: ProjectCatalogField };
 
+/** 导入新建指标可由审核人指定成绩方向；缺省保持不评价，避免擅自改变评分口径。 */
+export const IMPORTED_TEST_FIELD_DIRECTIONS = ['neutral', 'higher_better', 'lower_better'] as const;
+export type ImportedTestFieldDirection = (typeof IMPORTED_TEST_FIELD_DIRECTIONS)[number];
+
+export function importedTestFieldDirection(value: unknown): ImportedTestFieldDirection {
+  return IMPORTED_TEST_FIELD_DIRECTIONS.includes(value as ImportedTestFieldDirection)
+    ? (value as ImportedTestFieldDirection)
+    : 'neutral';
+}
+
 export function importedTestFieldCode(project: string, { projectName, field, definition }: ImportedTestField) {
   const key = JSON.stringify([project, groupNameKey(projectName), groupNameKey(field),
     ...(definition ? [definition.name, definition.unit, definition.protocol, definition.version] : [])]);
@@ -330,7 +340,8 @@ export function importedTestFieldCode(project: string, { projectName, field, def
 }
 
 // 调用方在成绩导入事务内写入项目与指标。
-export function saveImportedTestField(db: DatabaseSync, project: string, input: ImportedTestField, unit: string) {
+export function saveImportedTestField(db: DatabaseSync, project: string, input: ImportedTestField, unit: string,
+  direction: ImportedTestFieldDirection = 'neutral') {
   const { projectName, field, definition } = input;
   const code = importedTestFieldCode(project, input);
   const key = groupNameKey(projectName);
@@ -345,7 +356,7 @@ export function saveImportedTestField(db: DatabaseSync, project: string, input: 
   if (group && !definition && !codes.some(entry => entry.startsWith('custom_import_')))
     throw new TestTemplateInputError(`「${projectName}」已在系统中建立，请重新上传以匹配已有指标。`);
   insertTestTemplateMetric(db, project, {
-    label: `${group?.name ?? projectName}${definition?.name ?? field}`, unit, protocol: definition?.protocol ?? '', direction: 'neutral',
+    label: `${group?.name ?? projectName}${definition?.name ?? field}`, unit, protocol: definition?.protocol ?? '', direction,
     valueKind: unit === 's' ? 'time' : 'number',
   }, undefined, code, Number(definition?.version || 1));
   db.prepare(`INSERT INTO test_template_groups (project,name_key,name,codes_json) VALUES (?,?,?,?)

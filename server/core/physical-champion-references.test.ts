@@ -6,6 +6,7 @@ import {
   savePhysicalReferenceDraft,
   reviewPhysicalReference,
   updatePhysicalChampionValues,
+  addPhysicalChampionDimension,
   PhysicalReferenceError,
 } from './physical-champion-references.js';
 
@@ -501,5 +502,67 @@ describe('来源写入被忽略后的防御', () => {
     const error = capture(() => savePhysicalReferenceDraft(db, actor, draft));
     expect(error).toBeInstanceOf(PhysicalReferenceError);
     expect((error as Error).message).toContain('该项目的参考来源无法创建');
+  });
+});
+
+describe('冠军模型新增指标的项目可用性', () => {
+  const actor = { id: 1, role: 'DMD', permissions: { projects: ['*'], areas: [], teams: [] } };
+  function withCatalog() {
+    const db = setup();
+    initializePhysicalChampionReferences(db);
+    db.exec(`
+      CREATE TABLE metric_definitions (
+        code TEXT PRIMARY KEY, label TEXT NOT NULL, domain TEXT NOT NULL, unit TEXT NOT NULL DEFAULT '',
+        direction TEXT NOT NULL, frequency TEXT NOT NULL, projects_json TEXT NOT NULL DEFAULT '[]',
+        minimum REAL, maximum REAL, active INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE test_template_metric_details (
+        metric_code TEXT PRIMARY KEY, value_kind TEXT NOT NULL, protocol TEXT NOT NULL, version INTEGER NOT NULL,
+        previous_code TEXT, measurement_mode TEXT NOT NULL DEFAULT 'single', trial_mode TEXT NOT NULL DEFAULT 'single',
+        display_precision INTEGER, group_key TEXT
+      );
+      CREATE TABLE test_template_groups (
+        project TEXT NOT NULL, name_key TEXT NOT NULL, name TEXT NOT NULL, codes_json TEXT NOT NULL,
+        team_id INTEGER, category TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1,
+        aliases_json TEXT NOT NULL DEFAULT '[]', sort_order INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (project, name_key)
+      );
+      INSERT INTO metric_definitions (code,label,domain,unit,direction,frequency,projects_json)
+        VALUES ('excel_global_demo','相对摄氧量','fitness','mL/kg/min','higher_better','phase','[]');
+      INSERT INTO test_template_metric_details (metric_code,value_kind,protocol,version,group_key)
+        VALUES ('excel_global_demo','number','固定测试条件；具体方案由教练确认',1,'excel:global:DEMO');
+      INSERT INTO test_template_groups (project,name_key,name,codes_json,category)
+        VALUES ('ROWING','excel:global:DEMO','最大摄氧量递增测试','["excel_global_demo"]','体能测试');
+      CREATE TABLE audit_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, action TEXT, entity_type TEXT,
+        entity_id TEXT, detail TEXT
+      );
+    `);
+    return db;
+  }
+  const input = {
+    project: 'ROWING',
+    groupId: JSON.stringify(['男', 'open', 'open', 'adult', 'open', 'open']),
+    metricCode: 'excel_global_demo',
+    value: 55,
+    effectiveFrom: '2026-01-01',
+  };
+  it('目录可用但未写 projects_json 的全局库指标可加入冠军模型', () => {
+    const db = withCatalog();
+    const saved = addPhysicalChampionDimension(db, actor, input);
+    expect(saved.id).toBeGreaterThan(0);
+    expect(
+      db.prepare('SELECT metric_key,value_num,measurement_codes,protocol FROM radar_reference_values WHERE id=?').get(saved.id)
+    ).toEqual({
+      metric_key: 'custom:excel_global_demo',
+      value_num: 55,
+      measurement_codes: '["excel_global_demo"]',
+      protocol: '固定测试条件；具体方案由教练确认',
+    });
+  });
+  it('目录不可用的指标仍被拒绝', () => {
+    const db = withCatalog();
+    db.exec("UPDATE test_template_groups SET active=0 WHERE name_key='excel:global:DEMO'");
+    expect(() => addPhysicalChampionDimension(db, actor, input)).toThrow(PhysicalReferenceError);
   });
 });

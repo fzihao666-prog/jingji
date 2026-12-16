@@ -670,6 +670,8 @@ export type StrengthTest = {
   testDate: string;
   metrics: StrengthMetricValues;
   targets: StrengthMetricValues;
+  /** 指标字典中新增的指标（不在固定清单内），按指标编码读写。 */
+  extraMetrics?: Record<string, { value: number; target: number | null }>;
   notes: string;
   updatedAt: string;
   updatedBy: string;

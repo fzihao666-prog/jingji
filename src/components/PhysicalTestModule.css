@@ -2,6 +2,31 @@
   min-width: 0;
 }
 
+.physical-test-module .app-section-header h2 {
+  white-space: nowrap;
+}
+
+.physical-test-module .app-section-header-meta {
+  min-width: 0;
+}
+
+.physical-test-entry-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.physical-test-entry-notice {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--teal, #0d9488);
+  border-radius: 0.5rem;
+  background: rgb(13 148 136 / 8%);
+  color: var(--ink);
+  font-size: var(--text-caption);
+}
+
 .physical-test-body {
   display: grid;
   grid-template-columns: minmax(0, 1.8fr) minmax(230px, 1fr);

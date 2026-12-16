@@ -71,6 +71,7 @@ type StrengthProps = {
   athletes: Athlete[];
   project: Project;
   canEditDailyStatus?: boolean;
+  canEditTests?: boolean;
   onRosterChanged?: () => void;
   onOpenDataImport?: () => void;
   onOpenTestProjectManagement?: () => void;
@@ -404,6 +405,7 @@ export function StrengthTrainingDashboard({
   athletes,
   project,
   canEditDailyStatus = false,
+  canEditTests,
   onRosterChanged,
   onOpenDataImport,
   onOpenTestProjectManagement,
@@ -445,6 +447,7 @@ export function StrengthTrainingDashboard({
   const [srpeError, setSrpeError] = useState(false);
   const [srpeScope, setSrpeScope] = useState('');
   const [factsRevision, setFactsRevision] = useState(0);
+  const silentRefresh = useRef(false);
   const [analysisTab, setAnalysisTab] = useState<TrainingTab>('analysis');
   useEffect(() => {
     if (athleteId !== null) setAnalysisTab('plan');
@@ -463,7 +466,10 @@ export function StrengthTrainingDashboard({
   const srpeRequestScope = JSON.stringify([project, teamId, srpeAthleteKey, from, to]);
   useEffect(() => {
     let ignored = false;
-    setLoading(true);
+    // 录入成绩后的静默刷新不重置加载态，避免卡片卸载丢失当前指标与提示。
+    const silent = silentRefresh.current;
+    silentRefresh.current = false;
+    if (!silent) setLoading(true);
     setError(false);
     const athleteIds = athleteKey ? athleteKey.split(',').map(Number) : [];
     api
@@ -594,8 +600,13 @@ export function StrengthTrainingDashboard({
         >
           <AbilityProfile metrics={displayMetrics} athleteId={athleteId} />
         </ChartCard>
-        <PhysicalTestModule tests={periodTests} project={project} from={from} to={to}
-          athleteId={athleteId} athletes={athletes} />
+        <PhysicalTestModule tests={periodTests} project={project} teamName={teamName} from={from} to={to}
+          athleteId={athleteId} athletes={athletes}
+          canEditEntry={canEditTests ?? canEditDailyStatus}
+          onTestSaved={() => {
+            silentRefresh.current = true;
+            setFactsRevision((value) => value + 1);
+          }} />
       </div>
     );
   }

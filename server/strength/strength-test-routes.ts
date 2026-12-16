@@ -5,10 +5,20 @@ import { findTestSession, saveTestSession } from '../core/test-session-store.ts'
 import { z } from 'zod';
 import type { Express } from 'express';
 import { db } from '../core/db.ts';
-import { accessibleAthleteIds, hasAthleteAccess } from '../core/permissions.ts';
+import { accessibleAthleteIds, accessibleTeams, hasAthleteAccess } from '../core/permissions.ts';
 import { cleanString, isValidIsoDate } from '../core/utils.ts';
 import { requireAuth, requireRole } from '../core/auth.ts';
 import { STRENGTH_METRICS, type StrengthMetricValues } from '../../shared/strength-model.ts';
+import { normalizeProject } from '../../shared/projects.ts';
+import { strengthMetricCatalog } from './strength-metric-catalog.ts';
+import {
+  deleteEntryForm,
+  entryFormById,
+  listEntryForms,
+  saveEntryForm,
+  setTeamEntryFormDefault,
+  teamEntryFormDefaults,
+} from './strength-entry-forms.ts';
 import { strengthMetricCode, strengthMetricKeyByCode } from './strength-metrics.ts';
 import {
   adviceTestById,
@@ -19,6 +29,137 @@ import {
 } from './strength-advice.ts';
 
 export function registerStrengthTestRoutes(app: Express) {
+  const entryFormBody = z.object({
+    project: z.string().trim().min(1).max(40),
+    name: z.string().trim().min(1).max(60),
+    metricCodes: z.array(z.string().trim().min(1).max(160)).min(1).max(200),
+    showTargets: z.boolean().optional(),
+  });
+
+  function parseEntryForm(project: string, body: unknown) {
+    const parsed = entryFormBody.safeParse(body);
+    if (!parsed.success) return { error: '表单名称或指标格式无效。' } as const;
+    const normalized = normalizeProject(parsed.data.project);
+    if (!normalized || normalized !== project)
+      return { error: '项目参数无效。' } as const;
+    const catalog = new Set(strengthMetricCatalog(db, project).map((metric) => metric.code));
+    const metricCodes = [...new Set(parsed.data.metricCodes)];
+    const unknown = metricCodes.filter((code) => !catalog.has(code));
+    if (unknown.length)
+      return { error: `指标 ${unknown.slice(0, 3).join('、')} 不在当前项目的测试指标目录中。` } as const;
+    return {
+      data: {
+        project,
+        name: parsed.data.name,
+        metricCodes,
+        showTargets: parsed.data.showTargets ?? true,
+      },
+    } as const;
+  }
+
+  function teamAllowed(user: Parameters<typeof accessibleTeams>[0], project: string, teamId: number) {
+    return accessibleTeams(user, project as never).some((team) => team.id === teamId);
+  }
+
+  app.get('/api/strength-tests/forms', requireAuth, (req, res) => {
+    const project = normalizeProject(String(req.query.project || ''));
+    if (!project) return res.status(400).json({ message: '项目参数无效。' });
+    res.json({
+      forms: listEntryForms(db, project),
+      teamDefaults: teamEntryFormDefaults(db, project),
+    });
+  });
+
+  app.post(
+    '/api/strength-tests/forms',
+    requireAuth,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
+    (req, res) => {
+      const project = normalizeProject(String(req.body?.project || ''));
+      if (!project) return res.status(400).json({ message: '项目参数无效。' });
+      const parsed = parseEntryForm(project, req.body);
+      if ('error' in parsed) return res.status(400).json({ message: parsed.error });
+      try {
+        const form = saveEntryForm(db, { ...parsed.data, userId: req.authUser!.id });
+        if (!form) return res.status(400).json({ message: '表单保存失败。' });
+        res.json({ message: '录入表单已保存。', form });
+      } catch (error) {
+        res.status(400).json({
+          message: error instanceof Error ? `表单保存失败：${error.message}` : '表单保存失败。',
+        });
+      }
+    }
+  );
+
+  app.put(
+    '/api/strength-tests/forms/default',
+    requireAuth,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
+    (req, res) => {
+      const project = normalizeProject(String(req.body?.project || ''));
+      const teamId = Number(req.body?.teamId || 0);
+      const rawFormId = req.body?.formId;
+      const formId = rawFormId === null || rawFormId === undefined ? null : Number(rawFormId);
+      if (!project || !teamId) return res.status(400).json({ message: '项目或队伍参数无效。' });
+      if (!teamAllowed(req.authUser!, project, teamId))
+        return res.status(403).json({ message: '无权维护该队伍的默认表单。' });
+      if (formId !== null) {
+        const form = entryFormById(db, formId);
+        if (!form || form.project !== project)
+          return res.status(404).json({ message: '录入表单不存在。' });
+      }
+      setTeamEntryFormDefault(db, { project, teamId, formId, userId: req.authUser!.id });
+      res.json({
+        message: formId === null ? '已恢复系统默认表单。' : '已设为该小队默认录入表单。',
+        teamDefaults: teamEntryFormDefaults(db, project),
+      });
+    }
+  );
+
+  app.put(
+    '/api/strength-tests/forms/:id',
+    requireAuth,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
+    (req, res) => {
+      const id = Number(req.params.id || 0);
+      const existing = id ? entryFormById(db, id) : null;
+      if (!existing) return res.status(404).json({ message: '录入表单不存在。' });
+      const parsed = parseEntryForm(existing.project, req.body);
+      if ('error' in parsed) return res.status(400).json({ message: parsed.error });
+      try {
+        const form = saveEntryForm(db, { ...parsed.data, id, userId: req.authUser!.id });
+        if (!form) return res.status(404).json({ message: '录入表单不存在。' });
+        res.json({ message: '录入表单已更新。', form });
+      } catch (error) {
+        res.status(400).json({
+          message: error instanceof Error ? `表单保存失败：${error.message}` : '表单保存失败。',
+        });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/strength-tests/forms/:id',
+    requireAuth,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
+    (req, res) => {
+      const id = Number(req.params.id || 0);
+      const existing = id ? entryFormById(db, id) : null;
+      if (!existing) return res.status(404).json({ message: '录入表单不存在。' });
+      deleteEntryForm(db, id, existing.project);
+      res.json({
+        message: '录入表单已删除。',
+        teamDefaults: teamEntryFormDefaults(db, existing.project),
+      });
+    }
+  );
+
+  app.get('/api/strength-tests/metrics', requireAuth, (req, res) => {
+    const project = normalizeProject(String(req.query.project || ''));
+    if (!project) return res.status(400).json({ message: '项目参数无效。' });
+    res.json({ metrics: strengthMetricCatalog(db, project) });
+  });
+
   app.get('/api/strength-tests', requireAuth, (req, res) => {
     const user = req.authUser!;
     const scope = strengthReadScope(req.query, user.athleteId || 0);
@@ -38,13 +179,13 @@ export function registerStrengthTestRoutes(app: Express) {
       updatedAt: string;
     }>;
     const measurements = sessions.length ? db.prepare(
-      `SELECT tm.test_session_id AS sessionId, tm.metric_code AS metricCode, tm.value_num AS valueNum, tm.target_value AS targetValue
+      `SELECT tm.test_session_id AS sessionId, tm.metric_code AS metricCode, tm.value_num AS valueNum, tm.target_value AS targetValue, tm.side AS side
        FROM test_measurements tm JOIN test_sessions ts ON ts.id=tm.test_session_id
        WHERE ts.athlete_id IN (${scope.ids.map(() => '?').join(',')})
        ${scope.from ? 'AND ts.test_date BETWEEN ? AND ?' : ''} AND ts.test_type='力量素质测试'
        AND (ts.project_code IS NULL OR ts.project_code=(SELECT project FROM athletes WHERE athletes.id=ts.athlete_id))`
     ).all(...scope.ids, ...(scope.from ? [scope.from, scope.to!] : [])) as Array<{
-      sessionId: number; metricCode: string; valueNum: number; targetValue: number | null;
+      sessionId: number; metricCode: string; valueNum: number; targetValue: number | null; side: string;
     }> : [];
     const bySession = new Map<number, typeof measurements>();
     for (const measurement of measurements) {
@@ -56,13 +197,22 @@ export function registerStrengthTestRoutes(app: Express) {
       tests: sessions.map((session) => {
         const metrics: StrengthMetricValues = {};
         const targets: StrengthMetricValues = {};
+        const extraMetrics: Record<string, { value: number; target: number | null }> = {};
         for (const measurement of bySession.get(session.id) ?? []) {
           const key = strengthMetricKeyByCode.get(measurement.metricCode);
-          if (!key) continue;
-          metrics[key] = Number(measurement.valueNum);
-          if (measurement.targetValue !== null) targets[key] = Number(measurement.targetValue);
+          if (key) {
+            metrics[key] = Number(measurement.valueNum);
+            if (measurement.targetValue !== null) targets[key] = Number(measurement.targetValue);
+            continue;
+          }
+          // 字典指标只取中位侧记录，左右侧分开的数据不在单指标趋势里混算。
+          if (measurement.side !== 'center') continue;
+          extraMetrics[measurement.metricCode] = {
+            value: Number(measurement.valueNum),
+            target: measurement.targetValue === null ? null : Number(measurement.targetValue),
+          };
         }
-        return { ...session, notes: session.protocol, updatedBy: '', metrics, targets };
+        return { ...session, notes: session.protocol, updatedBy: '', metrics, targets, extraMetrics };
       }),
     });
   });
@@ -93,7 +243,47 @@ export function registerStrengthTestRoutes(app: Express) {
       const metricsResult = parseStrengthValues(req.body?.metrics);
       const targetsResult = parseStrengthValues(req.body?.targets, true);
       const errors = [...metricsResult.errors, ...targetsResult.errors];
-      if (!Object.keys(metricsResult.values).length) errors.push('至少填写一项实测数据');
+      const customParsed = z
+        .array(
+          z.object({
+            code: z.string().trim().min(1).max(160),
+            value: z.number().finite(),
+            target: z.number().finite().nullable().optional(),
+          })
+        )
+        .max(200)
+        .safeParse(req.body?.customMetrics ?? []);
+      if (!customParsed.success) return res.status(400).json({ message: '字典指标成绩格式无效。' });
+      const athleteProject = normalizeProject(
+        String(
+          (db.prepare('SELECT project FROM athletes WHERE id=?').get(athleteId) as
+            | { project: string }
+            | undefined)?.project || ''
+        )
+      );
+      const dictionary = new Map(
+        (athleteProject ? strengthMetricCatalog(db, athleteProject) : [])
+          .filter((metric) => metric.source === 'dictionary')
+          .map((metric) => [metric.code, metric])
+      );
+      const customMetrics = customParsed.data.flatMap((item) => {
+        const metric = dictionary.get(item.code);
+        if (!metric) {
+          errors.push(`指标 ${item.code} 不在当前项目的测试指标目录中`);
+          return [];
+        }
+        if (
+          (metric.min !== null && item.value < metric.min) ||
+          (metric.max !== null && item.value > metric.max)
+        ) {
+          errors.push(`${metric.label}应在${metric.min ?? '-∞'}至${metric.max ?? '+∞'}${metric.unit}之间`);
+          return [];
+        }
+        const target = metric.targetEnabled ? (item.target ?? null) : null;
+        return [{ ...item, target, unit: metric.unit }];
+      });
+      if (!Object.keys(metricsResult.values).length && !customMetrics.length)
+        errors.push('至少填写一项实测数据');
       if (errors.length) return res.status(400).json({ message: [...new Set(errors)].join('；') });
 
       const identity = { athleteId, date: testDate, type: '力量素质测试', protocol: context.data.protocol ?? notes,
@@ -123,6 +313,17 @@ export function registerStrengthTestRoutes(app: Express) {
           value,
           targetsResult.values[metric.key] ?? null,
           metric.unit
+        );
+        if (!prior) saveSubmissionProvenance(db, 'test_measurement', Number(write.lastInsertRowid), user.id);
+      }
+      for (const custom of customMetrics) {
+        const prior = readMeasurement.get(saved.id, custom.code);
+        const write = measurement.run(
+          saved.id,
+          custom.code,
+          custom.value,
+          custom.target,
+          custom.unit
         );
         if (!prior) saveSubmissionProvenance(db, 'test_measurement', Number(write.lastInsertRowid), user.id);
       }

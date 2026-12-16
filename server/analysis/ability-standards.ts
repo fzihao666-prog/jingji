@@ -66,7 +66,9 @@ export function abilityStandard(db: DatabaseSync, athleteId: number, athlete: Ab
   refs: PhysicalReference[], weight?: number): { display: AbilityStandard; relative?: boolean; identity?: string } {
   const { unit, protocol, protocolVersion, testContext, direction } = metric;
   const { code, side } = input;
-  const empty = (label: string) => ({display: { label, value: null, unit }});
+  const empty = (label: string, unsupported?: string, unsupportedCode?: AbilityStandard['unsupportedCode']) => ({
+    display: { label, value: null, unit, ...(unsupported && { unsupported, unsupportedCode }) },
+  });
   const kind = model.kind ?? (abilityMetricKind(metric.testType) === 'fitness' ? 'fitness' : undefined);
   const builtIn = kind === 'special' ? rowingStandard(db,athleteId,athlete,model,input,metric,date,weight) : undefined;
   if (kind !== 'special') {
@@ -78,8 +80,27 @@ export function abilityStandard(db: DatabaseSync, athleteId: number, athlete: Ab
         relative: ref.weightRelative };
     }
   }
-  if (!kind || !metric.allowsTarget || direction === 'neutral') return builtIn ? {display:builtIn} : empty('未配置');
-  if (!['男','女'].includes(athlete.gender ?? '')) return empty('缺少性别');
+  // 没有可写入通道的指标明确标注原因，前端不再提供注定存不上的输入框。
+  const unsupportedCode: AbilityStandard['unsupportedCode'] | '' = !kind
+    ? 'model_kind'
+    : direction === 'neutral'
+      ? 'direction'
+      : !metric.allowsTarget
+        ? 'target'
+        : '';
+  const unsupported = !kind
+    ? '该模型未标注测试类型，无法关联冠军标准。'
+    : direction === 'neutral'
+      ? '该指标未配置成绩好坏方向，无法设置冠军标准。'
+      : !metric.allowsTarget
+        ? '该指标不支持目标值，无法设置冠军标准。'
+        : '';
+  if (unsupported)
+    return builtIn
+      ? { display: { ...builtIn, unsupported: '该标准由赛事标杆或等级参考自动维护，不可手工修改。', unsupportedCode: 'auto' as const } }
+      : empty('未配置', unsupported, unsupportedCode || undefined);
+  if (!['男','女'].includes(athlete.gender ?? ''))
+    return empty('缺少性别', '运动员档案缺少性别，无法确定冠军标准的适用范围。', 'gender');
   if (model.kind === 'fitness' && !testContext && side === 'center' && protocol &&
       adultAt(athlete.birthDate,date) && !/(轻量级|lightweight|\bLW)/i.test(athlete.event)) {
     const physicalGroup = JSON.stringify([athlete.gender,'open','open','adult','open','open']);

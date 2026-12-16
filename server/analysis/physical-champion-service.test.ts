@@ -107,6 +107,12 @@ describe('冠军参考匹配辅助规则', () => {
     expect(protocolMatches('', '')).toBe(false);
     expect(protocolMatches(null, 'CMJ双手叉腰')).toBe(false);
   });
+  it('协议文本自身含分号时仍能匹配回自身，避免写入冠军模型后无法回显', () => {
+    const protocol = '固定测试条件、负荷、距离、动作标准及重复次数；具体方案由教练确认';
+    expect(protocolMatches(protocol, protocol)).toBe(true);
+    expect(protocolMatches(protocol, '固定测试条件、负荷、距离、动作标准及重复次数')).toBe(true);
+    expect(protocolMatches(protocol, '其他协议')).toBe(false);
+  });
 });
 
 describe('体能冠军分析', () => {

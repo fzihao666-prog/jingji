@@ -19,6 +19,10 @@ export type AbilityStandard = {
   revision?: number;
   scope?: string;
   token?: string;
+  /** 该指标无法维护冠军标准时的原因；前端据此禁用输入并说明，避免能填却存不上。 */
+  unsupported?: string;
+  /** 原因分类，供前端决定提供哪种补救入口（例如换用有成绩方向的同名指标）。 */
+  unsupportedCode?: 'model_kind' | 'direction' | 'target' | 'auto' | 'gender';
 };
 import type {
   TestMeasurementSide,

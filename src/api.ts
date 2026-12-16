@@ -28,6 +28,7 @@ import type {
 } from '../shared/special-training';
 import type { SPORT_MODULES, SportRules } from '../shared/sport-rules';
 import type { StrengthActualSet, StrengthDayPlan, StrengthDayPlanImportPreview, StrengthDayPlanImportResult } from '../shared/strength-day-plan';
+import type { StrengthCatalogMetric, StrengthEntryForm } from '../shared/strength-model';
 import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance, StrengthWorkbenchMember } from '../shared/strength-day-status';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
 import type { TeamPlan, TeamPlanChartSession, TeamPlanInput } from '../shared/team-plan';
@@ -692,6 +693,42 @@ export const api = {
   async strengthTests(athleteId: number) {
     return request<{ tests: StrengthTest[] }>(`/api/strength-tests?athleteId=${athleteId}`);
   },
+  async strengthTestMetrics(project: Project) {
+    const params = new URLSearchParams({ project });
+    return request<{ metrics: StrengthCatalogMetric[] }>(`/api/strength-tests/metrics?${params}`);
+  },
+  async strengthEntryForms(project: Project) {
+    const params = new URLSearchParams({ project });
+    return request<{
+      forms: StrengthEntryForm[];
+      teamDefaults: Array<{ teamId: number; formId: number }>;
+    }>(`/api/strength-tests/forms?${params}`);
+  },
+  async saveStrengthEntryForm(input: {
+    id?: number;
+    project: Project;
+    name: string;
+    metricCodes: string[];
+    showTargets: boolean;
+  }) {
+    const path = input.id ? `/api/strength-tests/forms/${input.id}` : '/api/strength-tests/forms';
+    return request<{ message: string; form: StrengthEntryForm }>(path, {
+      method: input.id ? 'PUT' : 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  async deleteStrengthEntryForm(id: number) {
+    return request<{ message: string; teamDefaults: Array<{ teamId: number; formId: number }> }>(
+      `/api/strength-tests/forms/${id}`,
+      { method: 'DELETE' }
+    );
+  },
+  async setTeamDefaultEntryForm(input: { project: Project; teamId: number; formId: number | null }) {
+    return request<{ message: string; teamDefaults: Array<{ teamId: number; formId: number }> }>(
+      '/api/strength-tests/forms/default',
+      { method: 'PUT', body: JSON.stringify(input) }
+    );
+  },
   async saveStrengthTest(input: {
     athleteId: number;
     testDate: string;
@@ -702,6 +739,7 @@ export const api = {
     protocolVersion?: string;
     contextKey?: string;
     attemptOrder?: number;
+    customMetrics?: Array<{ code: string; value: number; target?: number | null }>;
   }) {
     return request<{ message: string; id: number }>('/api/strength-tests', {
       method: 'POST',

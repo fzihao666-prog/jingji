@@ -813,6 +813,26 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
   const reviewGroupPages = Math.max(1, Math.ceil(matchingReviewGroups.length / 8));
   const currentReviewPage = Math.min(reviewGroupPage, reviewGroupPages - 1);
   const reviewGroupIds = useMemo(() => new Set(reviewGroups.flatMap(group => group.map(item => item.id))), [reviewGroups]);
+  // 本次导入将新建的测试指标：方向决定它能否参与评分和冠军标准，必须在入库前定好。
+  const pendingNewMetrics = useMemo(() => {
+    const groups = new Map<string, { code: string; label: string; unit: string; count: number; itemId: number; direction: string }>();
+    for (const item of batch?.items || []) {
+      if (item.itemType !== 'test_measurement' || !item.payload.newTestField || item.payload.testTemplateColumn) continue;
+      if (item.quality === 'skipped' || item.resolution === 'skip') continue;
+      const direction = typeof item.payload.newTestFieldDirection === 'string' ? item.payload.newTestFieldDirection : 'neutral';
+      const existing = groups.get(item.metricCode);
+      if (existing) { existing.count += 1; continue; }
+      groups.set(item.metricCode, {
+        code: item.metricCode,
+        label: item.metricLabel || item.metricCode,
+        unit: item.unit || '',
+        count: 1,
+        itemId: item.id,
+        direction,
+      });
+    }
+    return [...groups.values()];
+  }, [batch]);
   const handleValueReview = async (updates: Correction[], bulk = false) => {
     const targetId = updates[0]?.id;
     const scoped = !bulk && updates.length > 0 && updates.every(update => update.id === targetId && update.payload?.valueReview);
@@ -1454,6 +1474,40 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
               {busy === 'save' ? '正在保存修改并重新校验…' : saveFailed ? '保存失败，请修改后重试。' : hasUnsavedChanges ? '尚有未保存修改；校验完成后才能确认最终数量。' : '当前校对已保存；正常数据无需逐行确认。'}
             </p>
             {error && <p className="data-import-inline-error" role="alert">{error}</p>}
+            {batch.status === 'reviewing' && pendingNewMetrics.length > 0 && (
+              <section className="data-import-new-metrics" aria-label="本次导入新建的测试指标">
+                <h3>本次导入将新建 {pendingNewMetrics.length} 个测试指标</h3>
+                <p>
+                  成绩方向决定该指标能否参与评分和冠军标准。选择「不评价」的指标导入后无法在能力模型中设置冠军标准，只能另建有方向的指标。
+                </p>
+                <ul>
+                  {pendingNewMetrics.map((metric) => (
+                    <li key={metric.code}>
+                      <span>
+                        {metric.label}
+                        {metric.unit ? `（${metric.unit}）` : ''}
+                        <small>{metric.count} 条记录</small>
+                      </span>
+                      <label>
+                        <span>成绩方向</span>
+                        <select
+                          aria-label={`${metric.label}的成绩方向`}
+                          value={metric.direction}
+                          disabled={Boolean(busy)}
+                          onChange={(event) =>
+                            patchItem(metric.itemId, { payload: { newTestFieldDirection: event.target.value } })
+                          }
+                        >
+                          <option value="neutral">不评价</option>
+                          <option value="higher_better">越大越好</option>
+                          <option value="lower_better">越小越好</option>
+                        </select>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             <div className="data-import-filters">
               {(
                 [

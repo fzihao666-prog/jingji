@@ -45,6 +45,9 @@ type Scope = {
   onResultsSaved?: () => void;
 };
 type StandardEdit = { standard:AbilityStandard; dimension:number; metric:number; label:string };
+type StandardChange = StandardEdit & { value: number };
+/** 同步失败或未能同步的冠军标准；change 保留原始变更，供只重试失败项。 */
+type StandardSyncFailure = { label: string; reason: string; change?: StandardChange };
 const standardFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 });
 function standardText(standard?: AbilityStandard) {
   if (!standard || standard.label === '未配置') return '未配置冠军标准';
@@ -481,7 +484,7 @@ export function AbilityEditor({
   onSaved: (model: AbilityModel) => void;
   deleteModel?: (id: string, revision: number) => Promise<void>;
   canEditStandards?: boolean;
-  syncStandards?: (changes: Array<StandardEdit & { value: number }>, model: AbilityModel) => Promise<void>;
+  syncStandards?: (changes: StandardChange[], model: AbilityModel) => Promise<StandardSyncFailure[]>;
 }) {
   const nextKey = useRef(30);
   const initialModel = model ?? defaultModel;
@@ -509,6 +512,11 @@ export function AbilityEditor({
   }>();
   const [savedModel, setSavedModel] = useState(model);
   const revision = savedModel?.revision;
+  // 模型保存成功后，冠军标准可能部分未同步；保留明细而不是让模型保存看起来失败。
+  const [syncNotice, setSyncNotice] = useState<{
+    failures: StandardSyncFailure[];
+    skipped: string[];
+  } | null>(null);
   const [conflict, setConflict] = useState(false);
   const [latest, setLatest] = useState<AbilityModel>();
   const [updatedCatalog, setUpdatedCatalog] = useState<AbilityMetricOption[]>();
@@ -687,7 +695,8 @@ export function AbilityEditor({
       }
       return;
     }
-    const standardChanges: Array<StandardEdit & { value: number }> = [];
+    const standardChanges: StandardChange[] = [];
+    const skipped: string[] = [];
     dimensions.forEach((dimension, dimensionIndex) => {
       dimension.metrics.forEach((item) => {
         const selection = item.selection;
@@ -697,7 +706,12 @@ export function AbilityEditor({
         const metrics = currentPreview?.result?.dimensions[dimensionIndex]?.metrics ?? [];
         const metricIndex = metrics.findIndex(metric => abilityMetricKey(metric) === abilityMetricKey(selection));
         const standard = metrics[metricIndex]?.standard;
-        if (!standard || standard.value === value) return;
+        // 预览尚未返回标准时不能静默丢弃，否则用户会以为已经保存。
+        if (!standard) {
+          skipped.push(item.measurement?.label ?? selection.code);
+          return;
+        }
+        if (standard.value === value) return;
         standardChanges.push({
           standard, dimension: dimensionIndex, metric: metricIndex,
           label: metrics[metricIndex].label, value,
@@ -709,10 +723,31 @@ export function AbilityEditor({
     try {
       const saved = await saveDraft(draft);
       initialSignature.current = draftSignature;
-      if (standardChanges.length && syncStandards) await syncStandards(standardChanges, saved);
-      onSaved(saved);
+      setSavedModel(saved);
+      const failures =
+        standardChanges.length && syncStandards ? await syncStandards(standardChanges, saved) : [];
+      if (failures.length || skipped.length) setSyncNotice({ failures, skipped });
+      else onSaved(saved);
     } catch (cause) {
       showConflict(cause);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function retryStandards() {
+    if (!syncNotice || !syncStandards || !savedModel || pending) return;
+    const changes = syncNotice.failures.flatMap((failure) => (failure.change ? [failure.change] : []));
+    if (!changes.length) return;
+    setPending(true);
+    setError('');
+    try {
+      const failures = await syncStandards(changes, savedModel);
+      if (failures.length) setSyncNotice({ ...syncNotice, failures });
+      else if (syncNotice.skipped.length) setSyncNotice({ failures, skipped: syncNotice.skipped });
+      else onSaved(savedModel);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '冠军标准同步失败。');
     } finally {
       setPending(false);
     }
@@ -911,7 +946,9 @@ export function AbilityEditor({
                     const resultMetric = currentPreview?.result?.dimensions[index]?.metrics
                       .find(metric => abilityMetricKey(metric) === selectionKey);
                     const standard = resultMetric?.standard;
-                    const canEditStandard = canEditStandards && !!syncStandards && !!standard;
+                    const standardUnsupported = standard?.unsupported;
+                    const canEditStandard =
+                      canEditStandards && !!syncStandards && !!standard && !standardUnsupported;
                     const championValue = row.championStandard ?? (standard?.value == null ? '' : String(standard.value));
                     const addition = row.addition;
                     if (addition) {
@@ -946,6 +983,9 @@ export function AbilityEditor({
                             {metrics:dimension.metrics.filter(item=>item.key!==row.key)})}>
                             <Trash2 size={16} aria-hidden/>移除指标
                           </button>
+                          <p className="ability-new-metric-note">
+                            新建指标从保存后开始记录成绩，不会继承同名旧指标的历史成绩。
+                          </p>
                         </fieldset>
                       );
                     }
@@ -1041,6 +1081,47 @@ export function AbilityEditor({
                                 )}
                               </span>
                             </label>
+                          )}
+                          {row.selection && standardUnsupported && (
+                            <span className="ability-champion-hint" role="note">
+                              {standardUnsupported}
+                              {standard?.unsupportedCode === 'direction' && fixedKind && measurement?.unit && (
+                                <button
+                                  type="button"
+                                  className="secondary-button ability-metric-action"
+                                  title="将新建同名同单位、方向明确的指标；原指标的历史成绩不会迁移。"
+                                  onClick={() => {
+                                    const key = nextKey.current++;
+                                    updateDimension(dimension.key, {
+                                      metrics: dimension.metrics.map((item) =>
+                                        item.key === row.key
+                                          ? {
+                                              ...blankMetric(key),
+                                              addition: {
+                                                code: 'inline:' + key,
+                                                label: measurement.label.slice(0, 80),
+                                                unit: measurement.unit,
+                                                standard: '',
+                                                direction:
+                                                  measurement.unit === 's' || fixedKind === 'special'
+                                                    ? 'lower_better'
+                                                    : 'higher_better',
+                                              },
+                                            }
+                                          : item
+                                      ),
+                                    });
+                                  }}
+                                >
+                                  换成有方向的同名指标
+                                </button>
+                              )}
+                            </span>
+                          )}
+                          {row.selection && !standard && !draftError && (
+                            <span className="ability-champion-hint" role="status">
+                              正在读取标准…
+                            </span>
                           )}
                             {rowIndex === 0 && !structureOnly && (
                               <>
@@ -1154,6 +1235,47 @@ export function AbilityEditor({
           <p ref={errorRef} role="alert" className={error ? undefined : 'visually-hidden'}>
             {error}
           </p>
+          {syncNotice && (
+            <section className="ability-sync-notice" aria-label="冠军标准同步结果">
+              <p>模型已保存，以下冠军标准尚未同步：</p>
+              <ul>
+                {syncNotice.failures.map((failure, position) => (
+                  <li key={`${failure.label}-${position}`}>
+                    {failure.label} · {failure.reason}
+                  </li>
+                ))}
+                {syncNotice.skipped.map((label, position) => (
+                  <li key={`${label}-${position}`}>
+                    {label} · 标准读取未完成，请待预览计算完成后重新保存。
+                  </li>
+                ))}
+              </ul>
+              <div className="test-template-actions">
+                {syncNotice.failures.some((failure) => failure.change) && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={pending}
+                    onClick={retryStandards}
+                  >
+                    重试同步
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={pending}
+                  onClick={() => {
+                    const saved = savedModel;
+                    setSyncNotice(null);
+                    if (saved) onSaved(saved);
+                  }}
+                >
+                  知道了
+                </button>
+              </div>
+            </section>
+          )}
           {conflict && (
             <section aria-label="保存冲突">
               <p>草稿已保留。查看队伍最新版本，核对后再保存。</p>
@@ -1263,7 +1385,7 @@ function AbilityModelConfiguration({
   onApply: (id: string) => void;
   onSaved: (model: AbilityModel) => void;
   canEditStandards: boolean;
-  syncStandards: (changes: Array<StandardEdit & { value: number }>, model: AbilityModel) => Promise<void>;
+  syncStandards: (changes: StandardChange[], model: AbilityModel) => Promise<StandardSyncFailure[]>;
   onClose: () => void;
 }) {
   const [pending, setPending] = useState(false);
@@ -1524,29 +1646,50 @@ export function AbilityModelWorkspace(scope: Scope & {
     setVersion((currentVersion) => currentVersion + 1);
   }
 
-  async function syncStandards(changes: Array<StandardEdit & { value: number }>, model: AbilityModel) {
-    if (!data?.project || !isProject(data.project)) throw new Error('当前项目冠军标准不可维护。');
+  async function syncStandards(
+    changes: StandardChange[],
+    model: AbilityModel
+  ): Promise<StandardSyncFailure[]> {
+    if (!data?.project || !isProject(data.project))
+      return changes.map((change) => ({
+        label: change.label,
+        reason: '当前项目冠军标准不可维护。',
+        change,
+      }));
+    const failures: StandardSyncFailure[] = [];
     for (const change of changes) {
       const { standard, value } = change;
-      if (standard.physicalId) {
-        await api.updatePhysicalChampionValues({ project: data.project, values: [
-          { id: standard.physicalId, expectedRevision: standard.revision ?? 0, value },
-        ] });
-      } else if (standard.physicalGroup && standard.physicalKey) {
-        await api.updatePhysicalChampionValues({ project: data.project, groupId: standard.physicalGroup,
-          effectiveFrom: from, values: [{ key: standard.physicalKey, value }] });
-      } else if (standard.physicalGroup && standard.physicalCode) {
-        await api.addPhysicalChampionDimension({ project: data.project, groupId: standard.physicalGroup,
-          metricCode: standard.physicalCode, value, effectiveFrom: from });
-      } else if (standard.token && teamId) {
-        await api.saveAbilityStandard(athleteId, from, to, model.id, {
-          teamId, revision: model.revision, dimension: change.dimension, metric: change.metric,
-          token: standard.token, expectedRevision: standard.revision ?? 0, value,
+      try {
+        if (standard.physicalId) {
+          await api.updatePhysicalChampionValues({ project: data.project, values: [
+            { id: standard.physicalId, expectedRevision: standard.revision ?? 0, value },
+          ] });
+        } else if (standard.physicalGroup && standard.physicalKey) {
+          await api.updatePhysicalChampionValues({ project: data.project, groupId: standard.physicalGroup,
+            effectiveFrom: from, values: [{ key: standard.physicalKey, value }] });
+        } else if (standard.physicalGroup && standard.physicalCode) {
+          await api.addPhysicalChampionDimension({ project: data.project, groupId: standard.physicalGroup,
+            metricCode: standard.physicalCode, value, effectiveFrom: from });
+        } else if (standard.token && teamId) {
+          await api.saveAbilityStandard(athleteId, from, to, model.id, {
+            teamId, revision: model.revision, dimension: change.dimension, metric: change.metric,
+            token: standard.token, expectedRevision: standard.revision ?? 0, value,
+          });
+        } else throw new Error('标准口径已更新，请重新加载后再试。');
+      } catch (cause) {
+        // 单项失败不中断其余指标，失败明细交由编辑弹窗展示并支持重试。
+        failures.push({
+          label: change.label,
+          reason: cause instanceof Error ? cause.message : '冠军标准同步失败。',
+          change,
         });
-      } else throw new Error('标准口径已更新，请重新加载后再试。');
+      }
     }
-    setVersion((currentVersion) => currentVersion + 1);
-    scope.onStandardSaved?.();
+    if (failures.length < changes.length) {
+      setVersion((currentVersion) => currentVersion + 1);
+      scope.onStandardSaved?.();
+    }
+    return failures;
   }
 
   return (

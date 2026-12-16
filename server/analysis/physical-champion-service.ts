@@ -38,14 +38,10 @@ export function adultAt(birthDate: string | null, date: string) {
   );
 }
 export function protocolMatches(actual: string | null, expected: string) {
-  return (
-    expected.trim().length > 0 &&
-    actual !== null &&
-    actual
-      .split(/[；;\n]/)
-      .map((part) => part.trim())
-      .includes(expected.trim())
-  );
+  const wanted = expected.trim();
+  if (!wanted.length || actual === null) return false;
+  // 协议文本本身含分号时，拆分后匹配不到自身；整串相同也视为同一协议。
+  return actual.trim() === wanted || actual.split(/[；;\n]/).map((part) => part.trim()).includes(wanted);
 }
 // 空版本与空条件是明确默认上下文，不作为具名版本或条件的通配符。
 function measurementContextMatches(

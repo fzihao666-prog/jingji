@@ -13,7 +13,7 @@ import {
   physicalChampionGroupScope,
 } from '../../shared/physical-champion.ts';
 import { PROJECTS } from '../../shared/projects.ts';
-import { readTestMetricDefinitions } from '../data-import/test-template-store.ts';
+import { readTestMetricDefinitions, testTemplateCatalog } from '../data-import/test-template-store.ts';
 
 const tables = ['radar_reference_sources', 'radar_reference_values'] as const;
 // 与前端项目字典保持一致，同时兼容历史数据中的皮划艇旧项目码。
@@ -602,7 +602,14 @@ export function addPhysicalChampionDimension(
   const scope = physicalChampionGroupScope(groupId);
   if (!scope) throw new PhysicalReferenceError(400, '请选择有效参考分组。');
   const metric = readTestMetricDefinitions(db, metricCode, true)[0];
-  if (!metric || (!metric.projects.includes(project) && !metric.projects.includes('*')))
+  // 项目可用性以测试模板目录为准：全局库指标不写 projects_json，但已按项目分组配置，
+  // 能力模型能选到的指标必须能同步进冠军模型，否则标准保存后无法回显。
+  const inProject =
+    !!metric &&
+    (metric.projects.includes(project) ||
+      metric.projects.includes('*') ||
+      testTemplateCatalog(db, project, metricCode).length > 0);
+  if (!metric || !inProject)
     throw new PhysicalReferenceError(404, '未找到当前项目可用的测试指标。');
   if (!metric.protocol.trim())
     throw new PhysicalReferenceError(400, '该指标尚未配置测试协议，暂不能加入冠军模型。');

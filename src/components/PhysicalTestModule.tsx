@@ -1,6 +1,6 @@
-import { latestStrengthMetricTests } from './strength-test-samples';
 import { metricAppliesToProject } from '../../shared/import-metric-choice';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Plus } from 'lucide-react';
 import {
   CartesianGrid,
   ComposedChart,
@@ -12,23 +12,29 @@ import {
   YAxis,
 } from 'recharts';
 import type { Athlete, Project, StrengthTest } from '../types';
+import { api } from '../api';
 import { formatNumber } from '../utils';
 import {
+  STRENGTH_GROUPS,
   STRENGTH_METRICS,
-  STRENGTH_METRIC_MAP,
-  type StrengthMetricKey,
+  strengthMetricCodeOf,
+  type StrengthCatalogMetric,
 } from '../../shared/strength-model';
 import { ChartCard, ContentState } from './PageLayout';
+import { PhysicalTestEntryDialog } from './PhysicalTestEntryDialog';
 import { TREND_CONNECTS_NULLS } from './trend-connection';
 import './PhysicalTestModule.css';
 
 type Props = {
   tests: StrengthTest[];
   project: Project;
+  teamName?: string;
   from: string;
   to: string;
   athleteId: number | null;
   athletes: Athlete[];
+  canEditEntry?: boolean;
+  onTestSaved?: () => void;
 };
 
 type TrendRow = {
@@ -44,12 +50,58 @@ type Standard = {
   note: string;
 };
 
+// 接口不可用时退回固定清单，保证卡片仍可查看历史成绩。
+function legacyCatalog(project: Project): StrengthCatalogMetric[] {
+  return STRENGTH_METRICS.filter((metric) => metricAppliesToProject(metric, project)).map(
+    (metric) => ({
+      code: strengthMetricCodeOf(metric.key),
+      key: metric.key,
+      label: metric.label,
+      unit: metric.unit,
+      group: metric.group,
+      min: metric.min,
+      max: metric.max,
+      targetEnabled: metric.targetEnabled,
+      direction: 'higher_better',
+      source: 'legacy',
+    })
+  );
+}
+
+function metricValue(test: StrengthTest, metric: StrengthCatalogMetric) {
+  if (metric.key) return test.metrics[metric.key];
+  return test.extraMetrics?.[metric.code]?.value;
+}
+
+function metricTarget(test: StrengthTest, metric: StrengthCatalogMetric) {
+  if (metric.key) return test.targets[metric.key];
+  return test.extraMetrics?.[metric.code]?.target ?? undefined;
+}
+
 // 教练目标沿用现有测试聚合口径：仅统计大于 0 的目标值并取平均。
-function coachTarget(tests: StrengthTest[], metricKey: StrengthMetricKey) {
+function coachTarget(tests: StrengthTest[], metric: StrengthCatalogMetric) {
   const targets = tests
-    .map((test) => test.targets[metricKey])
+    .map((test) => metricTarget(test, metric))
     .filter((value): value is number => typeof value === 'number' && value > 0);
   return targets.length ? targets.reduce((sum, value) => sum + value, 0) / targets.length : null;
+}
+
+// 每人取最近一条有效实测，规则与固定清单指标保持一致。
+function latestMetricTests(tests: StrengthTest[], metric: StrengthCatalogMetric) {
+  const latest = new Map<number, StrengthTest>();
+  for (const test of tests) {
+    const value = metricValue(test, metric);
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const previous = latest.get(test.athleteId);
+    if (
+      !previous ||
+      test.testDate > previous.testDate ||
+      (test.testDate === previous.testDate && test.id > previous.id)
+    ) {
+      latest.set(test.athleteId, test);
+    }
+  }
+  return [...latest.values()];
 }
 
 function round(value: number, digits = 1) {
@@ -57,36 +109,82 @@ function round(value: number, digits = 1) {
   return Math.round(value * factor) / factor;
 }
 
-export function PhysicalTestModule({ tests, project, from, to, athleteId, athletes }: Props) {
-  const metricOptions = useMemo(
-    () =>
-      STRENGTH_METRICS.filter((metric) => metricAppliesToProject(metric, project)),
-    [project]
+export function PhysicalTestModule({
+  tests,
+  project,
+  teamName,
+  from,
+  to,
+  athleteId,
+  athletes,
+  canEditEntry = false,
+  onTestSaved,
+}: Props) {
+  const [metricOptions, setMetricOptions] = useState<StrengthCatalogMetric[]>(() =>
+    legacyCatalog(project)
   );
-  const [selectedKey, setSelectedKey] = useState<StrengthMetricKey | ''>('');
-  const measuredMetric = metricOptions.find(({ key }) => tests.some((test) =>
-    (!athleteId || test.athleteId === athleteId) && typeof test.metrics[key] === 'number'
-  ));
-  const metricKey = (
-    selectedKey && metricOptions.some((item) => item.key === selectedKey)
-      ? selectedKey
-      : measuredMetric?.key ?? metricOptions[0]?.key
-  ) as StrengthMetricKey | undefined;
-  const definition = metricKey ? STRENGTH_METRIC_MAP[metricKey] : undefined;
+  useEffect(() => {
+    let ignored = false;
+    setMetricOptions(legacyCatalog(project));
+    api
+      .strengthTestMetrics(project)
+      .then((result) => {
+        if (!ignored && result.metrics.length) setMetricOptions(result.metrics);
+      })
+      .catch(() => {
+        // 保留固定清单兜底。
+      });
+    return () => {
+      ignored = true;
+    };
+  }, [project]);
+  const [selectedCode, setSelectedCode] = useState('');
+  const [entryOpen, setEntryOpen] = useState(false);
+  const [entryNotice, setEntryNotice] = useState('');
+  useEffect(() => {
+    if (!entryNotice) return;
+    const timer = setTimeout(() => setEntryNotice(''), 8000);
+    return () => clearTimeout(timer);
+  }, [entryNotice]);
+  const measuredMetric = metricOptions.find((metric) =>
+    tests.some(
+      (test) =>
+        (!athleteId || test.athleteId === athleteId) && typeof metricValue(test, metric) === 'number'
+    )
+  );
+  const groupedOptions = useMemo(() => {
+    const groups = new Map<string, StrengthCatalogMetric[]>();
+    for (const metric of metricOptions) {
+      const label =
+        metric.source === 'legacy'
+          ? metric.group === 'morphology'
+            ? '基本信息'
+            : (STRENGTH_GROUPS[metric.group as keyof typeof STRENGTH_GROUPS]?.label ?? metric.group)
+          : `指标字典 · ${metric.group}`;
+      const list = groups.get(label) ?? [];
+      list.push(metric);
+      groups.set(label, list);
+    }
+    return [...groups.entries()];
+  }, [metricOptions]);
+  const definition =
+    (selectedCode && metricOptions.find((item) => item.code === selectedCode)) ||
+    measuredMetric ||
+    metricOptions[0];
   const [selectedProtocol, setSelectedProtocol] = useState('');
   const protocolKey = (test: StrengthTest) => JSON.stringify([test.protocol || '', test.protocolVersion || '', test.contextKey || '']);
-  const protocolOptions = [...new Map(tests.filter(test => (!athleteId || test.athleteId === athleteId) && metricKey && typeof test.metrics[metricKey] === 'number')
+  const protocolOptions = [...new Map(tests.filter(test => (!athleteId || test.athleteId === athleteId) && definition && typeof metricValue(test, definition) === 'number')
     .map(test => [protocolKey(test), [test.protocol || '未知协议', test.protocolVersion && `版本 ${test.protocolVersion}`, test.contextKey && `条件 ${test.contextKey}`].filter(Boolean).join(' · ')])).entries()];
   const activeProtocol = protocolOptions.some(([key]) => key === selectedProtocol) ? selectedProtocol : protocolOptions[0]?.[0];
   const scopedTests = tests.filter(test => (!athleteId || test.athleteId === athleteId) && protocolKey(test) === activeProtocol);
   const hasKnownProtocol = scopedTests.some((test) => Boolean(test.protocol));
 
   const trendRows = useMemo<TrendRow[]>(() => {
-    if (!metricKey) return [];
+    if (!definition) return [];
     const teamByDate = new Map<string, Map<number, number>>();
     const personalByDate = new Map<string, number>();
     for (const test of tests.filter(test => protocolKey(test) === activeProtocol)) {
-      const value = test.metrics[metricKey];
+      const value = metricValue(test, definition);
       if (typeof value !== 'number' || !Number.isFinite(value)) continue;
       const perAthlete = teamByDate.get(test.testDate) ?? new Map<number, number>();
       perAthlete.set(test.athleteId, value);
@@ -104,11 +202,11 @@ export function PhysicalTestModule({ tests, project, from, to, athleteId, athlet
         count: values.length,
       };
     });
-  }, [athleteId, metricKey, tests, activeProtocol]);
+  }, [athleteId, definition, tests, activeProtocol]);
 
   const standard = useMemo<Standard | null>(() => {
-    if (!metricKey || !definition) return null;
-    const target = coachTarget(scopedTests, metricKey);
+    if (!definition) return null;
+    const target = coachTarget(scopedTests, definition);
     if (target !== null) {
       return {
         value: target,
@@ -117,13 +215,13 @@ export function PhysicalTestModule({ tests, project, from, to, athleteId, athlet
       };
     }
     return null;
-  }, [definition, metricKey, scopedTests]);
+  }, [definition, scopedTests]);
 
   const current = useMemo(() => {
-    if (!metricKey) return { value: null as number | null, sampleCount: 0 };
-    const sources = latestStrengthMetricTests(scopedTests, metricKey);
+    if (!definition) return { value: null as number | null, sampleCount: 0 };
+    const sources = latestMetricTests(scopedTests, definition);
     const values = sources
-      .map((test) => test.metrics[metricKey])
+      .map((test) => metricValue(test, definition))
       .filter((value): value is number => typeof value === 'number');
     return {
       value: values.length
@@ -131,7 +229,7 @@ export function PhysicalTestModule({ tests, project, from, to, athleteId, athlet
         : null,
       sampleCount: values.length,
     };
-  }, [metricKey, scopedTests]);
+  }, [definition, scopedTests]);
 
   const comparison = useMemo(() => {
     if (current.value === null || !standard)
@@ -153,7 +251,24 @@ export function PhysicalTestModule({ tests, project, from, to, athleteId, athlet
       title="体能测试"
       description={`${scopeLabel} · ${from} — ${to} · 同协议单指标趋势；项目参考评价在独立模块展示`}
       className="physical-test-module"
+      actions={
+        canEditEntry ? (
+          <button
+            type="button"
+            className="secondary-button physical-test-entry-button"
+            onClick={() => setEntryOpen(true)}
+          >
+            <Plus size={15} />
+            在线录入测试成绩
+          </button>
+        ) : undefined
+      }
     >
+      {entryNotice && (
+        <p className="physical-test-entry-notice" role="status">
+          {entryNotice}
+        </p>
+      )}
       {definition && metricOptions.length ? (
         <div className="physical-test-body">
           <div className="physical-test-chart">
@@ -162,13 +277,17 @@ export function PhysicalTestModule({ tests, project, from, to, athleteId, athlet
                 测试指标
                 <select
                   aria-label="体能测试指标"
-                  value={metricKey}
-                  onChange={(event) => setSelectedKey(event.target.value as StrengthMetricKey)}
+                  value={definition?.code ?? ''}
+                  onChange={(event) => setSelectedCode(event.target.value)}
                 >
-                  {metricOptions.map((metric) => (
-                    <option key={metric.key} value={metric.key}>
-                      {metric.label}（{metric.unit}）
-                    </option>
+                  {groupedOptions.map(([groupLabel, metrics]) => (
+                    <optgroup key={groupLabel} label={groupLabel}>
+                      {metrics.map((metric) => (
+                        <option key={metric.code} value={metric.code}>
+                          {metric.label}（{metric.unit}）
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </label>
@@ -323,6 +442,31 @@ export function PhysicalTestModule({ tests, project, from, to, athleteId, athlet
         </div>
       ) : (
         <ContentState kind="empty" title="当前项目没有可用的体能测试指标" />
+      )}
+      {entryOpen && (
+        <PhysicalTestEntryDialog
+          athletes={athletes}
+          metrics={metricOptions}
+          project={project}
+          teamName={teamName}
+          defaultAthleteId={athleteId}
+          from={from}
+          to={to}
+          onClose={() => setEntryOpen(false)}
+          onSaved={(result) => {
+            setSelectedProtocol(result.protocolKey);
+            const firstCode = result.metricCodes.find((code) =>
+              metricOptions.some((metric) => metric.code === code)
+            );
+            if (firstCode) setSelectedCode(firstCode);
+            const athleteName =
+              athletes.find((item) => item.id === result.athleteId)?.name ?? '运动员';
+            setEntryNotice(
+              `已保存 ${athleteName} ${result.testDate} 的 ${result.metricCodes.length} 项成绩，卡片已联动更新。`
+            );
+            onTestSaved?.();
+          }}
+        />
       )}
     </ChartCard>
   );
