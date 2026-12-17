@@ -59,6 +59,7 @@ import {
   isStrengthIntensityZone,
   isStrengthTrainingEnvironment,
 } from '../../shared/strength-training.ts';
+import { beijingDate } from '../core/date-utils.ts';
 
 // 解析版本绑定项目规则；旧草稿须重解析，已入库回执仍保留。
 export const DATA_IMPORT_PARSER_VERSION = 'deterministic-v42-data-foundation-' + SPORT_RULES_VERSION;
@@ -303,7 +304,7 @@ function parseDate(value: unknown, yearHint: number): string {
 }
 
 function currentImportDate() {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+  return beijingDate();
 }
 
 function parseImportFullDate(value: unknown): string {
@@ -3807,6 +3808,10 @@ function validateImportItem(
     // 无法解析的非空行：保留原始行错误说明，始终阻断提交，直至用户排除或修正。
     return item.messages.filter((message) => message.startsWith('错误：'));
   }
+  if (item.itemType !== 'athlete_profile' && validIsoDate(item.eventDate) && item.eventDate > currentImportDate()) {
+    const location = `${item.sourceSheet}!${text(item.payload.dateAddress) || item.sourceAddress}`;
+    messages.push(`错误：${location} 日期不能晚于今天。`);
+  }
   const payload = item.payload || {};
   if (payload.aliasInput && typeof payload.aliasInput === 'object') {
     const saved = payload.aliasInput as Record<string, unknown>;
@@ -3939,7 +3944,6 @@ function validateImportItem(
     if (dailyTraining) {
       const project = text(payload.projectCode);
       if (!text(payload.content)) messages.push('错误：请填写训练内容。');
-      if (item.eventDate > currentImportDate()) messages.push('错误：训练日期不能晚于今天。');
       if (item.athleteId && !db.prepare(`SELECT 1 FROM athletes a JOIN project_teams t ON t.id=a.team_id
         WHERE a.id=? AND a.project=? AND t.project=a.project AND t.active=1 AND t.id=? AND t.name=?`)
         .get(item.athleteId, project, Number(payload.trainingRecordTeamId), text(payload.team)))

@@ -1,6 +1,6 @@
 import * as XLSX from '@e965/xlsx';
 import { projectCapability } from '../../shared/projects.ts';
-import { isValidIsoDate } from '../core/date-utils.ts';
+import { beijingDate, isValidIsoDate } from '../core/date-utils.ts';
 import type { TeamTrainingColumnMapping } from '../../shared/team-training-stats.ts';
 import { assertImportWorkbookSize } from '../data-import/import-workbook-limits.ts';
 
@@ -215,6 +215,10 @@ export function readTeamTrainingWorkbook(buffer: Buffer) {
     if (!isTeamTrainingDate(date))
       throw new TeamTrainingInputError(
         `${sheetName}!${XLSX.utils.encode_cell({ r, c: dateColumns[0] })} 日期无效，请填写 YYYY-MM-DD。`
+      );
+    if (date > beijingDate())
+      throw new TeamTrainingInputError(
+        `${sheetName}!${XLSX.utils.encode_cell({ r, c: dateColumns[0] })} 日期不能晚于今天。`
       );
     for (const { column, source } of values) {
       const address = XLSX.utils.encode_cell({ r, c: column.column });

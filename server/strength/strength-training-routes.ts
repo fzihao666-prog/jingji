@@ -29,7 +29,7 @@ import {
   type StrengthTrainingEnvironment,
 } from '../../shared/strength-training.ts';
 import { accessibleAthleteIds, hasAthleteAccess } from '../core/permissions.ts';
-import { cleanString, isValidIsoDate } from '../core/utils.ts';
+import { beijingDate, cleanString, isValidIsoDate } from '../core/utils.ts';
 import { upload } from '../core/uploads.ts';
 import { requireAuth, requireRole } from '../core/auth.ts';
 import type { AuthUser, StrengthImportRow } from '../core/shared-server.ts';
@@ -232,6 +232,7 @@ export function validateStrengthImportRow(
   const warnings: string[] = [];
   if (source._missingSetIndex) errors.push('同动作多组须填写不同组次，请修正文件后重新上传');
   if (!isValidIsoDate(trainingDate)) errors.push('训练日期须为真实有效的YYYY-MM-DD日期');
+  else if (trainingDate > beijingDate()) errors.push('训练日期不能晚于今天');
   if (athleteNumber && requestedAthleteId === null) errors.push('系统运动员编号无效');
   if (matched && nameKey && nameKey !== stripImportPersonNameWhitespace(matched.name)) errors.push('系统运动员编号与姓名不一致，请核对身份');
   if (requestedAthleteId && matched && team && matched.team !== team) errors.push('系统运动员编号与队伍不一致，导入不能调队');

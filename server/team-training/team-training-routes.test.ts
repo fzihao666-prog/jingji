@@ -375,8 +375,8 @@ it('看板复用同一原始事实，补齐分类，保存手选分组并按周�
       '未知（min）',
       '看板负重（kg）',
     ],
-    ['2028-02-01', 30, 10, 10, 10, 2],
-    ['2028-02-29', 0, null, null, null, 3],
+    ['2020-02-01', 30, 10, 10, 10, 2],
+    ['2020-02-29', 0, null, null, null, 3],
   ]);
   const preview = (await (await upload(bytes, target)).json()) as TeamTrainingImportResult;
   if (preview.status !== 'mapping_required') throw Error('预期需要映射');
@@ -399,7 +399,7 @@ it('看板复用同一原始事实，补齐分类，保存手选分组并按周�
     expect(response.status).toBe(200);
     return (await response.json()) as TeamTrainingBoard;
   };
-  const month = await get('month', '2028-02-29');
+  const month = await get('month', '2020-02-29');
   expect(month.buckets).toHaveLength(29);
   expect(month.totals).toEqual({ minutes: 60, distance: null });
   expect(month.lessonRatio).toMatchObject([
@@ -409,19 +409,19 @@ it('看板复用同一原始事实，补齐分类，保存手选分组并按周�
   ]);
   expect(month.waterRatio).toEqual([]);
   expect(month.details.find(({ category }) => category === '公路骑行')?.values).toEqual({
-    '2028-02-01': 30,
-    '2028-02-29': 0,
+    '2020-02-01': 30,
+    '2020-02-29': 0,
   });
-  const year = await get('year', '2028-02-29');
+  const year = await get('year', '2020-02-29');
   expect(year.buckets).toHaveLength(12);
   expect(year.details.find(({ category }) => category === '公路骑行')?.values).toEqual({
-    '2028-02-01': 30,
+    '2020-02-01': 30,
   });
   expect(year.details.find(({ category }) => category === '看板负重')).toMatchObject({
     total: null,
-    values: { '2028-02-01': 2, '2028-02-29': 3 },
+    values: { '2020-02-01': 2, '2020-02-29': 3 },
   });
-  const week = await get('week', '2028-02-29');
+  const week = await get('week', '2020-02-29');
   expect(week.lessonRatio).toEqual([{ name: '主课', value: 0, percentage: null }]);
   expect(
     (await fetch(`${base}?project=ROWING&teamId=9702&view=board`, { headers: auth() })).status

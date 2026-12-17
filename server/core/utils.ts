@@ -57,7 +57,7 @@ export function parseDate(value: unknown): string {
 }
 
 // 抽到无依赖模块，纯逻辑（如运动员恢复日报 schema）可在不打开数据库的情况下复用。
-export { isValidIsoDate } from './date-utils.ts';
+export { beijingDate, isValidIsoDate } from './date-utils.ts';
 
 export function pick(row: Record<string, unknown>, aliases: string[]) {
   const normalized = new Map(

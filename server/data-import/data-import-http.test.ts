@@ -307,7 +307,7 @@ it('真实HTTP上传、校对、提交与重复提交使用最终值；未登录
 });
 
 it('导入参数校验拒绝未知冲突策略并保留正式体重', async () => {
-  const date = '2053-01-01';
+  const date = '2026-01-06';
   const initial = await upload([['姓名', '日期', '体重kg'], ['虚构队员', date, 70]]);
   expect((await request(`/batches/${initial.id}/commit`, 'POST', {})).status).toBe(200);
   const batch = await upload([['姓名', '日期', '体重kg'], ['虚构队员', date, 71]]);
@@ -318,7 +318,7 @@ it('导入参数校验拒绝未知冲突策略并保留正式体重', async () =
 });
 
 it.each(['excluded', 'confirmed'])('导入参数校验拒绝字符串布尔字段 %s', async (field) => {
-  const batch = await upload([['姓名', '日期', '体重kg'], [`校验新人${field}`, '2053-01-02', 70]], '身体测量', 'HTTP甲队');
+  const batch = await upload([['姓名', '日期', '体重kg'], [`校验新人${field}`, '2026-01-07', 70]], '身体测量', 'HTTP甲队');
   const person = batch.athleteCandidates[0];
   expect(person.status).toBe('pending');
   const result = await request(`/batches/${batch.id}/athletes`, 'PUT', {
@@ -331,7 +331,7 @@ it.each(['excluded', 'confirmed'])('导入参数校验拒绝字符串布尔字�
 });
 
 it('导入参数校验拒绝无效人员 ID 并回滚同次人员修改', async () => {
-  const batch = await upload([['姓名', '日期', '体重kg'], ['校验回滚新人', '2053-01-03', 70]], '身体测量', 'HTTP甲队');
+  const batch = await upload([['姓名', '日期', '体重kg'], ['校验回滚新人', '2026-01-08', 70]], '身体测量', 'HTTP甲队');
   const person = batch.athleteCandidates[0];
   expect(person.status).toBe('pending');
   const unknownId = 999999999;
@@ -607,22 +607,22 @@ it('P0 HTTP：旧草稿没有权限快照时，待建档人员也按当前队伍
 });
 
 it('P1.5：新增、更新、无变化、排除及未填报口径统一，回执持久化且重试不改变', async () => {
-  const initial = await upload([['姓名', '日期', '体重kg'], ['虚构队员', '2050-01-01', 70], ['虚构队员', '2050-01-02', 72]]);
+  const initial = await upload([['姓名', '日期', '体重kg'], ['虚构队员', '2026-01-01', 70], ['虚构队员', '2026-01-02', 72]]);
   expect((await request(`/batches/${initial.id}/commit`, 'POST', {})).status).toBe(200);
   const batch = await upload([['姓名', '日期', '体重kg'],
-    ['虚构队员', '2050-01-01', 71], ['虚构队员', '2050-01-02', 72],
-    ['虚构队员', '2050-01-03', 73], ['虚构队员', '2050-01-04', 74],
-    ['虚构队员'], ['虚构队员', '2050-01-05', '错误数值']]);
+    ['虚构队员', '2026-01-01', 71], ['虚构队员', '2026-01-02', 72],
+    ['虚构队员', '2026-01-03', 73], ['虚构队员', '2026-01-04', 74],
+    ['虚构队员'], ['虚构队员', '2026-01-05', '错误数值']]);
   expect(batch.summary.unfilledRows).toBe(1);
   expect(batch.counts.newCount).toBe(2);
-  const difference = batch.items.find(item => item.eventDate === '2050-01-01')!.conflict!;
+  const difference = batch.items.find(item => item.eventDate === '2026-01-01')!.conflict!;
   expect(difference.fields.some(field => field.oldValue === '70' && field.newValue === '71')).toBe(true);
   const reportResponse = await fetch(`${base}/api/data-import/batches/${batch.id}/errors`, { headers: { authorization: `Bearer ${token}` } });
   const report = XLSX.read(Buffer.from(await reportResponse.arrayBuffer()));
   const reportRows = XLSX.utils.sheet_to_json(report.Sheets['错误清单'], { header: 1 }) as string[][];
   expect(reportRows[0].slice(-2)).toEqual(['如何修正', '可用操作']);
   expect(reportRows[1][2]).toBe('错误源行');
-  const excluded = batch.items.filter(item => item.eventDate === '2050-01-04' || item.itemType === 'invalid_row');
+  const excluded = batch.items.filter(item => item.eventDate === '2026-01-04' || item.itemType === 'invalid_row');
   expect(excluded).toHaveLength(2);
   expect((await request(`/batches/${batch.id}/items`, 'PUT', { corrections: excluded.map(item => ({ id: item.id, resolution: 'skip' })) })).status).toBe(200);
   const result = await request(`/batches/${batch.id}/commit`, 'POST', {});
@@ -631,8 +631,8 @@ it('P1.5：新增、更新、无变化、排除及未填报口径统一，回执
   expect(result.body.message).toContain('无变化1条、排除2条、未填报1行');
   expect((await request(`/batches/${batch.id}`)).body.batch!.summary.receipt).toEqual(result.body.receipt);
   expect((await request(`/batches/${batch.id}/commit`, 'POST', {})).body.receipt).toEqual(result.body.receipt);
-  expect(db.prepare("SELECT weight_kg FROM athlete_body_measurements WHERE athlete_id=701 AND measurement_date='2050-01-01'").get()).toEqual({ weight_kg: 71 });
-  expect(db.prepare("SELECT COUNT(*) AS count FROM athlete_body_measurements WHERE athlete_id=701 AND measurement_date='2050-01-04'").get()).toEqual({ count: 0 });
+  expect(db.prepare("SELECT weight_kg FROM athlete_body_measurements WHERE athlete_id=701 AND measurement_date='2026-01-01'").get()).toEqual({ weight_kg: 71 });
+  expect(db.prepare("SELECT COUNT(*) AS count FROM athlete_body_measurements WHERE athlete_id=701 AND measurement_date='2026-01-04'").get()).toEqual({ count: 0 });
 });
 
 const profileSheet = '运动员基础档案';
@@ -3315,8 +3315,8 @@ it('共享测试项目按运动项目读取和维护，已有队伍配置继续�
 it('通用 Excel 导入将带空格和不带空格的姓名关联到同一档案', async () => {
   const batch = await upload([
     ['姓名', '日期', '睡眠小时'],
-    ['虚构队员', '2026-12-20', 8],
-    ['虚　构  队 员', '2026-12-21', 7],
+    ['虚构队员', '2026-12-12', 8],
+    ['虚　构  队 员', '2026-12-12', 7],
   ], '每日恢复', 'HTTP甲队');
   expect(batch.athleteCandidates).toHaveLength(1);
   expect(batch.athleteCandidates[0]).toMatchObject({ matchedAthleteId: 701 });
@@ -3327,8 +3327,8 @@ it('通用导入允许一次确认所有缺档人员，提交时才为他们建�
   const names = ['批量待建档甲', '批量待建档乙'];
   const batch = await upload([
     ['姓名', '日期', '睡眠小时'],
-    ['虚构队员', '2026-12-24', 8],
-    ...names.map(name => [name, '2026-12-24', 7]),
+    ['虚构队员', '2026-12-15', 8],
+    ...names.map(name => [name, '2026-12-15', 7]),
   ], '每日恢复', 'HTTP甲队');
   const pending = batch.athleteCandidates.filter(person => person.status === 'pending' && !person.matchedAthleteId);
   expect(pending.map(person => person.name).sort()).toEqual([...names].sort());

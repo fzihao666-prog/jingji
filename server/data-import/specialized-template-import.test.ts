@@ -22,6 +22,7 @@ import {
 } from './specialized-template-workbooks.ts';
 import { templateHeaderKey } from '../../shared/import-template-fields.ts';
 import type { AuthUser } from '../core/shared-server.ts';
+import { beijingDate } from '../core/date-utils.ts';
 const people = [
   { id: 1, name: '张某', project: 'ROWING', team: 'A队', gender: '男', birthDate: '' },
   { id: 2, name: '李某', project: 'ROWING', team: 'A队', gender: '男', birthDate: '' },
@@ -62,6 +63,22 @@ async function special(workbook: ExcelJS.Workbook) {
   return parseSpecialTestWorkbook(Buffer.from(await workbook.xlsx.writeBuffer()), user, 'ROWING');
 }
 describe('独立简化模板往返', () => {
+  it('拒绝晚于北京时间今天的体能训练日期', async () => {
+    const workbook = buildStrengthImportWorkbook();
+    const tomorrow = new Date(`${beijingDate()}T00:00:00Z`);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    fill(workbook, '训练结果数据', {
+      运动员: '张某',
+      训练日期: tomorrow.toISOString().slice(0, 10),
+      动作: '深蹲',
+      实际次数: 6,
+      实际重量kg: 60,
+    });
+    const result = await strength(workbook);
+    const row = validateStrengthImportRow(result.records[0], 4, people);
+    expect(row.errors).toContain('训练日期不能晚于今天');
+  });
+
   it('体能最小实际组次可解析，编号可替代姓名，空验证行不产生记录', async () => {
     const workbook = buildStrengthImportWorkbook();
     // 空白模板不带编号列，模拟仍含系统编号的旧文件。
