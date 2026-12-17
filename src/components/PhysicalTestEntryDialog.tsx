@@ -10,7 +10,15 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+} from 'react';
 import { projectLabel } from '../../shared/projects';
 import {
   STRENGTH_GROUPS,
@@ -31,6 +39,7 @@ type Props = {
   defaultAthleteId: number | null;
   from: string;
   to: string;
+  testType?: '体能测试' | '专项测试';
   onClose: () => void;
   onSaved: (result: {
     athleteId: number;
@@ -65,6 +74,37 @@ function groupMetrics(metrics: StrengthCatalogMetric[]) {
   return [...groups.entries()];
 }
 
+// 分组三态勾选：全选 / 部分 / 未选，基于当前搜索过滤后的指标集合。
+function GroupToggle({
+  checked,
+  indeterminate,
+  label,
+  onToggle,
+}: {
+  checked: boolean;
+  indeterminate: boolean;
+  label: string;
+  onToggle: () => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  return (
+    <label className="physical-entry-config-group-toggle">
+      <input
+        ref={ref}
+        type="checkbox"
+        checked={checked}
+        aria-label={`全选分组：${label}`}
+        onChange={onToggle}
+      />
+      <strong>{label}</strong>
+      <span>({checked ? '全选' : indeterminate ? '部分' : '未选'})</span>
+    </label>
+  );
+}
+
 export function PhysicalTestEntryDialog({
   athletes,
   metrics,
@@ -73,6 +113,7 @@ export function PhysicalTestEntryDialog({
   defaultAthleteId,
   from,
   to,
+  testType = '体能测试',
   onClose,
   onSaved,
 }: Props) {
@@ -84,6 +125,13 @@ export function PhysicalTestEntryDialog({
   const [notes, setNotes] = useState('');
   const [formMetrics, setFormMetrics] = useState<FormValues>({});
   const [formTargets, setFormTargets] = useState<FormValues>({});
+  // 用户手工改过的指标 code：回填时跳过，避免覆盖手动输入/手动清空。
+  const dirtyRef = useRef<Set<string>>(new Set());
+  const lastAthleteRef = useRef(athleteId);
+  // 测试日期：打开/换人自动跟随最近一次测试；用户手改后才锁定指定日期。
+  const manualDateRef = useRef(false);
+  const [formDirections, setFormDirections] = useState<Record<string, 'higher_better' | 'lower_better' | 'neutral'>>({});
+  const [backfillNotice, setBackfillNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -96,6 +144,7 @@ export function PhysicalTestEntryDialog({
   const [configOpen, setConfigOpen] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [draftCodes, setDraftCodes] = useState<string[]>([]);
+  const [draftQuery, setDraftQuery] = useState('');
   const [draftTargets, setDraftTargets] = useState(true);
   const [formBusy, setFormBusy] = useState(false);
   const [formError, setFormError] = useState('');
@@ -134,6 +183,73 @@ export function PhysicalTestEntryDialog({
   }, [activeForm, metrics]);
   const grouped = useMemo(() => groupMetrics(visibleMetrics), [visibleMetrics]);
   const showTargets = activeForm ? activeForm.showTargets : true;
+  // 指标目录（含数据库保存的方向）变化后同步到草稿，未改过的方向跟随目录。
+  useEffect(() => {
+    setFormDirections((current) => {
+      const next = { ...current };
+      for (const metric of visibleMetrics) {
+        if (!(metric.code in next)) next[metric.code] = metric.direction;
+      }
+      return next;
+    });
+  }, [visibleMetrics]);
+
+  // 打开弹窗 / 切换运动员 / 改测试日期 / 换表单 时回填。
+  // 切换运动员重置 dirty 白名单并自动跟随该运动员最近一次测试日期；
+  // 仅改日期或换表单则保留手工修改。
+  useEffect(() => {
+    const numericId = Number(athleteId);
+    if (lastAthleteRef.current !== athleteId) {
+      lastAthleteRef.current = athleteId;
+      dirtyRef.current.clear();
+      manualDateRef.current = false;
+    }
+    if (!numericId) {
+      setBackfillNotice('');
+      return;
+    }
+    let ignored = false;
+    api
+      .strengthTestHistory(numericId, manualDateRef.current ? testDate : null, testType)
+      .then(({ testDate: historyDate, values, targets }) => {
+        if (ignored) return;
+        if (!manualDateRef.current && historyDate && historyDate !== testDate) setTestDate(historyDate);
+        setFormMetrics((current) => {
+          const next = { ...current };
+          for (const metric of visibleMetrics) {
+            if (dirtyRef.current.has(metric.code)) continue;
+            const value = values[metric.code];
+            next[metric.code] = typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+          }
+          return next;
+        });
+        setFormTargets((current) => {
+          const next = { ...current };
+          for (const metric of visibleMetrics) {
+            if (dirtyRef.current.has(metric.code)) continue;
+            const target = targets[metric.code];
+            next[metric.code] = typeof target === 'number' && Number.isFinite(target) ? String(target) : '';
+          }
+          return next;
+        });
+        const filled = visibleMetrics.filter((metric) => {
+          if (dirtyRef.current.has(metric.code)) return false;
+          const value = values[metric.code];
+          return typeof value === 'number' && Number.isFinite(value);
+        }).length;
+        setBackfillNotice(
+          filled
+            ? `已按${testType}回填 ${filled} 项${historyDate}历史值，保存将覆盖原记录；无原记录的指标填写后会新增。`
+            : ''
+        );
+      })
+      .catch(() => {
+        if (!ignored) setBackfillNotice('');
+      });
+    return () => {
+      ignored = true;
+    };
+  }, [athleteId, testDate, testType, visibleMetrics]);
 
   const currentAthlete = athletes.find((athlete) => athlete.id === Number(athleteId)) ?? null;
   const athleteIndex = athletes.findIndex((athlete) => athlete.id === Number(athleteId));
@@ -145,29 +261,53 @@ export function PhysicalTestEntryDialog({
     ? teamDefaults.find((item) => item.teamId === athleteTeamId)?.formId ?? null
     : null;
 
-  function applyForm(id: number | '', touch: boolean) {
-    setSelectedFormId(id);
-    if (touch) setFormTouched(true);
-    const form = forms.find((item) => item.id === id) ?? null;
-    const allowed = form
-      ? new Set(form.metricCodes)
-      : new Set(
-          metrics.filter((metric) => metric.key !== 'trainingYears').map((metric) => metric.code)
-        );
-    setFormMetrics((current) =>
-      Object.fromEntries(Object.entries(current).filter(([code]) => allowed.has(code)))
-    );
-    setFormTargets((current) =>
-      Object.fromEntries(Object.entries(current).filter(([code]) => allowed.has(code)))
-    );
-  }
+  // 统一载入配置草稿三件套：表单名、指标 code、目标列开关，并清空搜索词。
+  // 用 form.metricCodes 而非 visibleMetrics，避开 setSelectedFormId 后 useMemo 仍是旧值的批次问题。
+  const resetDraftFromForm = useCallback(
+    (form: StrengthEntryForm | null) => {
+      const available = new Set(metrics.map((metric) => metric.code));
+      const codes = form
+        ? form.metricCodes.filter((code) => available.has(code))
+        : metrics
+            .filter((metric) => metric.key !== 'trainingYears')
+            .map((metric) => metric.code);
+      setDraftName(form?.name ?? '');
+      setDraftCodes(codes);
+      setDraftTargets(form ? form.showTargets : true);
+      setDraftQuery('');
+      setFormError('');
+    },
+    [metrics]
+  );
 
-  // 未手动选择表单时，跟随运动员所在小队的默认表单。
+  const applyForm = useCallback(
+    (id: number | '', touch: boolean) => {
+      setSelectedFormId(id);
+      if (touch) setFormTouched(true);
+      const form = forms.find((item) => item.id === id) ?? null;
+      const allowed = form
+        ? new Set(form.metricCodes)
+        : new Set(
+            metrics.filter((metric) => metric.key !== 'trainingYears').map((metric) => metric.code)
+          );
+      setFormMetrics((current) =>
+        Object.fromEntries(Object.entries(current).filter(([code]) => allowed.has(code)))
+      );
+      setFormTargets((current) =>
+        Object.fromEntries(Object.entries(current).filter(([code]) => allowed.has(code)))
+      );
+      resetDraftFromForm(form);
+    },
+    [forms, metrics, resetDraftFromForm]
+  );
+
+  // 未手动选择表单时，跟随运动员所在小队的默认表单，并同步草稿。
   useEffect(() => {
     if (formTouched) return;
     const nextId = teamDefaultFormId ?? '';
-    setSelectedFormId((current) => (current === nextId ? current : nextId));
-  }, [formTouched, teamDefaultFormId]);
+    if (nextId === selectedFormId) return;
+    applyForm(nextId, false);
+  }, [formTouched, teamDefaultFormId, selectedFormId, applyForm]);
 
   function go(delta: number) {
     const next = athletes[athleteIndex + delta];
@@ -175,6 +315,7 @@ export function PhysicalTestEntryDialog({
     setAthleteId(String(next.id));
     setFormMetrics({});
     setFormTargets({});
+    setFormDirections({});
     setError('');
     setNotice('');
   }
@@ -241,9 +382,10 @@ export function PhysicalTestEntryDialog({
     }
     setBusy(true);
     try {
-      await api.saveStrengthTest({
+      const saved = await api.overwriteStrengthTest({
         athleteId: targetAthleteId,
         testDate,
+        testType,
         metrics: values,
         targets,
         notes,
@@ -257,21 +399,58 @@ export function PhysicalTestEntryDialog({
         protocolKey: JSON.stringify([protocol.trim() || notes.trim(), '', '']),
       });
       const savedName = currentAthlete?.name ?? '运动员';
+      const resultHint = `覆盖 ${saved.updated} 项、新增 ${saved.created} 项`;
       if (mode === 'next' && hasNext) {
         const nextAthlete = athletes[athleteIndex + 1];
         go(1);
         setNotice(
-          `已保存 ${savedName} 的 ${filledCodes.length} 项成绩，已切换到下一位：${nextAthlete.name}。`
+          `已保存 ${savedName} 的 ${filledCodes.length} 项成绩（${resultHint}），已切换到下一位：${nextAthlete.name}。`
         );
       } else if (mode === 'next') {
         setFormMetrics({});
         setFormTargets({});
-        setNotice(`已保存 ${savedName} 的 ${filledCodes.length} 项成绩，已是本队最后一位。`);
+        setNotice(`已保存 ${savedName} 的 ${filledCodes.length} 项成绩（${resultHint}），已是本队最后一位。`);
       } else {
         onClose();
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '测试成绩保存失败。');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveConfigOnly() {
+    setError('');
+    setNotice('');
+    const targetAthleteId = Number(athleteId);
+    if (!targetAthleteId) {
+      setError('请先选择要配置的运动员。');
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await api.saveStrengthTestConfig({
+        project,
+        athleteId: targetAthleteId,
+        testDate,
+        testType,
+        targets: visibleMetrics.map((metric) => ({
+          code: metric.code,
+          value:
+            showTargets && formTargets[metric.code] !== undefined && formTargets[metric.code] !== ''
+              ? Number(formTargets[metric.code])
+              : null,
+        })),
+        directions: visibleMetrics.map((metric) => ({
+          code: metric.code,
+          direction: formDirections[metric.code] ?? metric.direction,
+        })),
+      });
+      onSaved({ athleteId: targetAthleteId, testDate, metricCodes: [], protocolKey: '' });
+      setNotice(`教练目标与指标方向已保存（更新 ${result.updated} 项历史目标），无需填写实测成绩。`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '目标/方向保存失败。');
     } finally {
       setBusy(false);
     }
@@ -283,10 +462,7 @@ export function PhysicalTestEntryDialog({
   }
 
   function openConfig() {
-    setDraftName(activeForm?.name ?? '');
-    setDraftCodes(visibleMetrics.map((metric) => metric.code));
-    setDraftTargets(showTargets);
-    setFormError('');
+    resetDraftFromForm(activeForm);
     setConfigOpen(true);
   }
 
@@ -384,12 +560,49 @@ export function PhysicalTestEntryDialog({
     }
   }
 
+  // 可勾选指标：排除 trainingYears，再按搜索词过滤名称/单位/分组名。
+  const pickableMetrics = useMemo(
+    () => metrics.filter((metric) => metric.key !== 'trainingYears'),
+    [metrics]
+  );
+  const filteredPickMetrics = useMemo(() => {
+    const keyword = draftQuery.trim().toLocaleLowerCase();
+    if (!keyword) return pickableMetrics;
+    return pickableMetrics.filter((metric) =>
+      `${metric.label} ${metric.unit} ${groupLabel(metric)}`
+        .toLocaleLowerCase()
+        .includes(keyword)
+    );
+  }, [draftQuery, pickableMetrics]);
+  const filteredPickGroups = useMemo(
+    () => groupMetrics(filteredPickMetrics),
+    [filteredPickMetrics]
+  );
+
   const draftMetrics = useMemo(() => {
     const byCode = new Map(metrics.map((metric) => [metric.code, metric]));
     return draftCodes
       .map((code) => byCode.get(code))
       .filter((metric): metric is StrengthCatalogMetric => Boolean(metric));
   }, [draftCodes, metrics]);
+
+  // 批量勾选/取消只对当前搜索可见的指标生效，保留其余已勾选项。
+  function setDraftCodesFor(visible: StrengthCatalogMetric[], selected: boolean) {
+    const codes = visible.map((metric) => metric.code);
+    setDraftCodes((current) => {
+      if (selected) {
+        // 保留已有手动排序，仅把未勾选的按目录顺序追加到末尾。
+        const existing = new Set(current);
+        return [...current, ...codes.filter((code) => !existing.has(code))];
+      }
+      const removing = new Set(codes);
+      return current.filter((code) => !removing.has(code));
+    });
+  }
+
+  function toggleDraftGroup(visible: StrengthCatalogMetric[], allSelected: boolean) {
+    setDraftCodesFor(visible, !allSelected);
+  }
 
   return (
     <div
@@ -408,7 +621,10 @@ export function PhysicalTestEntryDialog({
         <header>
           <div>
             <h2 id="physical-entry-title">在线录入测试成绩</h2>
-            <small>保存后直接写入体能测试档案，并立即联动本卡片趋势与标准对比。</small>
+            <small>
+              保存后写入{testType}档案，按指标覆盖同日同类型原记录（无原记录则新增）。
+              {testType === '专项测试' ? '并立即联动专项测试表现。' : '并立即联动本卡片趋势与标准对比。'}
+            </small>
           </div>
           <button className="icon-button" onClick={onClose} aria-label="关闭" disabled={busy}>
             <X size={20} />
@@ -434,12 +650,13 @@ export function PhysicalTestEntryDialog({
                 <select
                   aria-label="录入运动员"
                   value={athleteId}
-                  onChange={(event) => {
-                    setAthleteId(event.target.value);
-                    setFormMetrics({});
-                    setFormTargets({});
-                    setError('');
-                  }}
+                onChange={(event) => {
+                  setAthleteId(event.target.value);
+                  setFormMetrics({});
+                  setFormTargets({});
+                  setFormDirections({});
+                  setError('');
+                }}
                   required
                 >
                   <option value="">请选择运动员</option>
@@ -472,7 +689,10 @@ export function PhysicalTestEntryDialog({
                 type="date"
                 aria-label="录入测试日期"
                 value={testDate}
-                onChange={(event) => setTestDate(event.target.value)}
+                onChange={(event) => {
+                  manualDateRef.current = true;
+                  setTestDate(event.target.value);
+                }}
                 required
               />
             </label>
@@ -587,11 +807,49 @@ export function PhysicalTestEntryDialog({
               </div>
               <div className="physical-entry-config-body">
                 <div className="physical-entry-config-pick">
-                  <h4>可勾选指标</h4>
-                  {groupMetrics(metrics.filter((metric) => metric.key !== 'trainingYears')).map(
-                    ([label, groupMetricsList]) => (
+                  <div className="physical-entry-config-pick-head">
+                    <h4>可勾选指标</h4>
+                    <div className="physical-entry-config-quick">
+                      <input
+                        type="search"
+                        aria-label="搜索可勾选指标"
+                        placeholder="搜索名称或单位"
+                        value={draftQuery}
+                        onChange={(event) => setDraftQuery(event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="ghost-button"
+                        disabled={formBusy || !filteredPickMetrics.length}
+                        title="勾选当前搜索到的全部指标"
+                        onClick={() => setDraftCodesFor(filteredPickMetrics, true)}
+                      >
+                        全选
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost-button"
+                        disabled={formBusy || !filteredPickMetrics.length}
+                        title="取消当前搜索到的全部指标"
+                        onClick={() => setDraftCodesFor(filteredPickMetrics, false)}
+                      >
+                        清空
+                      </button>
+                    </div>
+                  </div>
+                  {filteredPickGroups.map(([label, groupMetricsList]) => {
+                    const selectedCount = groupMetricsList.filter((metric) =>
+                      draftCodes.includes(metric.code)
+                    ).length;
+                    const allSelected = selectedCount === groupMetricsList.length;
+                    return (
                       <div key={label} className="physical-entry-config-group">
-                        <strong>{label}</strong>
+                        <GroupToggle
+                          checked={allSelected}
+                          indeterminate={selectedCount > 0 && !allSelected}
+                          label={label}
+                          onToggle={() => toggleDraftGroup(groupMetricsList, allSelected)}
+                        />
                         <div>
                           {groupMetricsList.map((metric) => (
                             <label key={metric.code}>
@@ -608,7 +866,10 @@ export function PhysicalTestEntryDialog({
                           ))}
                         </div>
                       </div>
-                    )
+                    );
+                  })}
+                  {!filteredPickGroups.length && (
+                    <p className="physical-entry-config-empty">没有匹配的指标</p>
                   )}
                 </div>
                 <div className="physical-entry-config-order">
@@ -685,6 +946,11 @@ export function PhysicalTestEntryDialog({
               该日期不在当前统计周期（{from} 至 {to}）内，保存后需要切换周期才能在卡片中看到。
             </p>
           )}
+          {backfillNotice && (
+            <p className="physical-entry-backfill" role="status">
+              {backfillNotice}
+            </p>
+          )}
           {notice && (
             <p className="physical-entry-notice" role="status">
               {notice}
@@ -724,7 +990,13 @@ export function PhysicalTestEntryDialog({
                   <i />
                   {label}
                 </h3>
-                {groupMetricsList.map((metric) => (
+                {groupMetricsList.map((metric) => {
+                  const direction = formDirections[metric.code] ?? metric.direction;
+                  const targetAllowed =
+                    metric.source === 'dictionary'
+                      ? direction !== 'neutral'
+                      : metric.targetEnabled && direction !== 'neutral';
+                  return (
                   <div
                     className={`physical-entry-row${showTargets ? '' : ' no-targets'}`}
                     key={metric.code}
@@ -742,51 +1014,65 @@ export function PhysicalTestEntryDialog({
                         max={metric.max ?? undefined}
                         value={formMetrics[metric.code] ?? ''}
                         placeholder="待采集"
-                        onChange={(event) =>
+                        onChange={(event) => {
+                          dirtyRef.current.add(metric.code);
                           setFormMetrics((current) => ({
                             ...current,
                             [metric.code]: event.target.value,
-                          }))
-                        }
+                          }));
+                        }}
                       />
                       <span>{metric.unit}</span>
                     </div>
                     {showTargets && (
-                      <div className={metric.targetEnabled ? '' : 'target-disabled'}>
+                      <div className={targetAllowed ? '' : 'target-disabled'}>
+                        <select
+                          aria-label={`${metric.label}指标方向`}
+                          className="physical-entry-direction"
+                          title="指标方向影响目标达成率计算，可独立保存"
+                          value={direction}
+                          onChange={(event) => {
+                            dirtyRef.current.add(metric.code);
+                            setFormDirections((current) => ({
+                              ...current,
+                              [metric.code]: event.target.value as 'higher_better' | 'lower_better' | 'neutral',
+                            }));
+                          }}
+                        >
+                          <option value="higher_better">越高越好</option>
+                          <option value="lower_better">越低越好</option>
+                          <option value="neutral">无方向</option>
+                        </select>
                         <input
                           aria-label={`${metric.label}教练目标`}
                           type="number"
                           step="0.1"
                           min={metric.min ?? undefined}
                           max={metric.max ?? undefined}
-                          disabled={!metric.targetEnabled}
+                          disabled={!targetAllowed}
                           title={
-                            metric.targetEnabled
+                            targetAllowed
                               ? '填写后卡片按「标准对比」展示达成情况'
-                              : metric.direction === 'neutral'
-                                ? '该指标在指标字典中未设置好坏方向，无法判断达标，不支持填写目标'
+                              : direction === 'neutral'
+                                ? '当前为无方向，选择越高/越低越好后可填写目标'
                                 : '该指标不参与达标评价，不支持填写目标'
                           }
                           value={formTargets[metric.code] ?? ''}
-                          placeholder={
-                            metric.targetEnabled
-                              ? '未设置'
-                              : metric.direction === 'neutral'
-                                ? '无方向'
-                                : '不评价'
-                          }
-                          onChange={(event) =>
+                          placeholder={targetAllowed ? '未设置' : direction === 'neutral' ? '无方向' : '不评价'}
+                          onChange={(event) => {
+                            dirtyRef.current.add(metric.code);
                             setFormTargets((current) => ({
                               ...current,
                               [metric.code]: event.target.value,
-                            }))
-                          }
+                            }));
+                          }}
                         />
-                        <span>{metric.targetEnabled ? metric.unit : '—'}</span>
+                        <span>{targetAllowed ? metric.unit : '—'}</span>
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </section>
             ))}
           </div>
@@ -797,6 +1083,15 @@ export function PhysicalTestEntryDialog({
           )}
           <footer>
             <span className="physical-entry-count">已填写 {filledCodes.length} 项实测成绩</span>
+            <button
+              type="button"
+              className="ghost-button"
+              disabled={busy || !athleteId}
+              title="不填写实测成绩也能保存教练目标与指标方向"
+              onClick={() => void saveConfigOnly()}
+            >
+              仅保存目标/方向
+            </button>
             <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>
               取消
             </button>

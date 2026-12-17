@@ -477,6 +477,7 @@ export default function App() {
             project={project}
             teamId={teamId}
             teamName={teams.find(team => team.id === teamId)?.name}
+            canEditEntry={['SCC', 'REG', 'TD', 'DMD'].includes(user.role)}
             onNavigationGuardChange={setNavigationGuard}
             teamTraining={canViewTrainingStats ? {
               teamId: importedTeamId ?? teamId,

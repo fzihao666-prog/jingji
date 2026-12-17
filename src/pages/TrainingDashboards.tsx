@@ -13,9 +13,8 @@ import {
   YAxis,
 } from 'recharts';
 import { TrainingHeader, TrainingTabs, type TrainingTab } from './TrainingControls';
-import { metricAppliesToProject } from '../../shared/import-metric-choice';
 import type { StrengthPlannedAction } from '../../shared/strength-day-plan';
-import { STRENGTH_METRICS, type StrengthMetricKey } from '../../shared/strength-model';
+import type { StrengthCatalogMetric } from '../../shared/strength-model';
 import { STRENGTH_CONTENT_ANALYSIS_CATEGORIES } from '../../shared/strength-training';
 import { api } from '../api';
 import '../components/EChart.css';
@@ -28,7 +27,12 @@ import {
 } from '../components/PageLayout';
 import { PhysicalChampionModel } from '../components/PhysicalChampionModel';
 import { PhysicalTestModule } from '../components/PhysicalTestModule';
-import { latestStrengthMetricTests } from '../components/strength-test-samples';
+import {
+  latestMetricTests,
+  legacyCatalog,
+  metricTarget,
+  metricValue,
+} from '../components/strength-test-samples';
 import { strengthSessionSummary } from '../components/StrengthSessionAnalysis';
 import '../pages/SpecialTrainingPage.css';
 import type { Athlete, Project, StrengthTest, StrengthTrainingSession } from '../types';
@@ -55,7 +59,7 @@ const strengthTooltipStyle = {
 };
 
 type CurrentMetric = {
-  key: StrengthMetricKey;
+  key: string;
   label: string;
   unit: string;
   value: number;
@@ -77,29 +81,38 @@ type StrengthProps = {
   onOpenTestProjectManagement?: () => void;
 };
 
-function configuredMetrics(project: Project) {
-  return STRENGTH_METRICS.filter((metric) => metricAppliesToProject(metric, project));
-}
-
-function metricsFromTests(tests: StrengthTest[], project: Project) {
-  return configuredMetrics(project).flatMap((definition) => {
-    const rows = latestStrengthMetricTests(tests, definition.key).map((test) => ({
-      value: Number(test.metrics[definition.key]),
-      target: test.targets[definition.key],
-    }));
+function metricsFromTests(tests: StrengthTest[], catalog: StrengthCatalogMetric[]): CurrentMetric[] {
+  return catalog.flatMap((metric) => {
+    // 内置指标读 metrics[key]，自定义指标读 extraMetrics[code]，口径与体能测试卡片一致。
+    const rows = latestMetricTests(tests, metric).flatMap((test) => {
+      const value = metricValue(test, metric);
+      if (typeof value !== 'number' || !Number.isFinite(value)) return [];
+      return [{ value, target: metricTarget(test, metric) }];
+    });
     if (!rows.length) return [];
     const values = rows.map((row) => row.value);
     const paired = rows.filter(
-      (row) => typeof row.target === 'number' && Number.isFinite(row.target) && row.target > 0
+      (row) =>
+        typeof row.target === 'number' &&
+        Number.isFinite(row.target) &&
+        row.target > 0 &&
+        (metric.direction !== 'lower_better' || row.value > 0)
     );
-    const score = paired.length
-      ? paired.reduce((sum, row) => sum + (row.value / Number(row.target)) * 100, 0) / paired.length
-      : null;
+    // 达成率按指标方向计算：高优=实测/目标，低优=目标/实测，中性或无目标不计算。
+    const score =
+      metric.direction === 'neutral' || !paired.length
+        ? null
+        : paired.reduce((sum, row) => {
+            const target = Number(row.target);
+            const ratio =
+              metric.direction === 'lower_better' ? target / row.value : row.value / target;
+            return sum + ratio * 100;
+          }, 0) / paired.length;
     return [
       {
-        key: definition.key,
-        label: definition.label,
-        unit: definition.unit,
+        key: metric.key ?? metric.code,
+        label: metric.label,
+        unit: metric.unit,
         value: values.reduce((sum, value) => sum + value, 0) / values.length,
         sampleCount: values.length,
         score,
@@ -410,14 +423,47 @@ export function StrengthTrainingDashboard({
   onOpenDataImport,
   onOpenTestProjectManagement,
 }: StrengthProps) {
-  const { today, date, from, to, period, chooseDate, toolbar, renderCalendar, calendarFrom, calendarTo } =
-    useStrengthOverviewCalendar();
-  const trainingDateLabel = period === 'day' ? date : `${from} 至 ${to}`;
+  const {
+    today,
+    date,
+    from,
+    to,
+    period,
+    chooseDate,
+    toolbar,
+    renderCalendar,
+    calendarFrom,
+    calendarTo,
+    setLastSixDates,
+    lastSixDates,
+  } = useStrengthOverviewCalendar();
+  const trainingDateLabel =
+    period === 'day' ? date : period === 'custom' || period === 'last6' ? `${from} — ${to}` : `${from} 至 ${to}`;
   const [selection, setSelection] = useState<{
     project: Project;
     teamId: number | null | undefined;
     athleteId: number;
   } | null>(null);
+  // 画像指标目录与体能测试卡片同源：内置固定清单 + 项目字典自定义指标。
+  const [factsRevision, setFactsRevision] = useState(0);
+  const [abilityCatalog, setAbilityCatalog] = useState<StrengthCatalogMetric[]>(() =>
+    legacyCatalog(project)
+  );
+  useEffect(() => {
+    let ignored = false;
+    setAbilityCatalog(legacyCatalog(project));
+    api
+      .strengthTestMetrics(project)
+      .then((result) => {
+        if (!ignored && result.metrics.length) setAbilityCatalog(result.metrics);
+      })
+      .catch(() => {
+        // 接口不可用时保留固定清单兜底。
+      });
+    return () => {
+      ignored = true;
+    };
+  }, [project, factsRevision]);
   const selectedAthlete =
     teamId != null && selection?.project === project && selection.teamId === teamId
       ? athletes.find((athlete) => athlete.id === selection.athleteId)
@@ -446,7 +492,6 @@ export function StrengthTrainingDashboard({
   const [srpeLoading, setSrpeLoading] = useState(true);
   const [srpeError, setSrpeError] = useState(false);
   const [srpeScope, setSrpeScope] = useState('');
-  const [factsRevision, setFactsRevision] = useState(0);
   const silentRefresh = useRef(false);
   const [analysisTab, setAnalysisTab] = useState<TrainingTab>('analysis');
   useEffect(() => {
@@ -461,6 +506,23 @@ export function StrengthTrainingDashboard({
     revision: factsRevision,
   });
   const athleteKey = athletes.map((item) => item.id).join(',');
+  // 最近六次模式：不限制日期读取全历史测试日期，自动对应区间。
+  useEffect(() => {
+    if (period !== 'last6') return;
+    let ignored = false;
+    const ids = athleteKey ? athleteKey.split(',').map(Number) : [];
+    api
+      .strengthTestDates(ids)
+      .then((dates) => {
+        if (!ignored) setLastSixDates(dates.slice(0, 6));
+      })
+      .catch(() => {
+        if (!ignored) setLastSixDates([]);
+      });
+    return () => {
+      ignored = true;
+    };
+  }, [period, athleteKey, project, teamId, setLastSixDates]);
   const sessionScope = JSON.stringify([project, teamId, athleteKey, from, to]);
   const srpeAthleteKey = athleteId === null ? athleteKey : String(athleteId);
   const srpeRequestScope = JSON.stringify([project, teamId, srpeAthleteKey, from, to]);
@@ -524,10 +586,12 @@ export function StrengthTrainingDashboard({
     () => sessions.filter((item) => item.trainingDate >= from && item.trainingDate <= to),
     [sessions, from, to]
   );
-  const periodTests = useMemo(
-    () => tests.filter((test) => test.testDate >= from && test.testDate <= to),
-    [tests, from, to]
-  );
+  const periodTests = useMemo(() => {
+    const inRange = tests.filter((test) => test.testDate >= from && test.testDate <= to);
+    if (period !== 'last6') return inRange;
+    const allowed = new Set(lastSixDates);
+    return inRange.filter((test) => allowed.has(test.testDate));
+  }, [tests, from, to, period, lastSixDates]);
   const selectedTests = useMemo(
     () => (athleteId ? periodTests.filter((test) => test.athleteId === athleteId) : periodTests),
     [athleteId, periodTests]
@@ -540,8 +604,8 @@ export function StrengthTrainingDashboard({
     [athleteId, periodSessions]
   );
   const displayMetrics = useMemo(
-    () => metricsFromTests(selectedTests, project),
-    [selectedTests, project]
+    () => metricsFromTests(selectedTests, abilityCatalog),
+    [selectedTests, abilityCatalog]
   );
 
   function renderAnalysis(tab: TrainingTab) {
@@ -600,8 +664,9 @@ export function StrengthTrainingDashboard({
         >
           <AbilityProfile metrics={displayMetrics} athleteId={athleteId} />
         </ChartCard>
-        <PhysicalTestModule tests={periodTests} project={project} teamName={teamName} from={from} to={to}
-          athleteId={athleteId} athletes={athletes}
+        <PhysicalTestModule tests={periodTests} project={project} teamName={teamName}
+          periodLabel={strengthOverviewPeriodLabel[period]} from={from} to={to}
+          athleteId={athleteId} teamId={teamId} athletes={athletes}
           canEditEntry={canEditTests ?? canEditDailyStatus}
           onTestSaved={() => {
             silentRefresh.current = true;
@@ -641,7 +706,7 @@ export function StrengthTrainingDashboard({
         />
       ) : (
         <ChartCard
-          title={teamId == null ? { day: '当日训练', week: '当周训练', month: '当月训练' }[period] : trainingTitle}
+          title={teamId == null ? `${strengthOverviewPeriodLabel[period]}训练` : trainingTitle}
           description={<span className="strength-training-period">{trainingDateLabel}</span>}
           className="strength-day-status"
           variant="compact"

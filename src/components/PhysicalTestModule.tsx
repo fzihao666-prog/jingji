@@ -1,4 +1,3 @@
-import { metricAppliesToProject } from '../../shared/import-metric-choice';
 import { useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
@@ -16,10 +15,15 @@ import { api } from '../api';
 import { formatNumber } from '../utils';
 import {
   STRENGTH_GROUPS,
-  STRENGTH_METRICS,
-  strengthMetricCodeOf,
   type StrengthCatalogMetric,
+  type StrengthEntryForm,
 } from '../../shared/strength-model';
+import {
+  legacyCatalog,
+  latestMetricTests,
+  metricTarget,
+  metricValue,
+} from './strength-test-samples';
 import { ChartCard, ContentState } from './PageLayout';
 import { PhysicalTestEntryDialog } from './PhysicalTestEntryDialog';
 import { TREND_CONNECTS_NULLS } from './trend-connection';
@@ -29,9 +33,11 @@ type Props = {
   tests: StrengthTest[];
   project: Project;
   teamName?: string;
+  periodLabel?: string;
   from: string;
   to: string;
   athleteId: number | null;
+  teamId?: number | null;
   athletes: Athlete[];
   canEditEntry?: boolean;
   onTestSaved?: () => void;
@@ -50,58 +56,12 @@ type Standard = {
   note: string;
 };
 
-// 接口不可用时退回固定清单，保证卡片仍可查看历史成绩。
-function legacyCatalog(project: Project): StrengthCatalogMetric[] {
-  return STRENGTH_METRICS.filter((metric) => metricAppliesToProject(metric, project)).map(
-    (metric) => ({
-      code: strengthMetricCodeOf(metric.key),
-      key: metric.key,
-      label: metric.label,
-      unit: metric.unit,
-      group: metric.group,
-      min: metric.min,
-      max: metric.max,
-      targetEnabled: metric.targetEnabled,
-      direction: 'higher_better',
-      source: 'legacy',
-    })
-  );
-}
-
-function metricValue(test: StrengthTest, metric: StrengthCatalogMetric) {
-  if (metric.key) return test.metrics[metric.key];
-  return test.extraMetrics?.[metric.code]?.value;
-}
-
-function metricTarget(test: StrengthTest, metric: StrengthCatalogMetric) {
-  if (metric.key) return test.targets[metric.key];
-  return test.extraMetrics?.[metric.code]?.target ?? undefined;
-}
-
 // 教练目标沿用现有测试聚合口径：仅统计大于 0 的目标值并取平均。
 function coachTarget(tests: StrengthTest[], metric: StrengthCatalogMetric) {
   const targets = tests
     .map((test) => metricTarget(test, metric))
     .filter((value): value is number => typeof value === 'number' && value > 0);
   return targets.length ? targets.reduce((sum, value) => sum + value, 0) / targets.length : null;
-}
-
-// 每人取最近一条有效实测，规则与固定清单指标保持一致。
-function latestMetricTests(tests: StrengthTest[], metric: StrengthCatalogMetric) {
-  const latest = new Map<number, StrengthTest>();
-  for (const test of tests) {
-    const value = metricValue(test, metric);
-    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-    const previous = latest.get(test.athleteId);
-    if (
-      !previous ||
-      test.testDate > previous.testDate ||
-      (test.testDate === previous.testDate && test.id > previous.id)
-    ) {
-      latest.set(test.athleteId, test);
-    }
-  }
-  return [...latest.values()];
 }
 
 function round(value: number, digits = 1) {
@@ -113,9 +73,11 @@ export function PhysicalTestModule({
   tests,
   project,
   teamName,
+  periodLabel,
   from,
   to,
   athleteId,
+  teamId = null,
   athletes,
   canEditEntry = false,
   onTestSaved,
@@ -123,6 +85,7 @@ export function PhysicalTestModule({
   const [metricOptions, setMetricOptions] = useState<StrengthCatalogMetric[]>(() =>
     legacyCatalog(project)
   );
+  const [catalogRevision, setCatalogRevision] = useState(0);
   useEffect(() => {
     let ignored = false;
     setMetricOptions(legacyCatalog(project));
@@ -137,7 +100,27 @@ export function PhysicalTestModule({
     return () => {
       ignored = true;
     };
-  }, [project]);
+  }, [project, catalogRevision]);
+  // 默认录入表单：卡片优先展示它的指标成绩，并与录入弹窗自动选中的表单保持一致。
+  const [entryForms, setEntryForms] = useState<StrengthEntryForm[]>([]);
+  const [teamDefaults, setTeamDefaults] = useState<Array<{ teamId: number; formId: number }>>([]);
+  useEffect(() => {
+    let ignored = false;
+    api
+      .strengthEntryForms(project)
+      .then((result) => {
+        if (!ignored) {
+          setEntryForms(result.forms);
+          setTeamDefaults(result.teamDefaults);
+        }
+      })
+      .catch(() => {
+        // 表单配置不可用时按指标目录原顺序展示。
+      });
+    return () => {
+      ignored = true;
+    };
+  }, [project, catalogRevision]);
   const [selectedCode, setSelectedCode] = useState('');
   const [entryOpen, setEntryOpen] = useState(false);
   const [entryNotice, setEntryNotice] = useState('');
@@ -146,15 +129,31 @@ export function PhysicalTestModule({
     const timer = setTimeout(() => setEntryNotice(''), 8000);
     return () => clearTimeout(timer);
   }, [entryNotice]);
-  const measuredMetric = metricOptions.find((metric) =>
+  const currentTeamId = athletes.find((item) => item.id === athleteId)?.teamId ?? teamId ?? null;
+  const defaultFormId = currentTeamId
+    ? teamDefaults.find((item) => item.teamId === currentTeamId)?.formId ?? null
+    : null;
+  const defaultForm = entryForms.find((form) => form.id === defaultFormId) ?? null;
+  const defaultCodes = useMemo(() => new Set(defaultForm?.metricCodes ?? []), [defaultForm]);
+  const hasValue = (metric: StrengthCatalogMetric) =>
     tests.some(
       (test) =>
         (!athleteId || test.athleteId === athleteId) && typeof metricValue(test, metric) === 'number'
-    )
-  );
+    );
+  // 默认表单中的指标优先，其次才是目录里的其他指标。
+  const measuredMetric =
+    metricOptions.find((metric) => defaultCodes.has(metric.code) && hasValue(metric)) ??
+    metricOptions.find(hasValue);
   const groupedOptions = useMemo(() => {
     const groups = new Map<string, StrengthCatalogMetric[]>();
+    if (defaultForm) {
+      const ordered = defaultForm.metricCodes
+        .map((code) => metricOptions.find((metric) => metric.code === code))
+        .filter((metric): metric is StrengthCatalogMetric => Boolean(metric));
+      if (ordered.length) groups.set(`默认表单 · ${defaultForm.name}`, ordered);
+    }
     for (const metric of metricOptions) {
+      if (defaultCodes.has(metric.code)) continue;
       const label =
         metric.source === 'legacy'
           ? metric.group === 'morphology'
@@ -166,7 +165,7 @@ export function PhysicalTestModule({
       groups.set(label, list);
     }
     return [...groups.entries()];
-  }, [metricOptions]);
+  }, [metricOptions, defaultForm, defaultCodes]);
   const definition =
     (selectedCode && metricOptions.find((item) => item.code === selectedCode)) ||
     measuredMetric ||
@@ -249,7 +248,7 @@ export function PhysicalTestModule({
   return (
     <ChartCard
       title="体能测试"
-      description={`${scopeLabel} · ${from} — ${to} · 同协议单指标趋势；项目参考评价在独立模块展示`}
+      description={`${scopeLabel} · ${periodLabel ? `${periodLabel} · ` : ''}${from} — ${to}${defaultForm ? ` · 默认表单「${defaultForm.name}」优先` : ''} · 同协议单指标趋势`}
       className="physical-test-module"
       actions={
         canEditEntry ? (
@@ -452,6 +451,7 @@ export function PhysicalTestModule({
           defaultAthleteId={athleteId}
           from={from}
           to={to}
+          testType="体能测试"
           onClose={() => setEntryOpen(false)}
           onSaved={(result) => {
             setSelectedProtocol(result.protocolKey);
@@ -462,8 +462,11 @@ export function PhysicalTestModule({
             const athleteName =
               athletes.find((item) => item.id === result.athleteId)?.name ?? '运动员';
             setEntryNotice(
-              `已保存 ${athleteName} ${result.testDate} 的 ${result.metricCodes.length} 项成绩，卡片已联动更新。`
+              result.metricCodes.length
+                ? `已保存 ${athleteName} ${result.testDate} 的 ${result.metricCodes.length} 项成绩，卡片已联动更新。`
+                : `已保存 ${athleteName} ${result.testDate} 的教练目标与指标方向，卡片已联动更新。`
             );
+            setCatalogRevision((value) => value + 1);
             onTestSaved?.();
           }}
         />

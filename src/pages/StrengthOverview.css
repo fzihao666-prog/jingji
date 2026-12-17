@@ -338,6 +338,24 @@
   color: var(--ink);
 }
 
+.strength-calendar-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.strength-calendar-range-note,
+.strength-calendar-range-hint {
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.strength-calendar-range-hint {
+  margin: 0.6rem 0;
+}
+
 .strength-calendar {
   padding: 6px 12px 0;
   color: var(--ink);

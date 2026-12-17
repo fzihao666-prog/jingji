@@ -693,6 +693,48 @@ export const api = {
   async strengthTests(athleteId: number) {
     return request<{ tests: StrengthTest[] }>(`/api/strength-tests?athleteId=${athleteId}`);
   },
+  /** 全历史测试日期（去重倒序），用于“最近六次”模式自动对应日期。 */
+  async strengthTestDates(athleteIds: number[]) {
+    if (!athleteIds.length) return [] as string[];
+    const params = new URLSearchParams({ athleteIds: athleteIds.join(',') });
+    const result = await request<{ tests: Array<{ testDate: string }> }>(`/api/strength-tests?${params}`);
+    return [...new Set(result.tests.map((test) => test.testDate))].sort().reverse();
+  },
+  async strengthTestHistory(athleteId: number, testDate: string | null, testType: '体能测试' | '专项测试') {
+    const params = new URLSearchParams({ athleteId: String(athleteId), testType });
+    if (testDate) params.set('testDate', testDate);
+    return request<{ testDate: string; values: Record<string, number>; targets: Record<string, number> }>(
+      `/api/strength-tests/history?${params}`
+    );
+  },
+  async saveStrengthTestConfig(input: {
+    project: Project;
+    athleteId: number;
+    testDate: string;
+    testType: '体能测试' | '专项测试';
+    targets: Array<{ code: string; value: number | null }>;
+    directions: Array<{ code: string; direction: 'higher_better' | 'lower_better' | 'neutral' }>;
+  }) {
+    return request<{ message: string; updated: number }>('/api/strength-tests/config', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  async overwriteStrengthTest(input: {
+    athleteId: number;
+    testDate: string;
+    testType: '体能测试' | '专项测试';
+    metrics: StrengthTest['metrics'];
+    targets: StrengthTest['targets'];
+    notes: string;
+    protocol?: string;
+    customMetrics?: Array<{ code: string; value: number; target?: number | null }>;
+  }) {
+    return request<{ message: string; updated: number; created: number }>(
+      '/api/strength-tests/overwrite',
+      { method: 'POST', body: JSON.stringify(input) }
+    );
+  },
   async strengthTestMetrics(project: Project) {
     const params = new URLSearchParams({ project });
     return request<{ metrics: StrengthCatalogMetric[] }>(`/api/strength-tests/metrics?${params}`);

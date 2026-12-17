@@ -1365,6 +1365,15 @@ export function initializeDatabase(
     FOREIGN KEY (metric_code) REFERENCES metric_definitions(code)
   );
 
+  CREATE TABLE IF NOT EXISTS strength_metric_target_defaults (
+    athlete_id INTEGER NOT NULL,
+    metric_code TEXT NOT NULL,
+    target_value REAL,
+    updated_by INTEGER,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (athlete_id, metric_code)
+  );
+
   CREATE TABLE IF NOT EXISTS athlete_body_measurements (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     athlete_id INTEGER NOT NULL,

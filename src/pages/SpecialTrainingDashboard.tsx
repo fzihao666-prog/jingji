@@ -2,7 +2,7 @@ import { SpecialWeekPlan } from './SpecialWeekPlan';
 import { WeekPlanAnalyticsPanel } from './WeekPlanAnalytics';
 import { specialWeeklyOption } from '../components/special-weekly-option';
 import './SpecialTrainingPage.css';
-import { Activity } from 'lucide-react';
+import { Activity, Plus } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { TrainingHeader, TrainingTabs, type TrainingTab } from './TrainingControls';
@@ -17,6 +17,9 @@ import {
 import { EChart } from '../components/EChart';
 import { SpecialChampionModel } from '../components/SpecialChampionModel';
 import { TeamChampionModel } from '../components/TeamChampionModel';
+import { PhysicalTestEntryDialog } from '../components/PhysicalTestEntryDialog';
+import { legacyCatalog } from '../components/strength-test-samples';
+import type { StrengthCatalogMetric } from '../../shared/strength-model';
 import { projectCapability } from '../../shared/projects';
 import { contentOption } from '../components/special-chart-options';
 import type { Athlete, Project } from '../types';
@@ -35,6 +38,7 @@ type Props = {
   teamTraining?: { teamId: number | null; date?: string; focus: boolean; onImport?: () => void };
   teamId?: number | null;
   teamName?: string;
+  canEditEntry?: boolean;
   onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
   project: Project;
 };
@@ -49,6 +53,7 @@ export function SpecialTrainingDashboard({
   project,
   teamId = null,
   teamName,
+  canEditEntry = false,
   onNavigationGuardChange,
   renderFilters,
   athletes: roster,
@@ -81,6 +86,32 @@ export function SpecialTrainingDashboard({
   );
   const [retry, setRetry] = useState(0);
   const [planRefresh, setPlanRefresh] = useState(0);
+  // 专项测试在线录入：复用体能录入弹窗，按「专项测试」类型回填与覆盖。
+  const [entryOpen, setEntryOpen] = useState(false);
+  const [entryNotice, setEntryNotice] = useState('');
+  const [entryMetrics, setEntryMetrics] = useState<StrengthCatalogMetric[]>(() =>
+    legacyCatalog(project)
+  );
+  useEffect(() => {
+    let ignored = false;
+    setEntryMetrics(legacyCatalog(project));
+    api
+      .strengthTestMetrics(project)
+      .then((data) => {
+        if (!ignored && data.metrics.length) setEntryMetrics(data.metrics);
+      })
+      .catch(() => {
+        // 保留固定清单兜底。
+      });
+    return () => {
+      ignored = true;
+    };
+  }, [project]);
+  useEffect(() => {
+    if (!entryNotice) return;
+    const timer = setTimeout(() => setEntryNotice(''), 8000);
+    return () => clearTimeout(timer);
+  }, [entryNotice]);
   const [athleteSelection, setAthleteSelection] = useState<{
     project: Project;
     teamId: number | null;
@@ -233,6 +264,32 @@ export function SpecialTrainingDashboard({
     if (active === 'ability')
       return (
         <>
+          {canEditEntry && (
+            <ChartCard
+              title="专项测试成绩录入"
+              description="按当前日期回填同类型历史值，保存逐指标覆盖原记录；无原记录的指标填写后新增"
+              actions={
+                <button
+                  type="button"
+                  className="secondary-button physical-test-entry-button"
+                  disabled={!roster.length}
+                  title={roster.length ? '录入专项测试成绩' : '当前范围内没有可录入的运动员'}
+                  onClick={() => setEntryOpen(true)}
+                >
+                  <Plus size={15} />
+                  在线录入专项测试成绩
+                </button>
+              }
+            >
+              {entryNotice ? (
+                <p className="special-entry-notice">{entryNotice}</p>
+              ) : (
+                <p className="special-entry-hint">
+                  在弹窗中选择运动员与测试日期后，会自动回填该日期「专项测试」的历史成绩；保存按指标覆盖原值，保留原导入来源与批次。
+                </p>
+              )}
+            </ChartCard>
+          )}
           {selectedAthlete && (hasProjectReference || payload?.specialTestComparison?.athlete) && (
             <ChartCard title="专项测试表现" description="当前周期最新专项测试与团队均值对照">
               {payload?.specialTestComparison?.athlete ? (
@@ -442,6 +499,27 @@ export function SpecialTrainingDashboard({
         }}
         renderAnalysis={renderAnalysis}
       />
+      {entryOpen && (
+        <PhysicalTestEntryDialog
+          athletes={roster}
+          metrics={entryMetrics}
+          project={project}
+          teamName={teamName}
+          defaultAthleteId={selectedAthleteId}
+          from={from}
+          to={to}
+          testType="专项测试"
+          onClose={() => setEntryOpen(false)}
+          onSaved={(result) => {
+            const athleteName =
+              roster.find((item) => item.id === result.athleteId)?.name ?? '运动员';
+            setEntryNotice(
+              `已保存 ${athleteName} ${result.testDate} 的 ${result.metricCodes.length} 项专项测试成绩。`
+            );
+            setRetry((count) => count + 1);
+          }}
+        />
+      )}
     </PageContainer>
   );
 }

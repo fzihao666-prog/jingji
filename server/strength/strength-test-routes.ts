@@ -160,18 +160,33 @@ export function registerStrengthTestRoutes(app: Express) {
     res.json({ metrics: strengthMetricCatalog(db, project) });
   });
 
+  // 默认口径保持不变（体能页只读取力量素质测试 + 体能测试）；显式传 testTypes 时才放开其他类型。
+  const READ_TEST_TYPES = new Set(['力量素质测试', '体能测试', '专项测试']);
+  function requestedTestTypes(query: Record<string, unknown>) {
+    const raw = query.testTypes;
+    if (raw === undefined) return { types: ['力量素质测试', '体能测试'], error: '' };
+    if (typeof raw !== 'string') return { types: [], error: '测试类型参数无效。' };
+    const types = raw.split(',').map((item) => item.trim()).filter(Boolean);
+    if (!types.length || types.some((type) => !READ_TEST_TYPES.has(type)))
+      return { types: [], error: '测试类型参数无效。' };
+    return { types: [...new Set(types)], error: '' };
+  }
+
   app.get('/api/strength-tests', requireAuth, (req, res) => {
     const user = req.authUser!;
     const scope = strengthReadScope(req.query, user.athleteId || 0);
     if (!scope) return res.status(400).json({ message: '运动员或日期范围无效。' });
+    const requested = requestedTestTypes(req.query);
+    if (requested.error) return res.status(400).json({ message: requested.error });
+    const typePlaceholders = requested.types.map(() => '?').join(',');
     const allowedIds = new Set(accessibleAthleteIds(user));
     if (scope.ids.some(id => !allowedIds.has(id)))
       return res.status(403).json({ message: '无权查看所选运动员的力量测试档案。' });
     const sessions = db
       .prepare(
-        `SELECT id, athlete_id AS athleteId, test_date AS testDate, protocol, protocol_version AS protocolVersion, context_key AS contextKey, attempt_order AS attemptOrder, created_at AS updatedAt FROM test_sessions WHERE athlete_id IN (${scope.ids.map(() => '?').join(',')}) ${scope.from ? 'AND test_date BETWEEN ? AND ?' : ''} AND test_type = '力量素质测试' AND (project_code IS NULL OR project_code=(SELECT project FROM athletes WHERE athletes.id=test_sessions.athlete_id)) ORDER BY test_date DESC, id DESC`
+        `SELECT id, athlete_id AS athleteId, test_date AS testDate, protocol, protocol_version AS protocolVersion, context_key AS contextKey, attempt_order AS attemptOrder, created_at AS updatedAt FROM test_sessions WHERE athlete_id IN (${scope.ids.map(() => '?').join(',')}) ${scope.from ? 'AND test_date BETWEEN ? AND ?' : ''} AND test_type IN (${typePlaceholders}) AND (project_code IS NULL OR project_code=(SELECT project FROM athletes WHERE athletes.id=test_sessions.athlete_id)) ORDER BY test_date DESC, id DESC`
       )
-      .all(...scope.ids, ...(scope.from ? [scope.from, scope.to!] : [])) as Array<{
+      .all(...scope.ids, ...(scope.from ? [scope.from, scope.to!] : []), ...requested.types) as Array<{
       id: number;
       athleteId: number;
       testDate: string;
@@ -182,9 +197,9 @@ export function registerStrengthTestRoutes(app: Express) {
       `SELECT tm.test_session_id AS sessionId, tm.metric_code AS metricCode, tm.value_num AS valueNum, tm.target_value AS targetValue, tm.side AS side
        FROM test_measurements tm JOIN test_sessions ts ON ts.id=tm.test_session_id
        WHERE ts.athlete_id IN (${scope.ids.map(() => '?').join(',')})
-       ${scope.from ? 'AND ts.test_date BETWEEN ? AND ?' : ''} AND ts.test_type='力量素质测试'
+       ${scope.from ? 'AND ts.test_date BETWEEN ? AND ?' : ''} AND ts.test_type IN (${typePlaceholders})
        AND (ts.project_code IS NULL OR ts.project_code=(SELECT project FROM athletes WHERE athletes.id=ts.athlete_id))`
-    ).all(...scope.ids, ...(scope.from ? [scope.from, scope.to!] : [])) as Array<{
+    ).all(...scope.ids, ...(scope.from ? [scope.from, scope.to!] : []), ...requested.types) as Array<{
       sessionId: number; metricCode: string; valueNum: number; targetValue: number | null; side: string;
     }> : [];
     const bySession = new Map<number, typeof measurements>();
@@ -193,29 +208,331 @@ export function registerStrengthTestRoutes(app: Express) {
       rows.push(measurement);
       bySession.set(measurement.sessionId, rows);
     }
+    // 独立保存的教练目标：没有实测记录兜底时仍可在卡片与画像中显示。
+    const defaultTargets = new Map<string, number>();
+    for (const row of db
+      .prepare(
+        `SELECT athlete_id AS athleteId, metric_code AS metricCode, target_value AS targetValue
+         FROM strength_metric_target_defaults WHERE target_value IS NOT NULL`
+      )
+      .all() as Array<{ athleteId: number; metricCode: string; targetValue: number }>) {
+      defaultTargets.set(`${row.athleteId}:${row.metricCode}`, Number(row.targetValue));
+    }
     res.json({
       tests: sessions.map((session) => {
         const metrics: StrengthMetricValues = {};
         const targets: StrengthMetricValues = {};
         const extraMetrics: Record<string, { value: number; target: number | null }> = {};
         for (const measurement of bySession.get(session.id) ?? []) {
+          const fallbackTarget = defaultTargets.get(`${session.athleteId}:${measurement.metricCode}`);
+          const targetValue =
+            measurement.targetValue === null ? fallbackTarget ?? null : Number(measurement.targetValue);
           const key = strengthMetricKeyByCode.get(measurement.metricCode);
           if (key) {
             metrics[key] = Number(measurement.valueNum);
-            if (measurement.targetValue !== null) targets[key] = Number(measurement.targetValue);
+            if (targetValue !== null) targets[key] = targetValue;
             continue;
           }
           // 字典指标只取中位侧记录，左右侧分开的数据不在单指标趋势里混算。
           if (measurement.side !== 'center') continue;
-          extraMetrics[measurement.metricCode] = {
-            value: Number(measurement.valueNum),
-            target: measurement.targetValue === null ? null : Number(measurement.targetValue),
-          };
+          extraMetrics[measurement.metricCode] = { value: Number(measurement.valueNum), target: targetValue };
         }
         return { ...session, notes: session.protocol, updatedBy: '', metrics, targets, extraMetrics };
       }),
     });
   });
+
+  // 独立保存教练目标与指标方向：不需要填写任何实测成绩。
+  const configBody = z.object({
+    project: z.string().trim().min(1).max(40),
+    athleteId: z.number().int().positive(),
+    testDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    testType: z.enum(['体能测试', '专项测试']),
+    targets: z.array(z.object({ code: z.string().trim().min(1).max(160), value: z.number().nullable() })).max(300),
+    directions: z.array(z.object({
+      code: z.string().trim().min(1).max(160),
+      direction: z.enum(['higher_better', 'lower_better', 'neutral']),
+    })).max(300),
+  });
+  app.post(
+    '/api/strength-tests/config',
+    requireAuth,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
+    (req, res) => {
+      const parsed = configBody.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: '配置参数无效。' });
+      const { project, athleteId, testDate, testType, targets, directions } = parsed.data;
+      if (!normalizeProject(project) || normalizeProject(project) !== project)
+        return res.status(400).json({ message: '项目参数无效。' });
+      const user = req.authUser!;
+      if (!hasAthleteAccess(user, athleteId))
+        return res.status(403).json({ message: '无权维护该运动员的测试配置。' });
+      let updated = 0;
+      const catalogByCode = new Map(strengthMetricCatalog(db, project).map((metric) => [metric.code, metric]));
+      const upsertDefinition = db.prepare(
+        `INSERT INTO metric_definitions (code, label, domain, unit, direction, frequency, projects_json, minimum, maximum)
+         VALUES (?, ?, ?, ?, ?, 'phase', '[]', NULL, NULL)
+         ON CONFLICT(code) DO UPDATE SET direction=excluded.direction, updated_at=CURRENT_TIMESTAMP`
+      );
+      for (const item of directions) {
+        if (!catalogByCode.has(item.code)) continue;
+        const metric = catalogByCode.get(item.code)!;
+        upsertDefinition.run(item.code, metric.label, metric.source === 'legacy' ? 'foundation' : metric.group, metric.unit, item.direction);
+        updated += 1;
+      }
+      const upsertTarget = db.prepare(
+        `INSERT INTO strength_metric_target_defaults (athlete_id, metric_code, target_value, updated_by)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(athlete_id, metric_code) DO UPDATE SET
+           target_value=excluded.target_value, updated_by=excluded.updated_by, updated_at=CURRENT_TIMESTAMP`
+      );
+      const updateMeasurement = db.prepare(
+        `UPDATE test_measurements SET target_value=?
+         WHERE metric_code=? AND side='center' AND test_session_id IN
+           (SELECT id FROM test_sessions WHERE athlete_id=? AND test_date=? AND test_type=?)`
+      );
+      for (const item of targets) {
+        upsertTarget.run(athleteId, item.code, item.value, user.id);
+        updateMeasurement.run(item.value, item.code, athleteId, testDate, testType);
+        updated += 1;
+      }
+      db.prepare(
+        `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, detail)
+         VALUES (?, 'SAVE_TEST_METRIC_CONFIG', 'athlete', ?, ?)`
+      ).run(user.id, athleteId, JSON.stringify({ project, athleteId, testDate, testType, targets, directions }));
+      res.json({ message: '教练目标与指标方向已保存。', updated });
+    }
+  );
+
+  // 历史值回填：不传 testDate 时自动取最近一次测试；传日期时按该日期读取（同 code 取 id 最大那条）。
+  app.get('/api/strength-tests/history', requireAuth, (req, res) => {
+    const user = req.authUser!;
+    const athleteId = Number(req.query.athleteId || 0);
+    const requestedDate = cleanString(req.query.testDate);
+    const testType = cleanString(req.query.testType);
+    if (testType !== '体能测试' && testType !== '专项测试')
+      return res.status(400).json({ message: '测试类型参数无效。' });
+    if (!athleteId || !hasAthleteAccess(user, athleteId))
+      return res.status(403).json({ message: '无权查看该运动员的测试档案。' });
+    if (requestedDate && !isValidIsoDate(requestedDate))
+      return res.status(400).json({ message: '请选择有效的测试日期。' });
+    // 不传日期时自动取该运动员该类型最近一次测试，供录入弹窗打开时自动回填。
+    const latest = requestedDate
+      ? null
+      : db
+          .prepare(
+            `SELECT test_date AS testDate FROM test_sessions
+             WHERE athlete_id=? AND test_type=?
+               AND (project_code IS NULL OR project_code=(SELECT project FROM athletes WHERE athletes.id=test_sessions.athlete_id))
+             ORDER BY test_date DESC, id DESC LIMIT 1`
+          )
+          .get(athleteId, testType) as { testDate: string } | undefined;
+    const testDate = requestedDate || latest?.testDate || '';
+    if (!testDate) return res.json({ testDate: '', values: {}, targets: {} });
+    const rows = db
+      .prepare(
+        `SELECT tm.metric_code AS metricCode, tm.value_num AS valueNum, tm.target_value AS targetValue
+         FROM test_measurements tm JOIN test_sessions ts ON ts.id=tm.test_session_id
+         WHERE ts.athlete_id=? AND ts.test_date=? AND ts.test_type=?
+           AND (tm.side='center' OR tm.side IS NULL OR tm.side='')
+           AND (ts.project_code IS NULL OR ts.project_code=(SELECT project FROM athletes WHERE athletes.id=ts.athlete_id))
+         ORDER BY tm.id DESC`
+      )
+      .all(athleteId, testDate, testType) as Array<{
+      metricCode: string;
+      valueNum: number;
+      targetValue: number | null;
+    }>;
+    const values: Record<string, number> = {};
+    const targets: Record<string, number> = {};
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const key = strengthMetricKeyByCode.get(row.metricCode);
+      const code = key ? strengthMetricCode(key) : row.metricCode;
+      if (seen.has(code)) continue;
+      seen.add(code);
+      if (typeof row.valueNum === 'number' && Number.isFinite(row.valueNum))
+        values[code] = Number(row.valueNum);
+      if (typeof row.targetValue === 'number' && Number.isFinite(row.targetValue))
+        targets[code] = Number(row.targetValue);
+    }
+    res.json({ testDate, values, targets });
+  });
+
+  // 覆盖保存：按 (athlete, date, type, code) 逐条 UPDATE 原 measurement（保留来源/批次），无原记录则 INSERT。
+  app.post(
+    '/api/strength-tests/overwrite',
+    requireAuth,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
+    (req, res) => {
+      const user = req.authUser!;
+      const athleteId = Number(req.body?.athleteId || 0);
+      const testDate = cleanString(req.body?.testDate);
+      const testType = cleanString(req.body?.testType);
+      const notes = cleanString(req.body?.notes);
+      if (testType !== '体能测试' && testType !== '专项测试')
+        return res.status(400).json({ message: '测试类型参数无效。' });
+      if (!athleteId || !hasAthleteAccess(user, athleteId))
+        return res.status(403).json({ message: '无权维护该运动员的测试档案。' });
+      if (!isValidIsoDate(testDate))
+        return res.status(400).json({ message: '请选择有效的测试日期。' });
+      if (notes.length > 500) return res.status(400).json({ message: '备注不能超过500个字符。' });
+
+      const metricsResult = parseStrengthValues(req.body?.metrics);
+      const targetsResult = parseStrengthValues(req.body?.targets, true);
+      const errors = [...metricsResult.errors, ...targetsResult.errors];
+      const customParsed = z
+        .array(
+          z.object({
+            code: z.string().trim().min(1).max(160),
+            value: z.number().finite(),
+            target: z.number().finite().nullable().optional(),
+          })
+        )
+        .max(200)
+        .safeParse(req.body?.customMetrics ?? []);
+      if (!customParsed.success) return res.status(400).json({ message: '字典指标成绩格式无效。' });
+      const athleteProject = normalizeProject(
+        String(
+          (db.prepare('SELECT project FROM athletes WHERE id=?').get(athleteId) as
+            | { project: string }
+            | undefined)?.project || ''
+        )
+      );
+      const dictionary = new Map(
+        (athleteProject ? strengthMetricCatalog(db, athleteProject) : [])
+          .filter((metric) => metric.source === 'dictionary')
+          .map((metric) => [metric.code, metric] as const)
+      );
+      type Entry = {
+        code: string;
+        value: number;
+        target: number | null;
+        unit: string;
+        label: string;
+        min: number | null;
+        max: number | null;
+      };
+      const entries: Entry[] = [];
+      for (const metric of STRENGTH_METRICS) {
+        const value = metricsResult.values[metric.key];
+        if (value === undefined) continue;
+        entries.push({
+          code: strengthMetricCode(metric.key),
+          value,
+          target: targetsResult.values[metric.key] ?? null,
+          unit: metric.unit,
+          label: metric.label,
+          min: metric.min,
+          max: metric.max,
+        });
+      }
+      for (const item of customParsed.data) {
+        const metric = dictionary.get(item.code);
+        if (!metric) {
+          errors.push(`指标 ${item.code} 不在当前项目的测试指标目录中`);
+          continue;
+        }
+        if (
+          (metric.min !== null && item.value < metric.min) ||
+          (metric.max !== null && item.value > metric.max)
+        ) {
+          errors.push(`${metric.label}应在${metric.min ?? '-∞'}至${metric.max ?? '+∞'}${metric.unit}之间`);
+          continue;
+        }
+        entries.push({
+          code: item.code,
+          value: item.value,
+          target: metric.targetEnabled ? (item.target ?? null) : null,
+          unit: metric.unit,
+          label: metric.label,
+          min: metric.min,
+          max: metric.max,
+        });
+      }
+      if (!entries.length) errors.push('至少填写一项实测数据');
+      if (errors.length) return res.status(400).json({ message: [...new Set(errors)].join('；') });
+
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const definition = db.prepare(
+          `INSERT INTO metric_definitions (code, label, domain, unit, direction, frequency, minimum, maximum)
+           VALUES (?, ?, 'strength', ?, 'higher_better', 'phase', ?, ?) ON CONFLICT(code) DO NOTHING`
+        );
+        const findMeasurement = db.prepare(
+          `SELECT tm.id FROM test_measurements tm JOIN test_sessions ts ON ts.id=tm.test_session_id
+           WHERE ts.athlete_id=? AND ts.test_date=? AND ts.test_type=? AND tm.metric_code=?
+             AND tm.side='center'
+             AND (ts.project_code IS NULL OR ts.project_code=(SELECT project FROM athletes WHERE athletes.id=ts.athlete_id))
+           ORDER BY tm.id DESC LIMIT 1`
+        );
+        const updateMeasurement = db.prepare(
+          'UPDATE test_measurements SET value_num=?, target_value=? WHERE id=?'
+        );
+        const latestSession = db.prepare(
+          `SELECT id FROM test_sessions WHERE athlete_id=? AND test_date=? AND test_type=?
+             AND (project_code IS NULL OR project_code=(SELECT project FROM athletes WHERE athletes.id=test_sessions.athlete_id))
+           ORDER BY id DESC LIMIT 1`
+        );
+        const insertMeasurement = db.prepare(
+          `INSERT INTO test_measurements (test_session_id, metric_code, value_num, target_value, unit, side, quality, source, is_demo)
+           VALUES (?, ?, ?, ?, ?, 'center', 'valid', 'manual', 0)`
+        );
+        const updatedCodes: string[] = [];
+        const createdCodes: string[] = [];
+        let sessionId = 0;
+        for (const entry of entries) {
+          definition.run(entry.code, entry.label, entry.unit, entry.min, entry.max);
+          const prior = findMeasurement.get(athleteId, testDate, testType, entry.code) as
+            | { id: number }
+            | undefined;
+          if (prior) {
+            updateMeasurement.run(entry.value, entry.target, prior.id);
+            updatedCodes.push(entry.code);
+            continue;
+          }
+          if (!sessionId) {
+            const found = latestSession.get(athleteId, testDate, testType) as { id: number } | undefined;
+            sessionId = found
+              ? found.id
+              : saveTestSession(db, {
+                  athleteId,
+                  date: testDate,
+                  type: testType,
+                  protocol: notes || '在线录入',
+                  source: 'manual',
+                  createdBy: user.id,
+                }).id;
+          }
+          insertMeasurement.run(sessionId, entry.code, entry.value, entry.target, entry.unit);
+          createdCodes.push(entry.code);
+        }
+        db.prepare(
+          `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, detail)
+           VALUES (?, 'OVERWRITE_TEST_HISTORY', 'test_session', ?, ?)`
+        ).run(
+          user.id,
+          sessionId || athleteId,
+          JSON.stringify({
+            athleteId,
+            testDate,
+            testType,
+            updated: updatedCodes,
+            created: createdCodes,
+          })
+        );
+        db.exec('COMMIT');
+        res.json({
+          message: `已覆盖 ${updatedCodes.length} 项，新增 ${createdCodes.length} 项。`,
+          updated: updatedCodes.length,
+          created: createdCodes.length,
+        });
+      } catch (error) {
+        if (db.isTransaction) db.exec('ROLLBACK');
+        throw error;
+      }
+    }
+  );
 
   app.post(
     '/api/strength-tests',

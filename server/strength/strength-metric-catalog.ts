@@ -16,30 +16,36 @@ const generatedCode = /^(?:excel_global_|custom_import_)/;
  * 同名同单位的字典指标只保留一个，优先保留人工维护的编码。
  */
 export function strengthMetricCatalog(db: DatabaseSync, project: string): StrengthCatalogMetric[] {
-  const legacy: StrengthCatalogMetric[] = STRENGTH_METRICS.filter((metric) =>
-    metricAppliesToProject(metric, project)
-  ).map((metric) => ({
-    code: strengthMetricCode(metric.key),
-    key: metric.key,
-    label: metric.label,
-    unit: metric.unit,
-    group: metric.group,
-    min: metric.min,
-    max: metric.max,
-    targetEnabled: metric.targetEnabled,
-    direction: 'higher_better',
-    source: 'legacy',
-  }));
-  const seen = new Set(legacy.map((metric) => `${metric.label}|${metric.unit}`));
-  const ranges = new Map(
+  const definitions = new Map(
     (
-      db.prepare('SELECT code, minimum, maximum FROM metric_definitions').all() as Array<{
+      db.prepare('SELECT code, direction, minimum, maximum FROM metric_definitions').all() as Array<{
         code: string;
+        direction: 'higher_better' | 'lower_better' | 'neutral';
         minimum: number | null;
         maximum: number | null;
       }>
     ).map((row) => [row.code, row])
   );
+  const legacy: StrengthCatalogMetric[] = STRENGTH_METRICS.filter((metric) =>
+    metricAppliesToProject(metric, project)
+  ).map((metric) => {
+    const code = strengthMetricCode(metric.key);
+    const direction = definitions.get(code)?.direction ?? 'higher_better';
+    return {
+      code,
+      key: metric.key,
+      label: metric.label,
+      unit: metric.unit,
+      group: metric.group,
+      min: metric.min,
+      max: metric.max,
+      targetEnabled: metric.targetEnabled && direction !== 'neutral',
+      direction,
+      source: 'legacy',
+    };
+  });
+  const seen = new Set(legacy.map((metric) => `${metric.label}|${metric.unit}`));
+  const ranges = definitions;
   const dynamic = testTemplateCatalog(db, project)
     .filter((metric) => CARD_TEST_TYPES.has(metric.testType) && !legacyStrengthMetricCodes.has(metric.code))
     .sort(

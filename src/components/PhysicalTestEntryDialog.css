@@ -180,6 +180,39 @@
   font-size: var(--text-caption);
 }
 
+.physical-entry-config-pick-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+}
+
+.physical-entry-config-quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.physical-entry-config-quick input[type='search'] {
+  width: 150px;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--paper, #fff);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-caption);
+}
+
+.physical-entry-config-empty {
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
 .physical-entry-config-group {
   margin-bottom: 0.45rem;
 }
@@ -204,6 +237,21 @@
   gap: 0.25rem;
   color: var(--ink);
   font-size: var(--text-caption);
+}
+
+.physical-entry-config-group .physical-entry-config-group-toggle {
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+.physical-entry-config-group-toggle strong {
+  margin: 0;
+}
+
+.physical-entry-config-group-toggle > span {
+  color: var(--muted);
+  font-size: 0.68rem;
 }
 
 .physical-entry-config-group small,
@@ -263,6 +311,16 @@
   border-radius: 0.5rem;
   background: rgb(31 158 151 / 8%);
   color: var(--ink);
+  font-size: var(--text-caption);
+}
+
+.physical-entry-backfill {
+  margin: 0;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--paper, #fff);
+  color: var(--muted, var(--ink));
   font-size: var(--text-caption);
 }
 
@@ -409,6 +467,18 @@
 .physical-entry-row .target-disabled input {
   background: var(--mist);
   color: var(--muted);
+}
+
+.physical-entry-row .physical-entry-direction {
+  width: 5.6rem;
+  flex: 0 0 5.6rem;
+  padding: 0.3rem 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: var(--paper, #fff);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-caption);
 }
 
 .physical-entry-error {

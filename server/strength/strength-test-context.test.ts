@@ -54,3 +54,54 @@ it('批量查询按周期过滤并拒绝任一无权限ID', async () => {
   expect((await fetch(`${url}?athleteIds=9201,999999`, { headers })).status).toBe(403);
   expect((await fetch(`${url}?athleteIds=bad`, { headers })).status).toBe(400);
 });
+
+it('按类型读取历史值；覆盖保留导入来源与批次，无原记录则新增并记审计，且不串类型', async () => {
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${jwt.sign({ id: 9201, sessionVersion: 1 }, secret)}`,
+  };
+  // 体能测试：导入来源 + 批次；专项测试：不同值。
+  db.exec(`INSERT INTO test_sessions(id,athlete_id,test_date,test_type,protocol,source,quality) VALUES
+    (9701,9201,'2026-01-02','体能测试','导入','file_import','valid'),
+    (9702,9201,'2026-01-02','专项测试','导入','file_import','valid');
+    INSERT INTO test_measurements(test_session_id,metric_code,value_num,target_value,unit,side,quality,source,data_import_batch_id)
+      VALUES(9701,'vertical_jump_cm',40,50,'cm','center','valid','file_import','batch-A'),
+            (9702,'vertical_jump_cm',30,NULL,'cm','center','valid','file_import','batch-B');`);
+
+  const history = await fetch(`${url}/history?athleteId=9201&testDate=2026-01-02&testType=体能测试`, { headers });
+  expect(history.status).toBe(200);
+  expect(((await history.json()) as { values: Record<string, number> }).values.vertical_jump_cm).toBe(40);
+  const specialHistory = await fetch(`${url}/history?athleteId=9201&testDate=2026-01-02&testType=专项测试`, { headers });
+  expect(((await specialHistory.json()) as { values: Record<string, number> }).values.vertical_jump_cm).toBe(30);
+  expect((await fetch(`${url}/history?athleteId=9201&testDate=2026-01-02&testType=力量素质测试`, { headers })).status).toBe(400);
+
+  const overwrite = await fetch(`${url}/overwrite`, {
+    method: 'POST', headers,
+    body: JSON.stringify({
+      athleteId: 9201, testDate: '2026-01-02', testType: '体能测试', notes: '',
+      metrics: { verticalJumpCm: 45, benchPullKg: 60 }, targets: {},
+    }),
+  });
+  expect(overwrite.status).toBe(200);
+  expect(await overwrite.json()).toMatchObject({ updated: 1, created: 1 });
+
+  const covered = db.prepare("SELECT value_num AS v, source AS s, data_import_batch_id AS b FROM test_measurements WHERE test_session_id=9701 AND metric_code='vertical_jump_cm'").get() as { v: number; s: string; b: string };
+  expect(covered).toEqual({ v: 45, s: 'file_import', b: 'batch-A' });
+  // 另一类型不受影响。
+  expect((db.prepare("SELECT value_num AS v FROM test_measurements WHERE test_session_id=9702 AND metric_code='vertical_jump_cm'").get() as { v: number }).v).toBe(30);
+  // 新增项挂到当天体能测试 session，来源为手工。
+  const added = db.prepare("SELECT test_session_id AS sid, source AS s, value_num AS v FROM test_measurements WHERE metric_code='bench_pull_kg'").get() as { sid: number; s: string; v: number };
+  expect(added).toMatchObject({ sid: 9701, s: 'manual', v: 60 });
+  // 审计日志记录一次覆盖。
+  expect((db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action='OVERWRITE_TEST_HISTORY'").get() as { n: number }).n).toBe(1);
+});
+
+it('覆盖接口拒绝非法类型与空数据', async () => {
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${jwt.sign({ id: 9201, sessionVersion: 1 }, secret)}`,
+  };
+  const base = { athleteId: 9201, testDate: '2026-01-02', notes: '', metrics: { verticalJumpCm: 45 } };
+  expect((await fetch(`${url}/overwrite`, { method: 'POST', headers, body: JSON.stringify({ ...base, testType: '力量素质测试' }) })).status).toBe(400);
+  expect((await fetch(`${url}/overwrite`, { method: 'POST', headers, body: JSON.stringify({ ...base, testType: '体能测试', metrics: {} }) })).status).toBe(400);
+});
