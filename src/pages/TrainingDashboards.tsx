@@ -434,16 +434,14 @@ export function StrengthTrainingDashboard({
     renderCalendar,
     calendarFrom,
     calendarTo,
-    setLastSixDates,
-    lastSixDates,
   } = useStrengthOverviewCalendar();
-  const trainingDateLabel =
-    period === 'day' ? date : period === 'custom' || period === 'last6' ? `${from} — ${to}` : `${from} 至 ${to}`;
+  const trainingDateLabel = period === 'day' ? date : `${from} 至 ${to}`;
   const [selection, setSelection] = useState<{
     project: Project;
     teamId: number | null | undefined;
     athleteId: number;
   } | null>(null);
+  const athleteKey = athletes.map((item) => item.id).join(',');
   // 画像指标目录与体能测试卡片同源：内置固定清单 + 项目字典自定义指标。
   const [factsRevision, setFactsRevision] = useState(0);
   const [abilityCatalog, setAbilityCatalog] = useState<StrengthCatalogMetric[]>(() =>
@@ -477,9 +475,18 @@ export function StrengthTrainingDashboard({
   useEffect(() => {
     if (planMessageText) planMessage.current?.showModal();
   }, [planMessageText]);
+  // 进入/切换项目或队伍、或名单异步到位时，默认选中当前队伍第一名有效运动员（个人模式）。
+  // 只在“队伍或名单发生变化”时重置；用户主动选择（含全部运动员）在名单不变时不会被覆盖。
+  const defaultScopeRef = useRef('');
   useEffect(() => {
-    setSelection(null);
-  }, [project, teamId]);
+    const scope = `${project}:${teamId ?? ''}:${athleteKey}`;
+    if (defaultScopeRef.current === scope) return;
+    defaultScopeRef.current = scope;
+    const first = athletes[0];
+    setSelection(first ? { project, teamId, athleteId: first.id } : null);
+    // athletes 由 athleteKey 稳定表达，避免数组引用变化导致重复重置用户选择。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project, teamId, athleteKey]);
 
   function chooseAthlete(id: number | null) {
     setSelection(id === null ? null : { project, teamId, athleteId: id });
@@ -505,24 +512,6 @@ export function StrengthTrainingDashboard({
     to,
     revision: factsRevision,
   });
-  const athleteKey = athletes.map((item) => item.id).join(',');
-  // 最近六次模式：不限制日期读取全历史测试日期，自动对应区间。
-  useEffect(() => {
-    if (period !== 'last6') return;
-    let ignored = false;
-    const ids = athleteKey ? athleteKey.split(',').map(Number) : [];
-    api
-      .strengthTestDates(ids)
-      .then((dates) => {
-        if (!ignored) setLastSixDates(dates.slice(0, 6));
-      })
-      .catch(() => {
-        if (!ignored) setLastSixDates([]);
-      });
-    return () => {
-      ignored = true;
-    };
-  }, [period, athleteKey, project, teamId, setLastSixDates]);
   const sessionScope = JSON.stringify([project, teamId, athleteKey, from, to]);
   const srpeAthleteKey = athleteId === null ? athleteKey : String(athleteId);
   const srpeRequestScope = JSON.stringify([project, teamId, srpeAthleteKey, from, to]);
@@ -586,12 +575,10 @@ export function StrengthTrainingDashboard({
     () => sessions.filter((item) => item.trainingDate >= from && item.trainingDate <= to),
     [sessions, from, to]
   );
-  const periodTests = useMemo(() => {
-    const inRange = tests.filter((test) => test.testDate >= from && test.testDate <= to);
-    if (period !== 'last6') return inRange;
-    const allowed = new Set(lastSixDates);
-    return inRange.filter((test) => allowed.has(test.testDate));
-  }, [tests, from, to, period, lastSixDates]);
+  const periodTests = useMemo(
+    () => tests.filter((test) => test.testDate >= from && test.testDate <= to),
+    [tests, from, to]
+  );
   const selectedTests = useMemo(
     () => (athleteId ? periodTests.filter((test) => test.athleteId === athleteId) : periodTests),
     [athleteId, periodTests]

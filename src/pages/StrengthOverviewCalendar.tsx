@@ -40,24 +40,9 @@ export function useStrengthOverviewCalendar(options?: {
   const monthEnd = toIsoDate(new Date(year, month, 0, 12));
   const monday = startOfWeek(date);
   const half = monthPage ?? (month <= 6 ? 0 : 1);
-  const baseFrom = period === 'month' ? monthStart : period === 'week' ? monday : date;
-  const baseTo = period === 'month' ? monthEnd : period === 'week' ? addDays(monday, 6) : date;
-  const [customRange, setCustomRangeState] = useState({ from: baseFrom, to: baseTo });
-  const [lastSixDates, setLastSixDates] = useState<string[]>([]);
-  const from =
-    period === 'custom'
-      ? customRange.from
-      : period === 'last6'
-        ? lastSixDates[lastSixDates.length - 1] ?? baseFrom
-        : baseFrom;
-  const to =
-    period === 'custom' ? customRange.to : period === 'last6' ? lastSixDates[0] ?? baseTo : baseTo;
-
-  function setCustomRange(next: { from: string; to: string }) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(next.from) || !/^\d{4}-\d{2}-\d{2}$/.test(next.to)) return;
-    if (next.from > next.to) return;
-    setCustomRangeState(next);
-  }
+  // 全局日期只保留日/周/月；体能测试的自定义与最近六次是卡片局部模式，见 PhysicalTestModule。
+  const from = period === 'month' ? monthStart : period === 'week' ? monday : date;
+  const to = period === 'month' ? monthEnd : period === 'week' ? addDays(monday, 6) : date;
 
   function chooseDate(next: string) {
     if (!next || options?.allowDate?.(next) === false) return;
@@ -153,64 +138,11 @@ export function useStrengthOverviewCalendar(options?: {
           </button>
         ))}
       </div>
-      <div className="range-presets" role="group" aria-label="测试周期">
-        <button
-          type="button"
-          aria-pressed={period === 'custom'}
-          className={period === 'custom' ? 'active' : undefined}
-          title="手工指定起止日期"
-          onClick={() => setPeriod('custom')}
-        >
-          自定义
-        </button>
-        <button
-          type="button"
-          aria-pressed={period === 'last6'}
-          className={period === 'last6' ? 'active' : undefined}
-          title="不受当前日期限制，自动取最近六次测试日期"
-          onClick={() => setPeriod('last6')}
-        >
-          最近六次
-        </button>
-      </div>
-      {period === 'custom' && (
-        <label className="strength-calendar-range">
-          <input
-            type="date"
-            aria-label="开始日期"
-            value={customRange.from}
-            max={customRange.to}
-            onChange={(event) => setCustomRange({ ...customRange, from: event.target.value })}
-          />
-          <span>至</span>
-          <input
-            type="date"
-            aria-label="结束日期"
-            value={customRange.to}
-            min={customRange.from}
-            onChange={(event) => setCustomRange({ ...customRange, to: event.target.value })}
-          />
-        </label>
-      )}
-      {period === 'last6' && (
-        <span className="strength-calendar-range-note">
-          {lastSixDates.length ? `${from} — ${to} · 共 ${lastSixDates.length} 次` : '正在读取测试日期…'}
-        </span>
-      )}
     </div>
   );
 
   const months = Array.from({ length: 6 }, (_, index) => half * 6 + index + 1);
   function renderCalendar(days: StrengthDayStatus[] | null, special?: SpecialDates) {
-    if (period === 'custom' || period === 'last6') {
-      return (
-        <section className="strength-calendar" aria-label={options?.label ?? '体能训练日历'}>
-          <p className="strength-calendar-range-hint">
-            {period === 'custom' ? '自定义期间按上方起止日期统计。' : '最近六次按测试日期自动对应区间。'}
-          </p>
-        </section>
-      );
-    }
     const statuses = days && new Map(days.map((day) => [day.date, day]));
     return (
       <section className="strength-calendar" aria-label={options?.label ?? '体能训练日历'}>
@@ -321,22 +253,9 @@ export function useStrengthOverviewCalendar(options?: {
     period,
     chooseDate,
     setDate,
-    setCustomRange,
-    setLastSixDates,
-    lastSixDates,
     renderCalendar,
     toolbar,
-    calendarFrom:
-      period === 'custom' || period === 'last6'
-        ? from
-        : period === 'month'
-          ? monthStart
-          : monday,
-    calendarTo:
-      period === 'custom' || period === 'last6'
-        ? to
-        : period === 'month'
-          ? monthEnd
-          : addDays(monday, 6),
+    calendarFrom: period === 'month' ? monthStart : monday,
+    calendarTo: period === 'month' ? monthEnd : addDays(monday, 6),
   };
 }

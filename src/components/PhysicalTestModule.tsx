@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Plus } from 'lucide-react';
 import {
   CartesianGrid,
@@ -6,7 +6,7 @@ import {
   Line,
   ReferenceLine,
   ResponsiveContainer,
-  Tooltip,
+  Scatter,
   XAxis,
   YAxis,
 } from 'recharts';
@@ -20,13 +20,12 @@ import {
 } from '../../shared/strength-model';
 import {
   legacyCatalog,
-  latestMetricTests,
   metricTarget,
   metricValue,
 } from './strength-test-samples';
 import { ChartCard, ContentState } from './PageLayout';
 import { PhysicalTestEntryDialog } from './PhysicalTestEntryDialog';
-import { TREND_CONNECTS_NULLS } from './trend-connection';
+import { TREND_CONNECTS_NULLS, sortTrendRows } from './trend-connection';
 import './PhysicalTestModule.css';
 
 type Props = {
@@ -43,18 +42,65 @@ type Props = {
   onTestSaved?: () => void;
 };
 
+type DateMode = 'global' | 'custom' | 'last6';
+type TeamMode = 'average' | 'best' | 'worst' | 'all';
+
+type BatchRow = { id: number; athleteId: number; name: string; value: number };
+type Batch = { date: string; rows: BatchRow[] };
 type TrendRow = {
+  ts: number;
   date: string;
-  team: number | null;
+  value: number | null;
+  teamAverage: number | null;
   personal: number | null;
   count: number;
+  names: string[];
 };
-
+type ScatterPoint = {
+  ts: number;
+  date: string;
+  value: number;
+  name: string;
+  athleteId: number;
+};
+type HoveredPoint = {
+  kind: 'line' | 'scatter';
+  dataKey: string;
+  index: number;
+  x: number;
+  y: number;
+  payload: TrendRow | ScatterPoint;
+};
 type Standard = {
   value: number;
   label: string;
   note: string;
 };
+
+const teamModeOptions: Array<[TeamMode, string, string]> = [
+  ['average', '团队平均', '观察团队整体水平'],
+  ['best', '团队最高', '观察团队最佳成绩'],
+  ['worst', '团队最低', '观察团队相对薄弱成绩'],
+  ['all', '全队成绩', '观察全部运动员成绩分布'],
+];
+
+// 折线、数据点与悬浮卡片共用同一组颜色，避免团队/个人提示混淆。
+const TEAM_SERIES_COLOR = '#0d9488';
+const PERSONAL_SERIES_COLOR = '#3b82f6';
+
+function toTimestamp(date: string) {
+  return new Date(`${date}T12:00:00`).getTime();
+}
+
+function formatTick(ts: number) {
+  const date = new Date(ts);
+  return `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function round(value: number, digits = 1) {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
 
 // 教练目标沿用现有测试聚合口径：仅统计大于 0 的目标值并取平均。
 function coachTarget(tests: StrengthTest[], metric: StrengthCatalogMetric) {
@@ -64,9 +110,19 @@ function coachTarget(tests: StrengthTest[], metric: StrengthCatalogMetric) {
   return targets.length ? targets.reduce((sum, value) => sum + value, 0) / targets.length : null;
 }
 
-function round(value: number, digits = 1) {
-  const factor = 10 ** digits;
-  return Math.round(value * factor) / factor;
+/**
+ * 团队最高/最低：读取指标方向，未配置方向时按数字大小排序（最高=最大，最低=最小）。
+ * 返回并列的所有运动员姓名。
+ */
+function pickExtreme(rows: BatchRow[], direction: string, wantBest: boolean) {
+  if (!rows.length) return null;
+  const lowerBetter = direction === 'lower_better';
+  // 最高：高优取最大、低优取最小、中性取最大；最低反之。
+  const bestWins = wantBest ? !lowerBetter : lowerBetter;
+  const ranked = [...rows].sort((a, b) => (bestWins ? b.value - a.value : a.value - b.value));
+  const value = ranked[0].value;
+  const names = ranked.filter((row) => row.value === value).map((row) => row.name);
+  return { value, names };
 }
 
 export function PhysicalTestModule({
@@ -101,6 +157,7 @@ export function PhysicalTestModule({
       ignored = true;
     };
   }, [project, catalogRevision]);
+
   // 默认录入表单：卡片优先展示它的指标成绩，并与录入弹窗自动选中的表单保持一致。
   const [entryForms, setEntryForms] = useState<StrengthEntryForm[]>([]);
   const [teamDefaults, setTeamDefaults] = useState<Array<{ teamId: number; formId: number }>>([]);
@@ -121,7 +178,9 @@ export function PhysicalTestModule({
       ignored = true;
     };
   }, [project, catalogRevision]);
+
   const [selectedCode, setSelectedCode] = useState('');
+  const [selectedProtocol, setSelectedProtocol] = useState('');
   const [entryOpen, setEntryOpen] = useState(false);
   const [entryNotice, setEntryNotice] = useState('');
   useEffect(() => {
@@ -129,31 +188,122 @@ export function PhysicalTestModule({
     const timer = setTimeout(() => setEntryNotice(''), 8000);
     return () => clearTimeout(timer);
   }, [entryNotice]);
+
+  // 局部日期模式：默认跟随全局；自定义与最近六次只影响本卡片。
+  const [dateMode, setDateMode] = useState<DateMode>('global');
+  const [customFrom, setCustomFrom] = useState(from);
+  const [customTo, setCustomTo] = useState(to);
+  const [allTests, setAllTests] = useState<StrengthTest[]>([]);
+  const [allTestsLoading, setAllTestsLoading] = useState(false);
+  const athleteIdsKey = athletes.map((item) => item.id).join(',');
+  const athleteIds = useMemo(() => athletes.map((item) => item.id), [athletes]);
+
+  // 全历史成绩随页面加载一次，首次切到自定义/最近六次时无需再等网络请求。
+  useEffect(() => {
+    if (!athleteIdsKey) {
+      setAllTests([]);
+      setAllTestsLoading(false);
+      return;
+    }
+    let ignored = false;
+    setAllTestsLoading(true);
+    api
+      .strengthTestsAll(athleteIds)
+      .then((result) => {
+        if (!ignored) setAllTests(result);
+      })
+      .catch(() => {
+        if (!ignored) setAllTests([]);
+      })
+      .finally(() => {
+        if (!ignored) setAllTestsLoading(false);
+      });
+    return () => {
+      ignored = true;
+    };
+    // athleteIds 由 athleteIdsKey 派生，避免数组引用变化导致重复请求。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [athleteIdsKey, catalogRevision]);
+
+  // 最近六次与实际成绩共用同一份 allTests，日期和折线在同一次状态更新后生成。
+  // 个人模式按本人日期取最近六次；团队模式按全队日期取最近六次。
+  const lastSixDates = useMemo(() => {
+    const dates = allTests
+      .filter((test) => !athleteId || test.athleteId === athleteId)
+      .map((test) => test.testDate);
+    return [...new Set(dates)].sort().reverse().slice(0, 6);
+  }, [allTests, athleteId]);
+
+  const baseTests = dateMode === 'global' ? tests : allTests;
+  const dateScopedTests = useMemo(() => {
+    if (dateMode === 'custom')
+      return baseTests.filter((test) => test.testDate >= customFrom && test.testDate <= customTo);
+    if (dateMode === 'last6') {
+      const allowed = new Set(lastSixDates);
+      return baseTests.filter((test) => allowed.has(test.testDate));
+    }
+    return baseTests;
+  }, [baseTests, dateMode, customFrom, customTo, lastSixDates]);
+
+  const [teamMode, setTeamMode] = useState<TeamMode>('average');
+  const [hoveredPoint, setHoveredPoint] = useState<HoveredPoint | null>(null);
+
   const currentTeamId = athletes.find((item) => item.id === athleteId)?.teamId ?? teamId ?? null;
   const defaultFormId = currentTeamId
     ? teamDefaults.find((item) => item.teamId === currentTeamId)?.formId ?? null
     : null;
   const defaultForm = entryForms.find((form) => form.id === defaultFormId) ?? null;
-  const defaultCodes = useMemo(() => new Set(defaultForm?.metricCodes ?? []), [defaultForm]);
+
+  // 测试表单选择：'' = 系统默认（全部指标）。默认跟随本队默认表单，用户切换后保留选择；
+  // 切换队伍时重新跟随新队伍的默认表单。团队模式强制使用本队默认表单。
+  const [selectedFormId, setSelectedFormId] = useState<number | ''>('');
+  const formTouchedRef = useRef(false);
+  const lastTeamRef = useRef(currentTeamId);
+  useEffect(() => {
+    if (lastTeamRef.current !== currentTeamId) {
+      lastTeamRef.current = currentTeamId;
+      formTouchedRef.current = false;
+    }
+    if (formTouchedRef.current) return;
+    setSelectedFormId(defaultFormId ?? '');
+  }, [currentTeamId, defaultFormId]);
+  // 团队模式不提供表单切换，始终锁定本队默认表单。
+  const isTeamView = !athleteId;
+  const effectiveFormId = isTeamView ? defaultFormId ?? '' : selectedFormId;
+  const activeForm =
+    effectiveFormId === '' ? null : entryForms.find((form) => form.id === effectiveFormId) ?? null;
+  // 表单下拉：本队默认表单优先展示，其余按名称排序，末尾为系统默认。
+  const orderedForms = useMemo(() => {
+    const list = [...entryForms];
+    return list.sort((a, b) => {
+      if (a.id === defaultFormId) return -1;
+      if (b.id === defaultFormId) return 1;
+      return a.name.localeCompare(b.name);
+    });
+  }, [entryForms, defaultFormId]);
+
+  // 指标列表严格按所选表单的 code 顺序与分类生成；系统默认时展示全部目录指标。
+  // 个人模式保持原有逻辑：以目录为全集，默认表单指标优先。
+  const formMetrics = useMemo(() => {
+    const byCode = new Map(metricOptions.map((metric) => [metric.code, metric]));
+    if (activeForm) {
+      return activeForm.metricCodes
+        .map((code) => byCode.get(code))
+        .filter((metric): metric is StrengthCatalogMetric => Boolean(metric));
+    }
+    return metricOptions;
+  }, [activeForm, metricOptions]);
+
   const hasValue = (metric: StrengthCatalogMetric) =>
-    tests.some(
+    dateScopedTests.some(
       (test) =>
         (!athleteId || test.athleteId === athleteId) && typeof metricValue(test, metric) === 'number'
     );
-  // 默认表单中的指标优先，其次才是目录里的其他指标。
-  const measuredMetric =
-    metricOptions.find((metric) => defaultCodes.has(metric.code) && hasValue(metric)) ??
-    metricOptions.find(hasValue);
+  const measuredMetric = formMetrics.find(hasValue) ?? formMetrics[0];
+  // 按 code 在表单中的原始顺序分组展示，不重排指标定义。
   const groupedOptions = useMemo(() => {
     const groups = new Map<string, StrengthCatalogMetric[]>();
-    if (defaultForm) {
-      const ordered = defaultForm.metricCodes
-        .map((code) => metricOptions.find((metric) => metric.code === code))
-        .filter((metric): metric is StrengthCatalogMetric => Boolean(metric));
-      if (ordered.length) groups.set(`默认表单 · ${defaultForm.name}`, ordered);
-    }
-    for (const metric of metricOptions) {
-      if (defaultCodes.has(metric.code)) continue;
+    for (const metric of formMetrics) {
       const label =
         metric.source === 'legacy'
           ? metric.group === 'morphology'
@@ -165,47 +315,120 @@ export function PhysicalTestModule({
       groups.set(label, list);
     }
     return [...groups.entries()];
-  }, [metricOptions, defaultForm, defaultCodes]);
+  }, [formMetrics]);
+  // 切换表单/队伍后若当前 code 不在新表单内，回退到有值指标或第一个。
   const definition =
-    (selectedCode && metricOptions.find((item) => item.code === selectedCode)) ||
+    (selectedCode && formMetrics.find((item) => item.code === selectedCode)) ||
     measuredMetric ||
+    formMetrics[0] ||
     metricOptions[0];
-  const [selectedProtocol, setSelectedProtocol] = useState('');
-  const protocolKey = (test: StrengthTest) => JSON.stringify([test.protocol || '', test.protocolVersion || '', test.contextKey || '']);
-  const protocolOptions = [...new Map(tests.filter(test => (!athleteId || test.athleteId === athleteId) && definition && typeof metricValue(test, definition) === 'number')
-    .map(test => [protocolKey(test), [test.protocol || '未知协议', test.protocolVersion && `版本 ${test.protocolVersion}`, test.contextKey && `条件 ${test.contextKey}`].filter(Boolean).join(' · ')])).entries()];
-  const activeProtocol = protocolOptions.some(([key]) => key === selectedProtocol) ? selectedProtocol : protocolOptions[0]?.[0];
-  const scopedTests = tests.filter(test => (!athleteId || test.athleteId === athleteId) && protocolKey(test) === activeProtocol);
-  const hasKnownProtocol = scopedTests.some((test) => Boolean(test.protocol));
 
-  const trendRows = useMemo<TrendRow[]>(() => {
+  const protocolKey = (test: StrengthTest) =>
+    JSON.stringify([test.protocol || '', test.protocolVersion || '', test.contextKey || '']);
+  const protocolOptions = [
+    ...new Map(
+      dateScopedTests
+        .filter(
+          (test) =>
+            (!athleteId || test.athleteId === athleteId) &&
+            definition &&
+            typeof metricValue(test, definition) === 'number'
+        )
+        .map((test) => [
+          protocolKey(test),
+          [
+            test.protocol || '未知协议',
+            test.protocolVersion && `版本 ${test.protocolVersion}`,
+            test.contextKey && `条件 ${test.contextKey}`,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        ])
+    ).entries(),
+  ];
+  const activeProtocol = protocolOptions.some(([key]) => key === selectedProtocol)
+    ? selectedProtocol
+    : protocolOptions[0]?.[0];
+  const protocolScopedTests = dateScopedTests.filter(
+    (test) => (!athleteId || test.athleteId === athleteId) && protocolKey(test) === activeProtocol
+  );
+  // 实际测试批次 = 同一测试日期 + 同一协议；同一运动员同批次多条记录取 id 最大者。
+  const batches = useMemo<Batch[]>(() => {
     if (!definition) return [];
-    const teamByDate = new Map<string, Map<number, number>>();
-    const personalByDate = new Map<string, number>();
-    for (const test of tests.filter(test => protocolKey(test) === activeProtocol)) {
+    const byKey = new Map<string, Batch>();
+    for (const test of dateScopedTests) {
+      if (protocolKey(test) !== activeProtocol) continue;
       const value = metricValue(test, definition);
       if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-      const perAthlete = teamByDate.get(test.testDate) ?? new Map<number, number>();
-      perAthlete.set(test.athleteId, value);
-      teamByDate.set(test.testDate, perAthlete);
-      if (test.athleteId === athleteId) personalByDate.set(test.testDate, value);
+      const key = `${test.testDate}|${protocolKey(test)}`;
+      const batch = byKey.get(key) ?? { date: test.testDate, rows: [] };
+      const name = athletes.find((item) => item.id === test.athleteId)?.name ?? `运动员${test.athleteId}`;
+      const existing = batch.rows.findIndex((row) => row.athleteId === test.athleteId);
+      if (existing < 0) batch.rows.push({ id: test.id, athleteId: test.athleteId, name, value });
+      else if (test.id > batch.rows[existing].id) batch.rows[existing] = { id: test.id, athleteId: test.athleteId, name, value };
+      byKey.set(key, batch);
     }
-    return [...teamByDate.keys()].sort().map((date) => {
-      const values = [...(teamByDate.get(date)?.values() ?? [])];
-      return {
-        date,
-        team: values.length
-          ? round(values.reduce((sum, value) => sum + value, 0) / values.length)
-          : null,
-        personal: athleteId ? (personalByDate.get(date) ?? null) : null,
-        count: values.length,
-      };
-    });
-  }, [athleteId, definition, tests, activeProtocol]);
+    return [...byKey.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }, [athletes, dateScopedTests, definition, activeProtocol]);
+
+  const effectiveTeamMode: TeamMode = isTeamView ? teamMode : 'average';
+  const trendRows = useMemo<TrendRow[]>(
+    () =>
+      sortTrendRows(
+        batches.map((batch) => {
+          const values = batch.rows.map((row) => row.value);
+          const average = values.length
+            ? round(values.reduce((sum, value) => sum + value, 0) / values.length)
+            : null;
+          const best = pickExtreme(batch.rows, definition?.direction ?? '', true);
+          const worst = pickExtreme(batch.rows, definition?.direction ?? '', false);
+          let value: number | null = null;
+          let names: string[] = [];
+          if (isTeamView) {
+            if (effectiveTeamMode === 'average') value = average;
+            else if (effectiveTeamMode === 'best') {
+              value = best?.value ?? null;
+              names = best?.names ?? [];
+            } else if (effectiveTeamMode === 'worst') {
+              value = worst?.value ?? null;
+              names = worst?.names ?? [];
+            }
+          }
+          const personal = athleteId
+            ? batch.rows.find((row) => row.athleteId === athleteId)?.value ?? null
+            : null;
+          return {
+            ts: toTimestamp(batch.date),
+            date: batch.date,
+            value,
+            teamAverage: average,
+            personal,
+            count: batch.rows.length,
+            names,
+          };
+        }),
+        (row) => row.date
+      ),
+    [batches, definition, athleteId, isTeamView, effectiveTeamMode]
+  );
+
+  const scatterData = useMemo<ScatterPoint[]>(
+    () =>
+      batches.flatMap((batch) =>
+        batch.rows.map((row) => ({
+          ts: toTimestamp(batch.date),
+          date: batch.date,
+          value: row.value,
+          name: row.name,
+          athleteId: row.athleteId,
+        }))
+      ),
+    [batches]
+  );
 
   const standard = useMemo<Standard | null>(() => {
     if (!definition) return null;
-    const target = coachTarget(scopedTests, definition);
+    const target = coachTarget(protocolScopedTests.length ? protocolScopedTests : dateScopedTests, definition);
     if (target !== null) {
       return {
         value: target,
@@ -214,21 +437,32 @@ export function PhysicalTestModule({
       };
     }
     return null;
-  }, [definition, scopedTests]);
+  }, [definition, protocolScopedTests, dateScopedTests]);
 
   const current = useMemo(() => {
-    if (!definition) return { value: null as number | null, sampleCount: 0 };
-    const sources = latestMetricTests(scopedTests, definition);
-    const values = sources
-      .map((test) => metricValue(test, definition))
-      .filter((value): value is number => typeof value === 'number');
-    return {
-      value: values.length
-        ? round(values.reduce((sum, value) => sum + value, 0) / values.length)
-        : null,
-      sampleCount: values.length,
-    };
-  }, [definition, scopedTests]);
+    const latest = batches[batches.length - 1];
+    if (!latest) return { value: null as number | null, sampleCount: 0 };
+    if (athleteId) {
+      const row = latest.rows.find((item) => item.athleteId === athleteId);
+      return { value: row ? round(row.value) : null, sampleCount: row ? 1 : 0 };
+    }
+    const values = latest.rows.map((row) => row.value);
+    if (!values.length) return { value: null as number | null, sampleCount: 0 };
+    if (effectiveTeamMode === 'average')
+      return {
+        value: round(values.reduce((sum, value) => sum + value, 0) / values.length),
+        sampleCount: values.length,
+      };
+    if (effectiveTeamMode === 'best') {
+      const best = pickExtreme(latest.rows, definition?.direction ?? '', true);
+      return { value: best ? round(best.value) : null, sampleCount: best?.names.length ?? 0 };
+    }
+    if (effectiveTeamMode === 'worst') {
+      const worst = pickExtreme(latest.rows, definition?.direction ?? '', false);
+      return { value: worst ? round(worst.value) : null, sampleCount: worst?.names.length ?? 0 };
+    }
+    return { value: null as number | null, sampleCount: values.length };
+  }, [batches, athleteId, effectiveTeamMode, definition]);
 
   const comparison = useMemo(() => {
     if (current.value === null || !standard)
@@ -239,16 +473,143 @@ export function PhysicalTestModule({
     };
   }, [current.value, standard]);
 
-  const isPlaceholder = trendRows.length === 0;
-  const chartData = [...(trendRows.length ? trendRows : [{ date: '—', team: null, personal: null, count: 0 }])];
+  const isPlaceholder = batches.length === 0;
+  const isScatter = isTeamView && effectiveTeamMode === 'all';
+  const chartData: Array<TrendRow | ScatterPoint> = isScatter
+    ? scatterData
+    : isPlaceholder
+      ? [{ ts: 0, date: '—', value: null, teamAverage: null, personal: null, count: 0, names: [] }]
+      : trendRows;
+  useEffect(() => {
+    // 数据、指标、日期或团队口径变化后，旧数据点的提示卡不再有效。
+    setHoveredPoint(null);
+  }, [isPlaceholder, isScatter, isTeamView, trendRows, scatterData]);
   const unit = definition?.unit ?? '';
   const athleteName = athletes.find((item) => item.id === athleteId)?.name ?? '当前运动员';
-  const scopeLabel = athleteId ? `${athleteName}个人与团队对比` : '团队平均';
+  const scopeLabel = athleteId ? `${athleteName}个人与团队对比` : '团队成绩';
+  const modeLabel = teamModeOptions.find(([value]) => value === effectiveTeamMode)?.[1] ?? '团队平均';
+
+  // Recharts 3 的 Line 不提供单数据点 tooltip 事件，因此把事件直接绑在数据点图形上。
+  // 透明命中圈只覆盖数据点附近，鼠标进入空白区或折线本身不会触发提示卡。
+  const interactiveDot =
+    (dataKey: string, color: string, hitRadius: number) =>
+    (props: { cx?: number | null; cy?: number | null; index?: number; payload?: unknown }) => {
+      const { cx, cy, index } = props;
+      const row = props.payload as TrendRow | undefined;
+      if (cx == null || cy == null || index == null || !row || row.date === '—') return <g />;
+      const active =
+        hoveredPoint?.kind === 'line' &&
+        hoveredPoint.dataKey === dataKey &&
+        hoveredPoint.index === index;
+      return (
+        <g>
+          <circle
+            cx={cx}
+            cy={cy}
+            r={active ? 5 : 3}
+            fill="#fff"
+            stroke={color}
+            strokeWidth={2}
+            pointerEvents="none"
+          />
+          <circle
+            cx={cx}
+            cy={cy}
+            r={hitRadius}
+            fill="transparent"
+            style={{ cursor: 'default' }}
+            onMouseEnter={() =>
+              setHoveredPoint({ kind: 'line', dataKey, index, x: cx, y: cy, payload: row })
+            }
+            onMouseLeave={() => setHoveredPoint(null)}
+          />
+        </g>
+      );
+    };
+
+  const tooltipAccent =
+    hoveredPoint?.kind === 'line' && hoveredPoint.dataKey === 'personal'
+      ? PERSONAL_SERIES_COLOR
+      : TEAM_SERIES_COLOR;
+  const tooltipContent = (hover: HoveredPoint) => {
+    if (hover.kind === 'scatter') {
+      const point = hover.payload as ScatterPoint;
+      return (
+        <>
+          <strong>{point.name}</strong>
+          <p>{point.date}</p>
+          <p className="physical-tooltip-value">
+            {definition?.label ?? '成绩'}：{formatNumber(point.value, 1)} {unit}
+          </p>
+        </>
+      );
+    }
+    const row = hover.payload as TrendRow;
+    const personalPoint = hover.dataKey === 'personal';
+    const mainValue = isTeamView ? row.value : row.personal;
+    const difference =
+      standard && mainValue !== null ? round(mainValue - standard.value) : null;
+    return (
+      <>
+        <strong>{row.date}</strong>
+        {isTeamView ? (
+          <>
+            <p className="physical-tooltip-value">
+              {modeLabel}：
+              {mainValue === null ? '缺失' : `${formatNumber(mainValue, 1)} ${unit}`}
+            </p>
+            {(effectiveTeamMode === 'best' || effectiveTeamMode === 'worst') && (
+              <p>{row.names.length ? `关联运动员：${row.names.join('、')}` : '无符合条件人员'}</p>
+            )}
+          </>
+        ) : (
+          <>
+            <p className={personalPoint ? undefined : 'physical-tooltip-value'}>
+              团队平均：
+              {row.teamAverage === null ? '缺失' : `${formatNumber(row.teamAverage, 1)} ${unit}`}
+            </p>
+            <p className={personalPoint ? 'physical-tooltip-value' : undefined}>
+              {athleteName}：
+              {mainValue === null ? '缺失' : `${formatNumber(mainValue, 1)} ${unit}`}
+            </p>
+          </>
+        )}
+        <p>有效测试人数：{row.count} 人</p>
+        <p>
+          参考标准（{standard?.label ?? '待参考'}）：
+          {standard ? `${formatNumber(standard.value, 1)} ${unit}` : '—'}
+        </p>
+        <p>
+          差值：
+          {difference === null ? '—' : `${formatNumber(difference, 1)} ${unit}`}
+        </p>
+      </>
+    );
+  };
+
+  const dateRangeLabel =
+    dateMode === 'custom'
+      ? `${customFrom} — ${customTo}`
+      : dateMode === 'last6'
+        ? lastSixDates.length
+          ? `${lastSixDates[lastSixDates.length - 1]} — ${lastSixDates[0]} · 最近 ${lastSixDates.length} 次`
+          : '最近六次测试'
+        : `${periodLabel ? `${periodLabel} · ` : ''}${from} — ${to}`;
+  const currentLabel = athleteId
+    ? `${athleteName}当前值`
+    : effectiveTeamMode === 'all'
+      ? '全队成绩分布'
+      : `团队${modeLabel.slice(2)}当前值`;
+
+  function selectDateMode(next: DateMode) {
+    setDateMode(next);
+    setSelectedProtocol('');
+  }
 
   return (
     <ChartCard
       title="体能测试"
-      description={`${scopeLabel} · ${periodLabel ? `${periodLabel} · ` : ''}${from} — ${to}${defaultForm ? ` · 默认表单「${defaultForm.name}」优先` : ''} · 同协议单指标趋势`}
+      description={`${scopeLabel} · ${dateRangeLabel}${isTeamView && !isPlaceholder ? ` · ${modeLabel}` : ''} · ${activeForm ? `表单「${activeForm.name}」` : '系统默认表单'} · 同协议单指标趋势`}
       className="physical-test-module"
       actions={
         canEditEntry ? (
@@ -272,6 +633,80 @@ export function PhysicalTestModule({
         <div className="physical-test-body">
           <div className="physical-test-chart">
             <div className="physical-test-toolbar">
+              <div className="physical-test-control">
+                <span className="physical-test-control-label">统计周期</span>
+                <div className="physical-test-segment" role="group" aria-label="统计周期">
+                  {(
+                    [
+                      ['global', '跟随全局'],
+                      ['custom', '自定义日期'],
+                      ['last6', '最近六次'],
+                    ] as Array<[DateMode, string]>
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={dateMode === value}
+                      className={dateMode === value ? 'active' : undefined}
+                      title={value === 'last6' ? '不受全局日期限制，取最近六次实际测试' : undefined}
+                      onClick={() => selectDateMode(value)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {dateMode === 'custom' && (
+                <div className="physical-test-date-range">
+                  <input
+                    type="date"
+                    aria-label="开始日期"
+                    value={customFrom}
+                    max={customTo}
+                    onChange={(event) => setCustomFrom(event.target.value)}
+                  />
+                  <span>至</span>
+                  <input
+                    type="date"
+                    aria-label="结束日期"
+                    value={customTo}
+                    min={customFrom}
+                    onChange={(event) => setCustomTo(event.target.value)}
+                  />
+                </div>
+              )}
+              {dateMode === 'last6' && (
+                <span className="physical-test-range-note">{dateRangeLabel}</span>
+              )}
+              <label>
+                测试表单
+                <select
+                  aria-label="体能测试表单"
+                  value={effectiveFormId}
+                  disabled={isTeamView}
+                  title={
+                    isTeamView
+                      ? '团队统计固定使用本队默认表单，确保同一指标口径'
+                      : defaultFormId
+                        ? `本队默认表单：${defaultForm?.name ?? ''}`
+                        : '本队未设置默认表单，使用系统默认'
+                  }
+                  onChange={(event) => {
+                    const next = event.target.value ? Number(event.target.value) : '';
+                    formTouchedRef.current = true;
+                    setSelectedFormId(next);
+                    setSelectedCode('');
+                    setSelectedProtocol('');
+                  }}
+                >
+                  {orderedForms.map((form) => (
+                    <option key={form.id} value={form.id}>
+                      {form.name}（{form.metricCodes.length} 项）{form.id === defaultFormId ? ' · 本队默认' : ''}
+                    </option>
+                  ))}
+                  <option value="">系统默认（全部指标）</option>
+                </select>
+              </label>
               <label>
                 测试指标
                 <select
@@ -290,12 +725,44 @@ export function PhysicalTestModule({
                   ))}
                 </select>
               </label>
-              <label>测试协议<select aria-label="体能测试协议" value={activeProtocol || ''} onChange={event => setSelectedProtocol(event.target.value)}>
-                {protocolOptions.map(([key,label]) => <option key={key} value={key}>{label}</option>)}
-              </select></label>
-
+              <label>
+                测试协议
+                <select
+                  aria-label="体能测试协议"
+                  value={activeProtocol || ''}
+                  onChange={(event) => setSelectedProtocol(event.target.value)}
+                >
+                  {protocolOptions.map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {isTeamView && (
+                <div className="physical-test-control">
+                  <span className="physical-test-control-label">团队模式</span>
+                  <div className="physical-test-segment" role="group" aria-label="团队模式">
+                    {teamModeOptions.map(([value, label, hint]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={teamMode === value}
+                        className={teamMode === value ? 'active' : undefined}
+                        title={hint}
+                        onClick={() => setTeamMode(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
-            <div className="physical-test-canvas">
+            <div
+              className="physical-test-canvas"
+              aria-busy={dateMode !== 'global' && allTestsLoading}
+            >
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
                   data={chartData}
@@ -303,56 +770,24 @@ export function PhysicalTestModule({
                 >
                   <CartesianGrid stroke="#dce7e9" strokeDasharray="3 5" vertical={false} />
                   <XAxis
-                    dataKey="date"
+                    dataKey="ts"
+                    type="number"
+                    scale="time"
+                    domain={isPlaceholder ? [0, 1] : ['dataMin', 'dataMax']}
+                    tickFormatter={formatTick}
                     tick={{ fontSize: 10, fill: '#62767d' }}
                     axisLine={false}
                     tickLine={false}
+                    minTickGap={24}
                   />
-                  <YAxis allowDataOverflow={isPlaceholder} domain={isPlaceholder ? [0, 1] : undefined} ticks={isPlaceholder ? [0, 0.25, 0.5, 0.75, 1] : undefined}
+                  <YAxis
+                    allowDataOverflow={isPlaceholder}
+                    domain={isPlaceholder ? [0, 1] : undefined}
+                    ticks={isPlaceholder ? [0, 0.25, 0.5, 0.75, 1] : undefined}
                     tick={{ fontSize: 10, fill: '#62767d' }}
                     axisLine={false}
                     tickLine={false}
                     unit={unit}
-                  />
-                  <Tooltip
-                    content={({ active, label }) => {
-                      const row = chartData.find((item) => item.date === String(label));
-                      if (!active || !row) return null;
-                      const mainValue = athleteId ? row.personal : row.team;
-                      const difference =
-                        standard && mainValue !== null && !isPlaceholder
-                          ? round(mainValue - standard.value)
-                          : null;
-                      return (
-                        <div className="training-volume-tooltip">
-                          <strong>
-
-                            {row.date}
-                          </strong>
-                          <p>
-                            团队平均：
-                            {row.team === null ? '缺失' : `${formatNumber(row.team, 1)} ${unit}`}
-                          </p>
-                          {athleteId && (
-                            <p>
-                              {athleteName}：
-                              {row.personal === null
-                                ? '缺失'
-                                : `${formatNumber(row.personal, 1)} ${unit}`}
-                            </p>
-                          )}
-                          <p>有效测试人数：{isPlaceholder ? '—' : `${row.count} 人`}</p>
-                          <p>
-                            参考标准（{standard?.label ?? '待参考'}）：
-                            {standard ? `${formatNumber(standard.value, 1)} ${unit}` : '—'}
-                          </p>
-                          <p>
-                            差值：
-                            {difference === null ? '—' : `${formatNumber(difference, 1)} ${unit}`}
-                          </p>
-                        </div>
-                      );
-                    }}
                   />
                   {standard && (
                     <ReferenceLine
@@ -367,36 +802,94 @@ export function PhysicalTestModule({
                       }}
                     />
                   )}
-                  <Line
-                    type="monotone"
-                    dataKey="team"
-                    name="团队平均"
-                    stroke="#0d9488"
-                    strokeWidth={hasKnownProtocol ? 2.6 : 0}
-                    dot={{ r: 3, fill: '#fff', strokeWidth: 2 }}
-                    connectNulls={TREND_CONNECTS_NULLS}
-                  />
-                  {athleteId && (
-                    <Line
-                      type="monotone"
-                      dataKey="personal"
-                      name={athleteName}
-                      stroke="#3b82f6"
-                      strokeWidth={hasKnownProtocol ? 2.2 : 0}
-                      strokeDasharray="6 3"
-                      dot={{ r: 3, fill: '#fff', strokeWidth: 2 }}
-                      connectNulls={TREND_CONNECTS_NULLS}
+                  {isScatter ? (
+                    <Scatter
+                      name="全队成绩"
+                      data={chartData}
+                      dataKey="value"
+                      fill={TEAM_SERIES_COLOR}
+                      fillOpacity={0.75}
+                      shape="circle"
+                      isAnimationActive={false}
+                      onMouseEnter={(entry, index) => {
+                        if (entry.cx == null || entry.cy == null) return;
+                        setHoveredPoint({
+                          kind: 'scatter',
+                          dataKey: 'value',
+                          index: Number(index),
+                          x: entry.cx,
+                          y: entry.cy,
+                          payload: entry.payload as ScatterPoint,
+                        });
+                      }}
+                      onMouseLeave={() => setHoveredPoint(null)}
                     />
+                  ) : (
+                    <>
+                      {!isTeamView && (
+                        <Line
+                          type="monotone"
+                          data={chartData}
+                          dataKey="teamAverage"
+                          name="团队平均"
+                          stroke={TEAM_SERIES_COLOR}
+                          strokeWidth={2.2}
+                          isAnimationActive={false}
+                          dot={interactiveDot('teamAverage', TEAM_SERIES_COLOR, 9)}
+                          connectNulls={TREND_CONNECTS_NULLS}
+                        />
+                      )}
+                      <Line
+                        type="monotone"
+                        data={chartData}
+                        dataKey={isTeamView ? 'value' : 'personal'}
+                        name={isTeamView ? modeLabel : athleteName}
+                        stroke={isTeamView ? TEAM_SERIES_COLOR : PERSONAL_SERIES_COLOR}
+                        strokeWidth={isTeamView ? 2.6 : 2.2}
+                        strokeDasharray={isTeamView ? undefined : '6 3'}
+                        isAnimationActive={false}
+                        dot={interactiveDot(
+                          isTeamView ? 'value' : 'personal',
+                          isTeamView ? TEAM_SERIES_COLOR : PERSONAL_SERIES_COLOR,
+                          isTeamView ? 9 : 6
+                        )}
+                        connectNulls={TREND_CONNECTS_NULLS}
+                      />
+                    </>
                   )}
                 </ComposedChart>
               </ResponsiveContainer>
+              {dateMode !== 'global' && allTestsLoading && (
+                <div className="physical-test-loading" role="status" aria-live="polite">
+                  <span className="physical-test-loading-spinner" aria-hidden="true" />
+                  数据加载中…
+                </div>
+              )}
+              {hoveredPoint && (
+                <div
+                  className="training-volume-tooltip physical-tooltip physical-hover-tooltip"
+                  style={
+                    {
+                      '--physical-tooltip-accent': tooltipAccent,
+                      left: `clamp(104px, ${hoveredPoint.x}px, calc(100% - 104px))`,
+                      top: hoveredPoint.y > 150 ? hoveredPoint.y - 10 : hoveredPoint.y + 12,
+                      transform:
+                        hoveredPoint.y > 150 ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
+                    } as CSSProperties
+                  }
+                >
+                  {tooltipContent(hoveredPoint)}
+                </div>
+              )}
             </div>
             <p className="physical-test-note">
               {isPlaceholder
-                ? '当前周期暂无真实体能测试数据。'
-                : hasKnownProtocol
-                  ? '按测试日期汇总有效记录，查看数据点可见测试人数。'
-                  : '历史记录缺少测试协议，以独立数据点展示。'}
+                ? dateMode === 'last6' && !lastSixDates.length
+                  ? '当前队伍暂无测试记录。'
+                  : '当前筛选条件下暂无测试数据。'
+                : isScatter
+                  ? '每条记录独立展示，悬停可查看运动员、日期与成绩。'
+                  : '按真实测试日期间隔展示有效批次；团队最高/最低关联运动员见悬停提示。'}
             </p>
           </div>
           <aside className="physical-test-standard">
@@ -406,7 +899,7 @@ export function PhysicalTestModule({
             </p>
             <dl>
               <div>
-                <dt>{athleteId ? `${athleteName}当前值` : '团队当前平均值'}</dt>
+                <dt>{currentLabel}</dt>
                 <dd>
                   {current.value === null ? '—' : formatNumber(current.value, 1)}
                   <small>{current.value === null ? '' : unit}</small>
@@ -433,9 +926,11 @@ export function PhysicalTestModule({
               </div>
             </dl>
             <small className="physical-test-standard-foot">
-              {current.value === null
-                ? '当前范围没有有效测试结果，不展示达标判断。'
-                : `基于 ${current.sampleCount} 条最近有效测试；标准优先取与项目、性别、小项和适用人群匹配的冠军模型参考值，单位不一致时回退教练目标，均缺失则不画参考线。`}
+              {isScatter
+                ? '全队成绩模式展示每名运动员的实际成绩分布，不以单一数值替代全队数据。'
+                : current.value === null
+                  ? '当前范围没有有效测试结果，不展示达标判断。'
+                  : `基于 ${current.sampleCount} 条最近有效测试；标准优先取与项目、性别、小项和适用人群匹配的冠军模型参考值，单位不一致时回退教练目标，均缺失则不画参考线。`}
             </small>
           </aside>
         </div>
@@ -459,12 +954,12 @@ export function PhysicalTestModule({
               metricOptions.some((metric) => metric.code === code)
             );
             if (firstCode) setSelectedCode(firstCode);
-            const athleteName =
+            const savedName =
               athletes.find((item) => item.id === result.athleteId)?.name ?? '运动员';
             setEntryNotice(
               result.metricCodes.length
-                ? `已保存 ${athleteName} ${result.testDate} 的 ${result.metricCodes.length} 项成绩，卡片已联动更新。`
-                : `已保存 ${athleteName} ${result.testDate} 的教练目标与指标方向，卡片已联动更新。`
+                ? `已保存 ${savedName} ${result.testDate} 的 ${result.metricCodes.length} 项成绩，卡片已联动更新。`
+                : `已保存 ${savedName} ${result.testDate} 的教练目标与指标方向，卡片已联动更新。`
             );
             setCatalogRevision((value) => value + 1);
             onTestSaved?.();

@@ -57,6 +57,14 @@ function defaultDate(from: string, to: string) {
   return to || today;
 }
 
+// 弹窗默认运动员：优先调用方选中的人（且必须在当前名单内），否则取名单第一位。
+function preferredAthleteId(defaultAthleteId: number | null, athletes: Athlete[]) {
+  if (defaultAthleteId && athletes.some((athlete) => athlete.id === defaultAthleteId)) {
+    return defaultAthleteId;
+  }
+  return athletes[0]?.id ?? null;
+}
+
 function groupLabel(metric: StrengthCatalogMetric) {
   if (metric.source !== 'legacy') return `指标字典 · ${metric.group}`;
   if (metric.group === 'morphology') return '基本信息';
@@ -117,9 +125,13 @@ export function PhysicalTestEntryDialog({
   onClose,
   onSaved,
 }: Props) {
+  // 在线录入弹窗经常在“全部运动员”视图打开，调用方此时传来的 athleteId 为空。
+  // 与训练看板保持一致：优先用传入的选中运动员，否则落到名单第一位，避免空着手录入。
+  const initialAthleteId = preferredAthleteId(defaultAthleteId, athletes);
   const [athleteId, setAthleteId] = useState<string>(
-    defaultAthleteId ? String(defaultAthleteId) : ''
+    initialAthleteId ? String(initialAthleteId) : ''
   );
+  const athleteSeededRef = useRef(Boolean(initialAthleteId));
   const [testDate, setTestDate] = useState(() => defaultDate(from, to));
   const [protocol, setProtocol] = useState('');
   const [notes, setNotes] = useState('');
@@ -149,9 +161,14 @@ export function PhysicalTestEntryDialog({
   const [formBusy, setFormBusy] = useState(false);
   const [formError, setFormError] = useState('');
 
+  // 名单异步到位时补一次默认运动员；用户主动清空后不再重新塞回。
   useEffect(() => {
-    if (!athleteId && defaultAthleteId) setAthleteId(String(defaultAthleteId));
-  }, [athleteId, defaultAthleteId]);
+    if (athleteSeededRef.current || athleteId) return;
+    const preferred = preferredAthleteId(defaultAthleteId, athletes);
+    if (!preferred) return;
+    athleteSeededRef.current = true;
+    setAthleteId(String(preferred));
+  }, [athleteId, athletes, defaultAthleteId]);
 
   useEffect(() => {
     let ignored = false;
@@ -257,9 +274,25 @@ export function PhysicalTestEntryDialog({
   const hasNext = athleteIndex >= 0 && athleteIndex < athletes.length - 1;
   const athleteTeamId = currentAthlete?.teamId ?? null;
   const athleteTeamName = currentAthlete?.team || teamName || '';
+  // 换到另一支小队时重新跟随该队默认表单；同队连续录入保留用户当场选的表单。
+  const lastEntryTeamRef = useRef(athleteTeamId);
+  useEffect(() => {
+    if (lastEntryTeamRef.current === athleteTeamId) return;
+    lastEntryTeamRef.current = athleteTeamId;
+    setFormTouched(false);
+  }, [athleteTeamId]);
   const teamDefaultFormId = athleteTeamId
     ? teamDefaults.find((item) => item.teamId === athleteTeamId)?.formId ?? null
     : null;
+  // 表单下拉：本队默认表单优先展示，其余按名称排序。
+  const orderedForms = useMemo(() => {
+    const list = [...forms];
+    return list.sort((a, b) => {
+      if (a.id === teamDefaultFormId) return -1;
+      if (b.id === teamDefaultFormId) return 1;
+      return a.name.localeCompare(b.name);
+    });
+  }, [forms, teamDefaultFormId]);
 
   // 统一载入配置草稿三件套：表单名、指标 code、目标列开关，并清空搜索词。
   // 用 form.metricCodes 而非 visibleMetrics，避开 setSelectedFormId 后 useMemo 仍是旧值的批次问题。
@@ -728,12 +761,13 @@ export function PhysicalTestEntryDialog({
                   applyForm(event.target.value ? Number(event.target.value) : '', true)
                 }
               >
-                <option value="">系统默认表单（全部指标）</option>
-                {forms.map((form) => (
+                {orderedForms.map((form) => (
                   <option key={form.id} value={form.id}>
                     {form.name}（{form.metricCodes.length} 项）
+                    {form.id === teamDefaultFormId ? ' · 本队默认' : ''}
                   </option>
                 ))}
+                <option value="">系统默认表单（全部指标）</option>
               </select>
             </label>
             <button type="button" className="secondary-button" onClick={openConfig} disabled={busy}>
