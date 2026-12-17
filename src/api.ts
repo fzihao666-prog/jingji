@@ -700,10 +700,11 @@ export const api = {
     const result = await request<{ tests: Array<{ testDate: string }> }>(`/api/strength-tests?${params}`);
     return [...new Set(result.tests.map((test) => test.testDate))].sort().reverse();
   },
-  /** 不限日期读取指定运动员的全部测试成绩，供体能卡片自定义/最近六次局部筛选。 */
-  async strengthTestsAll(athleteIds: number[]) {
+  /** 不限日期读取指定运动员的全部测试成绩，供体能卡片局部筛选与动态指标表单使用。 */
+  async strengthTestsAll(athleteIds: number[], testTypes?: string[]) {
     if (!athleteIds.length) return [] as StrengthTest[];
     const params = new URLSearchParams({ athleteIds: athleteIds.join(',') });
+    if (testTypes?.length) params.set('testTypes', testTypes.join(','));
     const result = await request<{ tests: StrengthTest[] }>(`/api/strength-tests?${params}`);
     return result.tests;
   },

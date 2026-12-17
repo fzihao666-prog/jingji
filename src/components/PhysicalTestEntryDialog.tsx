@@ -27,8 +27,14 @@ import {
   type StrengthMetricValues,
 } from '../../shared/strength-model';
 import { api } from '../api';
-import type { Athlete, Project } from '../types';
+import type { Athlete, Project, StrengthTest } from '../types';
 import { toIsoDate } from '../utils';
+import {
+  formSelectionDescription,
+  resolvePhysicalFormSelection,
+  selectionFromChoice,
+  type PhysicalFormChoice,
+} from './strength-form-selection';
 import './PhysicalTestEntryDialog.css';
 
 type Props = {
@@ -148,11 +154,12 @@ export function PhysicalTestEntryDialog({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  // 表单配置：系统默认表单（selectedFormId = ''）或自定义表单。
+  // 表单配置：本队默认 > 历史动态 > 系统默认；动态指标从本类型全部历史成绩计算。
   const [forms, setForms] = useState<StrengthEntryForm[]>([]);
   const [teamDefaults, setTeamDefaults] = useState<Array<{ teamId: number; formId: number }>>([]);
-  const [selectedFormId, setSelectedFormId] = useState<number | ''>('');
-  const [formTouched, setFormTouched] = useState(false);
+  const [historyTests, setHistoryTests] = useState<StrengthTest[]>([]);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [manualFormChoice, setManualFormChoice] = useState<PhysicalFormChoice | null>(null);
   const [configOpen, setConfigOpen] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [draftCodes, setDraftCodes] = useState<string[]>([]);
@@ -187,17 +194,60 @@ export function PhysicalTestEntryDialog({
     };
   }, [project]);
 
-  const activeForm = useMemo(
-    () => forms.find((form) => form.id === selectedFormId) ?? null,
-    [forms, selectedFormId]
+  // 动态指标只读当前测试类型的全部历史成绩；新增/删除成绩后通过 historyRevision 重新计算。
+  useEffect(() => {
+    const numericId = Number(athleteId);
+    if (!numericId) {
+      setHistoryTests([]);
+      return;
+    }
+    let ignored = false;
+    api
+      .strengthTestsAll([numericId], [testType])
+      .then((result) => {
+        if (!ignored) setHistoryTests(result);
+      })
+      .catch(() => {
+        if (!ignored) setHistoryTests([]);
+      });
+    return () => {
+      ignored = true;
+    };
+  }, [athleteId, testType, historyRevision]);
+
+  const autoFormSelection = useMemo(() => {
+    const numericId = Number(athleteId);
+    const currentAthlete = athletes.find((athlete) => athlete.id === numericId);
+    return resolvePhysicalFormSelection({
+      teamId: currentAthlete?.teamId ?? null,
+      athleteId: numericId || null,
+      tests: historyTests,
+      metrics,
+      forms,
+      teamDefaults,
+      teamAthletes: athletes,
+    });
+  }, [athleteId, athletes, historyTests, metrics, forms, teamDefaults]);
+  const effectiveFormChoice =
+    autoFormSelection.source === 'teamDefault' ? null : manualFormChoice;
+  const formSelection = useMemo(
+    () =>
+      effectiveFormChoice === null
+        ? autoFormSelection
+        : selectionFromChoice(effectiveFormChoice, autoFormSelection.dynamicCodes, forms, metrics),
+    [autoFormSelection, effectiveFormChoice, forms, metrics]
   );
+  const formContextKey = `${athleteId}|${autoFormSelection.source}|${autoFormSelection.metricCodes.join(',')}`;
+  useEffect(() => {
+    setManualFormChoice(null);
+  }, [formContextKey]);
+  const activeForm = formSelection.form;
   const visibleMetrics = useMemo(() => {
-    if (!activeForm) return metrics.filter((metric) => metric.key !== 'trainingYears');
-    const order = new Map(activeForm.metricCodes.map((code, index) => [code, index]));
-    return metrics
-      .filter((metric) => order.has(metric.code))
-      .sort((left, right) => order.get(left.code)! - order.get(right.code)!);
-  }, [activeForm, metrics]);
+    const byCode = new Map(metrics.map((metric) => [metric.code, metric]));
+    return formSelection.metricCodes
+      .map((code) => byCode.get(code))
+      .filter((metric): metric is StrengthCatalogMetric => Boolean(metric));
+  }, [formSelection, metrics]);
   const grouped = useMemo(() => groupMetrics(visibleMetrics), [visibleMetrics]);
   const showTargets = activeForm ? activeForm.showTargets : true;
   // 指标目录（含数据库保存的方向）变化后同步到草稿，未改过的方向跟随目录。
@@ -274,17 +324,9 @@ export function PhysicalTestEntryDialog({
   const hasNext = athleteIndex >= 0 && athleteIndex < athletes.length - 1;
   const athleteTeamId = currentAthlete?.teamId ?? null;
   const athleteTeamName = currentAthlete?.team || teamName || '';
-  // 换到另一支小队时重新跟随该队默认表单；同队连续录入保留用户当场选的表单。
-  const lastEntryTeamRef = useRef(athleteTeamId);
-  useEffect(() => {
-    if (lastEntryTeamRef.current === athleteTeamId) return;
-    lastEntryTeamRef.current = athleteTeamId;
-    setFormTouched(false);
-  }, [athleteTeamId]);
-  const teamDefaultFormId = athleteTeamId
-    ? teamDefaults.find((item) => item.teamId === athleteTeamId)?.formId ?? null
-    : null;
-  // 表单下拉：本队默认表单优先展示，其余按名称排序。
+  const teamDefaultFormId =
+    formSelection.source === 'teamDefault' ? formSelection.form?.id ?? null : null;
+  // 表单下拉：历史动态表单优先展示，本队默认排前，其余按名称排序。
   const orderedForms = useMemo(() => {
     const list = [...forms];
     return list.sort((a, b) => {
@@ -295,17 +337,14 @@ export function PhysicalTestEntryDialog({
   }, [forms, teamDefaultFormId]);
 
   // 统一载入配置草稿三件套：表单名、指标 code、目标列开关，并清空搜索词。
-  // 用 form.metricCodes 而非 visibleMetrics，避开 setSelectedFormId 后 useMemo 仍是旧值的批次问题。
   const resetDraftFromForm = useCallback(
-    (form: StrengthEntryForm | null) => {
-      const available = new Set(metrics.map((metric) => metric.code));
-      const codes = form
-        ? form.metricCodes.filter((code) => available.has(code))
-        : metrics
-            .filter((metric) => metric.key !== 'trainingYears')
-            .map((metric) => metric.code);
+    (form: StrengthEntryForm | null, codes?: string[]) => {
+      const available = new Set(
+        metrics.filter((metric) => metric.key !== 'trainingYears').map((metric) => metric.code)
+      );
+      const source = codes ?? form?.metricCodes ?? [...available];
       setDraftName(form?.name ?? '');
-      setDraftCodes(codes);
+      setDraftCodes(source.filter((code) => available.has(code)));
       setDraftTargets(form ? form.showTargets : true);
       setDraftQuery('');
       setFormError('');
@@ -313,34 +352,21 @@ export function PhysicalTestEntryDialog({
     [metrics]
   );
 
-  const applyForm = useCallback(
-    (id: number | '', touch: boolean) => {
-      setSelectedFormId(id);
-      if (touch) setFormTouched(true);
-      const form = forms.find((item) => item.id === id) ?? null;
-      const allowed = form
-        ? new Set(form.metricCodes)
-        : new Set(
-            metrics.filter((metric) => metric.key !== 'trainingYears').map((metric) => metric.code)
-          );
+  const chooseForm = useCallback(
+    (choice: PhysicalFormChoice) => {
+      setManualFormChoice(choice);
+      const next = selectionFromChoice(choice, autoFormSelection.dynamicCodes, forms, metrics);
+      const allowed = new Set(next.metricCodes);
       setFormMetrics((current) =>
         Object.fromEntries(Object.entries(current).filter(([code]) => allowed.has(code)))
       );
       setFormTargets((current) =>
         Object.fromEntries(Object.entries(current).filter(([code]) => allowed.has(code)))
       );
-      resetDraftFromForm(form);
+      resetDraftFromForm(next.form, next.metricCodes);
     },
-    [forms, metrics, resetDraftFromForm]
+    [autoFormSelection.dynamicCodes, forms, metrics, resetDraftFromForm]
   );
-
-  // 未手动选择表单时，跟随运动员所在小队的默认表单，并同步草稿。
-  useEffect(() => {
-    if (formTouched) return;
-    const nextId = teamDefaultFormId ?? '';
-    if (nextId === selectedFormId) return;
-    applyForm(nextId, false);
-  }, [formTouched, teamDefaultFormId, selectedFormId, applyForm]);
 
   function go(delta: number) {
     const next = athletes[athleteIndex + delta];
@@ -425,6 +451,7 @@ export function PhysicalTestEntryDialog({
         protocol: protocol.trim() || undefined,
         customMetrics,
       });
+      setHistoryRevision((value) => value + 1);
       onSaved({
         athleteId: targetAthleteId,
         testDate,
@@ -495,7 +522,7 @@ export function PhysicalTestEntryDialog({
   }
 
   function openConfig() {
-    resetDraftFromForm(activeForm);
+    resetDraftFromForm(activeForm, formSelection.metricCodes);
     setConfigOpen(true);
   }
 
@@ -539,8 +566,7 @@ export function PhysicalTestEntryDialog({
       const refreshed = await api.strengthEntryForms(project);
       setForms(refreshed.forms);
       setTeamDefaults(refreshed.teamDefaults);
-      setFormTouched(true);
-      setSelectedFormId(result.form.id);
+      setManualFormChoice(result.form.id);
       setConfigOpen(false);
       setNotice(`表单「${result.form.name}」已保存并启用。`);
     } catch (caught) {
@@ -559,8 +585,7 @@ export function PhysicalTestEntryDialog({
       const refreshed = await api.strengthEntryForms(project);
       setForms(refreshed.forms);
       setTeamDefaults(refreshed.teamDefaults);
-      setFormTouched(false);
-      setSelectedFormId('');
+      setManualFormChoice('');
       setConfigOpen(false);
       setNotice(`表单「${activeForm.name}」已删除。`);
     } catch (caught) {
@@ -756,11 +781,23 @@ export function PhysicalTestEntryDialog({
               <span>录入表单</span>
               <select
                 aria-label="录入表单"
-                value={selectedFormId}
-                onChange={(event) =>
-                  applyForm(event.target.value ? Number(event.target.value) : '', true)
+                value={formSelection.choice}
+                disabled={formSelection.source === 'teamDefault'}
+                title={
+                  formSelection.source === 'teamDefault'
+                    ? `本队默认表单「${formSelection.form?.name ?? ''}」优先，指标列表固定`
+                    : '可切换历史动态表单、专属表单或系统默认'
                 }
+                onChange={(event) => {
+                  const raw = event.target.value;
+                  chooseForm(raw === 'dynamic' ? 'dynamic' : raw === '' ? '' : Number(raw));
+                }}
               >
+                {formSelection.dynamicCodes.length > 0 && (
+                  <option value="dynamic">
+                    历史指标动态表单（{formSelection.dynamicCodes.length} 项）
+                  </option>
+                )}
                 {orderedForms.map((form) => (
                   <option key={form.id} value={form.id}>
                     {form.name}（{form.metricCodes.length} 项）
@@ -799,13 +836,8 @@ export function PhysicalTestEntryDialog({
               </button>
             )}
             <small className="physical-entry-formhint">
-              {activeForm
-                ? `当前「${activeForm.name}」· ${visibleMetrics.length} 项指标${
-                    athleteTeamId && teamDefaultFormId === activeForm.id ? ' · 本队默认' : ''
-                  }`
-                : `系统默认表单 · ${visibleMetrics.length} 项指标${
-                    athleteTeamId && teamDefaultFormId ? '（本队已配置默认表单，可在上方切换）' : ''
-                  }`}
+              {formSelectionDescription(formSelection)} · {visibleMetrics.length} 项指标
+              {formSelection.source === 'teamDefault' ? '（本队默认优先）' : ''}
             </small>
           </div>
 

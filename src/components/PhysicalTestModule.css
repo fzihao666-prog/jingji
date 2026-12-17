@@ -125,10 +125,72 @@
   white-space: nowrap;
 }
 
+/* 全队成绩日期图例：轻量胶囊，选中同色系底纹，未选中保留专属颜色仅降透明度。 */
+.physical-date-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.45rem;
+  margin-top: 0.55rem;
+}
+
+.physical-date-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.16rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--chip-color, #0d9488);
+  font: inherit;
+  font-size: var(--text-caption);
+  line-height: 1.4;
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.physical-date-chip.selected {
+  border-color: var(--chip-border, rgb(13 148 136 / 36%));
+  background: var(--chip-bg, rgb(13 148 136 / 14%));
+  opacity: 1;
+}
+
+.physical-date-chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--chip-color, #0d9488);
+}
+
 .physical-test-canvas {
   position: relative;
   height: 240px;
   margin-top: 0.5rem;
+}
+
+/* 全队成绩竖排姓名超出可视宽度时，只让图表区域横向滚动，不影响页面其他区域。 */
+.physical-test-canvas-scrollable {
+  height: auto;
+  overflow: auto hidden;
+}
+
+.physical-chart-inner {
+  position: relative;
+  width: 100%;
+  height: 240px;
+}
+
+/* 全部日期取消时覆盖图表区域显示空状态。 */
+.physical-test-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(247 250 251 / 88%);
+  color: var(--muted);
+  font-size: var(--text-caption);
 }
 
 /* 提示卡由具体数据点的鼠标事件控制，不接收鼠标事件，避免反复触发离开。 */

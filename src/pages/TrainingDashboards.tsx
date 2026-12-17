@@ -501,9 +501,7 @@ export function StrengthTrainingDashboard({
   const [srpeScope, setSrpeScope] = useState('');
   const silentRefresh = useRef(false);
   const [analysisTab, setAnalysisTab] = useState<TrainingTab>('analysis');
-  useEffect(() => {
-    if (athleteId !== null) setAnalysisTab('plan');
-  }, [athleteId]);
+  // 标签完全由用户控制：切换/默认选中运动员不再强制跳到「计划情况」。
   const periodSummary = useStrengthPeriodSummary({
     project,
     teamId: teamId ?? null,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { Plus } from 'lucide-react';
 import {
   CartesianGrid,
@@ -6,7 +6,6 @@ import {
   Line,
   ReferenceLine,
   ResponsiveContainer,
-  Scatter,
   XAxis,
   YAxis,
 } from 'recharts';
@@ -25,7 +24,19 @@ import {
 } from './strength-test-samples';
 import { ChartCard, ContentState } from './PageLayout';
 import { PhysicalTestEntryDialog } from './PhysicalTestEntryDialog';
+import {
+  formSelectionDescription,
+  resolvePhysicalFormSelection,
+  selectionFromChoice,
+  type PhysicalFormChoice,
+} from './strength-form-selection';
 import { TREND_CONNECTS_NULLS, sortTrendRows } from './trend-connection';
+import {
+  buildAllModeRows,
+  buildDateColorMap,
+  rgba,
+  type AllModeRow,
+} from './physical-all-mode';
 import './PhysicalTestModule.css';
 
 type Props = {
@@ -56,20 +67,16 @@ type TrendRow = {
   count: number;
   names: string[];
 };
-type ScatterPoint = {
-  ts: number;
-  date: string;
-  value: number;
-  name: string;
-  athleteId: number;
-};
 type HoveredPoint = {
-  kind: 'line' | 'scatter';
+  kind: 'line' | 'all';
   dataKey: string;
   index: number;
   x: number;
   y: number;
-  payload: TrendRow | ScatterPoint;
+  payload: TrendRow | AllModeRow;
+  // 由自定义 dot 上报的 Recharts 实际渲染坐标，供绘图区最近点检测使用。
+  series: string;
+  color: string;
 };
 type Standard = {
   value: number;
@@ -87,6 +94,12 @@ const teamModeOptions: Array<[TeamMode, string, string]> = [
 // 折线、数据点与悬浮卡片共用同一组颜色，避免团队/个人提示混淆。
 const TEAM_SERIES_COLOR = '#0d9488';
 const PERSONAL_SERIES_COLOR = '#3b82f6';
+
+// 命中半径：小于该距离才显示提示卡，空白绘图区不会误触发。
+const POINTER_HIT_RADIUS = 14;
+// 全队成绩横排姓名的最小列宽与 Y 轴预留宽度：列宽同时决定相邻数据点间距。
+const ALL_MODE_MIN_COL_WIDTH = 48;
+const ALL_MODE_AXIS_WIDTH = 60;
 
 function toTimestamp(date: string) {
   return new Date(`${date}T12:00:00`).getTime();
@@ -247,32 +260,64 @@ export function PhysicalTestModule({
 
   const [teamMode, setTeamMode] = useState<TeamMode>('average');
   const [hoveredPoint, setHoveredPoint] = useState<HoveredPoint | null>(null);
+  // 由每个真实数据点在渲染时登记的屏幕坐标（Recharts 提供的 cx/cy），不自行估算。
+  const pointsRef = useRef<HoveredPoint[]>([]);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const hoveredKeyRef = useRef<string | null>(null);
+  // 图表可视区宽度：由 ResizeObserver 实测，用于判断全队成绩是否需要横向滚动。
+  const [canvasWidth, setCanvasWidth] = useState(0);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const measure = () => setCanvasWidth(canvas.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
+  // 全队成绩日期图例：初次及筛选变化后全选，用户可逐项开关。
+  const [selectedDates, setSelectedDates] = useState<string[]>([]);
 
   const currentTeamId = athletes.find((item) => item.id === athleteId)?.teamId ?? teamId ?? null;
-  const defaultFormId = currentTeamId
-    ? teamDefaults.find((item) => item.teamId === currentTeamId)?.formId ?? null
-    : null;
-  const defaultForm = entryForms.find((form) => form.id === defaultFormId) ?? null;
-
-  // 测试表单选择：'' = 系统默认（全部指标）。默认跟随本队默认表单，用户切换后保留选择；
-  // 切换队伍时重新跟随新队伍的默认表单。团队模式强制使用本队默认表单。
-  const [selectedFormId, setSelectedFormId] = useState<number | ''>('');
-  const formTouchedRef = useRef(false);
-  const lastTeamRef = useRef(currentTeamId);
-  useEffect(() => {
-    if (lastTeamRef.current !== currentTeamId) {
-      lastTeamRef.current = currentTeamId;
-      formTouchedRef.current = false;
-    }
-    if (formTouchedRef.current) return;
-    setSelectedFormId(defaultFormId ?? '');
-  }, [currentTeamId, defaultFormId]);
-  // 团队模式不提供表单切换，始终锁定本队默认表单。
   const isTeamView = !athleteId;
-  const effectiveFormId = isTeamView ? defaultFormId ?? '' : selectedFormId;
-  const activeForm =
-    effectiveFormId === '' ? null : entryForms.find((form) => form.id === effectiveFormId) ?? null;
-  // 表单下拉：本队默认表单优先展示，其余按名称排序，末尾为系统默认。
+
+  // 统一规则：本队默认表单 > 历史指标动态表单 > 系统默认表单。
+  // 成绩增删、切换小队或个人/团队模式后都重新计算，不修改已有表单与历史成绩。
+  const autoFormSelection = useMemo(
+    () =>
+      resolvePhysicalFormSelection({
+        teamId: currentTeamId,
+        athleteId: isTeamView ? null : athleteId,
+        tests: allTests,
+        metrics: metricOptions,
+        forms: entryForms,
+        teamDefaults,
+        teamAthletes: athletes,
+      }),
+    [currentTeamId, isTeamView, athleteId, allTests, metricOptions, entryForms, teamDefaults, athletes]
+  );
+  const [manualFormChoice, setManualFormChoice] = useState<PhysicalFormChoice | null>(null);
+  const effectiveFormChoice =
+    autoFormSelection.source === 'teamDefault' ? null : manualFormChoice;
+  const formSelection = useMemo(
+    () =>
+      effectiveFormChoice === null
+        ? autoFormSelection
+        : selectionFromChoice(
+            effectiveFormChoice,
+            autoFormSelection.dynamicCodes,
+            entryForms,
+            metricOptions
+          ),
+    [autoFormSelection, effectiveFormChoice, entryForms, metricOptions]
+  );
+  const formContextKey = `${currentTeamId ?? ''}|${isTeamView ? 'team' : athleteId}|${autoFormSelection.source}|${autoFormSelection.metricCodes.join(',')}`;
+  useEffect(() => {
+    setManualFormChoice(null);
+  }, [formContextKey]);
+  const defaultFormId =
+    formSelection.source === 'teamDefault' ? formSelection.form?.id ?? null : null;
+  // 表单下拉：本队默认表单优先展示，动态表单置顶，其余按名称排序，末尾为系统默认。
   const orderedForms = useMemo(() => {
     const list = [...entryForms];
     return list.sort((a, b) => {
@@ -282,17 +327,13 @@ export function PhysicalTestModule({
     });
   }, [entryForms, defaultFormId]);
 
-  // 指标列表严格按所选表单的 code 顺序与分类生成；系统默认时展示全部目录指标。
-  // 个人模式保持原有逻辑：以目录为全集，默认表单指标优先。
+  // 指标列表严格按当前生效表单的 code 顺序与分类生成。
   const formMetrics = useMemo(() => {
     const byCode = new Map(metricOptions.map((metric) => [metric.code, metric]));
-    if (activeForm) {
-      return activeForm.metricCodes
-        .map((code) => byCode.get(code))
-        .filter((metric): metric is StrengthCatalogMetric => Boolean(metric));
-    }
-    return metricOptions;
-  }, [activeForm, metricOptions]);
+    return formSelection.metricCodes
+      .map((code) => byCode.get(code))
+      .filter((metric): metric is StrengthCatalogMetric => Boolean(metric));
+  }, [formSelection, metricOptions]);
 
   const hasValue = (metric: StrengthCatalogMetric) =>
     dateScopedTests.some(
@@ -412,19 +453,25 @@ export function PhysicalTestModule({
     [batches, definition, athleteId, isTeamView, effectiveTeamMode]
   );
 
-  const scatterData = useMemo<ScatterPoint[]>(
-    () =>
-      batches.flatMap((batch) =>
-        batch.rows.map((row) => ({
-          ts: toTimestamp(batch.date),
-          date: batch.date,
-          value: row.value,
-          name: row.name,
-          athleteId: row.athleteId,
-        }))
-      ),
-    [batches]
+  // 全队成绩：日期按真实批次升序，每位运动员一行；缺失成绩保持 null，不补 0。
+  const allModeDates = useMemo(() => batches.map((batch) => batch.date), [batches]);
+  const allModeData = useMemo<AllModeRow[]>(
+    () => buildAllModeRows(athletes, batches),
+    [athletes, batches]
   );
+  const dateColorMap = useMemo(() => buildDateColorMap(allModeDates), [allModeDates]);
+  const allModeDatesKey = allModeDates.join(',');
+  useEffect(() => {
+    // 日期集合或测试数据变化后重新全选；内容未变时保留用户当前选择。
+    setSelectedDates((current) =>
+      current.length === allModeDates.length &&
+      current.every((date, index) => date === allModeDates[index])
+        ? current
+        : [...allModeDates]
+    );
+    // allModeDates 由批次派生，用内容 key 避免引用变化导致重复重置。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allModeDatesKey]);
 
   const standard = useMemo<Standard | null>(() => {
     if (!definition) return null;
@@ -474,72 +521,147 @@ export function PhysicalTestModule({
   }, [current.value, standard]);
 
   const isPlaceholder = batches.length === 0;
-  const isScatter = isTeamView && effectiveTeamMode === 'all';
-  const chartData: Array<TrendRow | ScatterPoint> = isScatter
-    ? scatterData
+  const isAllMode = isTeamView && effectiveTeamMode === 'all';
+  const chartData: Array<TrendRow | AllModeRow> = isAllMode
+    ? allModeData
     : isPlaceholder
       ? [{ ts: 0, date: '—', value: null, teamAverage: null, personal: null, count: 0, names: [] }]
       : trendRows;
+  const visibleAllDates = allModeDates.filter((date) => selectedDates.includes(date));
+  const allModeEmpty = isAllMode && !isPlaceholder && visibleAllDates.length === 0;
+  // 全队成绩横排姓名需要最小列宽，内容超出可视区时才加宽图表并横向滚动。
+  // 加载中/空状态保持可视宽度，保证遮罩与提示文字始终居中可见。
+  const allModeScrollable = isAllMode && !isPlaceholder && !allModeEmpty && !allTestsLoading;
+  const allModeContentWidth = allModeScrollable
+    ? chartData.length * ALL_MODE_MIN_COL_WIDTH + ALL_MODE_AXIS_WIDTH
+    : 0;
+  const chartWidth = Math.max(allModeContentWidth, canvasWidth);
+  const canvasScrollable = allModeScrollable && allModeContentWidth > canvasWidth;
+  useEffect(() => {
+    // 退出全队滚动模式时归零滚动位置，避免残留偏移影响其他模式。
+    const canvas = canvasRef.current;
+    if (canvas && !canvasScrollable && canvas.scrollLeft !== 0) canvas.scrollLeft = 0;
+  }, [canvasScrollable]);
   useEffect(() => {
     // 数据、指标、日期或团队口径变化后，旧数据点的提示卡不再有效。
+    hoveredKeyRef.current = null;
     setHoveredPoint(null);
-  }, [isPlaceholder, isScatter, isTeamView, trendRows, scatterData]);
+  }, [isPlaceholder, isAllMode, isTeamView, trendRows, allModeData]);
   const unit = definition?.unit ?? '';
   const athleteName = athletes.find((item) => item.id === athleteId)?.name ?? '当前运动员';
   const scopeLabel = athleteId ? `${athleteName}个人与团队对比` : '团队成绩';
   const modeLabel = teamModeOptions.find(([value]) => value === effectiveTeamMode)?.[1] ?? '团队平均';
 
-  // Recharts 3 的 Line 不提供单数据点 tooltip 事件，因此把事件直接绑在数据点图形上。
-  // 透明命中圈只覆盖数据点附近，鼠标进入空白区或折线本身不会触发提示卡。
-  const interactiveDot =
-    (dataKey: string, color: string, hitRadius: number) =>
+  // 每次重绘都由 Recharts 重新渲染数据点，先清空上一帧登记的实际坐标。
+  pointsRef.current = [];
+
+  // 数据点只负责视觉呈现（不接收鼠标事件），并把 Recharts 实际渲染的 cx/cy 登记下来。
+  // 悬浮判定统一交给绘图区上的最近点距离检测，避免透明圆被后续图层覆盖或重绘后丢失事件。
+  const renderDot =
+    (kind: 'line' | 'all', series: string, dataKey: string, color: string, radius: number) =>
     (props: { cx?: number | null; cy?: number | null; index?: number; payload?: unknown }) => {
       const { cx, cy, index } = props;
-      const row = props.payload as TrendRow | undefined;
-      if (cx == null || cy == null || index == null || !row || row.date === '—') return <g />;
-      const active =
-        hoveredPoint?.kind === 'line' &&
-        hoveredPoint.dataKey === dataKey &&
-        hoveredPoint.index === index;
+      const row = props.payload;
+      if (cx == null || cy == null || index == null || !row) return <g />;
+      if (kind === 'line' && (row as TrendRow).date === '—') return <g />;
+      if (kind === 'all' && typeof (row as AllModeRow)[dataKey] !== 'number') return <g />;
+      pointsRef.current.push({
+        kind,
+        series,
+        dataKey,
+        index,
+        x: cx,
+        y: cy,
+        color,
+        payload: row as TrendRow | AllModeRow,
+      });
+      const active = hoveredKeyRef.current === `${series}:${index}`;
       return (
-        <g>
-          <circle
-            cx={cx}
-            cy={cy}
-            r={active ? 5 : 3}
-            fill="#fff"
-            stroke={color}
-            strokeWidth={2}
-            pointerEvents="none"
-          />
-          <circle
-            cx={cx}
-            cy={cy}
-            r={hitRadius}
-            fill="transparent"
-            style={{ cursor: 'default' }}
-            onMouseEnter={() =>
-              setHoveredPoint({ kind: 'line', dataKey, index, x: cx, y: cy, payload: row })
-            }
-            onMouseLeave={() => setHoveredPoint(null)}
-          />
-        </g>
+        <circle
+          cx={cx}
+          cy={cy}
+          r={active ? radius + 2 : radius}
+          fill="#fff"
+          stroke={color}
+          strokeWidth={2}
+          pointerEvents="none"
+        />
       );
     };
 
-  const tooltipAccent =
-    hoveredPoint?.kind === 'line' && hoveredPoint.dataKey === 'personal'
-      ? PERSONAL_SERIES_COLOR
-      : TEAM_SERIES_COLOR;
+  // 距离相同（或极接近）时按稳定顺序：个人优先，再按系列名、索引，避免随机跳动。
+  function compareHits(
+    left: HoveredPoint,
+    right: HoveredPoint,
+    mouseX: number,
+    mouseY: number
+  ) {
+    const leftDist = Math.hypot(left.x - mouseX, left.y - mouseY);
+    const rightDist = Math.hypot(right.x - mouseX, right.y - mouseY);
+    if (Math.abs(leftDist - rightDist) > 0.5) return leftDist - rightDist;
+    const rank = (point: HoveredPoint) =>
+      point.kind === 'line' && point.dataKey === 'personal' ? 0 : 1;
+    if (rank(left) !== rank(right)) return rank(left) - rank(right);
+    const bySeries = left.series.localeCompare(right.series);
+    return bySeries !== 0 ? bySeries : left.index - right.index;
+  }
+
+  // 在绘图区内按鼠标位置找最近数据点；超出命中半径立即隐藏。
+  function handleCanvasMouseMove(event: MouseEvent<HTMLDivElement>) {
+    const canvas = canvasRef.current;
+    if (!canvas || pointsRef.current.length === 0) {
+      if (hoveredKeyRef.current !== null) {
+        hoveredKeyRef.current = null;
+        setHoveredPoint(null);
+      }
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.offsetWidth > 0 ? rect.width / canvas.offsetWidth : 1;
+    const scaleY = canvas.offsetHeight > 0 ? rect.height / canvas.offsetHeight : 1;
+    // 横向滚动时登记点是内容坐标，需补回 scrollLeft 才能与鼠标落在同一坐标系。
+    const mouseX = (event.clientX - rect.left) / scaleX + (canvasScrollable ? canvas.scrollLeft : 0);
+    const mouseY = (event.clientY - rect.top) / scaleY;
+
+    const xs = pointsRef.current.map((point) => point.x);
+    const ys = pointsRef.current.map((point) => point.y);
+    const outsidePlot =
+      mouseX < Math.min(...xs) - POINTER_HIT_RADIUS ||
+      mouseX > Math.max(...xs) + POINTER_HIT_RADIUS ||
+      mouseY < Math.min(...ys) - POINTER_HIT_RADIUS ||
+      mouseY > Math.max(...ys) + POINTER_HIT_RADIUS;
+
+    let nearest: HoveredPoint | null = null;
+    if (!outsidePlot) {
+      for (const point of pointsRef.current) {
+        if (Math.hypot(point.x - mouseX, point.y - mouseY) > POINTER_HIT_RADIUS) continue;
+        if (!nearest || compareHits(point, nearest, mouseX, mouseY) < 0) nearest = point;
+      }
+    }
+    const nextKey = nearest ? `${nearest.series}:${nearest.index}` : null;
+    if (nextKey === hoveredKeyRef.current) return;
+    hoveredKeyRef.current = nextKey;
+    setHoveredPoint(nearest);
+  }
+
+  function handleCanvasMouseLeave() {
+    if (hoveredKeyRef.current === null) return;
+    hoveredKeyRef.current = null;
+    setHoveredPoint(null);
+  }
+
+  const tooltipAccent = hoveredPoint?.color ?? TEAM_SERIES_COLOR;
   const tooltipContent = (hover: HoveredPoint) => {
-    if (hover.kind === 'scatter') {
-      const point = hover.payload as ScatterPoint;
+    if (hover.kind === 'all') {
+      const row = hover.payload as AllModeRow;
+      const value = row[hover.dataKey];
       return (
         <>
-          <strong>{point.name}</strong>
-          <p>{point.date}</p>
+          <strong>{row.name}</strong>
+          <p>{hover.dataKey}</p>
           <p className="physical-tooltip-value">
-            {definition?.label ?? '成绩'}：{formatNumber(point.value, 1)} {unit}
+            {definition?.label ?? '成绩'}：
+            {typeof value === 'number' ? `${formatNumber(value, 1)} ${unit}` : '缺失'}
           </p>
         </>
       );
@@ -606,10 +728,17 @@ export function PhysicalTestModule({
     setSelectedProtocol('');
   }
 
+  function toggleDate(date: string) {
+    setSelectedDates((current) =>
+      current.includes(date) ? current.filter((item) => item !== date) : [...current, date]
+    );
+    setHoveredPoint(null);
+  }
+
   return (
     <ChartCard
       title="体能测试"
-      description={`${scopeLabel} · ${dateRangeLabel}${isTeamView && !isPlaceholder ? ` · ${modeLabel}` : ''} · ${activeForm ? `表单「${activeForm.name}」` : '系统默认表单'} · 同协议单指标趋势`}
+      description={`${scopeLabel} · ${dateRangeLabel}${isTeamView && !isPlaceholder ? ` · ${modeLabel}` : ''} · ${formSelectionDescription(formSelection)} · 同协议单指标趋势`}
       className="physical-test-module"
       actions={
         canEditEntry ? (
@@ -682,23 +811,29 @@ export function PhysicalTestModule({
                 测试表单
                 <select
                   aria-label="体能测试表单"
-                  value={effectiveFormId}
-                  disabled={isTeamView}
+                  value={formSelection.choice}
+                  disabled={isTeamView || formSelection.source === 'teamDefault'}
                   title={
-                    isTeamView
-                      ? '团队统计固定使用本队默认表单，确保同一指标口径'
-                      : defaultFormId
-                        ? `本队默认表单：${defaultForm?.name ?? ''}`
-                        : '本队未设置默认表单，使用系统默认'
+                    formSelection.source === 'teamDefault'
+                      ? `本队默认表单「${formSelection.form?.name ?? ''}」优先，指标列表固定`
+                      : isTeamView
+                        ? '团队统计使用统一动态指标口径'
+                        : '可切换历史动态表单、专属表单或系统默认'
                   }
                   onChange={(event) => {
-                    const next = event.target.value ? Number(event.target.value) : '';
-                    formTouchedRef.current = true;
-                    setSelectedFormId(next);
+                    const raw = event.target.value;
+                    const next: PhysicalFormChoice =
+                      raw === 'dynamic' ? 'dynamic' : raw === '' ? '' : Number(raw);
+                    setManualFormChoice(next);
                     setSelectedCode('');
                     setSelectedProtocol('');
                   }}
                 >
+                  {formSelection.dynamicCodes.length > 0 && (
+                    <option value="dynamic">
+                      历史指标动态表单（{formSelection.dynamicCodes.length} 项）
+                    </option>
+                  )}
                   {orderedForms.map((form) => (
                     <option key={form.id} value={form.id}>
                       {form.name}（{form.metricCodes.length} 项）{form.id === defaultFormId ? ' · 本队默认' : ''}
@@ -759,27 +894,81 @@ export function PhysicalTestModule({
                 </div>
               )}
             </div>
+            {isAllMode && !isPlaceholder && (
+              <div className="physical-date-legend" role="group" aria-label="测试日期图例">
+                {allModeDates.map((date) => {
+                  const selected = selectedDates.includes(date);
+                  const color = dateColorMap.get(date) ?? TEAM_SERIES_COLOR;
+                  return (
+                    <button
+                      key={date}
+                      type="button"
+                      aria-pressed={selected}
+                      className={`physical-date-chip${selected ? ' selected' : ''}`}
+                      style={
+                        {
+                          '--chip-color': color,
+                          '--chip-bg': rgba(color, 0.14),
+                          '--chip-border': rgba(color, 0.36),
+                        } as CSSProperties
+                      }
+                      onClick={() => toggleDate(date)}
+                    >
+                      <span className="physical-date-chip-dot" aria-hidden="true" />
+                      {date}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div
-              className="physical-test-canvas"
+              ref={canvasRef}
+              className={`physical-test-canvas${canvasScrollable ? ' physical-test-canvas-scrollable' : ''}`}
               aria-busy={dateMode !== 'global' && allTestsLoading}
+              onMouseMove={handleCanvasMouseMove}
+              onMouseLeave={handleCanvasMouseLeave}
             >
+              <div
+                className="physical-chart-inner"
+                style={canvasScrollable ? { width: `${chartWidth}px` } : undefined}
+              >
+              {allModeEmpty && (
+                <div className="physical-test-empty" role="status">
+                  未选择任何测试日期，请在上方图例中选择。
+                </div>
+              )}
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
                   data={chartData}
                   margin={{ top: 18, right: 18, left: -12, bottom: 0 }}
                 >
                   <CartesianGrid stroke="#dce7e9" strokeDasharray="3 5" vertical={false} />
-                  <XAxis
-                    dataKey="ts"
-                    type="number"
-                    scale="time"
-                    domain={isPlaceholder ? [0, 1] : ['dataMin', 'dataMax']}
-                    tickFormatter={formatTick}
-                    tick={{ fontSize: 10, fill: '#62767d' }}
-                    axisLine={false}
-                    tickLine={false}
-                    minTickGap={24}
-                  />
+                  {isAllMode ? (
+                    <XAxis
+                      dataKey="name"
+                      type="category"
+                      interval={0}
+                      angle={0}
+                      textAnchor="middle"
+                      height={28}
+                      tickMargin={6}
+                      tick={{ fontSize: 9, fill: '#62767d' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                  ) : (
+                    <XAxis
+                      dataKey="ts"
+                      type="number"
+                      scale="time"
+                      domain={isPlaceholder ? [0, 1] : ['dataMin', 'dataMax']}
+                      tickFormatter={formatTick}
+                      tick={{ fontSize: 10, fill: '#62767d' }}
+                      axisLine={false}
+                      tickLine={false}
+                      minTickGap={24}
+                    />
+                  )}
                   <YAxis
                     allowDataOverflow={isPlaceholder}
                     domain={isPlaceholder ? [0, 1] : undefined}
@@ -802,28 +991,24 @@ export function PhysicalTestModule({
                       }}
                     />
                   )}
-                  {isScatter ? (
-                    <Scatter
-                      name="全队成绩"
-                      data={chartData}
-                      dataKey="value"
-                      fill={TEAM_SERIES_COLOR}
-                      fillOpacity={0.75}
-                      shape="circle"
-                      isAnimationActive={false}
-                      onMouseEnter={(entry, index) => {
-                        if (entry.cx == null || entry.cy == null) return;
-                        setHoveredPoint({
-                          kind: 'scatter',
-                          dataKey: 'value',
-                          index: Number(index),
-                          x: entry.cx,
-                          y: entry.cy,
-                          payload: entry.payload as ScatterPoint,
-                        });
-                      }}
-                      onMouseLeave={() => setHoveredPoint(null)}
-                    />
+                  {isAllMode ? (
+                    visibleAllDates.map((date) => {
+                      const color = dateColorMap.get(date) ?? TEAM_SERIES_COLOR;
+                      return (
+                        <Line
+                          key={date}
+                          type="monotone"
+                          data={chartData}
+                          dataKey={date}
+                          name={date}
+                          stroke={color}
+                          strokeWidth={2.4}
+                          isAnimationActive={false}
+                          dot={renderDot('all', `all:${date}`, date, color, 3.5)}
+                          connectNulls={TREND_CONNECTS_NULLS}
+                        />
+                      );
+                    })
                   ) : (
                     <>
                       {!isTeamView && (
@@ -835,7 +1020,7 @@ export function PhysicalTestModule({
                           stroke={TEAM_SERIES_COLOR}
                           strokeWidth={2.2}
                           isAnimationActive={false}
-                          dot={interactiveDot('teamAverage', TEAM_SERIES_COLOR, 9)}
+                          dot={renderDot('line', 'teamAverage', 'teamAverage', TEAM_SERIES_COLOR, 3)}
                           connectNulls={TREND_CONNECTS_NULLS}
                         />
                       )}
@@ -848,10 +1033,12 @@ export function PhysicalTestModule({
                         strokeWidth={isTeamView ? 2.6 : 2.2}
                         strokeDasharray={isTeamView ? undefined : '6 3'}
                         isAnimationActive={false}
-                        dot={interactiveDot(
+                        dot={renderDot(
+                          'line',
+                          isTeamView ? 'value' : 'personal',
                           isTeamView ? 'value' : 'personal',
                           isTeamView ? TEAM_SERIES_COLOR : PERSONAL_SERIES_COLOR,
-                          isTeamView ? 9 : 6
+                          isTeamView ? 3.5 : 3
                         )}
                         connectNulls={TREND_CONNECTS_NULLS}
                       />
@@ -881,14 +1068,15 @@ export function PhysicalTestModule({
                   {tooltipContent(hoveredPoint)}
                 </div>
               )}
+              </div>
             </div>
             <p className="physical-test-note">
               {isPlaceholder
                 ? dateMode === 'last6' && !lastSixDates.length
                   ? '当前队伍暂无测试记录。'
                   : '当前筛选条件下暂无测试数据。'
-                : isScatter
-                  ? '每条记录独立展示，悬停可查看运动员、日期与成绩。'
+                : isAllMode
+                  ? '每个日期一条折线，可在上方图例多选对比；悬停数据点查看运动员、日期与成绩。'
                   : '按真实测试日期间隔展示有效批次；团队最高/最低关联运动员见悬停提示。'}
             </p>
           </div>
@@ -926,8 +1114,8 @@ export function PhysicalTestModule({
               </div>
             </dl>
             <small className="physical-test-standard-foot">
-              {isScatter
-                ? '全队成绩模式展示每名运动员的实际成绩分布，不以单一数值替代全队数据。'
+              {isAllMode
+                ? '全队成绩模式按日期展示每名运动员的实际成绩，不以单一数值替代全队数据。'
                 : current.value === null
                   ? '当前范围没有有效测试结果，不展示达标判断。'
                   : `基于 ${current.sampleCount} 条最近有效测试；标准优先取与项目、性别、小项和适用人群匹配的冠军模型参考值，单位不一致时回退教练目标，均缺失则不画参考线。`}
