@@ -1,9 +1,12 @@
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleAlert,
   LoaderCircle,
+  Plus,
   Save,
   Settings2,
   Star,
@@ -29,13 +32,13 @@ import {
 import { api } from '../api';
 import type { Athlete, Project, StrengthTest } from '../types';
 import { toIsoDate } from '../utils';
+import './PhysicalTestEntryDialog.css';
 import {
   formSelectionDescription,
   resolvePhysicalFormSelection,
   selectionFromChoice,
   type PhysicalFormChoice,
 } from './strength-form-selection';
-import './PhysicalTestEntryDialog.css';
 
 type Props = {
   athletes: Athlete[];
@@ -57,6 +60,21 @@ type Props = {
 
 type FormValues = Record<string, string>;
 
+// 回填提示沿用现有 backfillNotice 文本，只展示「已按 X 回填 N 项 日期 历史值」部分；
+// 覆盖 / 新增规则已并入常驻的保存说明，避免两处重复。
+function BackfillPrefix({ text }: { text: string }) {
+  const parts = text.match(/^(.*?回填 )(\d+)( 项)(\d{4}-\d{2}-\d{2})历史值/);
+  if (!parts) return null;
+  return (
+    <>
+      {parts[1]}
+      <strong className="entry-tip-key">{parts[2]}</strong>
+      {parts[3]}
+      <strong className="entry-tip-key">{parts[4]}</strong>
+      历史值
+    </>
+  );
+}
 function defaultDate(from: string, to: string) {
   const today = toIsoDate(new Date());
   if (today >= from && today <= to) return today;
@@ -88,16 +106,22 @@ function groupMetrics(metrics: StrengthCatalogMetric[]) {
   return [...groups.entries()];
 }
 
-// 分组三态勾选：全选 / 部分 / 未选，基于当前搜索过滤后的指标集合。
+// 分类标题：左侧可点击折叠展开，右侧保留分组三态勾选（全选 / 部分 / 未选）。
 function GroupToggle({
   checked,
   indeterminate,
   label,
+  count,
+  collapsed,
+  onCollapse,
   onToggle,
 }: {
   checked: boolean;
   indeterminate: boolean;
   label: string;
+  count: number;
+  collapsed: boolean;
+  onCollapse: () => void;
   onToggle: () => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -105,17 +129,29 @@ function GroupToggle({
     if (ref.current) ref.current.indeterminate = indeterminate;
   }, [indeterminate]);
   return (
-    <label className="physical-entry-config-group-toggle">
-      <input
-        ref={ref}
-        type="checkbox"
-        checked={checked}
-        aria-label={`全选分组：${label}`}
-        onChange={onToggle}
-      />
-      <strong>{label}</strong>
-      <span>({checked ? '全选' : indeterminate ? '部分' : '未选'})</span>
-    </label>
+    <div className="physical-entry-config-group-head">
+      <button
+        type="button"
+        className="physical-entry-config-group-title"
+        onClick={onCollapse}
+        aria-expanded={!collapsed}
+        aria-label={`${collapsed ? '展开' : '折叠'}分组：${label}`}
+      >
+        {collapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+        <strong>{label}</strong>
+        <span>（{count}项）</span>
+      </button>
+      <label className="physical-entry-config-group-toggle">
+        <input
+          ref={ref}
+          type="checkbox"
+          checked={checked}
+          aria-label={`全选分组：${label}`}
+          onChange={onToggle}
+        />
+        <span>{checked ? '全选' : indeterminate ? '部分' : '未选'}</span>
+      </label>
+    </div>
   );
 }
 
@@ -160,13 +196,59 @@ export function PhysicalTestEntryDialog({
   const [historyTests, setHistoryTests] = useState<StrengthTest[]>([]);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [manualFormChoice, setManualFormChoice] = useState<PhysicalFormChoice | null>(null);
+  // 视图开关：false=成绩录入页，true=独立配置表单页。切换视图不卸载录入状态。
   const [configOpen, setConfigOpen] = useState(false);
+  // 配置页表单列表默认折叠；仅控制展示，不影响表单管理与编辑状态。
+  const [formListOpen, setFormListOpen] = useState(false);
+  // 配置页内正在编辑的表单；null 表示新建。
+  const [editingFormId, setEditingFormId] = useState<number | null>(null);
+  // 有未保存修改时关闭配置页的二次确认。
+  const [configConfirmCancel, setConfigConfirmCancel] = useState(false);
+  // 分类折叠仅影响展示，不改变已勾选指标、录入顺序与保存逻辑。
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [draftName, setDraftName] = useState('');
   const [draftCodes, setDraftCodes] = useState<string[]>([]);
   const [draftQuery, setDraftQuery] = useState('');
   const [draftTargets, setDraftTargets] = useState(true);
   const [formBusy, setFormBusy] = useState(false);
   const [formError, setFormError] = useState('');
+
+  // 进入配置页时记录草稿快照；取消时按快照回滚，保证录入页状态与进入前一致。
+  const configSnapshotRef = useRef<{
+    name: string;
+    codes: string[];
+    targets: boolean;
+    editingFormId: number | null;
+    choice: PhysicalFormChoice | null;
+    metrics: FormValues;
+    targetsValues: FormValues;
+  } | null>(null);
+
+  // 配置页是否有未保存修改：草稿字段或录入表单选择发生变化时提示二次确认。
+  const configDirty = useMemo(() => {
+    const snapshot = configSnapshotRef.current;
+    if (!snapshot || !configOpen) return false;
+    const sameValues = (left: FormValues, right: FormValues) =>
+      JSON.stringify(left) === JSON.stringify(right);
+    return (
+      snapshot.name !== draftName ||
+      snapshot.targets !== draftTargets ||
+      snapshot.editingFormId !== editingFormId ||
+      snapshot.choice !== manualFormChoice ||
+      !sameValues(snapshot.metrics, formMetrics) ||
+      !sameValues(snapshot.targetsValues, formTargets) ||
+      snapshot.codes.join('|') !== draftCodes.join('|')
+    );
+  }, [
+    configOpen,
+    draftName,
+    draftTargets,
+    draftCodes,
+    editingFormId,
+    manualFormChoice,
+    formMetrics,
+    formTargets,
+  ]);
 
   // 名单异步到位时补一次默认运动员；用户主动清空后不再重新塞回。
   useEffect(() => {
@@ -343,11 +425,13 @@ export function PhysicalTestEntryDialog({
         metrics.filter((metric) => metric.key !== 'trainingYears').map((metric) => metric.code)
       );
       const source = codes ?? form?.metricCodes ?? [...available];
+      const nextCodes = source.filter((code) => available.has(code));
       setDraftName(form?.name ?? '');
-      setDraftCodes(source.filter((code) => available.has(code)));
+      setDraftCodes(nextCodes);
       setDraftTargets(form ? form.showTargets : true);
       setDraftQuery('');
       setFormError('');
+      return nextCodes;
     },
     [metrics]
   );
@@ -522,8 +606,63 @@ export function PhysicalTestEntryDialog({
   }
 
   function openConfig() {
+    // 进入配置页前记录录入页状态；取消时按此快照原样恢复。
+    configSnapshotRef.current = {
+      name: draftName,
+      codes: [...draftCodes],
+      targets: draftTargets,
+      editingFormId,
+      choice: manualFormChoice,
+      metrics: { ...formMetrics },
+      targetsValues: { ...formTargets },
+    };
     resetDraftFromForm(activeForm, formSelection.metricCodes);
+    setEditingFormId(activeForm?.id ?? null);
+    // 每次进入配置页都从折叠状态开始。
+    setFormListOpen(false);
     setConfigOpen(true);
+  }
+
+  function startNewForm() {
+    resetDraftFromForm(null);
+    setEditingFormId(null);
+    setFormError('');
+  }
+
+  function startEditForm(form: StrengthEntryForm) {
+    resetDraftFromForm(form);
+    setEditingFormId(form.id);
+    setFormError('');
+  }
+
+  function useForm(form: StrengthEntryForm) {
+    chooseForm(form.id);
+    setConfigOpen(false);
+    setNotice(`已选用表单「${form.name}」。`);
+  }
+
+  function requestCloseConfig() {
+    if (configDirty) {
+      setConfigConfirmCancel(true);
+      return;
+    }
+    cancelConfig();
+  }
+
+  function cancelConfig() {
+    const snapshot = configSnapshotRef.current;
+    if (snapshot) {
+      setDraftName(snapshot.name);
+      setDraftCodes(snapshot.codes);
+      setDraftTargets(snapshot.targets);
+      setEditingFormId(snapshot.editingFormId);
+      setManualFormChoice(snapshot.choice);
+      setFormMetrics(snapshot.metrics);
+      setFormTargets(snapshot.targetsValues);
+    }
+    setConfigConfirmCancel(false);
+    setFormError('');
+    setConfigOpen(false);
   }
 
   function toggleDraftCode(code: string) {
@@ -543,7 +682,9 @@ export function PhysicalTestEntryDialog({
     });
   }
 
-  async function persistForm(overwrite: boolean) {
+  // 保存配置：新建（editingFormId 为 null）或覆盖指定表单；保存后刷新列表并返回录入页。
+  // 录入成绩相关状态（athleteId/testDate/formMetrics 等）全程不重置。
+  async function saveConfig() {
     setFormError('');
     const name = draftName.trim();
     if (!name) {
@@ -557,7 +698,7 @@ export function PhysicalTestEntryDialog({
     setFormBusy(true);
     try {
       const result = await api.saveStrengthEntryForm({
-        id: overwrite && activeForm ? activeForm.id : undefined,
+        id: editingFormId ?? undefined,
         project,
         name,
         metricCodes: draftCodes,
@@ -566,9 +707,11 @@ export function PhysicalTestEntryDialog({
       const refreshed = await api.strengthEntryForms(project);
       setForms(refreshed.forms);
       setTeamDefaults(refreshed.teamDefaults);
-      setManualFormChoice(result.form.id);
+      // 不切换当前录入表单：保存配置只刷新列表，录入页的指标选择与已填成绩保持原样。
+      setEditingFormId(result.form.id);
+      configSnapshotRef.current = null;
       setConfigOpen(false);
-      setNotice(`表单「${result.form.name}」已保存并启用。`);
+      setNotice(`表单「${result.form.name}」已保存。`);
     } catch (caught) {
       setFormError(caught instanceof Error ? caught.message : '表单保存失败。');
     } finally {
@@ -576,18 +719,21 @@ export function PhysicalTestEntryDialog({
     }
   }
 
-  async function removeForm() {
-    if (!activeForm) return;
+  // 删除表单：作用于列表指定行；删除当前录入表单时退回系统默认，其余录入状态保留。
+  async function removeForm(form: StrengthEntryForm) {
     setFormBusy(true);
     setFormError('');
     try {
-      await api.deleteStrengthEntryForm(activeForm.id);
+      await api.deleteStrengthEntryForm(form.id);
       const refreshed = await api.strengthEntryForms(project);
       setForms(refreshed.forms);
       setTeamDefaults(refreshed.teamDefaults);
-      setManualFormChoice('');
-      setConfigOpen(false);
-      setNotice(`表单「${activeForm.name}」已删除。`);
+      if (formSelection.form?.id === form.id) setManualFormChoice('');
+      if (editingFormId === form.id) {
+        resetDraftFromForm(null);
+        setEditingFormId(null);
+      }
+      setNotice(`表单「${form.name}」已删除。`);
     } catch (caught) {
       setFormError(caught instanceof Error ? caught.message : '表单删除失败。');
     } finally {
@@ -662,30 +808,361 @@ export function PhysicalTestEntryDialog({
     setDraftCodesFor(visible, !allSelected);
   }
 
+  function toggleGroupCollapsed(label: string) {
+    setCollapsedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(label)) next.delete(label);
+      else next.add(label);
+      return next;
+    });
+  }
+
+  function removeDraftCode(code: string) {
+    setDraftCodes((current) => current.filter((item) => item !== code));
+  }
+
   return (
     <div
       className="modal-backdrop physical-entry-backdrop"
       role="presentation"
       onPointerDown={(event) => {
-        if (event.target === event.currentTarget && !busy) onClose();
+        if (event.target !== event.currentTarget) return;
+        if (configOpen) requestCloseConfig();
+        else if (!busy) onClose();
       }}
     >
-      <section
-        className="physical-entry-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="physical-entry-title"
-      >
-        <header>
+      {configOpen ? (
+        <section
+          className="physical-entry-modal physical-entry-config-page"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="physical-entry-config-title"
+        >
+          <header className="config-page-header">
+            <div>
+              <h2 id="physical-entry-config-title">配置录入表单</h2>
+              <small>管理表单的指标构成、录入顺序与显示设置</small>
+            </div>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="关闭配置"
+              title="关闭配置"
+              disabled={formBusy}
+              onClick={requestCloseConfig}
+            >
+              <X size={16} />
+            </button>
+          </header>
+          <div className={`config-page-list${formListOpen ? ' expanded' : ''}`}>
+            <div className="config-page-list-head">
+              <button
+                type="button"
+                className="config-page-list-toggle"
+                aria-expanded={formListOpen}
+                aria-controls="config-page-list-body"
+                onClick={() => setFormListOpen((open) => !open)}
+              >
+                <ChevronRight size={16} />
+                <span className="config-page-list-title">表单列表</span>
+                <span className="config-page-list-count">{orderedForms.length}</span>
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={formBusy}
+                onClick={startNewForm}
+              >
+                <Plus size={16} />
+                新建表单
+              </button>
+            </div>
+            <div className="config-page-list-body" id="config-page-list-body">
+              <div className="config-page-list-body-inner">
+                {orderedForms.length ? (
+                  <div className="config-page-table-scroll">
+                    <table className="config-page-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">表单名称</th>
+                          <th scope="col">指标数量</th>
+                          <th scope="col">使用状态</th>
+                          <th scope="col">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {orderedForms.map((form) => {
+                          const inUse = formSelection.form?.id === form.id;
+                          const isEditing = editingFormId === form.id;
+                          return (
+                            <tr key={form.id} className={isEditing ? 'editing' : undefined}>
+                              <td>
+                                <span className="config-page-form-name">
+                                  <strong>{form.name}</strong>
+                                  {teamDefaultFormId === form.id && <em>本队默认</em>}
+                                </span>
+                              </td>
+                              <td>{form.metricCodes.length} 项</td>
+                              <td>{inUse ? '当前使用' : '—'}</td>
+                              <td className="config-page-row-actions">
+                                <button
+                                  type="button"
+                                  className="config-page-link"
+                                  disabled={formBusy}
+                                  onClick={() => startEditForm(form)}
+                                >
+                                  编辑
+                                </button>
+                                <button
+                                  type="button"
+                                  className="config-page-link"
+                                  disabled={formBusy || inUse}
+                                  onClick={() => useForm(form)}
+                                >
+                                  使用
+                                </button>
+                                <button
+                                  type="button"
+                                  className="config-page-link"
+                                  disabled={formBusy || !athleteTeamId}
+                                  onClick={() => void setTeamDefault(teamDefaultFormId === form.id ? null : form.id)}
+                                >
+                                  {teamDefaultFormId === form.id ? '取消默认' : '设为默认'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="config-page-link danger"
+                                  aria-label={`删除表单${form.name}`}
+                                  title="删除表单"
+                                  disabled={formBusy}
+                                  onClick={() => void removeForm(form)}
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="physical-entry-config-empty">暂无表单，点击「新建表单」创建。</p>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="config-page-editor">
+            <div className="config-page-editor-head">
+              <h3>{editingFormId === null ? '新建表单' : '编辑表单'}</h3>
+              <span>{draftName.trim() || '未命名'} · {draftCodes.length} 项指标</span>
+            </div>
+  <div className="physical-entry-config">
+    <div className="physical-entry-config-head">
+      <label>
+        <span>表单名称</span>
+        <input
+          aria-label="表单名称"
+          value={draftName}
+          maxLength={60}
+          placeholder="例如：赛前体能普查"
+          onChange={(event) => setDraftName(event.target.value)}
+        />
+      </label>
+      <label className="physical-entry-config-toggle">
+        <input
+          type="checkbox"
+          checked={draftTargets}
+          onChange={(event) => setDraftTargets(event.target.checked)}
+        />
+        <span>显示教练目标列</span>
+      </label>
+
+    </div>
+    <div className="physical-entry-config-body">
+      <div className="physical-entry-config-pick">
+        <div className="physical-entry-config-pick-head">
+          <h4>可勾选指标</h4>
+          <div className="physical-entry-config-quick">
+            <input
+              type="search"
+              aria-label="搜索可勾选指标"
+              placeholder="搜索名称或单位"
+              value={draftQuery}
+              onChange={(event) => setDraftQuery(event.target.value)}
+            />
+            <button
+              type="button"
+              className="ghost-button"
+              disabled={formBusy || !filteredPickMetrics.length}
+              title="勾选当前搜索到的全部指标"
+              onClick={() => setDraftCodesFor(filteredPickMetrics, true)}
+            >
+              全选
+            </button>
+            <button
+              type="button"
+              className="ghost-button"
+              disabled={formBusy || !filteredPickMetrics.length}
+              title="取消当前搜索到的全部指标"
+              onClick={() => setDraftCodesFor(filteredPickMetrics, false)}
+            >
+              清空
+            </button>
+          </div>
+        </div>
+        {filteredPickGroups.map(([label, groupMetricsList]) => {
+          const selectedCount = groupMetricsList.filter((metric) =>
+            draftCodes.includes(metric.code)
+          ).length;
+          const allSelected = selectedCount === groupMetricsList.length;
+          const collapsed = collapsedGroups.has(label);
+          return (
+            <div key={label} className="physical-entry-config-group">
+              <GroupToggle
+                checked={allSelected}
+                indeterminate={selectedCount > 0 && !allSelected}
+                label={label}
+                count={groupMetricsList.length}
+                collapsed={collapsed}
+                onCollapse={() => toggleGroupCollapsed(label)}
+                onToggle={() => toggleDraftGroup(groupMetricsList, allSelected)}
+              />
+              {!collapsed && (
+                <div className="physical-entry-config-group-items">
+                  {groupMetricsList.map((metric) => (
+                    <label key={metric.code}>
+                      <input
+                        type="checkbox"
+                        checked={draftCodes.includes(metric.code)}
+                        onChange={() => toggleDraftCode(metric.code)}
+                      />
+                      <span>
+                        {metric.label}
+                        <small>{metric.unit}</small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {!filteredPickGroups.length && (
+          <p className="physical-entry-config-empty">没有匹配的指标</p>
+        )}
+      </div>
+      <div className="physical-entry-config-order">
+        <h4>已选内容（{draftMetrics.length} 项）</h4>
+        {draftMetrics.length ? (
+          <ol>
+            {draftMetrics.map((metric, index) => (
+              <li key={metric.code}>
+                <span>
+                  {index + 1}. {metric.label}
+                  <small>{metric.unit}</small>
+                </span>
+                <div>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`${metric.label}上移`}
+                    disabled={index === 0 || formBusy}
+                    onClick={() => moveDraftCode(metric.code, -1)}
+                  >
+                    <ArrowUp size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`${metric.label}下移`}
+                    disabled={index === draftMetrics.length - 1 || formBusy}
+                    onClick={() => moveDraftCode(metric.code, 1)}
+                  >
+                    <ArrowDown size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button remove"
+                    aria-label={`${metric.label}移除`}
+                    title="移除该指标"
+                    disabled={formBusy}
+                    onClick={() => removeDraftCode(metric.code)}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="physical-entry-config-empty">尚未选择指标，请从左侧勾选。</p>
+        )}
+      </div>
+    </div>
+    {formError && (
+      <p className="physical-entry-error" role="alert">
+        {formError}
+      </p>
+    )}
+
+  </div>
+          </div>
+          {configConfirmCancel && (
+            <div className="config-page-confirm" role="alert">
+              <span>表单配置有尚未保存的修改，确定放弃并返回录入页面吗？</span>
+              <div>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={formBusy}
+                  onClick={() => setConfigConfirmCancel(false)}
+                >
+                  继续编辑
+                </button>
+                <button
+                  type="button"
+                  className="ghost-button danger"
+                  onClick={cancelConfig}
+                >
+                  放弃修改
+                </button>
+              </div>
+            </div>
+          )}
+          <footer className="config-page-footer">
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={formBusy}
+              onClick={requestCloseConfig}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="primary-button"
+              disabled={formBusy}
+              onClick={() => void saveConfig()}
+            >
+              {formBusy ? <LoaderCircle className="spin" size={16} /> : <Save size={16} />}
+              保存配置
+            </button>
+          </footer>
+        </section>
+      ) : (
+        <section
+          className="physical-entry-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="physical-entry-title"
+        >
+          <header>
           <div>
             <h2 id="physical-entry-title">在线录入测试成绩</h2>
-            <small>
-              保存后写入{testType}档案，按指标覆盖同日同类型原记录（无原记录则新增）。
-              {testType === '专项测试' ? '并立即联动专项测试表现。' : '并立即联动本卡片趋势与标准对比。'}
-            </small>
           </div>
           <button className="icon-button" onClick={onClose} aria-label="关闭" disabled={busy}>
-            <X size={20} />
+            <X size={16} />
           </button>
         </header>
         <form onSubmit={save}>
@@ -808,7 +1285,7 @@ export function PhysicalTestEntryDialog({
               </select>
             </label>
             <button type="button" className="secondary-button" onClick={openConfig} disabled={busy}>
-              <Settings2 size={15} />
+              <Settings2 size={16} />
               配置表单
             </button>
             <button
@@ -822,7 +1299,7 @@ export function PhysicalTestEntryDialog({
               }
               onClick={() => void setTeamDefault(activeForm?.id ?? null)}
             >
-              <Star size={15} />
+              <Star size={16} />
               设为{athleteTeamName ? `「${athleteTeamName}」` : '小队'}默认
             </button>
             {teamDefaultFormId !== null && (
@@ -841,202 +1318,20 @@ export function PhysicalTestEntryDialog({
             </small>
           </div>
 
-          {configOpen && (
-            <div className="physical-entry-config">
-              <div className="physical-entry-config-head">
-                <label>
-                  <span>表单名称</span>
-                  <input
-                    aria-label="表单名称"
-                    value={draftName}
-                    maxLength={60}
-                    placeholder="例如：赛前体能普查"
-                    onChange={(event) => setDraftName(event.target.value)}
-                  />
-                </label>
-                <label className="physical-entry-config-toggle">
-                  <input
-                    type="checkbox"
-                    checked={draftTargets}
-                    onChange={(event) => setDraftTargets(event.target.checked)}
-                  />
-                  <span>显示教练目标列</span>
-                </label>
-                <button
-                  type="button"
-                  className="ghost-button"
-                  onClick={() => setConfigOpen(false)}
-                  disabled={formBusy}
-                >
-                  收起
-                </button>
-              </div>
-              <div className="physical-entry-config-body">
-                <div className="physical-entry-config-pick">
-                  <div className="physical-entry-config-pick-head">
-                    <h4>可勾选指标</h4>
-                    <div className="physical-entry-config-quick">
-                      <input
-                        type="search"
-                        aria-label="搜索可勾选指标"
-                        placeholder="搜索名称或单位"
-                        value={draftQuery}
-                        onChange={(event) => setDraftQuery(event.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="ghost-button"
-                        disabled={formBusy || !filteredPickMetrics.length}
-                        title="勾选当前搜索到的全部指标"
-                        onClick={() => setDraftCodesFor(filteredPickMetrics, true)}
-                      >
-                        全选
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost-button"
-                        disabled={formBusy || !filteredPickMetrics.length}
-                        title="取消当前搜索到的全部指标"
-                        onClick={() => setDraftCodesFor(filteredPickMetrics, false)}
-                      >
-                        清空
-                      </button>
-                    </div>
-                  </div>
-                  {filteredPickGroups.map(([label, groupMetricsList]) => {
-                    const selectedCount = groupMetricsList.filter((metric) =>
-                      draftCodes.includes(metric.code)
-                    ).length;
-                    const allSelected = selectedCount === groupMetricsList.length;
-                    return (
-                      <div key={label} className="physical-entry-config-group">
-                        <GroupToggle
-                          checked={allSelected}
-                          indeterminate={selectedCount > 0 && !allSelected}
-                          label={label}
-                          onToggle={() => toggleDraftGroup(groupMetricsList, allSelected)}
-                        />
-                        <div>
-                          {groupMetricsList.map((metric) => (
-                            <label key={metric.code}>
-                              <input
-                                type="checkbox"
-                                checked={draftCodes.includes(metric.code)}
-                                onChange={() => toggleDraftCode(metric.code)}
-                              />
-                              <span>
-                                {metric.label}
-                                <small>{metric.unit}</small>
-                              </span>
-                            </label>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {!filteredPickGroups.length && (
-                    <p className="physical-entry-config-empty">没有匹配的指标</p>
-                  )}
-                </div>
-                <div className="physical-entry-config-order">
-                  <h4>录入顺序（{draftMetrics.length} 项）</h4>
-                  <ol>
-                    {draftMetrics.map((metric, index) => (
-                      <li key={metric.code}>
-                        <span>
-                          {index + 1}. {metric.label}
-                          <small>{metric.unit}</small>
-                        </span>
-                        <div>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            aria-label={`${metric.label}上移`}
-                            disabled={index === 0}
-                            onClick={() => moveDraftCode(metric.code, -1)}
-                          >
-                            <ArrowUp size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            aria-label={`${metric.label}下移`}
-                            disabled={index === draftMetrics.length - 1}
-                            onClick={() => moveDraftCode(metric.code, 1)}
-                          >
-                            <ArrowDown size={14} />
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              </div>
-              {formError && (
-                <p className="physical-entry-error" role="alert">
-                  {formError}
-                </p>
-              )}
-              <div className="physical-entry-config-actions">
-                <button
-                  type="button"
-                  className="primary-button"
-                  disabled={formBusy}
-                  onClick={() => void persistForm(false)}
-                >
-                  保存为新表单
-                </button>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={formBusy || !activeForm}
-                  onClick={() => void persistForm(true)}
-                >
-                  覆盖「{activeForm?.name ?? '当前表单'}」
-                </button>
-                <button
-                  type="button"
-                  className="ghost-button danger"
-                  disabled={formBusy || !activeForm}
-                  onClick={() => void removeForm()}
-                >
-                  <Trash2 size={15} />
-                  删除表单
-                </button>
-              </div>
-            </div>
-          )}
-
-          {outOfPeriod && (
-            <p className="physical-entry-warning" role="status">
-              该日期不在当前统计周期（{from} 至 {to}）内，保存后需要切换周期才能在卡片中看到。
-            </p>
-          )}
-          {backfillNotice && (
-            <p className="physical-entry-backfill" role="status">
-              {backfillNotice}
-            </p>
-          )}
-          {notice && (
-            <p className="physical-entry-notice" role="status">
-              {notice}
-            </p>
-          )}
-          <p className="physical-entry-legend">
-            <strong>实测成绩</strong>：本次测试的真实数值，至少填一项。
-            <strong>教练目标</strong>：给该运动员定的达标线，填了卡片才会做「标准对比」；显示
-            <strong>「不评价」</strong>的指标不参与达标判断（形态类、激流专项等），显示
-            <strong>「无方向」</strong>的指标是字典里还没设置「越高越好／越低越好」，先去指标字典补方向即可填写。
-          </p>
           <div className="physical-entry-scroll">
             <div className={`physical-entry-columns${showTargets ? '' : ' no-targets'}`}>
               <span>测试指标</span>
               <span>实测成绩</span>
+              <span aria-hidden="true" />
               {showTargets && (
-                <span>
-                  教练目标（选填）
-                  <em title="填写后卡片会做「标准对比」，不填则只记录实测值">用于标准对比</em>
-                </span>
+                <>
+                  <span>
+                    教练目标（选填）
+                    <em title="填写后卡片会做「标准对比」，不填则只记录实测值">用于标准对比</em>
+                  </span>
+                  <span aria-hidden="true" />
+                  <span>指标方向</span>
+                </>
               )}
             </div>
             {grouped.map(([label, groupMetricsList]) => (
@@ -1088,53 +1383,59 @@ export function PhysicalTestEntryDialog({
                           }));
                         }}
                       />
-                      <span>{metric.unit}</span>
                     </div>
+                    <span className="physical-entry-unit">{metric.unit}</span>
                     {showTargets && (
-                      <div className={targetAllowed ? '' : 'target-disabled'}>
-                        <select
-                          aria-label={`${metric.label}指标方向`}
-                          className="physical-entry-direction"
-                          title="指标方向影响目标达成率计算，可独立保存"
-                          value={direction}
-                          onChange={(event) => {
-                            dirtyRef.current.add(metric.code);
-                            setFormDirections((current) => ({
-                              ...current,
-                              [metric.code]: event.target.value as 'higher_better' | 'lower_better' | 'neutral',
-                            }));
-                          }}
-                        >
-                          <option value="higher_better">越高越好</option>
-                          <option value="lower_better">越低越好</option>
-                          <option value="neutral">无方向</option>
-                        </select>
-                        <input
-                          aria-label={`${metric.label}教练目标`}
-                          type="number"
-                          step="0.1"
-                          min={metric.min ?? undefined}
-                          max={metric.max ?? undefined}
-                          disabled={!targetAllowed}
-                          title={
-                            targetAllowed
-                              ? '填写后卡片按「标准对比」展示达成情况'
-                              : direction === 'neutral'
-                                ? '当前为无方向，选择越高/越低越好后可填写目标'
-                                : '该指标不参与达标评价，不支持填写目标'
-                          }
-                          value={formTargets[metric.code] ?? ''}
-                          placeholder={targetAllowed ? '未设置' : direction === 'neutral' ? '无方向' : '不评价'}
-                          onChange={(event) => {
-                            dirtyRef.current.add(metric.code);
-                            setFormTargets((current) => ({
-                              ...current,
-                              [metric.code]: event.target.value,
-                            }));
-                          }}
-                        />
-                        <span>{targetAllowed ? metric.unit : '—'}</span>
-                      </div>
+                      <>
+                        <div className={targetAllowed ? '' : 'target-disabled'}>
+                          <input
+                            aria-label={`${metric.label}教练目标`}
+                            type="number"
+                            step="0.1"
+                            min={metric.min ?? undefined}
+                            max={metric.max ?? undefined}
+                            disabled={!targetAllowed}
+                            title={
+                              targetAllowed
+                                ? '填写后卡片按「标准对比」展示达成情况'
+                                : direction === 'neutral'
+                                  ? '当前为无方向，选择越高/越低越好后可填写目标'
+                                  : '该指标不参与达标评价，不支持填写目标'
+                            }
+                            value={formTargets[metric.code] ?? ''}
+                            placeholder={targetAllowed ? '未设置' : direction === 'neutral' ? '无方向' : '不评价'}
+                            onChange={(event) => {
+                              dirtyRef.current.add(metric.code);
+                              setFormTargets((current) => ({
+                                ...current,
+                                [metric.code]: event.target.value,
+                              }));
+                            }}
+                          />
+                        </div>
+                        <span className="physical-entry-unit">
+                          {targetAllowed ? metric.unit : '—'}
+                        </span>
+                        <div>
+                          <select
+                            aria-label={`${metric.label}指标方向`}
+                            className="physical-entry-direction"
+                            title="指标方向影响目标达成率计算，可独立保存"
+                            value={direction}
+                            onChange={(event) => {
+                              dirtyRef.current.add(metric.code);
+                              setFormDirections((current) => ({
+                                ...current,
+                                [metric.code]: event.target.value as 'higher_better' | 'lower_better' | 'neutral',
+                              }));
+                            }}
+                          >
+                            <option value="higher_better">越高越好</option>
+                            <option value="lower_better">越低越好</option>
+                            <option value="neutral">无方向</option>
+                          </select>
+                        </div>
+                      </>
                     )}
                   </div>
                   );
@@ -1147,8 +1448,59 @@ export function PhysicalTestEntryDialog({
               {error}
             </p>
           )}
+          <div className="physical-entry-status">
+            <div className="entry-tip-heading">
+              <span className="entry-tip-heading-icon" aria-hidden="true">
+                <CircleAlert size={12} strokeWidth={2.6} />
+              </span>
+              <strong>【注意】</strong>
+            </div>
+            {outOfPeriod && (
+              <p className="entry-tip" role="status">
+                {'该日期不在当前统计周期（'}
+                <strong className="entry-tip-key">{from}</strong>
+                {' 至 '}
+                <strong className="entry-tip-key">{to}</strong>
+                {'）内，保存后需要切换周期才能在卡片中看到。'}
+              </p>
+            )}
+            <p className="entry-tip" role="status">
+              {backfillNotice && (
+                <>
+                  <BackfillPrefix text={backfillNotice} />
+                  {'；'}
+                </>
+              )}
+              <strong className="entry-tip-term">保存将覆盖同日同类型原记录</strong>
+              {'（无原记录则新增），并立即联动'}
+              {testType === '专项测试' ? '专项测试表现' : '本卡片趋势与标准对比'}
+              {'。'}
+            </p>
+            {notice && (
+              <p className="entry-tip" role="status">
+                {notice}
+              </p>
+            )}
+            <p className="entry-tip">
+              <strong className="entry-tip-key">实测成绩</strong>
+              {'：本次测试的真实数值，至少填一项。'}
+              <strong className="entry-tip-key">教练目标</strong>
+              {'：给该运动员定的达标线，填了卡片才会做「'}
+              <strong className="entry-tip-term">标准对比</strong>
+              {'」；显示「'}
+              <strong className="entry-tip-term">不评价</strong>
+              {'」的指标不参与达标判断（形态类、激流专项等），显示「'}
+              <strong className="entry-tip-term">无方向</strong>
+              {'」的指标是字典里还没设置「'}
+              <strong className="entry-tip-term">越高越好／越低越好</strong>
+              {'」，先去指标字典补方向即可填写。'}
+            </p>
+          </div>
           <footer>
             <span className="physical-entry-count">已填写 {filledCodes.length} 项实测成绩</span>
+            <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>
+              取消
+            </button>
             <button
               type="button"
               className="ghost-button"
@@ -1157,9 +1509,6 @@ export function PhysicalTestEntryDialog({
               onClick={() => void saveConfigOnly()}
             >
               仅保存目标/方向
-            </button>
-            <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>
-              取消
             </button>
             <button
               type="button"
@@ -1185,7 +1534,8 @@ export function PhysicalTestEntryDialog({
             </button>
           </footer>
         </form>
-      </section>
+        </section>
+      )}
     </div>
   );
 }
