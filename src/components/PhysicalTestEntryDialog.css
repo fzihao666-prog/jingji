@@ -9,6 +9,16 @@
   --entry-hover: #f5f9f9;
   --entry-accent: #2f6fed;
 
+  /* 录入表单工具栏：统一高度 / 间距 / 圆角 / 图标尺寸 / 下拉框宽度。 */
+  --formbar-height: 56px;
+  --formbar-control-height: 36px;
+  --formbar-gap: 10px;
+  --formbar-radius: 7px;
+  --formbar-icon-size: 15px;
+  --formbar-select-width: 260px;
+  --formbar-select-min: 240px;
+  --formbar-select-max: 320px;
+
   width: min(980px, 100%);
   max-height: calc(100vh - 32px);
   display: flex;
@@ -87,39 +97,87 @@
 }
 
 .physical-entry-formbar {
+  box-sizing: border-box;
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.5rem 0.6rem;
-  padding: 0.4rem 0.6rem;
+  flex-wrap: nowrap;
+  align-items: center;
+  width: 100%;
+  min-height: var(--formbar-height);
+  gap: var(--formbar-gap);
+  padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 0.6rem;
+  border-radius: var(--formbar-radius);
   background: var(--mist);
   flex: 0 0 auto;
 }
 
-.physical-entry-formbar label {
-  display: grid;
-  gap: 0.25rem;
-  min-width: 200px;
+/* 下拉框：固定 260px、不被相邻按钮挤压；名称过长时文字省略，悬停 title 看全名。 */
+.physical-entry-formbar .formbar-select-field {
+  display: flex;
+  align-items: center;
+  flex: 0 0 var(--formbar-select-width);
+  width: var(--formbar-select-width);
+  min-width: var(--formbar-select-min);
+  max-width: var(--formbar-select-max);
   color: var(--muted);
-  font-size: var(--text-caption);
+  font-size: 13px;
 }
 
-.physical-entry-formbar select {
-  padding: 0.35rem 0.5rem;
+.physical-entry-formbar .formbar-select-field select {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--formbar-control-height);
+  min-width: 0;
+  padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 0.45rem;
+  border-radius: var(--formbar-radius);
   background: var(--paper, #fff);
   color: var(--ink);
   font: inherit;
-  font-size: var(--text-caption);
+  font-size: 13px;
+  text-align: left;
+  text-overflow: ellipsis;
+  flex: 1 1 auto;
 }
 
-.physical-entry-formhint {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 0.72rem;
+/* 工具栏按钮：固定高度、不压缩、不换行；图标统一尺寸并与文字居中对齐。 */
+.physical-entry-formbar button {
+  flex-shrink: 0;
+}
+
+.physical-entry-formbar button svg {
+  width: var(--formbar-icon-size);
+  height: var(--formbar-icon-size);
+  flex: 0 0 auto;
+}
+
+.physical-entry-formbar button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.physical-entry-formbar .formbar-config-btn {
+  padding: 0 12px;
+}
+
+.physical-entry-formbar .formbar-default-btn {
+  flex: 0 1 auto;
+  width: 180px;
+  min-width: calc(var(--formbar-select-min) - 10px);
+  padding: 0 12px;
+}
+
+.physical-entry-formbar .formbar-default-btn.is-current-default {
+  border-color: var(--entry-primary);
+  color: var(--entry-primary);
+  background: var(--entry-hover);
+}
+
+.physical-entry-formbar .formbar-reset-btn {
+  min-width: 112px;
+  padding: 0 10px;
 }
 
 .physical-entry-config {
@@ -1024,6 +1082,21 @@
   .config-page-table th:nth-child(3),
   .config-page-table td:nth-child(3) {
     display: none;
+  }
+}
+
+@media (width <= 820px) {
+  /* 宽度不足时按钮换行，下拉框保持完整宽度，不优先压缩到无法辨认。 */
+  .physical-entry-formbar {
+    flex-wrap: wrap;
+  }
+}
+
+@media (width <= 380px) {
+  /* 极窄屏兜底：仅此时允许下拉框小幅收缩，避免工具栏自身出现横向滚动。 */
+  .physical-entry-formbar .formbar-select-field {
+    flex: 0 1 var(--formbar-select-width);
+    min-width: 200px;
   }
 }
 

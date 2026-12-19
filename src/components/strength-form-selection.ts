@@ -91,8 +91,9 @@ export function formSelectionDescription(selection: PhysicalFormSelection) {
 }
 
 /**
- * 表单选择优先级：小队默认表单 > 历史指标动态表单 > 系统默认表单。
- * 有默认表单时个人/团队模式都直接使用，不再按历史指标动态替换。
+ * 表单初始选中优先级：小队默认表单 > 历史指标动态表单 > 系统默认表单。
+ * 动态指标无论是否命中默认表单都要算出来：它是下拉里的常驻选项，
+ * 用户可随时从本队默认表单切回历史指标动态表单。
  */
 export function resolvePhysicalFormSelection(input: ResolveInput): PhysicalFormSelection {
   const { teamId, athleteId, tests, metrics, forms, teamDefaults, teamAthletes } = input;
@@ -100,18 +101,6 @@ export function resolvePhysicalFormSelection(input: ResolveInput): PhysicalFormS
     ? teamDefaults.find((item) => item.teamId === teamId)?.formId ?? null
     : null;
   const defaultForm = defaultFormId === null ? null : forms.find((form) => form.id === defaultFormId);
-  if (defaultForm) {
-    const codes = filterCatalogCodes(defaultForm.metricCodes, metrics);
-    if (codes.length) {
-      return {
-        source: 'teamDefault',
-        choice: defaultForm.id,
-        form: defaultForm,
-        metricCodes: codes,
-        dynamicCodes: [],
-      };
-    }
-  }
 
   const teamRoster = teamAthletes
     .map((athlete, index) => ({ athlete, index }))
@@ -142,6 +131,19 @@ export function resolvePhysicalFormSelection(input: ResolveInput): PhysicalFormS
           left.athlete.id - right.athlete.id
       );
     dynamicCodes = ranked[0]?.codes ?? [];
+  }
+
+  if (defaultForm) {
+    const codes = filterCatalogCodes(defaultForm.metricCodes, metrics);
+    if (codes.length) {
+      return {
+        source: 'teamDefault',
+        choice: defaultForm.id,
+        form: defaultForm,
+        metricCodes: codes,
+        dynamicCodes,
+      };
+    }
   }
 
   if (dynamicCodes.length) {

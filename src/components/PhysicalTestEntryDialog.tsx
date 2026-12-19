@@ -34,7 +34,6 @@ import type { Athlete, Project, StrengthTest } from '../types';
 import { toIsoDate } from '../utils';
 import './PhysicalTestEntryDialog.css';
 import {
-  formSelectionDescription,
   resolvePhysicalFormSelection,
   selectionFromChoice,
   type PhysicalFormChoice,
@@ -310,16 +309,16 @@ export function PhysicalTestEntryDialog({
       teamAthletes: athletes,
     });
   }, [athleteId, athletes, historyTests, metrics, forms, teamDefaults]);
-  const effectiveFormChoice =
-    autoFormSelection.source === 'teamDefault' ? null : manualFormChoice;
+  // 本队默认只是初始选中项；用户手动切换后必须按手动选择渲染，不能被自动选择覆盖。
   const formSelection = useMemo(
     () =>
-      effectiveFormChoice === null
+      manualFormChoice === null
         ? autoFormSelection
-        : selectionFromChoice(effectiveFormChoice, autoFormSelection.dynamicCodes, forms, metrics),
-    [autoFormSelection, effectiveFormChoice, forms, metrics]
+        : selectionFromChoice(manualFormChoice, autoFormSelection.dynamicCodes, forms, metrics),
+    [autoFormSelection, manualFormChoice, forms, metrics]
   );
-  const formContextKey = `${athleteId}|${autoFormSelection.source}|${autoFormSelection.metricCodes.join(',')}`;
+  // 仅在换运动员时清除手动选择；同一运动员的历史刷新/默认表单变化不应抢走用户的选择。
+  const formContextKey = athleteId;
   useEffect(() => {
     setManualFormChoice(null);
   }, [formContextKey]);
@@ -406,8 +405,9 @@ export function PhysicalTestEntryDialog({
   const hasNext = athleteIndex >= 0 && athleteIndex < athletes.length - 1;
   const athleteTeamId = currentAthlete?.teamId ?? null;
   const athleteTeamName = currentAthlete?.team || teamName || '';
+  // 默认标记来自小队实际配置，而不是当前选中项：手动切走后仍保留「本队默认」与恢复入口。
   const teamDefaultFormId =
-    formSelection.source === 'teamDefault' ? formSelection.form?.id ?? null : null;
+    autoFormSelection.source === 'teamDefault' ? autoFormSelection.form?.id ?? null : null;
   // 表单下拉：历史动态表单优先展示，本队默认排前，其余按名称排序。
   const orderedForms = useMemo(() => {
     const list = [...forms];
@@ -417,6 +417,15 @@ export function PhysicalTestEntryDialog({
       return a.name.localeCompare(b.name);
     });
   }, [forms, teamDefaultFormId]);
+  // 名称过长时 select 内省略，悬停仍可看到完整名称与指标数。
+  const formOptionLabel = (form: StrengthEntryForm) =>
+    `${form.name}（${form.metricCodes.length} 项）${form.id === teamDefaultFormId ? ' · 本队默认' : ''}`;
+  const selectedFormTitle =
+    formSelection.choice === 'dynamic'
+      ? `历史指标动态表单（${formSelection.dynamicCodes.length} 项）`
+      : formSelection.form
+        ? formOptionLabel(formSelection.form)
+        : '系统默认表单（全部指标）';
 
   // 统一载入配置草稿三件套：表单名、指标 code、目标列开关，并清空搜索词。
   const resetDraftFromForm = useCallback(
@@ -440,13 +449,8 @@ export function PhysicalTestEntryDialog({
     (choice: PhysicalFormChoice) => {
       setManualFormChoice(choice);
       const next = selectionFromChoice(choice, autoFormSelection.dynamicCodes, forms, metrics);
-      const allowed = new Set(next.metricCodes);
-      setFormMetrics((current) =>
-        Object.fromEntries(Object.entries(current).filter(([code]) => allowed.has(code)))
-      );
-      setFormTargets((current) =>
-        Object.fromEntries(Object.entries(current).filter(([code]) => allowed.has(code)))
-      );
+      // 只切换当前展示的指标：已填成绩与目标按 code 原样保留，切回原表单即可恢复；
+      // 保存仍只写入当前表单的可见指标，不会影响其他历史记录。
       resetDraftFromForm(next.form, next.metricCodes);
     },
     [autoFormSelection.dynamicCodes, forms, metrics, resetDraftFromForm]
@@ -752,6 +756,8 @@ export function PhysicalTestEntryDialog({
         formId,
       });
       setTeamDefaults(result.teamDefaults);
+      // 默认表单变更后回到自动选择，让新默认立即生效；已填成绩不清除。
+      setManualFormChoice(null);
       setNotice(
         formId === null
           ? `「${athleteTeamName}」已恢复系统默认表单。`
@@ -1254,68 +1260,71 @@ export function PhysicalTestEntryDialog({
           </div>
 
           <div className="physical-entry-formbar">
-            <label>
-              <span>录入表单</span>
+            <label className="formbar-select-field">
               <select
                 aria-label="录入表单"
                 value={formSelection.choice}
-                disabled={formSelection.source === 'teamDefault'}
-                title={
-                  formSelection.source === 'teamDefault'
-                    ? `本队默认表单「${formSelection.form?.name ?? ''}」优先，指标列表固定`
-                    : '可切换历史动态表单、专属表单或系统默认'
-                }
+                title={`当前：${selectedFormTitle}。可切换历史指标动态表单、自定义表单或系统默认表单。`}
                 onChange={(event) => {
                   const raw = event.target.value;
                   chooseForm(raw === 'dynamic' ? 'dynamic' : raw === '' ? '' : Number(raw));
                 }}
               >
                 {formSelection.dynamicCodes.length > 0 && (
-                  <option value="dynamic">
+                  <option
+                    value="dynamic"
+                    title={`历史指标动态表单（${formSelection.dynamicCodes.length} 项）`}
+                  >
                     历史指标动态表单（{formSelection.dynamicCodes.length} 项）
                   </option>
                 )}
                 {orderedForms.map((form) => (
-                  <option key={form.id} value={form.id}>
-                    {form.name}（{form.metricCodes.length} 项）
-                    {form.id === teamDefaultFormId ? ' · 本队默认' : ''}
+                  <option key={form.id} value={form.id} title={formOptionLabel(form)}>
+                    {formOptionLabel(form)}
                   </option>
                 ))}
-                <option value="">系统默认表单（全部指标）</option>
+                <option value="" title="系统默认表单（全部指标）">
+                  系统默认表单（全部指标）
+                </option>
               </select>
             </label>
-            <button type="button" className="secondary-button" onClick={openConfig} disabled={busy}>
-              <Settings2 size={16} />
-              配置表单
+            <button
+              type="button"
+              className="secondary-button formbar-config-btn"
+              onClick={openConfig}
+              disabled={busy}
+            >
+              <Settings2 size={15} />
+              <span>配置表单</span>
             </button>
             <button
               type="button"
-              className="secondary-button"
+              className={`secondary-button formbar-default-btn${
+                activeForm && teamDefaultFormId === activeForm.id ? ' is-current-default' : ''
+              }`}
               disabled={!activeForm || !athleteTeamId || formBusy}
               title={
                 !athleteTeamId
                   ? '当前运动员未分配队伍，无法设置小队默认表单'
-                  : `把「${activeForm?.name ?? ''}」设为「${athleteTeamName}」的默认录入表单`
+                  : activeForm && teamDefaultFormId === activeForm.id
+                    ? `「${activeForm.name}」已是「${athleteTeamName}」的默认录入表单`
+                    : `把「${activeForm?.name ?? ''}」设为「${athleteTeamName}」的默认录入表单`
               }
               onClick={() => void setTeamDefault(activeForm?.id ?? null)}
             >
-              <Star size={16} />
-              设为{athleteTeamName ? `「${athleteTeamName}」` : '小队'}默认
+              <Star size={15} />
+              <span>设为{athleteTeamName ? `「${athleteTeamName}」` : '小队'}默认</span>
             </button>
             {teamDefaultFormId !== null && (
               <button
                 type="button"
-                className="ghost-button"
+                className="secondary-button formbar-reset-btn"
                 disabled={formBusy}
                 onClick={() => void setTeamDefault(null)}
               >
                 恢复系统默认
               </button>
             )}
-            <small className="physical-entry-formhint">
-              {formSelectionDescription(formSelection)} · {visibleMetrics.length} 项指标
-              {formSelection.source === 'teamDefault' ? '（本队默认优先）' : ''}
-            </small>
           </div>
 
           <div className="physical-entry-scroll">

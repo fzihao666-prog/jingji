@@ -63,6 +63,8 @@ describe('resolvePhysicalFormSelection', () => {
     expect(result.source).toBe('teamDefault');
     expect(result.choice).toBe(9);
     expect(result.metricCodes).toEqual(['c', 'd']);
+    // 默认表单只决定初始选中项，历史动态选项必须仍在下拉中可选。
+    expect(result.dynamicCodes).toEqual(['a', 'b']);
   });
 
   it('小队默认表单在团队模式下优先', () => {
