@@ -453,12 +453,8 @@ export function PhysicalTestModule({
     [batches, definition, athleteId, isTeamView, effectiveTeamMode]
   );
 
-  // 全队成绩：日期按真实批次升序，每位运动员一行；缺失成绩保持 null，不补 0。
+  // 全队成绩：日期按真实批次升序，每位有效运动员一行；缺失成绩保持 null，不补 0。
   const allModeDates = useMemo(() => batches.map((batch) => batch.date), [batches]);
-  const allModeData = useMemo<AllModeRow[]>(
-    () => buildAllModeRows(athletes, batches),
-    [athletes, batches]
-  );
   const dateColorMap = useMemo(() => buildDateColorMap(allModeDates), [allModeDates]);
   const allModeDatesKey = allModeDates.join(',');
   useEffect(() => {
@@ -472,6 +468,16 @@ export function PhysicalTestModule({
     // allModeDates 由批次派生，用内容 key 避免引用变化导致重复重置。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allModeDatesKey]);
+  // 只取当前仍存在的选中日期，切换指标/协议后残留的旧日期不参与名单判定。
+  const visibleAllDates = useMemo(
+    () => allModeDates.filter((date) => selectedDates.includes(date)),
+    [allModeDates, selectedDates]
+  );
+  // 横轴数据只按选中日期组装：仅在至少一个选中日期有有效成绩的运动员才占一个横轴位置。
+  const allModeData = useMemo<AllModeRow[]>(
+    () => buildAllModeRows(athletes, batches, visibleAllDates),
+    [athletes, batches, visibleAllDates]
+  );
 
   const standard = useMemo<Standard | null>(() => {
     if (!definition) return null;
@@ -527,8 +533,9 @@ export function PhysicalTestModule({
     : isPlaceholder
       ? [{ ts: 0, date: '—', value: null, teamAverage: null, personal: null, count: 0, names: [] }]
       : trendRows;
-  const visibleAllDates = allModeDates.filter((date) => selectedDates.includes(date));
-  const allModeEmpty = isAllMode && !isPlaceholder && visibleAllDates.length === 0;
+  // 空状态：选中日期没有有效成绩，或这些日期下没有任何运动员有成绩。
+  const allModeEmpty =
+    isAllMode && !isPlaceholder && (visibleAllDates.length === 0 || allModeData.length === 0);
   // 全队成绩横排姓名需要最小列宽，内容超出可视区时才加宽图表并横向滚动。
   // 加载中/空状态保持可视宽度，保证遮罩与提示文字始终居中可见。
   const allModeScrollable = isAllMode && !isPlaceholder && !allModeEmpty && !allTestsLoading;
@@ -546,7 +553,7 @@ export function PhysicalTestModule({
     // 数据、指标、日期或团队口径变化后，旧数据点的提示卡不再有效。
     hoveredKeyRef.current = null;
     setHoveredPoint(null);
-  }, [isPlaceholder, isAllMode, isTeamView, trendRows, allModeData]);
+  }, [isPlaceholder, isAllMode, isTeamView, trendRows, allModeData, selectedDates]);
   const unit = definition?.unit ?? '';
   const athleteName = athletes.find((item) => item.id === athleteId)?.name ?? '当前运动员';
   const scopeLabel = athleteId ? `${athleteName}个人与团队对比` : '团队成绩';
@@ -933,8 +940,9 @@ export function PhysicalTestModule({
                 style={canvasScrollable ? { width: `${chartWidth}px` } : undefined}
               >
               {allModeEmpty && (
-                <div className="physical-test-empty" role="status">
-                  未选择任何测试日期，请在上方图例中选择。
+                <div className="physical-test-empty physical-test-empty-stack" role="status">
+                  <strong>当前选中日期内暂无有效测试成绩</strong>
+                  <span>请调整测试日期或检查当前测试指标的数据记录。</span>
                 </div>
               )}
               <ResponsiveContainer width="100%" height="100%">
@@ -994,6 +1002,7 @@ export function PhysicalTestModule({
                   {isAllMode ? (
                     visibleAllDates.map((date) => {
                       const color = dateColorMap.get(date) ?? TEAM_SERIES_COLOR;
+                      // 全队模式缺失日期留空，不跨缺失强行连线，避免把无成绩误读为有成绩。
                       return (
                         <Line
                           key={date}
@@ -1005,7 +1014,7 @@ export function PhysicalTestModule({
                           strokeWidth={2.4}
                           isAnimationActive={false}
                           dot={renderDot('all', `all:${date}`, date, color, 3.5)}
-                          connectNulls={TREND_CONNECTS_NULLS}
+                          connectNulls={false}
                         />
                       );
                     })

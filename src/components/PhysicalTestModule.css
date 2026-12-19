@@ -180,7 +180,7 @@
   height: 240px;
 }
 
-/* 全部日期取消时覆盖图表区域显示空状态。 */
+/* 选中日期无有效成绩时覆盖图表区域显示空状态。 */
 .physical-test-empty {
   position: absolute;
   inset: 0;
@@ -188,9 +188,28 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgb(247 250 251 / 88%);
+  background: rgb(247 250 251 / 92%);
   color: var(--muted);
   font-size: var(--text-caption);
+}
+
+/* 主提示与辅助说明上下居中排列。 */
+.physical-test-empty-stack {
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0 1rem;
+  text-align: center;
+}
+
+.physical-test-empty-stack strong {
+  color: var(--text);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.physical-test-empty-stack span {
+  color: var(--muted);
+  line-height: 1.5;
 }
 
 /* 提示卡由具体数据点的鼠标事件控制，不接收鼠标事件，避免反复触发离开。 */

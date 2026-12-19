@@ -48,14 +48,42 @@ export function rgba(hex: string, alpha: number) {
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 
-/** 按当前名单顺序生成横轴数据；某日期无该运动员成绩时留 null，不写 0。 */
+/**
+ * 按当前选中的测试日期筛选有效运动员：
+ * 只保留在至少一个选中日期有有效成绩的运动员，并维持传入的既定顺序。
+ * 未选中日期的成绩不参与判定，避免把仅在其他日期有成绩的运动员带上横轴。
+ */
+export function selectActiveAllModeAthletes(
+  athletes: readonly { id: number; name: string }[],
+  batches: readonly AllModeBatch[],
+  selectedDates: readonly string[]
+): Array<{ id: number; name: string }> {
+  const activeIds = new Set<number>();
+  for (const batch of batches) {
+    if (!selectedDates.includes(batch.date)) continue;
+    for (const row of batch.rows) {
+      if (typeof row.value === 'number' && Number.isFinite(row.value)) {
+        activeIds.add(row.athleteId);
+      }
+    }
+  }
+  return athletes.filter((athlete) => activeIds.has(athlete.id));
+}
+
+/**
+ * 按当前名单顺序生成横轴数据；只使用选中日期的批次。
+ * 某日期无该运动员成绩时留 null（不写 0、不插值），缺失日期不参与名单判定。
+ */
 export function buildAllModeRows(
   athletes: readonly { id: number; name: string }[],
-  batches: readonly AllModeBatch[]
+  batches: readonly AllModeBatch[],
+  selectedDates: readonly string[] = batches.map((batch) => batch.date)
 ): AllModeRow[] {
-  return athletes.map((athlete) => {
+  const activeBatches = batches.filter((batch) => selectedDates.includes(batch.date));
+  const activeAthletes = selectActiveAllModeAthletes(athletes, batches, selectedDates);
+  return activeAthletes.map((athlete) => {
     const row: AllModeRow = { name: athlete.name };
-    for (const batch of batches) {
+    for (const batch of activeBatches) {
       const hit = batch.rows.find((item) => item.athleteId === athlete.id);
       row[batch.date] = hit ? hit.value : null;
     }
