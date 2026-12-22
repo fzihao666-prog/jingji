@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
@@ -11,13 +11,17 @@ const ref = (tag: string) => `${repository}:${tag}`;
 
 function release(
   options: {
-    previous?: string;
+    tag?: string;
     unhealthy?: boolean;
     fail?: 'pull' | 'up' | 'curl' | 'remove' | 'lock' | 'copy' | 'static';
     history?: string[];
     protectedTag?: string;
     dryRun?: boolean;
     repeat?: boolean;
+    build?: boolean;
+    allowDirty?: boolean;
+    runningTag?: string;
+    assetPointer?: string;
   } = {}
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'jingji release-$()-'));
@@ -27,6 +31,19 @@ function release(
     writeFileSync(path, source);
     chmodSync(path, 0o700);
   };
+  executable('git', `#!/bin/bash
+case "$*" in
+  'rev-parse --git-dir') echo .git ;;
+  'rev-parse --show-toplevel') pwd ;;
+  'status --porcelain') echo ' M Dockerfile' ;;
+  'status --short') echo ' M Dockerfile' ;;
+  'rev-parse HEAD') echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+  'rev-parse --short aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') echo aaaaaaa ;;
+  'rev-list --branches --not --remotes -1') ;;
+  'archive aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') echo '提交快照' ;;
+  *) exit 2 ;;
+esac
+`);
   executable('ssh', '#!/bin/bash\nexec bash -c "${@: -1}"\n');
   executable('flock', '#!/bin/bash\n[ "$TEST_FAIL" != lock ]\n');
   executable('curl', '#!/bin/bash\n[ "$TEST_FAIL" != curl ]\n');
@@ -40,7 +57,9 @@ fs.appendFileSync(p + '/calls', JSON.stringify(args) + '\\n');
 const command = args.join(' ');
 const updated = fs.existsSync(p + '/updated');
 const repo = process.env.IMAGE;
-if (command.includes(' compose ') || args[0] === 'compose') {
+if (args[0] === 'buildx') {
+  if (args[1] === 'build') fs.writeFileSync(p + '/build-context', fs.readFileSync(0));
+} else if (args[0] === 'compose') {
   if (args.includes('pull') && process.env.TEST_FAIL === 'pull') process.exit(1);
   if (args.includes('up')) {
     fs.writeFileSync(p + '/updated', '1');
@@ -79,13 +98,22 @@ if (command.includes(' compose ') || args[0] === 'compose') {
   );
   writeFileSync(join(directory, 'key'), '');
   writeFileSync(join(directory, '.env.compose'), 'IMAGE_TAG=bbbbbbb\n');
+  if (options.assetPointer) {
+    mkdirSync(join(directory, 'data/.release-assets'), { recursive: true });
+    writeFileSync(join(directory, 'data/.release-assets/previous'), options.assetPointer + '\n');
+  }
   if (options.history) {
     writeFileSync(join(directory, '.release-successful-images'), options.history.join('\n') + '\n');
   }
   try {
     const result = spawnSync(
       'bash',
-      [script, '--tag', 'aaaaaaa', ...(options.dryRun ? ['--dry-run'] : [])],
+      [
+        script,
+        ...(options.build ? ['--build-only'] : ['--tag', options.tag ?? 'aaaaaaa']),
+        ...(options.allowDirty ? ['--allow-dirty'] : []),
+        ...(options.dryRun ? ['--dry-run'] : []),
+      ],
       {
         encoding: 'utf8',
         timeout: 10_000,
@@ -95,7 +123,7 @@ if (command.includes(' compose ') || args[0] === 'compose') {
           IMAGE: repository,
           REMOTE_DIR: directory,
           DEPLOY_SSH_KEY: join(directory, 'key'),
-          TEST_PREVIOUS: options.previous ?? 'bbbbbbb',
+          TEST_PREVIOUS: options.runningTag ?? 'bbbbbbb',
           TEST_UNHEALTHY: options.unhealthy ? '1' : '0',
           TEST_FAIL: options.fail ?? '',
           TEST_PROTECTED: options.protectedTag ?? 'none',
@@ -120,6 +148,10 @@ if (command.includes(' compose ') || args[0] === 'compose') {
     }
     return {
       status: result.status,
+      config: readFileSync(join(directory, '.env.compose'), 'utf8').trim(),
+      buildContext: existsSync(join(directory, 'build-context'))
+        ? readFileSync(join(directory, 'build-context'), 'utf8').trim()
+        : '',
       output: result.stdout + result.stderr,
       deleted: existsSync(join(directory, 'deleted'))
         ? readFileSync(join(directory, 'deleted'), 'utf8').trim().split('\n')
@@ -211,6 +243,7 @@ describe('发布后的镜像保留', () => {
     expect(result.status, result.output).toBe(0);
     expect(result.deleted, result.output).toEqual([ref('ccccccc'), ref('ddddddd')]);
     expect(result.history).toEqual([ref('aaaaaaa'), ref('bbbbbbb')]);
+    expect(result.config).toBe('IMAGE_TAG=aaaaaaa');
   });
 
   it('切换前提取上一版分包，健康检查后验证静态资源', () => {
@@ -233,10 +266,42 @@ describe('发布后的镜像保留', () => {
   });
 
   it.each(['pull', 'up', 'curl', 'static'] as const)('%s 失败时不清理，也不覆盖成功历史', (fail) => {
-    const result = release({ fail, history: [ref('bbbbbbb'), ref('ccccccc')] });
+    const result = release({ fail, history: [ref('bbbbbbb'), ref('ccccccc')], assetPointer: 'ccccccc' });
     expect(result.status).not.toBe(0);
     expect(result.deleted, result.output).toEqual([]);
     expect(result.history).toEqual([ref('bbbbbbb'), ref('ccccccc')]);
+    expect(result.config).toBe('IMAGE_TAG=bbbbbbb');
+    expect(result.assets).toBe('ccccccc');
+    expect(result.output).toContain('bash scripts/release.sh --tag bbbbbbb');
+  });
+
+  it('重试时只以上次完整验收成功的镜像作为上一版', () => {
+    const result = release({ runningTag: 'ddddddd', history: [ref('bbbbbbb'), ref('ccccccc')] });
+    expect(result.status, result.output).toBe(0);
+    expect(result.history).toEqual([ref('aaaaaaa'), ref('bbbbbbb')]);
+    expect(result.assets).toBe('bbbbbbb');
+  });
+
+  it('手动回滚验收通过后才更新正式配置和成功历史', () => {
+    const result = release({ tag: 'ccccccc', history: [ref('bbbbbbb'), ref('ccccccc')] });
+    expect(result.status, result.output).toBe(0);
+    expect(result.config).toBe('IMAGE_TAG=ccccccc');
+    expect(result.history).toEqual([ref('ccccccc'), ref('bbbbbbb')]);
+    expect(result.assets).toBe('bbbbbbb');
+    expect(result.calls).not.toContain('"buildx"');
+  });
+
+  it('脏工作区默认阻止构建，显式允许时只向 Docker 传已提交快照', () => {
+    const rejected = release({ build: true });
+    expect(rejected.status).toBe(1);
+    expect(rejected.calls).toBe('');
+    const allowed = release({ build: true, allowDirty: true });
+    expect(allowed.status, allowed.output).toBe(0);
+    expect(allowed.buildContext).toBe('提交快照');
+    expect(allowed.calls).toContain(JSON.stringify([
+      'buildx', 'build', '--platform', 'linux/amd64', '--tag', ref('aaaaaaa'), '--push', '-',
+    ]));
+    expect(allowed.config).toBe('IMAGE_TAG=bbbbbbb');
   });
 
   it('发布前容器不健康时保留记录中的最近成功版', () => {

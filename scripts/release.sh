@@ -7,7 +7,7 @@
 #   scripts/release.sh --tag <sha>     # 跳过构建，直接部署/回滚到已推送的标签
 #   scripts/release.sh --build-only    # 只构建推送，不部署
 #   scripts/release.sh --dry-run       # 只打印将执行的命令，不做任何改动
-#   scripts/release.sh --allow-dirty   # 允许工作区有未提交改动时发布（不推荐）
+#   scripts/release.sh --allow-dirty   # 允许工作区有未提交改动，仍只构建已提交源码
 #
 # 可用环境变量覆盖默认值：
 #   IMAGE（ACR 镜像地址）、DEPLOY_USER、DEPLOY_HOST、DEPLOY_SSH_KEY、REMOTE_DIR
@@ -52,14 +52,6 @@ if [ "$BUILD_ONLY" -eq 1 ] && [ "$DEPLOY_ONLY" -eq 1 ]; then
   exit 2
 fi
 
-run() {
-  if [ "$DRY_RUN" -eq 1 ]; then
-    printf '[dry-run] %s\n' "$*"
-  else
-    "$@"
-  fi
-}
-
 # 远程命令在 deploy 会话执行；dry-run 时只打印。
 run_remote() {
   if [ "$DRY_RUN" -eq 1 ]; then
@@ -78,14 +70,15 @@ fi
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
-if [ -z "$TAG" ]; then
-  if [ -n "$(git status --porcelain)" ] && [ "$ALLOW_DIRTY" -eq 0 ]; then
+if [ "$DEPLOY_ONLY" -eq 0 ]; then
+  if [ "$ALLOW_DIRTY" -eq 0 ] && [ -n "$(git status --porcelain)" ]; then
     echo "错误：工作区有未提交改动，镜像标签必须对应已提交代码。" >&2
     echo "先提交，或确认风险后加 --allow-dirty（此时标签仍取 HEAD，改动不会进入镜像）。" >&2
     git status --short >&2
     exit 1
   fi
-  TAG="$(git rev-parse --short HEAD)"
+  COMMIT="$(git rev-parse HEAD)"
+  TAG="$(git rev-parse --short "$COMMIT")"
 fi
 
 case "$TAG" in
@@ -114,9 +107,15 @@ echo "镜像标签：$TAG"
 # ---------- Mac：构建并推送 ----------
 if [ "$DEPLOY_ONLY" -eq 0 ]; then
   echo "== 构建并推送 $IMAGE:${TAG}（linux/amd64）=="
-  run docker buildx build --platform linux/amd64 --tag "$IMAGE:$TAG" --push .
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '[dry-run] git archive %s | docker buildx build --platform linux/amd64 --tag %s --push -\n' "$COMMIT" "$IMAGE:$TAG"
+  else
+    git archive "$COMMIT" | docker buildx build --platform linux/amd64 --tag "$IMAGE:$TAG" --push -
+  fi
   if [ "$BUILD_ONLY" -eq 1 ]; then
-    echo "已推送镜像：$IMAGE:${TAG}（--build-only，未部署）"
+    if [ "$DRY_RUN" -eq 0 ]; then
+      echo "已推送镜像：$IMAGE:${TAG}（--build-only，未部署）"
+    fi
     exit 0
   fi
 fi
@@ -151,38 +150,91 @@ is_version() {
   [[ "$1" == "$image:"* && "${1#"$image:"}" =~ ^[0-9a-fA-F]+$ ]]
 }
 
-# 优先保存发布前已健康的实际容器镜像，不根据 .env.compose 猜测。
-if [ -f .env.compose ]; then
-  container=$(docker compose --env-file .env.compose ps -aq app)
-  if [ -n "$container" ]; then
-    health=$(docker container inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container")
-    candidate=$(docker container inspect --format '{{.Config.Image}}' "$container")
-    if [ "$health" = healthy ] && is_version "$candidate" && [ "$candidate" != "$target" ]; then
-      previous="$candidate"
-    fi
-  fi
-fi
-
-# 失败后的重试、回滚或重复发布，沿用此前通过检查的成功版本。
-if [ -z "$previous" ] && [ -f "$history" ]; then
+# 成功历史优先，避免把曾通过容器健康检查、但未通过完整验收的镜像当作上一版。
+last_success=''
+unset IMAGE_TAG
+if [ -f "$history" ]; then
   while IFS= read -r candidate; do
-    if is_version "$candidate" && [ "$candidate" != "$target" ]; then
+    is_version "$candidate" || continue
+    if [ -z "$last_success" ]; then last_success="$candidate"; fi
+    if [ "$candidate" != "$target" ]; then
       previous="$candidate"
       break
     fi
   done < "$history"
+elif [ -f .env.compose ]; then
+  # 首次接入时，只有与正式配置一致的健康容器可作为上一版。
+  container=$(docker compose --env-file .env.compose ps -aq app)
+  if [ -n "$container" ]; then
+    health=$(docker container inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container")
+    candidate=$(docker container inspect --format '{{.Config.Image}}' "$container")
+    if [ "$health" = healthy ] && is_version "$candidate" &&
+       grep -Fxq "IMAGE_TAG=${candidate##*:}" .env.compose; then
+      last_success="$candidate"
+      if [ "$candidate" != "$target" ]; then previous="$candidate"; fi
+    fi
+  fi
+fi
+
+# 从临时配置拉取目标镜像，正式配置只在验收通过后更新。
+staging=$(mktemp -d .release-staging.XXXXXX)
+candidate_env="$staging/compose.env"
+assets_root='data/.release-assets'
+asset_pointer="$assets_root/previous"
+pointer_changed=0
+config_changed=0
+accepted=0
+switch_attempted=0
+snapshot_container=''
+scratch=''
+finish() {
+  status=$?
+  restored=1
+  if [ -n "$snapshot_container" ]; then docker rm "$snapshot_container" >/dev/null || true; fi
+  if [ -n "$scratch" ]; then rm -rf -- "$scratch" || true; fi
+  if [ "$accepted" -eq 0 ]; then
+    if [ "$config_changed" -eq 1 ]; then
+      restore_file "$staging/old-compose.env" .env.compose || restored=0
+    fi
+    if [ "$pointer_changed" -eq 1 ]; then
+      restore_file "$staging/old-previous" "$asset_pointer" || restored=0
+    fi
+    if [ "$switch_attempted" -eq 1 ]; then
+      echo '提示：容器已尝试切换，请确认当前运行状态；脚本保留手动回滚。' >&2
+    fi
+    if [ -n "$last_success" ]; then
+      printf '确认数据库兼容后可手动恢复：bash scripts/release.sh --tag %s\n' "${last_success##*:}" >&2
+    fi
+  fi
+  if [ "$restored" -eq 1 ]; then
+    rm -rf -- "$staging" || true
+  else
+    printf '错误：恢复发布状态失败，保留临时目录 %s 供检查。\n' "$staging" >&2
+  fi
+  exit "$status"
+}
+restore_file() {
+  if [ -f "$1" ]; then
+    mv -- "$1" "$2"
+  else
+    rm -f -- "$2"
+  fi
+}
+trap finish EXIT
+
+printf 'IMAGE_TAG=%s\n' "$tag" > "$candidate_env"
+if ! docker compose --env-file "$candidate_env" pull; then
+  echo '错误：拉取失败；保留正式配置、当前容器及成功历史。' >&2
+  exit 1
 fi
 
 # 只留上一个成功版本的公开哈希分包，沿用现有 data 挂载。
-assets_root='data/.release-assets'
 previous_tag=''
 if [ -n "$previous" ]; then
   previous_tag="${previous##*:}"
   mkdir -p -- "$assets_root"
   if [ ! -d "$assets_root/$previous_tag" ]; then
     scratch=$(mktemp -d "$assets_root/.snapshot.XXXXXX")
-    snapshot_container=''
-    trap 'if [ -n "$snapshot_container" ]; then docker rm "$snapshot_container" >/dev/null || true; fi; rm -rf -- "$scratch"' EXIT
     snapshot_container=$(docker create "$previous")
     mkdir -- "$scratch/full" "$scratch/hashed"
     docker cp "$snapshot_container:/app/dist/assets/." "$scratch/full"
@@ -200,24 +252,30 @@ if [ -n "$previous" ]; then
     docker rm "$snapshot_container" >/dev/null
     snapshot_container=''
     rm -rf -- "$scratch"
-    trap - EXIT
+    scratch=''
   fi
-  marker=$(mktemp "$assets_root/.previous.XXXXXX")
-  printf '%s\n' "$previous_tag" > "$marker"
-  mv -- "$marker" "$assets_root/previous"
 fi
 
-printf 'IMAGE_TAG=%s\n' "$tag" > .env.compose
-chmod 600 .env.compose
-if ! docker compose --env-file .env.compose pull ||
-   ! docker compose --env-file .env.compose up -d --wait --wait-timeout 120 --remove-orphans ||
+# 验收时新容器需要读取旧分包，失败时恢复原指针。
+if [ -e "$asset_pointer" ]; then cp -p -- "$asset_pointer" "$staging/old-previous"; fi
+if [ -n "$previous_tag" ]; then
+  printf '%s\n' "$previous_tag" > "$staging/previous"
+  mv -- "$staging/previous" "$asset_pointer"
+  pointer_changed=1
+elif [ -e "$asset_pointer" ]; then
+  rm -- "$asset_pointer"
+  pointer_changed=1
+fi
+
+switch_attempted=1
+if ! docker compose --env-file "$candidate_env" up -d --wait --wait-timeout 120 --remove-orphans ||
    ! curl --fail --silent --show-error --connect-timeout 3 --max-time 10 --retry 5 --retry-delay 2 --retry-all-errors --retry-max-time 70 http://127.0.0.1:8787/health >/dev/null; then
-  echo '错误：拉取、启动或健康检查失败；保留全部镜像及成功历史。' >&2
-  docker compose --env-file .env.compose logs --tail=200 app || true
+  echo '错误：启动或健康检查失败；保留全部镜像及成功历史。' >&2
+  docker compose --env-file "$candidate_env" logs --tail=200 app || true
   exit 1
 fi
 # 在容器内通过 HTTP 验证入口及分包。旧镜像仍可回滚，支持兼容分包的镜像额外检查上一版资源。
-if ! docker compose --env-file .env.compose exec -T app node --input-type=module - "$previous_tag" <<'CHECK_ASSETS'
+if ! docker compose --env-file "$candidate_env" exec -T app node --input-type=module - "$previous_tag" <<'CHECK_ASSETS'
 import { existsSync, readdirSync } from 'node:fs';
 const previous = process.argv[2];
 const base = 'http://127.0.0.1:8787';
@@ -266,14 +324,17 @@ then
   echo '错误：静态分包检查失败；保留镜像及成功历史。' >&2
   exit 1
 fi
-docker compose --env-file .env.compose ps
+docker compose --env-file "$candidate_env" ps
 
-# 仅在新版本通过检查后更新记录；临时文件与目标同目录，原子替换。
-temporary=$(mktemp .release-successful-images.XXXXXX)
-trap 'rm -f -- "$temporary"' EXIT
+# 验收通过后才提交正式配置和成功历史。
+temporary="$staging/successful-images"
 printf '%s\n' "$target" > "$temporary"
 if [ -n "$previous" ]; then printf '%s\n' "$previous" >> "$temporary"; fi
+if [ -f .env.compose ]; then cp -p -- .env.compose "$staging/old-compose.env"; fi
+mv -- "$candidate_env" .env.compose
+config_changed=1
 mv -- "$temporary" "$history"
+accepted=1
 
 # 只清理本脚本生成的旧分包版本目录。
 for snapshot in "$assets_root/"*; do
@@ -310,7 +371,7 @@ cleanup_images() {
 cleanup_images || echo '提示：镜像清理未完成，已保留剩余镜像。' >&2
 REMOTE_RELEASE
 then
-  echo '部署未完成；回滚可执行：scripts/release.sh --tag <上一个可用标签>' >&2
+  echo '部署未完成；确认数据库兼容后，可用 bash scripts/release.sh --tag <上一个可用标签> 手动恢复' >&2
   exit 1
 fi
 
