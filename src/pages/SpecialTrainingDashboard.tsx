@@ -35,7 +35,7 @@ type Props = {
   renderFilters: (controls: ReactNode) => ReactNode;
   athletes: Athlete[];
   onOpenDataImport?: () => void;
-  teamTraining?: { teamId: number | null; date?: string; focus: boolean; onImport?: () => void };
+  teamTraining?: { teamId: number | null; date?: string; focus: boolean; openPlan?:boolean; onImport?: (id:number|null) => void };
   teamId?: number | null;
   teamName?: string;
   canEditEntry?: boolean;
@@ -60,7 +60,7 @@ export function SpecialTrainingDashboard({
   onOpenDataImport,
   teamTraining: teamTrainingStats,
 }: Props) {
-  const [tab, setTab] = useState<TrainingTab>('analysis');
+  const [tab, setTab] = useState<TrainingTab>(teamTrainingStats?.openPlan?'plan':'analysis');
   const guard = useRef<(() => boolean) | null>(null);
   const registerGuard = useCallback(
     (next: (() => boolean) | null) => {

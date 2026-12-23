@@ -1,3 +1,4 @@
+import { prepareTrainingSync } from './team-training-plan-sync.ts';
 import type { Express } from 'express';
 import { z } from 'zod';
 import { TEAM_TRAINING_PERIODS } from '../../shared/team-training-stats.ts';
@@ -53,7 +54,11 @@ export function registerTeamTrainingStatisticsRoutes(app: Express) {
   const managers = requireRole('SCC', 'REG', 'TD', 'DMD');
 
   app.post(
-    '/api/team-training-stats/import',
+    [
+      '/api/team-training-stats/import',
+      '/api/team-training-stats/preview',
+      '/api/team-training-stats/confirm',
+    ],
     requireAuth,
     managers,
     dataImportUpload.single('file'),
@@ -73,7 +78,17 @@ export function registerTeamTrainingStatisticsRoutes(app: Express) {
       const authorize = () => assertTeamAccess(user, target.data);
       try {
         authorize();
-        const workbook = readTeamTrainingWorkbook(req.file.buffer);
+        const action = req.path.toLowerCase().split('/').filter(Boolean).at(-1);
+        const preview = action === 'preview';
+        const sync = preview || action === 'confirm';
+        if (action === 'confirm') {
+          try {
+            req.body.confirmation = JSON.parse(req.body.confirmation);
+          } catch {
+            throw new TeamTrainingInputError('确认参数无效。');
+          }
+        }
+        const workbook = readTeamTrainingWorkbook(req.file.buffer, sync);
         if (
           !projectCapability(target.data.project) &&
           workbook.entries.some(
@@ -91,9 +106,17 @@ export function registerTeamTrainingStatisticsRoutes(app: Express) {
             userId: user.id,
             filename: normalizeImportFilename(req.file.originalname),
             mappings: parsed.data,
+            prepare: sync
+              ? (values) =>
+                  prepareTrainingSync(req, target.data.teamId, target.data.project, values, preview)
+              : undefined,
           })
         );
       } catch (error) {
+        if (error instanceof Error && /^(400|403|409):/.test(error.message))
+          return res
+            .status(Number(error.message.slice(0, 3)))
+            .json({ message: error.message.slice(4) });
         if (error instanceof TeamTrainingAccessError)
           return res.status(403).json({ message: error.message });
         if (error instanceof TeamTrainingInputError)

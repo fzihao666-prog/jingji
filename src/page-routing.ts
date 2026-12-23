@@ -22,13 +22,14 @@ const pageKeys: PageKey[] = [
   'accounts',
   'ai-management',
   'bluetooth',
+  'data-completeness',
   'data-import',
   'data-management',
   'reports',
 ];
 
 export function pageNeedsProject(page: PageKey): boolean {
-  return !['athletes', 'coaches', 'teams', 'regions', 'accounts', 'ai-management', 'bluetooth'].includes(page);
+  return !['athletes', 'coaches', 'teams', 'regions', 'accounts', 'ai-management', 'bluetooth', 'data-completeness'].includes(page);
 }
 
 export function pageFromLocation({ hash, pathname, search }: Pick<Location, 'hash' | 'pathname' | 'search'>): PageKey {

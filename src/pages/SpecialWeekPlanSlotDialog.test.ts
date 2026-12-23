@@ -30,3 +30,12 @@ it('时长和强度按实际填报分别展示，显式 0 分钟与缺省值有�
   expect(intensity).toContain('计划强度 RPE 5');
   expect(intensity).not.toContain('分钟');
 });
+
+it('只提供计划距离时展示公里，不补时长或强度', () => {
+  const html = renderToStaticMarkup(
+    createElement(WeekPlanSessionDetails, { session: { ...session, distanceKm: 12.5 } })
+  );
+  expect(html).toContain('12.5 km');
+  expect(html).not.toContain('分钟');
+  expect(html).not.toContain('计划强度');
+});

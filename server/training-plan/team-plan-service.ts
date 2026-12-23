@@ -42,6 +42,7 @@ const session = z
   .object({
     id: z.string().trim().min(1).max(100),
     date,
+    statsSource: z.string().max(80).optional(),
     category: z.enum(['special', 'physical', 'recovery']),
     ...fields,
     items: z.array(item).max(50).optional(),

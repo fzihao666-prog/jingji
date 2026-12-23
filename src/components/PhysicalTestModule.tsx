@@ -59,7 +59,6 @@ type TeamMode = 'average' | 'best' | 'worst' | 'all';
 type BatchRow = { id: number; athleteId: number; name: string; value: number };
 type Batch = { date: string; rows: BatchRow[] };
 type TrendRow = {
-  ts: number;
   date: string;
   value: number | null;
   teamAverage: number | null;
@@ -101,13 +100,9 @@ const POINTER_HIT_RADIUS = 14;
 const ALL_MODE_MIN_COL_WIDTH = 48;
 const ALL_MODE_AXIS_WIDTH = 60;
 
-function toTimestamp(date: string) {
-  return new Date(`${date}T12:00:00`).getTime();
-}
-
-function formatTick(ts: number) {
-  const date = new Date(ts);
-  return `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+function formatTick(date: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  return match ? `${match[2]}-${match[3]}` : '';
 }
 
 function round(value: number, digits = 1) {
@@ -439,7 +434,6 @@ export function PhysicalTestModule({
             ? batch.rows.find((row) => row.athleteId === athleteId)?.value ?? null
             : null;
           return {
-            ts: toTimestamp(batch.date),
             date: batch.date,
             value,
             teamAverage: average,
@@ -531,7 +525,7 @@ export function PhysicalTestModule({
   const chartData: Array<TrendRow | AllModeRow> = isAllMode
     ? allModeData
     : isPlaceholder
-      ? [{ ts: 0, date: '—', value: null, teamAverage: null, personal: null, count: 0, names: [] }]
+      ? []
       : trendRows;
   // 空状态：选中日期没有有效成绩，或这些日期下没有任何运动员有成绩。
   const allModeEmpty =
@@ -966,10 +960,9 @@ export function PhysicalTestModule({
                     />
                   ) : (
                     <XAxis
-                      dataKey="ts"
-                      type="number"
-                      scale="time"
-                      domain={isPlaceholder ? [0, 1] : ['dataMin', 'dataMax']}
+                      dataKey="date"
+                      type="category"
+                      interval={0}
                       tickFormatter={formatTick}
                       tick={{ fontSize: 10, fill: '#62767d' }}
                       axisLine={false}

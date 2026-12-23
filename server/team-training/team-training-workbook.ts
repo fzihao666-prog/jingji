@@ -100,7 +100,7 @@ export function defaultTeamTrainingMapping(
   };
 }
 
-export function readTeamTrainingWorkbook(buffer: Buffer) {
+export function readTeamTrainingWorkbook(buffer: Buffer, allowFuture = false) {
   let workbook: XLSX.WorkBook;
   try {
     assertImportWorkbookSize(buffer);
@@ -216,7 +216,7 @@ export function readTeamTrainingWorkbook(buffer: Buffer) {
       throw new TeamTrainingInputError(
         `${sheetName}!${XLSX.utils.encode_cell({ r, c: dateColumns[0] })} 日期无效，请填写 YYYY-MM-DD。`
       );
-    if (date > beijingDate())
+    if (!allowFuture && date > beijingDate())
       throw new TeamTrainingInputError(
         `${sheetName}!${XLSX.utils.encode_cell({ r, c: dateColumns[0] })} 日期不能晚于今天。`
       );

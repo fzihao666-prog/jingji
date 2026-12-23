@@ -32,7 +32,7 @@ import type { StrengthCatalogMetric, StrengthEntryForm } from '../shared/strengt
 import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance, StrengthWorkbenchMember } from '../shared/strength-day-status';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
 import type { TeamPlan, TeamPlanChartSession, TeamPlanInput } from '../shared/team-plan';
-import type { TeamTrainingBoard, TeamTrainingColumnMapping, TeamTrainingImportResult, TeamTrainingPeriod } from '../shared/team-training-stats';
+import type { TeamTrainingBoard, TeamTrainingColumnMapping, TrainingUploadResult, TrainingConfirmation, TeamTrainingPeriod } from '../shared/team-training-stats';
 import type { WeeklyGenerationInput } from '../shared/team-weekly-generation';
 import type { NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestProjectLibraryImport, TestTemplateField, TestTemplatePreview } from '../shared/test-template';
 import type { TrainingRecordTemplate } from '../shared/training-record-template';
@@ -230,49 +230,88 @@ export const api = {
   },
   saveAthleteBiochemistry(id: number, body: BiochemistryInput, recordId?: number) {
     const path = `/api/athletes/${id}/biochemistry`;
-    return request<{ message: string }>(recordId === undefined ? path : `${path}/records/${recordId}`, {
-      method: recordId === undefined ? 'POST' : 'PUT',
-      body: JSON.stringify(body),
-    });
+    return request<{ message: string }>(
+      recordId === undefined ? path : `${path}/records/${recordId}`,
+      {
+        method: recordId === undefined ? 'POST' : 'PUT',
+        body: JSON.stringify(body),
+      }
+    );
   },
   deleteAthleteBiochemistry(id: number, recordId: number) {
-    return request<{ message: string }>(`/api/athletes/${id}/biochemistry/records/${recordId}`, { method: 'DELETE' });
+    return request<{ message: string }>(`/api/athletes/${id}/biochemistry/records/${recordId}`, {
+      method: 'DELETE',
+    });
   },
   submissionReport(signal?: AbortSignal) {
     return request<SubmissionReport>('/api/reports/submissions', { signal, timeoutMs: 35_000 });
   },
   basicSubmissionReport(signal?: AbortSignal) {
-    return request<BasicSubmissionReport>('/api/reports/submissions/basic', { signal, timeoutMs: 35_000 });
+    return request<BasicSubmissionReport>('/api/reports/submissions/basic', {
+      signal,
+      timeoutMs: 35_000,
+    });
   },
-  async importTeamTrainingStats(file: File, project: Project, teamId: number, mappings: Record<string, TeamTrainingColumnMapping>) {
+  async importTeamTrainingStats(
+    file: File,
+    project: Project,
+    teamId: number,
+    mappings: Record<string, TeamTrainingColumnMapping>,
+    confirmation?: TrainingConfirmation
+  ) {
     const body = new FormData();
     body.append('file', file);
     body.append('project', project);
     body.append('teamId', String(teamId));
     body.append('mappings', JSON.stringify(mappings));
-    return request<TeamTrainingImportResult>('/api/team-training-stats/import', { method: 'POST', body });
+    if (confirmation) body.append('confirmation', JSON.stringify(confirmation));
+    const result = await request<TrainingUploadResult | { status: 'stats_only' }>(
+      confirmation ? '/api/team-training-stats/confirm' : '/api/team-training-stats/preview',
+      { method: 'POST', body }
+    );
+    if (result.status === 'stats_only')
+      return request<TrainingUploadResult>('/api/team-training-stats/import', {
+        method: 'POST',
+        body,
+      });
+    return result;
   },
-  teamTrainingStats(project: Project, teamId: number, period: TeamTrainingPeriod, date?: string, signal?: AbortSignal) {
+  teamTrainingStats(
+    project: Project,
+    teamId: number,
+    period: TeamTrainingPeriod,
+    date?: string,
+    signal?: AbortSignal
+  ) {
     const params = new URLSearchParams({ project, teamId: String(teamId), period, view: 'board' });
     if (date) params.set('date', date);
     return request<TeamTrainingBoard>(`/api/team-training-stats?${params}`, { signal });
   },
   previewEnode(files: File[], project: Project) {
     const body = new FormData();
-    files.forEach(file => body.append('files', file));
+    files.forEach((file) => body.append('files', file));
     body.append('project', project);
     return request<EnodePreview>('/api/enode/preview', { method: 'POST', body });
   },
-  async importEnode(files: File[], project: Project, decisions: Record<string, EnodePersonDecision>) {
+  async importEnode(
+    files: File[],
+    project: Project,
+    decisions: Record<string, EnodePersonDecision>
+  ) {
     const body = new FormData();
-    files.forEach(file => body.append('files', file));
+    files.forEach((file) => body.append('files', file));
     body.append('project', project);
     body.append('decisions', JSON.stringify(decisions));
-    return request<{ results: EnodeImportResult[]; summary: { linked: number; created: number; skipped: number } }>('/api/enode/import', { method: 'POST', body });
+    return request<{
+      results: EnodeImportResult[];
+      summary: { linked: number; created: number; skipped: number };
+    }>('/api/enode/import', { method: 'POST', body });
   },
   enodeData(query: EnodeQuery) {
     const params = new URLSearchParams();
-    Object.entries(query).forEach(([key, value]) => { if (value !== undefined) params.set(key, String(value)); });
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined) params.set(key, String(value));
+    });
     return request<EnodeData>(`/api/enode/data?${params}`);
   },
   projectRules: (project: string) =>
@@ -412,19 +451,32 @@ export const api = {
     return request<{ teams: ProjectTeam[] }>('/api/registration/teams', { auth: false });
   },
   async adminTeams() {
-    return request<{ teams: ProjectTeam[]; canCreateProjects: Project[]; canViewInactive: boolean }>('/api/admin/teams');
+    return request<{
+      teams: ProjectTeam[];
+      canCreateProjects: Project[];
+      canViewInactive: boolean;
+    }>('/api/admin/teams');
   },
   async inactiveTeams() {
-    return request<{ teams: Array<Pick<ProjectTeam, 'id' | 'project' | 'name'> & { planCount: number; latestPublishedPlan: string | null }> }>(
-      '/api/admin/teams/inactive'
-    );
+    return request<{
+      teams: Array<
+        Pick<ProjectTeam, 'id' | 'project' | 'name'> & {
+          planCount: number;
+          latestPublishedPlan: string | null;
+        }
+      >;
+    }>('/api/admin/teams/inactive');
   },
   async inactiveAthletes() {
-    return request<{ athletes: Array<Pick<Athlete, 'id' | 'name' | 'project' | 'team'> & {
-      teamId: number | null;
-      sessionCount: number;
-      recentSessionDates: string | null;
-    }> }>('/api/admin/athletes/inactive');
+    return request<{
+      athletes: Array<
+        Pick<Athlete, 'id' | 'name' | 'project' | 'team'> & {
+          teamId: number | null;
+          sessionCount: number;
+          recentSessionDates: string | null;
+        }
+      >;
+    }>('/api/admin/athletes/inactive');
   },
   async restoreAthlete(id: number, teamId: number) {
     return request<{ message: string }>(`/api/admin/athletes/${id}/restore`, {
@@ -505,6 +557,13 @@ export const api = {
       body: JSON.stringify({ name }),
     });
   },
+  completenessTests(signal: AbortSignal) {
+    return request<{
+      today: string;
+      tests: Array<{ athleteId: number; day: string; kind: string; code: string | null; label?: string; unit?: string; value?: number | null; side?: string }>;
+      plans?: Array<{ athleteId: number; start: string; end: string; code: string; label: string; unit: string }>;
+    }>('/api/data-completeness', { signal });
+  },
   async athletes(options?: { signal?: AbortSignal; timeoutMs?: number }) {
     return request<{ athletes: Athlete[] }>('/api/athletes', options);
   },
@@ -529,7 +588,10 @@ export const api = {
       body: JSON.stringify({ athletePosition }),
     });
   },
-  async saveBodyComposition(id: number, input: Partial<BodyCompositionRecord> & { measurementDate: string }) {
+  async saveBodyComposition(
+    id: number,
+    input: Partial<BodyCompositionRecord> & { measurementDate: string }
+  ) {
     return request<{ message: string }>(`/api/athletes/${id}/body-composition`, {
       method: 'PATCH',
       body: JSON.stringify(input),
@@ -548,10 +610,13 @@ export const api = {
     });
   },
   async updateAthleteFms(id: number, sessionId: number, input: FmsEditInput) {
-    return request<{ session: FmsEditSession; message: string }>(`/api/athletes/${id}/fms/${sessionId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(input),
-    });
+    return request<{ session: FmsEditSession; message: string }>(
+      `/api/athletes/${id}/fms/${sessionId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }
+    );
   },
   async personalOverview(id: number, from: string, to: string, project: Project) {
     const params = new URLSearchParams({ from, to, project });
@@ -697,7 +762,9 @@ export const api = {
   async strengthTestDates(athleteIds: number[]) {
     if (!athleteIds.length) return [] as string[];
     const params = new URLSearchParams({ athleteIds: athleteIds.join(',') });
-    const result = await request<{ tests: Array<{ testDate: string }> }>(`/api/strength-tests?${params}`);
+    const result = await request<{ tests: Array<{ testDate: string }> }>(
+      `/api/strength-tests?${params}`
+    );
     return [...new Set(result.tests.map((test) => test.testDate))].sort().reverse();
   },
   /** 不限日期读取指定运动员的全部测试成绩，供体能卡片局部筛选与动态指标表单使用。 */
@@ -708,12 +775,18 @@ export const api = {
     const result = await request<{ tests: StrengthTest[] }>(`/api/strength-tests?${params}`);
     return result.tests;
   },
-  async strengthTestHistory(athleteId: number, testDate: string | null, testType: '体能测试' | '专项测试') {
+  async strengthTestHistory(
+    athleteId: number,
+    testDate: string | null,
+    testType: '体能测试' | '专项测试'
+  ) {
     const params = new URLSearchParams({ athleteId: String(athleteId), testType });
     if (testDate) params.set('testDate', testDate);
-    return request<{ testDate: string; values: Record<string, number>; targets: Record<string, number> }>(
-      `/api/strength-tests/history?${params}`
-    );
+    return request<{
+      testDate: string;
+      values: Record<string, number>;
+      targets: Record<string, number>;
+    }>(`/api/strength-tests/history?${params}`);
   },
   async saveStrengthTestConfig(input: {
     project: Project;
@@ -773,7 +846,11 @@ export const api = {
       { method: 'DELETE' }
     );
   },
-  async setTeamDefaultEntryForm(input: { project: Project; teamId: number; formId: number | null }) {
+  async setTeamDefaultEntryForm(input: {
+    project: Project;
+    teamId: number;
+    formId: number | null;
+  }) {
     return request<{ message: string; teamDefaults: Array<{ teamId: number; formId: number }> }>(
       '/api/strength-tests/forms/default',
       { method: 'PUT', body: JSON.stringify(input) }
@@ -831,7 +908,11 @@ export const api = {
       `/api/athletes/${athleteId}/injuries/${recordId}/rtp-workflow`
     );
   },
-  async saveInjuryRtpWorkflow(athleteId: number, recordId: number, workflow: Omit<InjuryRtpWorkflow, 'injuryRecordId' | 'updatedBy' | 'updatedAt'>) {
+  async saveInjuryRtpWorkflow(
+    athleteId: number,
+    recordId: number,
+    workflow: Omit<InjuryRtpWorkflow, 'injuryRecordId' | 'updatedBy' | 'updatedAt'>
+  ) {
     return request<{ message: string; workflow: InjuryRtpWorkflow }>(
       `/api/athletes/${athleteId}/injuries/${recordId}/rtp-workflow`,
       { method: 'PUT', body: JSON.stringify(workflow) }
@@ -902,8 +983,12 @@ export const api = {
     const link = document.createElement('a');
     const objectUrl = URL.createObjectURL(blob);
     link.href = objectUrl;
-    link.download = kind === 'profile' ? '基础数据模板.xlsx'
-      : kind === 'daily-training' ? '每日训练模板.xlsx' : `竞迹${project || ''}分用途导入模板.xlsx`;
+    link.download =
+      kind === 'profile'
+        ? '基础数据模板.xlsx'
+        : kind === 'daily-training'
+          ? '每日训练模板.xlsx'
+          : `竞迹${project || ''}分用途导入模板.xlsx`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -941,10 +1026,13 @@ export const api = {
     if (options?.reparse) body.append('reparse', '1');
     if (options?.expectedRevision !== undefined)
       body.append('expectedRevision', String(options.expectedRevision));
-    return request<{ batch: DataImportBatch } | { strengthDayPlan: StrengthDayPlanImportPreview }>('/api/data-import/analyze', {
-      method: 'POST',
-      body,
-    });
+    return request<{ batch: DataImportBatch } | { strengthDayPlan: StrengthDayPlanImportPreview }>(
+      '/api/data-import/analyze',
+      {
+        method: 'POST',
+        body,
+      }
+    );
   },
   async dataImportBatches(project: Project, team?: string) {
     return request<{ batches: DataImportBatchSummary[] }>(
@@ -1050,107 +1138,251 @@ export const api = {
   },
   saveTeamAbilityModel(teamId: number, draft: AbilityModelDraft) {
     return request<AbilityModel>(`/api/admin/ability-models/${teamId}`, {
-      method: 'PUT', body: JSON.stringify(draft),
+      method: 'PUT',
+      body: JSON.stringify(draft),
     });
   },
   syncTeamAbilityModel(input: AbilityModelSync) {
     return request<{ count: number }>('/api/admin/ability-models/sync', {
-      method: 'PUT', body: JSON.stringify(input),
+      method: 'PUT',
+      body: JSON.stringify(input),
     });
   },
-  abilityModels(athleteId: number, teamId: number | null, from: string, to: string, modelId?: string, signal?: AbortSignal, kind?: AbilityModel['kind'], profile = false, comparison = false) {
+  abilityModels(
+    athleteId: number,
+    teamId: number | null,
+    from: string,
+    to: string,
+    modelId?: string,
+    signal?: AbortSignal,
+    kind?: AbilityModel['kind'],
+    profile = false,
+    comparison = false
+  ) {
     const params = new URLSearchParams({ from, to });
-    if (kind) params.set('kind',kind);
-    if (profile) params.set('profile','1');
-    if (comparison) params.set('comparison','1');
+    if (kind) params.set('kind', kind);
+    if (profile) params.set('profile', '1');
+    if (comparison) params.set('comparison', '1');
     if (teamId !== null) params.set('teamId', String(teamId));
     if (modelId) params.set('modelId', modelId);
-    return request<AbilityModelsPayload>(`/api/athletes/${athleteId}/ability-models?${params}`, { signal });
+    return request<AbilityModelsPayload>(`/api/athletes/${athleteId}/ability-models?${params}`, {
+      signal,
+    });
   },
-  setTeamAbilityDefault(athleteId:number, teamId:number, kind:string, from:string, to:string, id:string|null) {
-    const params = new URLSearchParams({from,to,kind,teamId:String(teamId)});
-    return request<{message:string}>(`/api/athletes/${athleteId}/ability-models/default?${params}`,
-      {method:'PUT',body:JSON.stringify({id})});
+  setTeamAbilityDefault(
+    athleteId: number,
+    teamId: number,
+    kind: string,
+    from: string,
+    to: string,
+    id: string | null
+  ) {
+    const params = new URLSearchParams({ from, to, kind, teamId: String(teamId) });
+    return request<{ message: string }>(
+      `/api/athletes/${athleteId}/ability-models/default?${params}`,
+      { method: 'PUT', body: JSON.stringify({ id }) }
+    );
   },
-  saveAbilityStandard(athleteId: number, from: string, to: string, modelId: string,
-    input: {teamId:number; revision:number; dimension:number; metric:number; token:string; expectedRevision:number; value:number}) {
-    return request<{message:string}>(`/api/athletes/${athleteId}/ability-models/standard?${new URLSearchParams({from,to,modelId})}`,
-      {method:'PUT', body:JSON.stringify(input)});
+  saveAbilityStandard(
+    athleteId: number,
+    from: string,
+    to: string,
+    modelId: string,
+    input: {
+      teamId: number;
+      revision: number;
+      dimension: number;
+      metric: number;
+      token: string;
+      expectedRevision: number;
+      value: number;
+    }
+  ) {
+    return request<{ message: string }>(
+      `/api/athletes/${athleteId}/ability-models/standard?${new URLSearchParams({ from, to, modelId })}`,
+      { method: 'PUT', body: JSON.stringify(input) }
+    );
   },
   abilityEntry(input: AbilityEntryQuery, signal: AbortSignal) {
     return request<AbilityEntry>(abilityEntryPath(input), { signal });
   },
-  saveAbilityResults(input: AbilityEntryQuery, token: string, changes: { key: string; value: number }[]) {
+  saveAbilityResults(
+    input: AbilityEntryQuery,
+    token: string,
+    changes: { key: string; value: number }[]
+  ) {
     return request<{ message: string }>(abilityEntryPath(input), {
-      method: 'PUT', body: JSON.stringify({ token, changes }),
+      method: 'PUT',
+      body: JSON.stringify({ token, changes }),
     });
   },
-  previewAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft, signal?: AbortSignal) {
-    return request<AbilityResult>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
-      method: 'POST', body: JSON.stringify({ ...draft, teamId }), signal,
-    });
+  previewAbilityModel(
+    athleteId: number,
+    teamId: number,
+    from: string,
+    to: string,
+    draft: AbilityModelDraft,
+    signal?: AbortSignal
+  ) {
+    return request<AbilityResult>(
+      `/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ ...draft, teamId }),
+        signal,
+      }
+    );
   },
-  saveAbilityModel(athleteId: number, teamId: number, from: string, to: string, draft: AbilityModelDraft) {
-    return request<AbilityModel>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
-      method: 'PUT', body: JSON.stringify({ ...draft, teamId }),
-    });
+  saveAbilityModel(
+    athleteId: number,
+    teamId: number,
+    from: string,
+    to: string,
+    draft: AbilityModelDraft
+  ) {
+    return request<AbilityModel>(
+      `/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ ...draft, teamId }),
+      }
+    );
   },
-  deleteAbilityModel(athleteId: number, teamId: number, from: string, to: string, id: string, revision: number) {
-    return request<{ message: string }>(`/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`, {
-      method: 'DELETE', body: JSON.stringify({ teamId, id, revision }),
-    });
+  deleteAbilityModel(
+    athleteId: number,
+    teamId: number,
+    from: string,
+    to: string,
+    id: string,
+    revision: number
+  ) {
+    return request<{ message: string }>(
+      `/api/athletes/${athleteId}/ability-models?${new URLSearchParams({ from, to })}`,
+      {
+        method: 'DELETE',
+        body: JSON.stringify({ teamId, id, revision }),
+      }
+    );
   },
-  customTestTrend(athleteId: number, query: {
-    project: Project; teamId: number; from: string; to: string; metricCode?: string; protocol?: string; version?: number; seriesKey?: string;
-  }, signal?: AbortSignal) {
+  customTestTrend(
+    athleteId: number,
+    query: {
+      project: Project;
+      teamId: number;
+      from: string;
+      to: string;
+      metricCode?: string;
+      protocol?: string;
+      version?: number;
+      seriesKey?: string;
+    },
+    signal?: AbortSignal
+  ) {
     const { project, teamId, from, to, metricCode, protocol, version, seriesKey } = query;
     const params = new URLSearchParams({ project, teamId: String(teamId), from, to });
     if (metricCode) params.set('metricCode', metricCode);
     if (protocol !== undefined) params.set('protocol', protocol);
     if (version !== undefined) params.set('version', String(version));
     if (seriesKey) params.set('seriesKey', seriesKey);
-    return request<CustomTestTrend>(`/api/athletes/${athleteId}/custom-test-trend?${params}`, { signal });
+    return request<CustomTestTrend>(`/api/athletes/${athleteId}/custom-test-trend?${params}`, {
+      signal,
+    });
   },
-  collectionProgress(project: Project, team: string, from: string, to: string, signal?: AbortSignal, expected?: { athleteIds: number[]; metricCodes: string[] }) {
+  collectionProgress(
+    project: Project,
+    team: string,
+    from: string,
+    to: string,
+    signal?: AbortSignal,
+    expected?: { athleteIds: number[]; metricCodes: string[] }
+  ) {
     type Person = { id: number; name: string };
-    return request<{ athleteCount: number; profileCompleteCount: number; athletes: Person[]; missingProfiles: Array<Person & { missing: string[] }>;
+    return request<{
+      athleteCount: number;
+      profileCompleteCount: number;
+      athletes: Person[];
+      missingProfiles: Array<Person & { missing: string[] }>;
       expectation: { athleteIds: number[]; metricCodes: string[] } | null;
-      metrics: Array<{ code: string; label: string; inTemplate: boolean; measured: number; missing: Person[];
-        coverage: { total: number; completed: number } | null }> }>(
-      `/api/data-import/test-template/progress?${new URLSearchParams({ project, team, from, to })}`, { signal, ...(expected ? { method: 'PUT', body: JSON.stringify(expected) } : {}) });
+      metrics: Array<{
+        code: string;
+        label: string;
+        inTemplate: boolean;
+        measured: number;
+        missing: Person[];
+        coverage: { total: number; completed: number } | null;
+      }>;
+    }>(
+      `/api/data-import/test-template/progress?${new URLSearchParams({ project, team, from, to })}`,
+      { signal, ...(expected ? { method: 'PUT', body: JSON.stringify(expected) } : {}) }
+    );
   },
-  dailyTraining(project: Project, teamId: number, from: string, to: string, athleteId?: number, signal?: AbortSignal) {
+  dailyTraining(
+    project: Project,
+    teamId: number,
+    from: string,
+    to: string,
+    athleteId?: number,
+    signal?: AbortSignal
+  ) {
     const params = new URLSearchParams({ project, teamId: String(teamId), from, to });
     if (athleteId !== undefined) params.set('athleteId', String(athleteId));
     return request<DailyTrainingData>(`/api/daily-training?${params}`, { signal });
   },
-  strengthDayStatuses(athleteId: number, project: Project, from: string, to: string, signal: AbortSignal) {
+  strengthDayStatuses(
+    athleteId: number,
+    project: Project,
+    from: string,
+    to: string,
+    signal: AbortSignal
+  ) {
     const params = new URLSearchParams({ project, from, to });
-    return request<{ days: StrengthDayStatus[] }>(`/api/athletes/${athleteId}/strength-day-statuses?${params}`, { signal });
+    return request<{ days: StrengthDayStatus[] }>(
+      `/api/athletes/${athleteId}/strength-day-statuses?${params}`,
+      { signal }
+    );
   },
-  saveStrengthDayStatus(athleteId: number, project: Project, day: Pick<StrengthDayStatus, 'date' | 'status'>) {
-    return request<Pick<StrengthDayStatus, 'date' | 'status'>>(`/api/athletes/${athleteId}/strength-day-statuses`, {
-      method: 'PUT',
-      body: JSON.stringify({ project, ...day }),
-    });
+  saveStrengthDayStatus(
+    athleteId: number,
+    project: Project,
+    day: Pick<StrengthDayStatus, 'date' | 'status'>
+  ) {
+    return request<Pick<StrengthDayStatus, 'date' | 'status'>>(
+      `/api/athletes/${athleteId}/strength-day-statuses`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ project, ...day }),
+      }
+    );
   },
   strengthDayPlan(athleteId: number, project: Project, date: string, signal: AbortSignal) {
     const params = new URLSearchParams({ project, date });
-    return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-plan?${params}`, { signal });
+    return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-plan?${params}`, {
+      signal,
+    });
   },
-  strengthDaySummary(project: Project, from: string, to: string, teamId: number | null, athleteId: number | null, signal: AbortSignal) {
+  strengthDaySummary(
+    project: Project,
+    from: string,
+    to: string,
+    teamId: number | null,
+    athleteId: number | null,
+    signal: AbortSignal
+  ) {
     const params = new URLSearchParams({ project, from, to });
     if (teamId !== null) params.set('teamId', String(teamId));
     if (athleteId !== null) params.set('athleteId', String(athleteId));
     return request<{
       days: { date: string; plannedLoad: number; actualLoad: number | null }[];
       actualLoads: { date: string; load: number }[];
-      entries: (Omit<StrengthDayPlan, 'version'> & { date: string; athleteId: number; status: string })[];
+      entries: (Omit<StrengthDayPlan, 'version'> & {
+        date: string;
+        athleteId: number;
+        status: string;
+      })[];
       attendance: StrengthTeamAttendance | null;
       personalAttendance: StrengthPersonalAttendance | null;
       workbench?: StrengthWorkbenchMember[];
-    }>(
-      `/api/strength-day-summary?${params}`, { signal });
+    }>(`/api/strength-day-summary?${params}`, { signal });
   },
   setStrengthAttendanceBaseline(project: Project, teamId: number, from: string, to: string) {
     return request<{ attendance: StrengthTeamAttendance }>('/api/strength-attendance-baseline', {
@@ -1158,7 +1390,12 @@ export const api = {
       body: JSON.stringify({ project, teamId, from, to }),
     });
   },
-  saveStrengthDayPlan(athleteId: number, project: Project, date: string, plan: Pick<StrengthDayPlan, 'actions' | 'version' | 'plannedDurationMin'>) {
+  saveStrengthDayPlan(
+    athleteId: number,
+    project: Project,
+    date: string,
+    plan: Pick<StrengthDayPlan, 'actions' | 'version' | 'plannedDurationMin'>
+  ) {
     return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-plan`, {
       method: 'PUT',
       body: JSON.stringify({ project, date, ...plan }),
@@ -1180,34 +1417,70 @@ export const api = {
     body.append('file', file);
     if (confirmedNames?.length) body.append('confirmedNames', JSON.stringify(confirmedNames));
     const query = new URLSearchParams({ project, teamId: String(teamId) });
-    return request<StrengthDayPlanImportResult>(`/api/strength-day-plan/import?${query}`, { method: 'POST', body });
+    return request<StrengthDayPlanImportResult>(`/api/strength-day-plan/import?${query}`, {
+      method: 'POST',
+      body,
+    });
   },
-  saveStrengthDayActual(athleteId: number, project: Project, date: string, version: number, sets: StrengthActualSet[], actualDurationMin: number | null) {
+  saveStrengthDayActual(
+    athleteId: number,
+    project: Project,
+    date: string,
+    version: number,
+    sets: StrengthActualSet[],
+    actualDurationMin: number | null
+  ) {
     return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-actual`, {
       method: 'PUT',
       body: JSON.stringify({ project, date, version, sets, actualDurationMin }),
     });
   },
-  dailySrpe(athleteIds: number[], project: Project, from: string, to: string, signal?: AbortSignal) {
-    if (!athleteIds.length) return Promise.resolve({ days: [] as Array<{ date: string; srpe: number }> });
+  dailySrpe(
+    athleteIds: number[],
+    project: Project,
+    from: string,
+    to: string,
+    signal?: AbortSignal
+  ) {
+    if (!athleteIds.length)
+      return Promise.resolve({ days: [] as Array<{ date: string; srpe: number }> });
     const params = new URLSearchParams({ athleteIds: athleteIds.join(','), project, from, to });
-    return request<{ days: Array<{ date: string; srpe: number; legacySrpe?: number }> }>(`/api/strength/daily-srpe?${params}`, { signal });
+    return request<{ days: Array<{ date: string; srpe: number; legacySrpe?: number }> }>(
+      `/api/strength/daily-srpe?${params}`,
+      { signal }
+    );
   },
   trainingRecordTemplates(project: Project, team: string, signal?: AbortSignal) {
-    return request<{ templates: TrainingRecordTemplate[]; commonNames: string[]; names: string[]; columns?: string[]; athleteCount: number }>(
-      `/api/data-import/training-template?${new URLSearchParams({ project, team })}`, { signal });
+    return request<{
+      templates: TrainingRecordTemplate[];
+      commonNames: string[];
+      names: string[];
+      columns?: string[];
+      athleteCount: number;
+    }>(`/api/data-import/training-template?${new URLSearchParams({ project, team })}`, { signal });
   },
-  saveTrainingRecordTemplate(project: Project, team: string, template: TrainingRecordTemplate, sourceName: string) {
-    return request<{ template: TrainingRecordTemplate }>(`/api/data-import/training-template?${new URLSearchParams({ project, team })}`,
-      { method: 'PUT', body: JSON.stringify({ ...template, sourceName }) });
+  saveTrainingRecordTemplate(
+    project: Project,
+    team: string,
+    template: TrainingRecordTemplate,
+    sourceName: string
+  ) {
+    return request<{ template: TrainingRecordTemplate }>(
+      `/api/data-import/training-template?${new URLSearchParams({ project, team })}`,
+      { method: 'PUT', body: JSON.stringify({ ...template, sourceName }) }
+    );
   },
   saveTrainingTeamColumns(project: Project, team: string, names: string[], columns: string[]) {
-    return request<{ names: string[]; columns: string[] }>(`/api/data-import/training-template/config?${new URLSearchParams({ project, team })}`,
-      { method: 'PUT', body: JSON.stringify({ names, columns }) });
+    return request<{ names: string[]; columns: string[] }>(
+      `/api/data-import/training-template/config?${new URLSearchParams({ project, team })}`,
+      { method: 'PUT', body: JSON.stringify({ names, columns }) }
+    );
   },
   async downloadTrainingRecordTemplate(project: Project, team: string) {
-    const blob = await request<Blob>(`/api/data-import/training-template/download?${new URLSearchParams({ project, team })}`,
-      { responseType: 'xlsx' });
+    const blob = await request<Blob>(
+      `/api/data-import/training-template/download?${new URLSearchParams({ project, team })}`,
+      { responseType: 'xlsx' }
+    );
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -1217,10 +1490,19 @@ export const api = {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   },
-  async downloadTestTemplate(project: Project, team: string, fields: TestTemplateField[], expected: string) {
+  async downloadTestTemplate(
+    project: Project,
+    team: string,
+    fields: TestTemplateField[],
+    expected: string
+  ) {
     const query = new URLSearchParams({ project, team });
-    const blob = await request<Blob>(`/api/data-import/test-template/download?${query}`,
-      { method: 'POST', body: JSON.stringify({ fields, expected }), responseType: 'xlsx', timeoutMs: 35_000 });
+    const blob = await request<Blob>(`/api/data-import/test-template/download?${query}`, {
+      method: 'POST',
+      body: JSON.stringify({ fields, expected }),
+      responseType: 'xlsx',
+      timeoutMs: 35_000,
+    });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -1231,13 +1513,31 @@ export const api = {
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   },
   testTemplatePreview(project: Project, team: string, signal?: AbortSignal) {
-    return request<TestTemplatePreview>(`/api/data-import/test-template?${new URLSearchParams({ project, team })}`, { signal, timeoutMs: 15_000 });
+    return request<TestTemplatePreview>(
+      `/api/data-import/test-template?${new URLSearchParams({ project, team })}`,
+      { signal, timeoutMs: 15_000 }
+    );
   },
-  saveNamedTestTemplate(project: Project, team: string, name: string, fields: TestTemplateField[], template?: NamedTestTemplate) {
+  saveNamedTestTemplate(
+    project: Project,
+    team: string,
+    name: string,
+    fields: TestTemplateField[],
+    template?: NamedTestTemplate
+  ) {
     const resource = template ? `/${encodeURIComponent(template.id)}` : '';
     return request<{ template: NamedTestTemplate }>(
       `/api/data-import/test-template/named${resource}?${new URLSearchParams({ project, team })}`,
-      { method: template ? 'PUT' : 'POST', timeoutMs: 15_000, body: JSON.stringify({ name, fields, ...(template ? { revision: template.revision } : {}) }) });
+      {
+        method: template ? 'PUT' : 'POST',
+        timeoutMs: 15_000,
+        body: JSON.stringify({
+          name,
+          fields,
+          ...(template ? { revision: template.revision } : {}),
+        }),
+      }
+    );
   },
   testProjects(signal?: AbortSignal) {
     return request<TestProjectDirectory>('/api/data-import/test-template/projects', { signal });
@@ -1245,25 +1545,38 @@ export const api = {
   importTestProjectLibrary(file: File) {
     const body = new FormData();
     body.set('file', file);
-    return request<TestProjectLibraryImport>(
-      '/api/data-import/test-template/projects/import', { method: 'POST', body });
+    return request<TestProjectLibraryImport>('/api/data-import/test-template/projects/import', {
+      method: 'POST',
+      body,
+    });
   },
   saveTestProject(input: TestProjectInput, id?: string) {
     const resource = id ? `/${encodeURIComponent(id)}` : '';
-    return request<{ project: TestProject }>(
-      `/api/data-import/test-template/projects${resource}`,
-      { method: id ? 'PUT' : 'POST', body: JSON.stringify(input) });
+    return request<{ project: TestProject }>(`/api/data-import/test-template/projects${resource}`, {
+      method: id ? 'PUT' : 'POST',
+      body: JSON.stringify(input),
+    });
   },
   setTestProjectActive(id: string, active: boolean) {
     return request<{ active: boolean }>(
       `/api/data-import/test-template/projects/${encodeURIComponent(id)}`,
-      { method: 'PATCH', body: JSON.stringify({ active }) });
+      { method: 'PATCH', body: JSON.stringify({ active }) }
+    );
   },
-  saveTestTemplateConfig(project: Project, team: string,
-    input: ({ action: 'project' | 'team'; fields: TestTemplateField[] } | { action: 'inherit' }) & { expectedFields: TestTemplateField[] }) {
-    return request<Pick<TestTemplatePreview, 'source' | 'codes' | 'projectCodes' | 'fields' | 'projectFields'>>(
-      `/api/data-import/test-template/config?${new URLSearchParams({ project, team })}`,
-      { method: 'PUT', timeoutMs: 15_000, body: JSON.stringify(input) });
+  saveTestTemplateConfig(
+    project: Project,
+    team: string,
+    input: ({ action: 'project' | 'team'; fields: TestTemplateField[] } | { action: 'inherit' }) & {
+      expectedFields: TestTemplateField[];
+    }
+  ) {
+    return request<
+      Pick<TestTemplatePreview, 'source' | 'codes' | 'projectCodes' | 'fields' | 'projectFields'>
+    >(`/api/data-import/test-template/config?${new URLSearchParams({ project, team })}`, {
+      method: 'PUT',
+      timeoutMs: 15_000,
+      body: JSON.stringify(input),
+    });
   },
   async dataImportMetrics(project: Project) {
     return request<{ metrics: Array<{ code: string; label: string; unit: string }> }>(
@@ -1273,14 +1586,21 @@ export const api = {
   projectNameCatalog(signal?: AbortSignal) {
     return request<ProjectNameCatalog>('/api/data-management/project-catalog', { signal });
   },
-  saveProjectCatalog(body: Omit<ProjectCatalogSettings, 'fields'> & { source: string; fields?: ProjectCatalogSettings['fields'] }) {
+  saveProjectCatalog(
+    body: Omit<ProjectCatalogSettings, 'fields'> & {
+      source: string;
+      fields?: ProjectCatalogSettings['fields'];
+    }
+  ) {
     return request<{ message: string }>('/api/data-management/project-catalog/projects', {
-      method: 'PUT', body: JSON.stringify(body),
+      method: 'PUT',
+      body: JSON.stringify(body),
     });
   },
   saveProjectNameMapping(rule: ProjectNameMapping & { previousSource?: string }) {
     return request<{ message: string }>('/api/data-management/project-catalog/mappings', {
-      method: 'PUT', body: JSON.stringify(rule),
+      method: 'PUT',
+      body: JSON.stringify(rule),
     });
   },
   async dataManagementMetrics(project?: Project) {
@@ -1306,20 +1626,47 @@ export const api = {
     }>(`/api/data-management/metrics${project ? `?project=${project}` : ''}`);
   },
   async saveExercise(entry: ExerciseDefinition, create: boolean) {
-    return request<{message:string}>(`/api/data-management/exercises/${encodeURIComponent(entry.code)}`, {
-      method:'PUT', body:JSON.stringify({...entry,create}),
-    });
+    return request<{ message: string }>(
+      `/api/data-management/exercises/${encodeURIComponent(entry.code)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ ...entry, create }),
+      }
+    );
   },
   async updateDataManagementMetric(
     code: string,
-    input: Pick<MetricDefinition, 'label' | 'unit'> & Partial<Pick<MetricDefinition, 'domain' | 'projects' | 'direction' | 'valueKind' | 'protocol' | 'minimum' | 'maximum' | 'measurementMode' | 'trialMode' | 'displayPrecision'>> & { active: boolean; create?: boolean; previousCode?: string }
+    input: Pick<MetricDefinition, 'label' | 'unit'> &
+      Partial<
+        Pick<
+          MetricDefinition,
+          | 'domain'
+          | 'projects'
+          | 'direction'
+          | 'valueKind'
+          | 'protocol'
+          | 'minimum'
+          | 'maximum'
+          | 'measurementMode'
+          | 'trialMode'
+          | 'displayPrecision'
+        >
+      > & { active: boolean; create?: boolean; previousCode?: string }
   ) {
     return request<{ message: string }>(
       `/api/data-management/metrics/${encodeURIComponent(code)}`,
       { method: 'PUT', body: JSON.stringify(input) }
     );
   },
-  async saveMetricAlias(input: { id?: number; alias: string; metricCode: string; side?: string; source?: string; project?: string; protocol?: string }) {
+  async saveMetricAlias(input: {
+    id?: number;
+    alias: string;
+    metricCode: string;
+    side?: string;
+    source?: string;
+    project?: string;
+    protocol?: string;
+  }) {
     return request<{ message: string }>('/api/data-management/metric-aliases', {
       method: 'PUT',
       body: JSON.stringify(input),
@@ -1390,15 +1737,21 @@ export const api = {
   },
   teamPlanWeek(query: TeamPlanWeekQuery, signal?: AbortSignal) {
     return request<{ plans: TeamPlan[]; canEdit: boolean; coachNames: string[] }>(
-      `/api/team-plans?${teamPlanWeekQuery(query)}`, { signal }
+      `/api/team-plans?${teamPlanWeekQuery(query)}`,
+      { signal }
     );
   },
-  teamPlanRange(query: { project: string; teamId: number; from: string; to: string }, signal?: AbortSignal) {
+  teamPlanRange(
+    query: { project: string; teamId: number; from: string; to: string },
+    signal?: AbortSignal
+  ) {
     const params = new URLSearchParams({ ...query, teamId: String(query.teamId) });
     return request<{ sessions: TeamPlanChartSession[] }>(`/api/team-plans?${params}`, { signal });
   },
   async downloadTeamPlanWeek(query: TeamPlanWeekQuery) {
-    const blob = await request<Blob>(`/api/team-plans/template?${teamPlanWeekQuery(query)}`, { responseType: 'xlsx' });
+    const blob = await request<Blob>(`/api/team-plans/template?${teamPlanWeekQuery(query)}`, {
+      responseType: 'xlsx',
+    });
     const link = document.createElement('a');
     const url = URL.createObjectURL(blob);
     link.href = url;
@@ -1412,14 +1765,18 @@ export const api = {
     const body = new FormData();
     body.append('file', file);
     return request<{ input: TeamPlanInput; conflicts: Pick<TeamPlan, 'id' | 'revision'>[] }>(
-      `/api/team-plans/import?${teamPlanWeekQuery(query)}`, { method: 'POST', body }
+      `/api/team-plans/import?${teamPlanWeekQuery(query)}`,
+      { method: 'POST', body }
     );
   },
   saveTeamPlanWeek(teamId: number, input: TeamPlanInput, current?: TeamPlan) {
-    return request<{ plan: TeamPlan }>(current ? `/api/team-plans/${current.id}` : '/api/team-plans', {
-      method: current ? 'PUT' : 'POST',
-      body: JSON.stringify({ ...input, teamId, revision: current?.revision }),
-    });
+    return request<{ plan: TeamPlan }>(
+      current ? `/api/team-plans/${current.id}` : '/api/team-plans',
+      {
+        method: current ? 'PUT' : 'POST',
+        body: JSON.stringify({ ...input, teamId, revision: current?.revision }),
+      }
+    );
   },
   async downloadSpecialTestTemplate() {
     const response = await fetch('/api/special-tests/import/template', {
@@ -1439,7 +1796,12 @@ export const api = {
   async assignments() {
     return request<{
       athletes: Array<Athlete & { coachIds: string }>;
-      coaches: Array<{ id: number; displayName: string; categories: CoachCategory[]; workStatus: CoachWorkStatusRecord | null }>;
+      coaches: Array<{
+        id: number;
+        displayName: string;
+        categories: CoachCategory[];
+        workStatus: CoachWorkStatusRecord | null;
+      }>;
     }>('/api/admin/assignments');
   },
   async updateAssignment(athleteId: number, region: string, city: string, county: string) {

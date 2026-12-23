@@ -637,7 +637,18 @@ function WeekPlanCard({
                     const arranged = sessions.filter(
                       (item) => item.date === day.date && planWeekPeriod(item.period) === code
                     );
-                    const summary = arranged.map((item) => item.content).join('\n');
+                    const summary = arranged
+                      .map((item) =>
+                        [
+                          item.content,
+                          item.distanceKm == null ? '' : item.distanceKm + ' km',
+                          item.durationMin == null ? '' : item.durationMin + ' min',
+                          item.intensity,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                      )
+                      .join('\n');
                     const slotKey = planWeekSlotKey(day.date, code);
                     const slot = weekInfo.slots[slotKey];
                     const change = importChanges?.slots[slotKey];

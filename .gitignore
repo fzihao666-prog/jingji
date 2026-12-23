@@ -25,3 +25,9 @@ tmp/
 .sheet-materials/
 .workbuddy/memory/
 data/*.db.before-*
+
+# 与代码无关的归档、报告隔离目录
+/.noncode-archive/
+output/~$*
+output/.report-build/
+output/竞迹项目需求差距分析报告.docx

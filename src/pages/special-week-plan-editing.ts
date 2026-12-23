@@ -24,6 +24,7 @@ export function prepareWeekPlanImport(input: TeamPlanInput, previous: TeamPlanIn
       (old) =>
         old.content.trim() === item.content.trim() &&
         old.durationMin === item.durationMin &&
+        (item.distanceKm == null || old.distanceKm === item.distanceKm) &&
         old.intensity === item.intensity
     );
     // 保留内容一致的课次及其个人调整，避免用 Excel 的缺省值覆盖已有字段。
