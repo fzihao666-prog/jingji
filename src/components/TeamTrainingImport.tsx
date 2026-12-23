@@ -8,6 +8,12 @@ import type {
   TeamTrainingImportResult,
   TeamTrainingUnknownColumn,
 } from '../../shared/team-training-stats';
+import { TeamTrainingPlanDialog } from './TeamTrainingPlanDialog';
+import type {
+  TrainingPreview,
+  TrainingConfirmation,
+  TrainingReview,
+} from '../../shared/team-training-stats';
 import './TeamTrainingStats.css';
 
 export function TeamTrainingImport({
@@ -21,7 +27,7 @@ export function TeamTrainingImport({
   team: ProjectTeam | undefined;
   disabled: boolean;
   onBusyChange: (busy: boolean) => void;
-  onView: (id: number, date: string | null) => void;
+  onView: (id: number, date: string | null, plan?: boolean) => void;
 }) {
   const groupFields = [
     {
@@ -45,6 +51,8 @@ export function TeamTrainingImport({
         ]
       : []),
   ] as const;
+  const [preview, setPreview] = useState<TrainingPreview>();
+  const [review, setReview] = useState<TrainingReview>();
   const [pendingFile, setPendingFile] = useState<File>();
   const [columns, setColumns] = useState<TeamTrainingUnknownColumn[]>([]);
   const [mappings, setMappings] = useState<Record<string, TeamTrainingColumnMapping>>({});
@@ -71,6 +79,8 @@ export function TeamTrainingImport({
 
   function cancelMapping() {
     if (pending.current) return;
+    setPreview(undefined);
+    setReview(undefined);
     setPendingFile(undefined);
     setColumns([]);
     setMappings({});
@@ -81,7 +91,11 @@ export function TeamTrainingImport({
     ? '竞迹队伍训练统计模板（水上）.xlsx'
     : '竞迹队伍训练统计模板（通用）.xlsx';
 
-  async function upload(file: File, choices: Record<string, TeamTrainingColumnMapping> = {}) {
+  async function upload(
+    file: File,
+    choices: Record<string, TeamTrainingColumnMapping> = {},
+    confirmation?: TrainingConfirmation
+  ) {
     if (!team || pending.current) return;
     pending.current = true;
     setError('');
@@ -89,7 +103,26 @@ export function TeamTrainingImport({
     onBusyChange(true);
     setReceipt(undefined);
     try {
-      const result = await api.importTeamTrainingStats(file, project, team.id, choices);
+      const result = await api.importTeamTrainingStats(
+        file,
+        project,
+        team.id,
+        choices,
+        confirmation
+      );
+      if (result.status === 'review') {
+        setReview(result);
+        return;
+      }
+      setReview(undefined);
+      if (result.status === 'preview') {
+        setPendingFile(file);
+        setColumns([]);
+        setMappings(choices);
+        setPreview(result);
+        return;
+      }
+      setPreview(undefined);
       if (result.status === 'mapping_required') {
         setPendingFile(file);
         setColumns(result.columns);
@@ -157,7 +190,24 @@ export function TeamTrainingImport({
           }}
         />
       </div>
-      {error && !needsMapping && <p role="alert">{error}</p>}
+      {preview && team && pendingFile && (
+        <TeamTrainingPlanDialog
+          key={JSON.stringify(preview.rows)}
+          preview={preview}
+          team={team.name}
+          review={review}
+          error={error}
+          busy={busy}
+          onCancel={cancelMapping}
+          onBack={() => {
+            setReview(undefined);
+            setError('');
+          }}
+          onRefresh={() => void upload(pendingFile, mappings)}
+          onConfirm={(input) => void upload(pendingFile, mappings, input)}
+        />
+      )}
+      {error && !preview && !needsMapping && <p role="alert">{error}</p>}
       <dialog
         ref={dialog}
         className="team-training-mapping-dialog"
@@ -177,7 +227,9 @@ export function TeamTrainingImport({
             }}
           >
             <h3 id={titleId}>确认队伍训练列映射</h3>
-            <p id={descriptionId}>以下 Excel 列需要确认分项名称和单位。分组选填，保存后本队上传同名列会自动沿用。</p>
+            <p id={descriptionId}>
+              以下 Excel 列需要确认分项名称和单位。分组选填，保存后本队上传同名列会自动沿用。
+            </p>
             {columns.map((column) => (
               <fieldset key={column.key} disabled={busy || disabled}>
                 <legend>{column.label}</legend>
@@ -236,11 +288,16 @@ export function TeamTrainingImport({
             ))}
             {error && <p role="alert">{error}</p>}
             <div className="team-training-controls">
-              <button type="button" className="secondary-button" disabled={busy} onClick={cancelMapping}>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={busy}
+                onClick={cancelMapping}
+              >
                 取消
               </button>
               <button type="submit" className="primary-button" disabled={busy || disabled}>
-                {busy ? '正在导入…' : '保存映射并导入'}
+                {busy ? '正在导入…' : '确认映射并继续'}
               </button>
             </div>
           </form>
@@ -249,16 +306,35 @@ export function TeamTrainingImport({
       {receipt && team && (
         <div className="team-training-controls">
           <p role="status">
-            新增 {receipt.created} 项，更新 {receipt.updated} 项，相同值 {receipt.unchanged}{' '}
-            项。忽略 {receipt.undatedRows} 行无日期数据。
+            {receipt.latestDate && (
+              <>
+                新增 {receipt.created} 项，更新 {receipt.updated} 项，相同值 {receipt.unchanged}{' '}
+                项。忽略 {receipt.undatedRows} 行无日期数据。
+              </>
+            )}
+            {receipt.planDate &&
+              (receipt.changedWeeks
+                ? `已同步 ${receipt.changedWeeks} 周训练计划。`
+                : '训练计划已是最新版本。')}
           </p>
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => onView(team.id, receipt.latestDate)}
-          >
-            查看周训练数据看板
-          </button>
+          {receipt.planDate && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => onView(team.id, receipt.planDate!, true)}
+            >
+              查看训练计划
+            </button>
+          )}
+          {receipt.latestDate && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => onView(team.id, receipt.latestDate)}
+            >
+              查看周训练数据看板
+            </button>
+          )}
         </div>
       )}
     </div>

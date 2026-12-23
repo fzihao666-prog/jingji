@@ -22,6 +22,7 @@ type Props = {
 
 export function WeekPlanSessionDetails({ session }: { session: TeamPlanSession }) {
   const details = [
+    typeof session.distanceKm === 'number' && session.distanceKm+' km',
     typeof session.durationMin === 'number' && `计划 ${session.durationMin} 分钟`,
     session.intensity && `计划强度 ${session.intensity}`,
   ].filter(Boolean);
@@ -142,6 +143,21 @@ export function SpecialWeekPlanSlotDialog({
                     />
                   </label>
                   <div className="week-plan-fields">
+                    <label>
+                      计划距离（公里，选填）
+                      <input
+                        type="number"
+                        min={0}
+                        max={100000}
+                        step="any"
+                        value={item.distanceKm ?? ''}
+                        onChange={(e) =>
+                          update(item.id, {
+                            distanceKm: e.target.value === '' ? null : e.target.valueAsNumber,
+                          })
+                        }
+                      />
+                    </label>
                     <label>
                       计划时长（分钟，选填）
                       <input

@@ -9,6 +9,7 @@ export interface TeamPlanItem {
   description: string;
 }
 export interface TeamPlanSession {
+  statsSource?: string;
   activityCode?: string;
   intensitySystem?: string;
   rulesVersion?: string;

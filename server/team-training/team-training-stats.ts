@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type {
   TeamTrainingColumnMapping,
-  TeamTrainingImportResult,
+  TrainingUploadResult,
   TeamTrainingMeasure,
   TeamTrainingStatistics,
   TeamTrainingBucket,
@@ -77,6 +77,7 @@ export function initializeTeamTrainingStatistics(db: DatabaseSync) {
   }
 }
 
+export type TeamTrainingMeasureWithDate = { date: string; category: string; unit: string; value: number };
 export function importTeamTrainingStatistics(
   db: DatabaseSync,
   input: Scope & {
@@ -85,8 +86,14 @@ export function importTeamTrainingStatistics(
     userId: number;
     mappings: Record<string, TeamTrainingColumnMapping>;
     authorize: () => void;
+    prepare?: (values: TeamTrainingMeasureWithDate[]) => {
+      response?: TrainingUploadResult | {status:'stats_only'};
+      latestStatsDate?: string;
+      planDate?: string;
+      changedWeeks?: number;
+    };
   }
-): TeamTrainingImportResult {
+): TrainingUploadResult | {status:'stats_only'} {
   const { teamId, project, workbook, filename, userId, mappings, authorize } = input;
   const columns = new Map(workbook.entries.map((entry) => [entry.column.key, entry.column]));
   db.exec('BEGIN IMMEDIATE');
@@ -165,6 +172,13 @@ export function importTeamTrainingStatistics(
         };
     }
 
+    const prepared = input.prepare?.([...records.values()].map(({ entry, mapping }) => ({
+      date: entry.date, category: mapping.category, unit: mapping.unit, value: entry.value,
+    })));
+    if (prepared?.response) {
+      db.exec('ROLLBACK');
+      return prepared.response;
+    }
     const insertMapping = db.prepare(`INSERT INTO team_training_column_mappings
       (team_id,project_code,source_key,category,unit,water_group,lesson_group) VALUES(?,?,?,?,?,?,?)`);
     for (const [key, mapping] of additions)
@@ -189,6 +203,8 @@ export function importTeamTrainingStatistics(
         source_header=excluded.source_header, updated_by=excluded.updated_by, updated_at=CURRENT_TIMESTAMP`);
     const result = {
       status: 'imported' as const,
+      planDate: prepared?.planDate,
+      changedWeeks: prepared?.changedWeeks,
       created: 0,
       updated: 0,
       unchanged: 0,
@@ -196,6 +212,7 @@ export function importTeamTrainingStatistics(
       latestDate: null as string | null,
     };
     for (const { entry, mapping } of records.values()) {
+      if (prepared && (!prepared.latestStatsDate || entry.date > prepared.latestStatsDate)) continue;
       if (!result.latestDate || entry.date > result.latestDate) result.latestDate = entry.date;
       const identity = [teamId, project, entry.date, mapping.category, mapping.unit] as const;
       const previous = read.get(...identity) as
@@ -222,7 +239,7 @@ export function importTeamTrainingStatistics(
       if (previous) result.updated++;
       else result.created++;
     }
-    db.prepare(
+    if (result.latestDate) db.prepare(
       `INSERT INTO audit_logs(user_id,action,entity_type,entity_id,detail)
       VALUES(?,'IMPORT_TEAM_TRAINING_STATS','team',?,?)`
     ).run(userId, teamId, JSON.stringify({ project, ...result, newMappings: additions.size }));

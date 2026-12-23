@@ -17,6 +17,8 @@ export type TeamTrainingImportResult =
   | { status: 'mapping_required'; columns: TeamTrainingUnknownColumn[] }
   | {
       status: 'imported';
+      planDate?: string;
+      changedWeeks?: number;
       created: number;
       updated: number;
       unchanged: number;
@@ -79,3 +81,25 @@ export type TeamTrainingBoard = {
   timeAnalysis: { title: string; total: number | null; points: TeamTrainingBoardGroup[] }[];
   details: TeamTrainingBoardDetail[];
 };
+
+export type TrainingAmount = { distanceKm: number | null; durationMin: number | null };
+export type TrainingSource = TrainingAmount & { date: string; category: string };
+export type TrainingPart = TrainingAmount & { period: string };
+export type TrainingPreview = {
+  status: 'preview';
+  rows: TrainingSource[];
+  snapshot: string;
+  future: boolean;
+  hasStats: boolean;
+};
+export type TrainingConfirmation = {
+  mode: 'stats' | 'plans' | 'both';
+  snapshot: string;
+  allocations?: TrainingPart[][];
+  reviewed?: boolean;
+};
+export type TrainingReview = {
+  status: 'review';
+  changes: { date: string; before: string; after: string; overrides: number }[];
+};
+export type TrainingUploadResult = TeamTrainingImportResult | TrainingPreview | TrainingReview;

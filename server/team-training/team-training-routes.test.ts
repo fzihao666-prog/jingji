@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { initializeDatabase } from '../core/db-initialize.ts';
 import { readTeamTrainingWorkbook } from './team-training-workbook.ts';
 import type {
+  TrainingPreview,
   TeamTrainingImportResult,
   TeamTrainingBoard,
   TeamTrainingStatistics,
@@ -468,4 +469,107 @@ it('特邀观察员复用队伍训练统计读取，范围外及导入均被拒�
   } finally {
     db.prepare("UPDATE users SET role='SCC' WHERE id=9701").run();
   }
+});
+
+it('跨周同步保留真实统计，拒绝错误拆分及过期版本，重复导入不新增版本', async () => {
+  const day = '2021-03-01';
+  const bytes = rowing([
+    [day, 10, 60],
+    ['2099-01-05', null, 40],
+  ]);
+  async function submit(confirmation?: unknown) {
+    const form = new FormData();
+    form.append('project', 'ROWING');
+    form.append('teamId', '9701');
+    form.append('file', new Blob([bytes]), '周统计.xlsx');
+    if (confirmation) form.append('confirmation', JSON.stringify(confirmation));
+    return fetch(base + (confirmation ? '/confirm' : '/preview'), {
+      method: 'POST',
+      headers: auth(),
+      body: form,
+    });
+  }
+  expect((await submit({ mode: 'plans', snapshot: '' })).status).toBe(403);
+  db.exec(
+    "INSERT INTO athletes(name,project,team,team_id) VALUES ('合成运动员','ROWING','合成一队',9701)"
+  );
+  const preview = (await (await submit()).json()) as TrainingPreview;
+  expect(
+    db.prepare('SELECT COUNT(*) n FROM team_training_day_values WHERE training_date=?').get(day)
+  ).toEqual({ n: 0 });
+  expect(preview).toMatchObject({
+    status: 'preview',
+    future: true,
+    rows: [{ date: day, distanceKm: 10, durationMin: 60 }, { durationMin: 40 }],
+  });
+  const count = () => db.prepare('SELECT COUNT(*) n FROM training_plans WHERE team_id=9701').get();
+  expect(count()).toEqual({ n: 0 });
+  const first = { period: 'morning', distanceKm: 4, durationMin: 20 };
+  const second = { period: 'afternoon', distanceKm: 6, durationMin: 40 };
+  const future = { period: 'evening', distanceKm: null, durationMin: 40 };
+  const request = {
+    mode: 'both',
+    snapshot: preview.snapshot,
+    allocations: [[first, second], [future]],
+  };
+  expect((await submit({ ...request, allocations: [[first], [future]] })).status).toBe(400);
+  db.exec(
+    "CREATE TRIGGER fail_second BEFORE INSERT ON training_plans WHEN NEW.start_date='2099-01-05' BEGIN SELECT RAISE(ABORT,'模拟失败'); END"
+  );
+  expect((await submit(request)).status).toBe(500);
+  expect(count()).toEqual({ n: 0 });
+  db.exec('DROP TRIGGER fail_second');
+  expect(await (await submit(request)).json()).toMatchObject({
+    status: 'imported',
+    changedWeeks: 2,
+    latestDate: day,
+  });
+  expect((await submit(request)).status).toBe(409);
+  request.snapshot = ((await (await submit()).json()) as TrainingPreview).snapshot;
+  expect(await (await submit(request)).json()).toMatchObject({ changedWeeks: 0 });
+  expect(count()).toEqual({ n: 2 });
+  expect(
+    db
+      .prepare("SELECT COUNT(*) n FROM team_training_day_values WHERE training_date='2099-01-05'")
+      .get()
+  ).toEqual({ n: 0 });
+  first.period = '早操';
+  const published = db.prepare(
+    "SELECT plan_data FROM training_plans WHERE team_id=9701 AND start_date=? AND status='published'"
+  );
+  const previous = JSON.parse((published.get(day) as { plan_data: string }).plan_data);
+  const session = previous.sessions[0];
+  session.intensity = 'RPE 5';
+  session.notes = '保留备注';
+  previous.overrides.push({
+    sessionId: session.id,
+    athleteId: (db.prepare('SELECT id FROM athletes WHERE team_id=9701').get() as { id: number })
+      .id,
+    changes: { durationMin: 15 },
+    reason: '个人调整',
+  });
+  delete previous.sessions[1].statsSource;
+  previous.sessions[1].durationMin = 30;
+  db.prepare(
+    'UPDATE training_plans SET plan_data=?, revision=revision+1 WHERE team_id=9701 AND start_date=?'
+  ).run(JSON.stringify(previous), day);
+  request.snapshot = ((await (await submit()).json()) as TrainingPreview).snapshot;
+  expect(await (await submit(request)).json()).toMatchObject({
+    status: 'review',
+    changes: [{ overrides: 1 }, { overrides: 0 }],
+  });
+  expect(count()).toEqual({ n: 2 });
+  expect(await (await submit({ ...request, reviewed: true, mode: 'plans' })).json()).toMatchObject({
+    changedWeeks: 1,
+    latestDate: null,
+  });
+  expect(count()).toEqual({ n: 3 });
+  const updated = JSON.parse((published.get(day) as { plan_data: string }).plan_data);
+  expect(updated.sessions).toMatchObject([
+    { id: session.id, period: '早操', intensity: 'RPE 5', notes: '保留备注' },
+    { durationMin: 40 },
+  ]);
+  expect(updated.overrides).toMatchObject([
+    { sessionId: session.id, changes: { durationMin: 15 } },
+  ]);
 });

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { pageFromLocation, pageNeedsProject } from './page-routing';
 
-it.each(['athletes', 'coaches', 'teams', 'regions', 'accounts', 'ai-management', 'bluetooth'] as const)(
+it.each(['athletes', 'coaches', 'teams', 'regions', 'accounts', 'ai-management', 'bluetooth', 'data-completeness'] as const)(
   '没有可访问项目时仍可进入 %s',
   (page) => expect(pageNeedsProject(page)).toBe(false)
 );
@@ -25,6 +25,7 @@ it.each([
   ['/', '#/special-schedule', '', 'special-overview'],
   ['/training-plans', '#/strength-enode', '', 'strength-enode'],
   ['/', '#/special-records', '', 'special-records'],
+  ['/', '#/data-completeness', '', 'data-completeness'],
   ['/', '#/data-import', '', 'data-import'],
   ['/', '#/team-training-stats', '', 'special-overview'],
   ['/', '#/data-import-history', '', 'data-import'],

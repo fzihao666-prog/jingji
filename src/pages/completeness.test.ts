@@ -1,0 +1,113 @@
+import { expect, it } from 'vitest';
+import { FMS_TEMPLATE_METRICS } from '../../shared/data-import-template';
+import type { Athlete } from '../types';
+import { completeness } from './completeness';
+
+const athletes = [1, 2, 3, 4].map(
+  (id) => ({ id, teamId: 1, project: 'ROWING', birthDate: '2006-01-01' }) as Athlete
+);
+const today = '2026-01-02';
+
+it('同日按人合并，保留无记录队员并识别缺项', () => {
+  const tests = FMS_TEMPLATE_METRICS.map(([, code]) => ({
+    athleteId: 1,
+    day: today,
+    kind: 'fms',
+    code,
+  }));
+  const rows = completeness(athletes, {
+    today,
+    tests: [...tests, ...tests, { ...tests[0], athleteId: 2 }],
+  });
+  expect(rows[0]).toMatchObject({ fms: 1, gaps: [] });
+  expect(rows[1].gaps).toHaveLength(1);
+  expect(rows[2]).toMatchObject({ fitness: 0, fms: 0 });
+  expect(rows[2].missing).toContain('输送单位');
+});
+
+it('连续日期不跨队，未来及生日日期独立标记', () => {
+  const tests = athletes.map(({ id }) => ({
+    athleteId: id,
+    kind: 'fitness',
+    day: id === 4 ? '2006-01-01' : '2026-01-0' + id,
+    code: null,
+  }));
+  const rows = completeness(athletes, { today, tests });
+  expect(rows[0].issues.has('2026-01-01 连续日期')).toBe(true);
+  expect(rows[2].issues.has('2026-01-03 未来日期')).toBe(true);
+  expect(rows[3].issues.has('2006-01-01 与生日相同')).toBe(true);
+  expect(
+    completeness(
+      athletes.map((a) => ({ ...a, teamId: a.id })),
+      { today, tests }
+    )[0].issues.size
+  ).toBe(0);
+});
+
+import { report, type Results } from './completenessReport';
+it('体测按日保留不同成绩和零，按指定对象和周期判断缺项', () => {
+  const test = {
+    athleteId: 1,
+    kind: 'fitness',
+    code: 'jump',
+    label: '纵跳',
+    day: today,
+    unit: 'cm',
+    value: 0,
+  };
+  const results: Results = {
+    today,
+    tests: [
+      test,
+      { ...test, value: 32 },
+      { ...test, day: '2026-01-01', code: 'other', label: '其他' },
+    ],
+    plans: [
+      { ...test, start: '2026-01-01', end: today },
+      { ...test, start: '2026-01-01', end: today, code: 'bench', label: '卧推', unit: 'kg' },
+    ],
+  };
+  const people = completeness(athletes, results);
+  const grid = report(people, results, '体能测试', true, '', '', false);
+  expect(grid.head).not.toContain('教练员');
+  expect(grid.lines[0].cells).toContain('0 / 32');
+  expect(grid.lines[0].missing).toEqual(['卧推 (kg)']);
+  expect(grid.lines[1].cells).toContain('1/2');
+  expect(grid.lines[2].state).toBe('未测试');
+  expect(report(people, results, '体能测试', true, '', '', true).lines).toHaveLength(4);
+  expect(report(people, results, '体能测试', true, today, '', true).lines[0].state).toBe('未配置');
+});
+it('七项含零可合计，跨日期不拼分，共同带队按教练筛选', () => {
+  const results = {
+    today,
+    tests: FMS_TEMPLATE_METRICS.map(([, code], i) => ({
+      athleteId: 1,
+      kind: 'fms',
+      day: today,
+      code,
+      value: i ? 2 : 0,
+    })),
+  };
+  const people = completeness(
+    [
+      {
+        ...athletes[0],
+        coachUsers: [
+          { id: 1, displayName: '甲' },
+          { id: 2, displayName: '乙' },
+        ],
+      },
+    ],
+    results
+  );
+  expect(report(people, results, 'FMS', false, '', '', false).lines[0].cells.slice(-3)).toEqual([
+    12,
+    '7/7',
+    '',
+  ]);
+  expect(report(people, results, '综合统计', false, '', '', false, '1').lines.length).toBe(1);
+  results.tests[0].day = '2026-01-01';
+  expect(
+    report(people, results, 'FMS', false, '', '', false).lines.map((l) => l.missing.length)
+  ).toEqual([1, 6]);
+});

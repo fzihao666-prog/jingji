@@ -434,7 +434,7 @@ export function TeamTrainingStats({
   teamId: number | null;
   initialDate?: string;
   focusOnOpen: boolean;
-  onImport?: () => void;
+  onImport?: (id:number|null) => void;
 }) {
   const [teams, setTeams] = useState<ProjectTeam[]>();
   const [teamsError, setTeamsError] = useState('');
@@ -524,7 +524,7 @@ export function TeamTrainingStats({
         }
         actions={
           onImport && (
-            <button type="button" className="secondary-button" onClick={onImport}>
+            <button type="button" className="secondary-button" onClick={()=>onImport(selectedId)}>
               <Upload size={16} aria-hidden="true" />
               导入 Excel
             </button>

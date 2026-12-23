@@ -1,3 +1,4 @@
+import { testTemplateCatalog } from '../data-import/test-template-store.ts';
 import { athleteProfilePosition } from '../../shared/athlete-profile-position.ts';
 import { registerFmsEditRoutes } from './fms-edit-routes.ts';
 import { currentTrainingDate, resolveTrainingStartMonth, trainingYearsFromMonth } from '../../shared/training-years.ts';
@@ -684,6 +685,45 @@ export function registerAthleteRoutes(app: Express) {
     clearRateLimit(req, 'change-password');
     res.json({ message: '密码已修改。' });
   });
+  app.get('/api/data-completeness', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {
+    const ids = accessibleAthleteIds(req.authUser!);
+    const today = currentTrainingDate();
+    if (!ids.length) return res.json({ today, tests: [] });
+    const tests = db.prepare(`
+      SELECT DISTINCT a.id AS athleteId, s.test_date AS day,
+        CASE WHEN s.test_type='FMS测试' THEN 'fms' ELSE 'fitness' END AS kind,
+        m.metric_code AS code, d.label, m.value_num AS value, m.unit, m.side
+      FROM athletes a JOIN test_sessions s ON s.athlete_id=a.id
+      LEFT JOIN test_measurements m ON m.test_session_id=s.id AND m.is_demo=0
+        AND m.value_num IS NOT NULL AND m.quality IN ('valid','partial')
+      LEFT JOIN metric_definitions d ON d.code=m.metric_code
+      WHERE a.active=1 AND a.id IN (${ids.map(() => '?').join(',')})
+        AND s.is_demo=0 AND s.quality IN ('valid','partial')
+        AND ((s.test_type='FMS测试' AND s.project_status='confirmed' AND s.project_code=a.project AND (m.side='center' OR m.id IS NULL))
+          OR (s.test_type IN ('体能测试','力量素质测试') AND m.id IS NOT NULL
+            AND (s.project_code IS NULL OR s.project_code=a.project)))
+      ORDER BY day
+    `).all(...ids);
+    const expected = db.prepare(`
+      SELECT a.id AS athleteId, a.project, a.team_id AS teamId, e.from_date AS start, e.to_date AS end, e.metric_codes_json AS codes
+      FROM test_collection_expectations e JOIN athletes a ON a.team_id=e.team_id
+      JOIN project_teams t ON t.id=a.team_id AND t.project=a.project
+      JOIN json_each(e.athlete_ids_json) j ON j.value=a.id
+      WHERE a.active=1 AND a.id IN (${ids.map(() => '?').join(',')})
+    `).all(...ids);
+    const catalogs = new Map<number, ReturnType<typeof testTemplateCatalog>>();
+    const plans = expected.flatMap(({ athleteId, project, teamId, start, end, codes }) => {
+      const team = Number(teamId);
+      const catalog = catalogs.get(team) ?? testTemplateCatalog(db, String(project), undefined, team);
+      catalogs.set(team, catalog);
+      const selected = new Set<string>(JSON.parse(String(codes)));
+      return catalog.filter(m => selected.has(m.code) && ['体能测试','力量素质测试'].includes(m.testType))
+        .map(({ code, label, unit }) => ({ athleteId, start, end, code, label, unit }));
+    });
+    res.setHeader('Cache-Control','no-store');
+    res.json({ today, tests, plans });
+  });
+
   app.get('/api/athletes', requireAuth, (req, res) => {
     const ids = accessibleAthleteIds(req.authUser!);
     if (!ids.length) return res.json({ athletes: [] });

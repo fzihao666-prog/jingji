@@ -57,6 +57,7 @@ function ImportCountSummary({ counts }: { counts: ImportStatistics }) {
 
 type Props = {
   user: User;
+  focusTrainingImport?: boolean;
   initialTeamId?: number;
   project: Project;
   projects: Project[];
@@ -64,7 +65,7 @@ type Props = {
   athletes: Athlete[];
   onChanged: () => void;
   onViewEnode: () => void;
-  onViewTeamTraining: (teamId: number, date: string | null) => void;
+  onViewTeamTraining: (teamId: number, date: string | null,plan?:boolean) => void;
   onViewTestResults: (athleteId: number, teamId: number, date: string) => void;
   onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
 };
@@ -139,7 +140,7 @@ function templateBodyField(item: DataImportItem) {
   return column && typeof column === 'object' && 'bodyField' in column ? column.bodyField : undefined;
 }
 
-export function DataImportPage({ user, initialTeamId, project, projects, onProjectChange, athletes, onChanged, onNavigationGuardChange, onViewEnode, onViewTeamTraining, onViewTestResults }: Props) {
+export function DataImportPage({ user, focusTrainingImport, initialTeamId, project, projects, onProjectChange, athletes, onChanged, onNavigationGuardChange, onViewEnode, onViewTeamTraining, onViewTestResults }: Props) {
   const positionKey = `jingji:import-review:${user.id}:${project}`;
   const reviewRef = useRef<HTMLElement>(null);
   const reviewScrollRef = useRef<HTMLDivElement>(null);
@@ -149,6 +150,10 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
   const [metrics, setMetrics] = useState<Array<{ code: string; label: string; unit: string }>>([]);
   const [mobileIndex, setMobileIndex] = useState(0);
   const [isCompact, setIsCompact] = useState(() => window.matchMedia('(max-width: 720px)').matches);
+  const trainingCard = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (focusTrainingImport) trainingCard.current?.scrollIntoView({ block: 'center' });
+  }, [focusTrainingImport]);
   const [teamTrainingBusy, setTeamTrainingBusy] = useState(false);
   const [enodeBusy, setEnodeBusy] = useState(false);
   const navigationState = useRef({ unsaved: false, busy: false });
@@ -1195,7 +1200,7 @@ export function DataImportPage({ user, initialTeamId, project, projects, onProje
             </div>
             <EnodeImport key={project} project={project} onChanged={onChanged} onBusyChange={setEnodeBusy} disabled={Boolean(busy) || teamTrainingBusy} onView={onViewEnode} />
           </section>
-          <section className="data-import-upload-card data-import-device-card" aria-label="队伍训练统计导入">
+          <section ref={trainingCard} className="data-import-upload-card data-import-device-card" aria-label="队伍训练统计导入">
             <div className="data-import-card-heading">
               <div><strong>队伍训练统计</strong><span>下载模板填写每日训练分项，导入后可按周、月、年查看统计。</span></div>
             </div>

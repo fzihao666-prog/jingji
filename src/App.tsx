@@ -76,6 +76,7 @@ const AccountsPage = lazy(() =>
 const RegionAccessPage = lazy(() =>
   import('./pages/RegionAccessPage').then((module) => ({ default: module.RegionAccessPage }))
 );
+const DataCompletenessPage = lazy(() => import('./pages/DataCompletenessPage'));
 const DataImportPage = lazy(() =>
   import('./pages/DataImportPage').then((module) => ({ default: module.DataImportPage }))
 );
@@ -159,6 +160,7 @@ export default function App() {
   const [requestedPage, setPage] = useState<PageKey>(() => pageFromLocation(window.location));
   const canOpenSystemPages = Boolean(user && SYSTEM_MANAGEMENT_ROLES.includes(user.role));
   const restrictedPage =
+    (requestedPage === 'data-completeness' && user && !['SCC', 'REG', 'TD', 'DMD'].includes(user.role)) ||
     (requestedPage === 'ai-management' && user?.role !== 'DMD') ||
     (!canOpenSystemPages && (requestedPage === 'regions' || requestedPage === 'accounts')) ||
     (user?.role === 'OBS' && ['athletes', 'coaches', 'teams', 'data-import', 'data-management', 'reports', 'bluetooth'].includes(requestedPage));
@@ -389,7 +391,7 @@ export default function App() {
     );
   if (!user) return <LoginPage onLogin={login} />;
   const needsProject = pageNeedsProject(page);
-  const needsRoster = page === 'athletes' || page === 'coaches' || (needsProject && page !== 'overview');
+  const needsRoster = page === 'data-completeness' || page === 'athletes' || page === 'coaches' || (needsProject && page !== 'overview');
   const waitingForRoster = needsRoster && (!needsProject || project !== null) && !athletesReady;
   const bootError = ((!projectReady || !project) && projectError) || (waitingForRoster && rosterError);
   if (bootError || !projectReady || waitingForRoster)
@@ -483,8 +485,10 @@ export default function App() {
               teamId: importedTeamId ?? teamId,
               date: importedTeamId && importedDate && /^\d{4}-\d{2}-\d{2}$/.test(importedDate)
                 ? importedDate : undefined,
-              focus: focusTrainingStats,
-              onImport: user.role === 'OBS' ? undefined : () => changePage('data-import'),
+              focus: focusTrainingStats && !trainingQuery.has('openPlan'),
+              openPlan: trainingQuery.has('openPlan'),
+              onImport: user.role === 'OBS' ? undefined : (id) =>
+                changePage('data-import', '?trainingImport=1' + (id ? '&teamId=' + id : '')),
             } : undefined}
           />
         )}
@@ -544,6 +548,7 @@ export default function App() {
           <DataImportPage
             projects={shared.projects}
             onProjectChange={shared.onProjectChange}
+            focusTrainingImport={trainingQuery.has('trainingImport')}
             initialTeamId={Number(trainingQuery.get('teamId')) || undefined}
             onViewEnode={() => changePage('strength-enode')}
             onViewTestResults={(id, resultTeamId, date) => {
@@ -553,10 +558,14 @@ export default function App() {
               if (date < from) setFrom(date);
               if (date > to) setTo(date);
             }}
-            onViewTeamTraining={(id, date) => {
+            onViewTeamTraining={(id, date, plan) => {
               const params = new URLSearchParams({ teamTraining: String(id), project });
               if (date) params.set('date', date);
-              changePage('special-overview', `?${params}`);
+              if (plan) params.set('openPlan', '1');
+              if (changePage('special-overview', '?' + params) && plan) {
+                setTeamSelection({ project, id });
+                setAthleteId(null);
+              }
             }}
             onNavigationGuardChange={setNavigationGuard}
             user={user}
@@ -565,6 +574,7 @@ export default function App() {
             onChanged={() => setRefreshKey((key) => key + 1)}
           />
         )}
+
         {page === 'reports' && user.role !== 'ATL' && (
           <ReportsPage key={`${project}:${teamId ?? ''}`} project={project} teamId={teamId} />
         )}
@@ -652,6 +662,9 @@ export default function App() {
         {needsProject && (project
           ? renderProjectPages(project, user)
           : <ContentState kind="empty" title="当前账号暂无可访问项目" />)}
+        {page === 'data-completeness' && (
+          <DataCompletenessPage athletes={athletes} isCoach={user.role === 'SCC'} onRefresh={() => setRefreshKey(k => k + 1)} />
+        )}
         {page === 'bluetooth' && <BluetoothConnectPage user={user} />}
         {page === 'athletes' && user.role !== 'ATL' && (
           <AthleteManagementPage

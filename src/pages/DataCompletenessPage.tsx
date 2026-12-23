@@ -1,0 +1,552 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  RefreshCw,
+  Download,
+  Users,
+  ClipboardList,
+  Dumbbell,
+  Activity,
+  CalendarClock,
+} from 'lucide-react';
+import { api } from '../api';
+import type { Athlete } from '../types';
+import { projectLabel } from '../../shared/projects';
+import { PageContainer, PageHeader } from '../components/PageLayout';
+import { completeness } from './completeness';
+import { report, tabs, type Tab, type Results } from './completenessReport';
+import './DataCompletenessPage.css';
+
+const initial = {
+  coach: '',
+  project: '',
+  team: '',
+  from: '',
+  to: '',
+  query: '',
+  metric: '',
+  status: '',
+  latest: false,
+  page: 1,
+  size: 10,
+  tab: '体能测试' as Tab,
+};
+function CompactValues({ items }: { items: string[] }) {
+  const [open, setOpen] = useState(false);
+  if (!items.length) return <>—</>;
+  return (
+    <div className="upload-values">
+      {(open ? items : items.slice(0, 6)).map((text) => (
+        <span key={text}>{text}</span>
+      ))}
+      {items.length > 6 && (
+        <button
+          type="button"
+          className="secondary-button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? '收起' : '展开其余 ' + (items.length - 6) + ' 项'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export default function DataCompletenessPage({
+  athletes,
+  isCoach,
+  onRefresh,
+}: {
+  athletes: Athlete[];
+  isCoach: boolean;
+  onRefresh: () => void;
+}) {
+  const [f, set] = useState(initial);
+  const [matrix, setMatrix] = useState<Partial<Record<Tab, boolean>>>({});
+  const [hidden, setHidden] = useState<Partial<Record<Tab, string[]>>>({});
+  const update = (v: Partial<typeof initial>) => set((old) => ({ ...old, page: 1, ...v }));
+  const [data, save] = useState<Results>();
+  const [error, fail] = useState('');
+  const [version, reload] = useState(0);
+  const [exportError, setExportError] = useState(false);
+  useEffect(() => {
+    const c = new AbortController();
+    save(undefined);
+    fail('');
+    api
+      .completenessTests(c.signal)
+      .then((v) => {
+        if (!c.signal.aborted) save(v);
+      })
+      .catch(() => {
+        if (!c.signal.aborted) fail('统计加载失败，请刷新重试。');
+      });
+    return () => c.abort();
+  }, [version]);
+  const { coach, project, team, from, to, tab, metric, status, latest, size } = f;
+  const invalid = !!from && !!to && from > to;
+  const { people, scope } = useMemo(() => {
+    const roster = athletes.filter(
+      (a) =>
+        (!coach || a.coachUsers?.some((c) => String(c.id) === coach)) &&
+        (!project || a.project === project) &&
+        (!team || String(a.teamId) === team)
+    );
+    const scope = {
+      today: data?.today ?? '',
+      plans: data?.plans,
+      tests: data?.tests.filter((t) => (!from || t.day >= from) && (!to || t.day <= to)) ?? [],
+    };
+    return { scope, people: completeness(roster, scope) };
+  }, [athletes, data, coach, project, team, from, to]);
+  const grid = useMemo(
+    () => report(people, scope, tab, isCoach, from, to, latest, coach),
+    [people, scope, tab, isCoach, from, to, latest, coach]
+  );
+  const { head, columns } = grid;
+  const summary = tab === '综合统计',
+    test = tab === '体能测试' || tab === 'FMS';
+  const chosen = columns.includes(metric) ? metric : '';
+  const shown = head
+    .map((_, i) => i)
+    .filter((i) => !chosen || !columns.includes(head[i]) || head[i] === chosen);
+  const rows = grid.lines.filter((r) => {
+    if (!String(r.cells[head.indexOf(summary ? '教练员' : '运动员')]).includes(f.query.trim()))
+      return false;
+    if (chosen) {
+      const value = r.cells[head.indexOf(chosen)];
+      if (status === '未测该项') return value === '';
+      if (status === '已测该项') return value !== '';
+    }
+    return !status || r.state === status || (!chosen && status.endsWith('该项'));
+  });
+  const pages = Math.max(1, Math.ceil(rows.length / size)),
+    page = Math.min(f.page, pages);
+  const visible = rows.slice((page - 1) * size, page * size);
+  const roster = athletes.filter(
+    (a) => !coach || a.coachUsers?.some((c) => String(c.id) === coach)
+  );
+  const coaches = new Map(
+    athletes.flatMap((a) => a.coachUsers?.map((c) => [String(c.id), c.displayName] as const) ?? [])
+  );
+  const projects = new Set(roster.map((a) => a.project));
+  const teams = new Map(
+    roster
+      .filter((a) => a.teamId && (!project || project === a.project))
+      .map((a) => [String(a.teamId), a.team])
+  );
+  const switchTab = (tab: Tab, status = '') =>
+    update({ tab, status, metric: '', query: '', latest: false });
+  const cards = [
+    [Users, '运动员总数', people.length, isCoach ? '体能测试' : '综合统计', ''],
+    [
+      ClipboardList,
+      '基础信息缺失',
+      people.filter((r) => r.missing.length).length,
+      '基础信息',
+      '部分缺失',
+    ],
+    [Dumbbell, '体测未测', people.filter((r) => !r.fitness).length, '体能测试', '未测试'],
+    [Activity, 'FMS未测', people.filter((r) => !r.fms).length, 'FMS', '未测试'],
+    [CalendarClock, '日期待核查', people.filter((r) => r.issues.size).length, '数据异常', ''],
+  ] as const;
+  async function download() {
+    try {
+      setExportError(false);
+      const x = await import('@e965/xlsx');
+      const book = x.utils.book_new();
+      const sheet = x.utils.aoa_to_sheet([
+        shown.map((i) => head[i]),
+        ...rows.map((r) => shown.map((i) => r.cells[i])),
+      ]);
+      sheet['!cols'] = shown.map((i) => ({ wch: head[i] === '缺失项' ? 50 : 20 }));
+      x.utils.book_append_sheet(book, sheet, tab);
+      x.writeFile(book, tab + '-' + data?.today + '.xlsx');
+    } catch {
+      setExportError(true);
+    }
+  }
+  const mergeCount = summary ? 2 : head.indexOf('运动员') + 1;
+  const canSwitch = tab === '体能测试' || tab === '基础信息';
+  const compact = canSwitch && !matrix[tab] && !chosen;
+  const excluded = hidden[tab] ?? [];
+  const metricStart = head.indexOf('运动员') + 1 + (test ? 1 : 0);
+  const isMetric = (i: number) => i >= metricStart && i < metricStart + columns.length;
+  const display = shown.filter(
+    (i) => !isMetric(i) || chosen || (!compact && !excluded.includes(head[i]))
+  );
+  if (compact) display.splice(metricStart, 0, -1);
+  const pinned = summary ? 3 : mergeCount;
+  const fixedWidths = isCoach ? [90, 150, 100] : [90, 150, 110, 100];
+  const widths = display.map((i) =>
+    i === -1
+      ? 340
+      : i < pinned
+        ? fixedWidths[i]
+        : head[i] === '缺失项'
+          ? 165
+          : head[i] === '测试日期'
+            ? 132
+            : 110
+  );
+  const pin = (i: number) =>
+    i >= 0 && i < pinned
+      ? {
+          'data-pin': head[i],
+          'data-edge': i === pinned - 1,
+          style: { left: fixedWidths.slice(0, i).reduce((a, b) => a + b, 0) },
+        }
+      : {};
+  function span(i: number, j: number) {
+    if (j >= mergeCount) return 1;
+    const same = (k: number) =>
+      visible[k] &&
+      head.slice(0, j + 1).every((_, x) => visible[i].cells[x] === visible[k].cells[x]) &&
+      (head[j] !== '运动员' || visible[i].id === visible[k].id);
+    if (same(i - 1)) return 0;
+    let n = 1;
+    while (same(i + n)) n++;
+    return n;
+  }
+  return (
+    <PageContainer className="uploads">
+      <PageHeader
+        title="数据采集统计"
+        actions={
+          <>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => {
+                onRefresh();
+                reload((v) => v + 1);
+              }}
+            >
+              <RefreshCw size={16} aria-hidden />
+              刷新
+            </button>
+            <button
+              type="button"
+              className="primary-button"
+              disabled={!rows.length || !data || invalid}
+              onClick={download}
+            >
+              <Download size={16} aria-hidden />
+              导出 Excel
+            </button>
+          </>
+        }
+      />
+      <div className="upload-bar">
+        {!isCoach && (
+          <label>
+            教练员
+            <select
+              value={coach}
+              onChange={(e) =>
+                update({ coach: e.target.value, project: '', team: '', metric: '', status: '' })
+              }
+            >
+              <option value="">全部教练员</option>
+              {[...coaches].map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label>
+          项目
+          <select
+            value={project}
+            onChange={(e) => update({ project: e.target.value, team: '', metric: '', status: '' })}
+          >
+            <option value="">全部项目</option>
+            {[...projects].map((p) => (
+              <option key={p} value={p}>
+                {projectLabel(p)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          队伍
+          <select
+            value={team}
+            onChange={(e) => update({ team: e.target.value, metric: '', status: '' })}
+          >
+            <option value="">全部队伍</option>
+            {[...teams].map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          日期范围
+          <input
+            aria-label="开始日期"
+            type="date"
+            value={from}
+            onChange={(e) => update({ from: e.target.value, status: '' })}
+          />
+        </label>
+        至
+        <input
+          type="date"
+          aria-label="结束日期"
+          value={to}
+          onChange={(e) => update({ to: e.target.value, status: '' })}
+        />
+        <button type="button" className="secondary-button" onClick={() => set({ ...initial, tab })}>
+          重置
+        </button>
+      </div>
+      {exportError && <p role="alert">导出失败，请重试。</p>}
+      {invalid || error ? (
+        <p role="alert">{invalid ? '开始日期不能晚于结束日期' : error}</p>
+      ) : !data ? (
+        <p role="status">正在加载统计…</p>
+      ) : (
+        <>
+          <div className="upload-cards">
+            {cards.map(([Icon, name, num, target, state]) => (
+              <button type="button" key={name} onClick={() => switchTab(target, state)}>
+                <Icon size={21} aria-hidden />
+                {name}
+                <strong>{num}</strong>
+              </button>
+            ))}
+          </div>
+          <section className="panel">
+            <div className="upload-tabs">
+              {tabs
+                .filter((t) => !isCoach || t !== '综合统计')
+                .map((t) => (
+                  <button
+                    type="button"
+                    key={t}
+                    aria-pressed={tab === t}
+                    onClick={() => switchTab(t)}
+                  >
+                    {t}
+                  </button>
+                ))}
+            </div>
+            <div className="upload-bar">
+              {!summary && tab !== '数据异常' && (
+                <>
+                  <select
+                    aria-label="指标"
+                    value={chosen}
+                    onChange={(e) => update({ metric: e.target.value, status: '' })}
+                  >
+                    <option value="">全部指标</option>
+                    {columns.map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="状态"
+                    value={status}
+                    onChange={(e) => update({ status: e.target.value })}
+                  >
+                    <option value="">全部状态</option>
+                    {(chosen
+                      ? ['已测该项', '未测该项']
+                      : [
+                          '完整',
+                          '部分缺失',
+                          ...(test ? ['未测试'] : []),
+                          ...(tab === '体能测试' ? ['未配置'] : []),
+                        ]
+                    ).map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                </>
+              )}
+              <input
+                type="search"
+                aria-label="搜索"
+                placeholder={summary ? '搜索教练员' : '搜索运动员'}
+                value={f.query}
+                onChange={(e) => update({ query: e.target.value })}
+              />
+              {canSwitch && !chosen && (
+                <div className="upload-toggle" role="group" aria-label="表格布局">
+                  {['精简模式', '矩阵模式'].map((label, i) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={compact === (i === 0)}
+                      onClick={() => setMatrix({ ...matrix, [tab]: i === 1 })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {test && (
+                <div className="upload-toggle">
+                  {['全部记录', '最近一次'].map((v, i) => (
+                    <button
+                      type="button"
+                      key={v}
+                      aria-pressed={latest === !!i}
+                      onClick={() => update({ latest: !!i })}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {canSwitch && !compact && !chosen && columns.length > 0 && (
+              <details className="upload-chooser" key={tab}>
+                <summary>
+                  显示指标（{columns.filter((k) => !excluded.includes(k)).length}/{columns.length}）
+                </summary>
+                <div>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => setHidden({ ...hidden, [tab]: [] })}
+                  >
+                    全选
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => setHidden({ ...hidden, [tab]: columns })}
+                  >
+                    清空
+                  </button>
+                  {columns.map((k) => (
+                    <label key={k}>
+                      <input
+                        type="checkbox"
+                        checked={!excluded.includes(k)}
+                        onChange={(e) =>
+                          setHidden({
+                            ...hidden,
+                            [tab]: e.target.checked
+                              ? excluded.filter((x) => x !== k)
+                              : [...excluded, k],
+                          })
+                        }
+                      />
+                      {k}
+                    </label>
+                  ))}
+                </div>
+              </details>
+            )}
+            <div className="upload-scroll" key={tab + compact + chosen}>
+              <table
+                className="data-table"
+                aria-label={tab}
+                style={{ minWidth: widths.reduce((a, b) => a + b, 0) }}
+              >
+                <colgroup>
+                  {display.map((i, index) => (
+                    <col
+                      key={i}
+                      style={{
+                        width: (compact ? i === -1 : index === display.length - 1)
+                          ? undefined
+                          : widths[index],
+                      }}
+                    />
+                  ))}
+                </colgroup>
+                <thead>
+                  <tr>
+                    {display.map((i) => (
+                      <th key={i} {...pin(i)}>
+                        {i === -1 ? (test ? '测试成绩' : '档案信息') : head[i]}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((r, i) => (
+                    <tr key={i}>
+                      {display.map((j) => {
+                        if (j === -1)
+                          return (
+                            <td key={j}>
+                              <CompactValues
+                                key={r.id + ':' + r.cells[mergeCount]}
+                                items={columns.flatMap((label, index) => {
+                                  const value = r.cells[metricStart + index];
+                                  return value === '' ? [] : [label + ' ' + value];
+                                })}
+                              />
+                            </td>
+                          );
+                        const n = span(i, j),
+                          v = r.cells[j],
+                          k = head[j];
+                        return n ? (
+                          <td
+                            key={j}
+                            rowSpan={n}
+                            {...pin(j)}
+                            className={v === '' && r.missing.includes(k) ? 'upload-missing' : ''}
+                          >
+                            {k.endsWith('完整度') ? (
+                              <b data-state={r.state}>{v}</b>
+                            ) : v === '' ? (
+                              '—'
+                            ) : (
+                              v
+                            )}
+                          </td>
+                        ) : null;
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {!rows.length && <p role="status">当前范围暂无符合条件的记录</p>}
+            <footer className="upload-bar">
+              共 {rows.length} 条记录
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={page === 1}
+                onClick={() => update({ page: page - 1 })}
+              >
+                上一页
+              </button>
+              {page} / {pages}
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={page === pages}
+                onClick={() => update({ page: page + 1 })}
+              >
+                下一页
+              </button>
+              <select
+                aria-label="每页条数"
+                value={size}
+                onChange={(e) => update({ size: Number(e.target.value) })}
+              >
+                {[10, 20, 50, 100].map((n) => (
+                  <option key={n} value={n}>
+                    每页 {n} 条
+                  </option>
+                ))}
+              </select>
+            </footer>
+          </section>
+        </>
+      )}
+    </PageContainer>
+  );
+}
