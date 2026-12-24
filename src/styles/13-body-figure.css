@@ -68,7 +68,7 @@
 }
 
 .body-composition-label-lean strong {
-  color: #0f766e;
+  color: #4338ca;
 }
 
 .body-composition-guide {
@@ -261,11 +261,11 @@
 .body-composition-trend-tabs button.is-active {
   border-color: rgb(15 118 110 / 28%);
   background: #eaf6f4;
-  color: #0f766e;
+  color: #4338ca;
 }
 
 .body-composition-trend-tabs button:focus-visible {
-  outline: 2px solid #0f766e;
+  outline: 2px solid #4338ca;
   outline-offset: 2px;
 }
 

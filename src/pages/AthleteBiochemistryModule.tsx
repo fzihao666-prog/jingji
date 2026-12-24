@@ -84,7 +84,7 @@ export function AthleteBiochemistryModule({ athleteId, canEdit }: {
         <h2 id="biochemistry-heading">生理生化指标</h2>
         <div className="biochemistry-header-actions">
           {canEdit && (
-            <button type="button" className="primary-button" disabled={loading || !!error} onClick={() => setAction({ kind: 'record' })}>
+            <button type="button" className="primary-button" data-action="edit" disabled={loading || !!error} onClick={() => setAction({ kind: 'record' })}>
               <Plus size={16} aria-hidden="true" /> 新增检测记录
             </button>
           )}
@@ -176,8 +176,8 @@ export function AthleteBiochemistryModule({ athleteId, canEdit }: {
                       <td>{record.imported ? '测试库' : '档案录入'}</td>
                       {canEdit && <td><div className="biochemistry-actions">
                         {!record.imported && <>
-                          <button type="button" className="secondary-button" aria-label={`编辑 ${record.date} 检测记录`} disabled={loading || !!error} onClick={() => setAction({ kind: 'record', record })}>编辑</button>
-                          <button type="button" className="secondary-button" aria-label={`删除 ${record.date} 检测记录`} disabled={loading || !!error} onClick={() => setAction({ kind: 'delete', record })}>删除</button>
+                          <button data-action="edit" type="button" className="secondary-button" aria-label={`编辑 ${record.date} 检测记录`} disabled={loading || !!error} onClick={() => setAction({ kind: 'record', record })}>编辑</button>
+                          <button data-action="danger" type="button" className="secondary-button" aria-label={`删除 ${record.date} 检测记录`} disabled={loading || !!error} onClick={() => setAction({ kind: 'delete', record })}>删除</button>
                         </>}
                       </div></td>}
                     </tr>;

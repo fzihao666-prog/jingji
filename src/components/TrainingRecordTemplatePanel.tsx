@@ -121,13 +121,13 @@ export function TrainingRecordTemplatePanel({ project, team, onClose }: {
         setStatus('Excel 列已移除。');
       })} />}
     actions={<>
-      {changed && <button type="button" className="secondary-button" disabled={busy} onClick={() => void run(async () => {
+      {changed && <button data-action="save" type="button" className="secondary-button" disabled={busy} onClick={() => void run(async () => {
         const config = await api.saveTrainingTeamColumns(project, team, names, columns);
         setPublished(config.names);
         setPublishedColumns(config.columns);
         setStatus('Excel 列已保存到本队。');
       })}>重试保存</button>}
-      <button type="button" className="primary-button" disabled={busy || changed || !publishedColumns.length} onClick={() => void run(async () => {
+      <button data-action="file" type="button" className="primary-button" disabled={busy || changed || !publishedColumns.length} onClick={() => void run(async () => {
         await api.downloadTrainingRecordTemplate(project, team);
         setStatus('训练模板已开始下载。');
       })}><Download size={16} aria-hidden />下载 Excel</button>
@@ -181,7 +181,7 @@ export function TrainingRecordTemplatePanel({ project, team, onClose }: {
             {available.filter(column => !columns.includes(column)).map(column => <option key={column}>{column}</option>)}
           </select>
         </label>
-        <button type="button" className="secondary-button" disabled={busy || !available.includes(columnCandidate)} onClick={() => {
+        <button data-action="edit" type="button" className="secondary-button" disabled={busy || !available.includes(columnCandidate)} onClick={() => {
           void run(() => updateColumns(names, [...new Set([...columns, columnCandidate])]));
           setColumnCandidate('');
         }}>添加到 Excel</button>

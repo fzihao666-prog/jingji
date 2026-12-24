@@ -524,7 +524,7 @@ export function TeamTrainingStats({
         }
         actions={
           onImport && (
-            <button type="button" className="secondary-button" onClick={()=>onImport(selectedId)}>
+            <button data-action="file" type="button" className="secondary-button" onClick={()=>onImport(selectedId)}>
               <Upload size={16} aria-hidden="true" />
               导入 Excel
             </button>

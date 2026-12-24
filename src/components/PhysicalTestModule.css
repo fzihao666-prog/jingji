@@ -20,9 +20,9 @@
 .physical-test-entry-notice {
   margin: 0 0 0.75rem;
   padding: 0.5rem 0.75rem;
-  border: 1px solid var(--teal, #0d9488);
+  border: 1px solid var(--teal, #4338ca);
   border-radius: 0.5rem;
-  background: rgb(13 148 136 / 8%);
+  background: rgb(67 56 202 / 8%);
   color: var(--ink);
   font-size: var(--text-caption);
 }
@@ -96,7 +96,7 @@
 }
 
 .physical-test-segment button.active {
-  background: var(--teal, #0d9488);
+  background: var(--teal, #4338ca);
   color: #fff;
   font-weight: var(--weight-bold);
 }
@@ -141,7 +141,7 @@
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
-  color: var(--chip-color, #0d9488);
+  color: var(--chip-color, #4338ca);
   font: inherit;
   font-size: var(--text-caption);
   line-height: 1.4;
@@ -150,8 +150,8 @@
 }
 
 .physical-date-chip.selected {
-  border-color: var(--chip-border, rgb(13 148 136 / 36%));
-  background: var(--chip-bg, rgb(13 148 136 / 14%));
+  border-color: var(--chip-border, rgb(67 56 202 / 36%));
+  background: var(--chip-bg, rgb(67 56 202 / 14%));
   opacity: 1;
 }
 
@@ -159,7 +159,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--chip-color, #0d9488);
+  background: var(--chip-color, #4338ca);
 }
 
 .physical-test-canvas {
@@ -238,7 +238,7 @@
   width: 14px;
   height: 14px;
   border: 2px solid var(--line);
-  border-top-color: #0d9488;
+  border-top-color: #4338ca;
   border-radius: 50%;
   animation: physical-test-spin 0.8s linear infinite;
 }
@@ -251,13 +251,13 @@
 
 /* 团队/个人悬浮卡片沿用各自折线颜色，仅做提示增强，不改数据内容与卡片尺寸。 */
 .physical-tooltip {
-  border-left: 3px solid var(--physical-tooltip-accent, #0d9488);
+  border-left: 3px solid var(--physical-tooltip-accent, #4338ca);
   box-shadow: 0 8px 24px rgb(18 61 74 / 12%);
 }
 
 .physical-tooltip strong,
 .physical-tooltip-value {
-  color: var(--physical-tooltip-accent, #0d9488);
+  color: var(--physical-tooltip-accent, #4338ca);
 }
 
 .physical-tooltip-value {

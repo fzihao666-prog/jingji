@@ -141,7 +141,7 @@ export function ManagementTable({
                 {rowActions && (
                   <td>
                     {(nameOpens ? row.edit : row.open) && (
-                      <button
+                      <button data-action={nameOpens || rowActionLabel === '编辑' ? 'edit' : 'neutral'}
                         className="secondary-button"
                         type="button"
                         aria-haspopup="dialog"
@@ -304,7 +304,7 @@ export function ManagementForm({
       <fieldset disabled={pending}>
         {children}
         <div className="management-actions management-form-actions">
-          <button className="primary-button" type="submit" disabled={!canSave}>
+          <button data-action="save" className="primary-button" type="submit" disabled={!canSave}>
             <Save size={16} aria-hidden="true" />
             {pending ? '保存中…' : submitLabel}
           </button>

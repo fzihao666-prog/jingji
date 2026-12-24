@@ -1,4 +1,4 @@
-import { Pencil, Save } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import { ageAtBirthMonth } from '../../shared/age';
 import {
   lazy,
@@ -8,7 +8,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type FormEvent,
   type ReactNode,
 } from 'react';
 import { api } from '../api';
@@ -58,7 +57,6 @@ type Props = {
   teamId: number | null;
   refreshKey: number;
   onAthleteChange: (athleteId: number | null) => void;
-  onEditProfile?: (athlete: Athlete) => void;
   project: Project;
   onChanged: () => void;
 };
@@ -117,9 +115,6 @@ export function PersonalPage(props: Props) {
 
   const reportRef = useRef<HTMLDetailsElement>(null);
 
-  const [positionDraft, setPositionDraft] = useState('');
-  const [positionSaving, setPositionSaving] = useState(false);
-  const [positionMessage, setPositionMessage] = useState('');
   const canEditOwnPosition =
     props.user.role === 'ATL' && selectedAthlete?.id === props.user.athleteId;
   const [injuryRevision, setInjuryRevision] = useState(0);
@@ -142,27 +137,6 @@ export function PersonalPage(props: Props) {
   const bodyCompositionEditorKey = `${selectedId}:${project}`;
   const canEditBodyComposition =
     props.user.role !== 'OBS' && (props.user.role !== 'ATL' || selectedId === props.user.athleteId);
-
-  useEffect(() => {
-    setPositionDraft(selectedAthlete?.athletePosition?.trim() || '');
-    setPositionMessage('');
-  }, [selectedId, selectedAthlete?.athletePosition]);
-
-  const savePosition = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!selectedAthlete || !canEditOwnPosition) return;
-    setPositionSaving(true);
-    setPositionMessage('');
-    try {
-      await api.updateAthletePosition(selectedAthlete.id, positionDraft);
-      props.onChanged();
-      setPositionMessage('位置/号位已保存。');
-    } catch (error) {
-      setPositionMessage(error instanceof Error ? error.message : '位置/号位保存失败。');
-    } finally {
-      setPositionSaving(false);
-    }
-  };
 
   const fmsMeasurementCount = profileMeasurements.filter(
     (item) => item.domain === 'fms' && item.value !== null
@@ -227,7 +201,7 @@ export function PersonalPage(props: Props) {
           filters={props.filters}
           actions={
             selectedAthlete && (
-              <button
+              <button data-action="file"
                 type="button"
                 className="secondary-button"
                 onClick={() => {
@@ -269,44 +243,15 @@ export function PersonalPage(props: Props) {
       ) : (
         <>
           <AthleteProfileSnapshot
-            key={selectedAthlete.id}
+            key={`${selectedAthlete.id}-${from}-${to}`}
             athlete={selectedAthlete}
             observer={props.user.role === 'OBS'}
             age={ageAtBirthMonth(selectedAthlete.birthDate || selectedAthlete.birthMonth, to)}
             asOf={to}
-            onEdit={props.onEditProfile}
+            canEdit={canEditProfile}
+            canEditOwnPosition={canEditOwnPosition}
+            onChanged={props.onChanged}
             overview={overview}
-            positionEditor={
-              canEditOwnPosition && (
-                <form className="profile-position-editor" onSubmit={savePosition}>
-                  <label>
-                    <span className="visually-hidden">位置 / 号位</span>
-                    <input
-                      value={positionDraft}
-                      onChange={(event) => setPositionDraft(event.target.value)}
-                      maxLength={40}
-                      placeholder="填写位置或号位"
-                      aria-invalid={positionMessage.includes('失败')}
-                      aria-describedby="position-message"
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    className="primary-button"
-                    disabled={
-                      positionSaving ||
-                      positionDraft === (selectedAthlete.athletePosition?.trim() || '')
-                    }
-                  >
-                    <Save size={16} aria-hidden="true" />
-                    {positionSaving ? '保存中' : '保存'}
-                  </button>
-                  <small id="position-message" role="status">
-                    {positionMessage}
-                  </small>
-                </form>
-              )
-            }
           />
 
           <details
@@ -348,7 +293,7 @@ export function PersonalPage(props: Props) {
                   {canEditBodyComposition && (
                     <button
                       type="button"
-                      className="primary-button"
+                      className="primary-button" data-action="edit"
                       aria-disabled={bodyCompositionLoading}
                       onClick={() => {
                         if (!bodyCompositionLoading)
@@ -403,7 +348,7 @@ export function PersonalPage(props: Props) {
                       {canEditProfile && (
                         <button
                           type="button"
-                          className="primary-button"
+                          className="primary-button" data-action="edit"
                           onClick={() => setFmsEditorId(selectedAthlete.id)}
                         >
                           <Pencil size={14} aria-hidden="true" />

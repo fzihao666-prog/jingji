@@ -239,7 +239,7 @@ export function TrainingVolumeChart({
               dot={{ r: 3, fill: '#fff', stroke: '#0b4d59', strokeWidth: 2 }}
               activeDot={{
                 r: 5,
-                fill: '#18a092',
+                fill: '#4165cd',
                 stroke: '#fff',
                 strokeWidth: 2,
               }}
@@ -428,10 +428,10 @@ export function PhysiologyBiochemistryOverview({ data }: { data: PhysiologyHeatm
                       type="monotone"
                       dataKey="value"
                       name={metric.label}
-                      stroke="#168d86"
+                      stroke="#3456ae"
                       strokeWidth={2.5}
-                      dot={{ r: 2.5, fill: '#fff', stroke: '#168d86', strokeWidth: 1.5 }}
-                      activeDot={{ r: 4, fill: '#168d86', stroke: '#fff', strokeWidth: 2 }}
+                      dot={{ r: 2.5, fill: '#fff', stroke: '#3456ae', strokeWidth: 1.5 }}
+                      activeDot={{ r: 4, fill: '#3456ae', stroke: '#fff', strokeWidth: 2 }}
                       connectNulls={false}
                       isAnimationActive={false}
                     />
@@ -497,9 +497,9 @@ export function PhysiologyBiochemistryWaveforms({ data }: { data: PhysiologyHeat
                     <YAxis domain={['auto', 'auto']} tick={{ fontSize: 10, fill: '#62767d' }} tickLine={false} axisLine={false} width={42} />
                     <Tooltip contentStyle={chartTooltipStyle} formatter={(value, name) => [`${value ?? '—'} ${metric.unit}`, name === 'previous' ? '上次测试' : '本次测试']} />
                     <ReferenceLine y={waveform.previous.average} stroke="#e58b32" strokeDasharray="5 4" strokeWidth={1.5} />
-                    <ReferenceLine y={waveform.current.average} stroke="#168d86" strokeDasharray="5 4" strokeWidth={1.5} />
+                    <ReferenceLine y={waveform.current.average} stroke="#3456ae" strokeDasharray="5 4" strokeWidth={1.5} />
                     <Line type="monotone" dataKey="previous" name="previous" stroke="#e58b32" strokeWidth={2.5} connectNulls={false} dot={{ r: 3, fill: '#fff', stroke: '#e58b32', strokeWidth: 2 }} isAnimationActive={false} />
-                    <Line type="monotone" dataKey="current" name="current" stroke="#168d86" strokeWidth={2.5} connectNulls={false} dot={{ r: 3, fill: '#fff', stroke: '#168d86', strokeWidth: 2 }} isAnimationActive={false} />
+                    <Line type="monotone" dataKey="current" name="current" stroke="#3456ae" strokeWidth={2.5} connectNulls={false} dot={{ r: 3, fill: '#fff', stroke: '#3456ae', strokeWidth: 2 }} isAnimationActive={false} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -1287,7 +1287,7 @@ export function FmsTeamChart({ measurements }: { measurements: OverviewMeasureme
                 ]}
               />
               <ReferenceLine x={2} stroke="#d89222" strokeWidth={1.6} strokeDasharray="4 3" />
-              <Bar dataKey="score" name="本次队均" fill="#178e87" radius={[0, 5, 5, 0]}>
+              <Bar dataKey="score" name="本次队均" fill="#3456ae" radius={[0, 5, 5, 0]}>
                 {chartData.map((row) => (
                   <Cell
                     key={row.name}
@@ -1298,7 +1298,7 @@ export function FmsTeamChart({ measurements }: { measurements: OverviewMeasureme
                           ? '#df634d'
                           : row.score < 2.5
                             ? '#e1a12c'
-                            : '#178e87'
+                            : '#3456ae'
                     }
                   />
                 ))}
@@ -1434,15 +1434,15 @@ export function FmsPersonalChart({ measurements }: { measurements: OverviewMeasu
                   <Radar
                     dataKey="score"
                     name="个人得分"
-                    stroke={hasMissingScores ? 'none' : '#178e87'}
+                    stroke={hasMissingScores ? 'none' : '#3456ae'}
                     strokeWidth={3}
-                    fill={hasMissingScores ? 'none' : '#178e87'}
+                    fill={hasMissingScores ? 'none' : '#3456ae'}
                     fillOpacity={0.14}
                     isAnimationActive={false}
                     activeDot={!hasMissingScores}
                     dot={({ cx, cy, value }) =>
                       typeof value === 'number' ? (
-                        <circle cx={cx} cy={cy} r={4.5} fill="#fff" stroke="#178e87" strokeWidth={2} />
+                        <circle cx={cx} cy={cy} r={4.5} fill="#fff" stroke="#3456ae" strokeWidth={2} />
                       ) : null
                     }
                   />
@@ -1504,7 +1504,7 @@ export function InjuryAssessmentChart({
   athleteCount: number;
 }) {
   const meta = [
-    { key: 'healthy', name: '健康', fill: '#27a596' },
+    { key: 'healthy', name: '健康', fill: '#504bc5' },
     { key: 'observation', name: '观察', fill: '#e5a72e' },
     { key: 'restricted', name: '受限', fill: '#e67c49' },
     { key: 'rehab', name: '康复', fill: '#8b6eb0' },

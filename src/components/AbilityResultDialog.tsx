@@ -147,7 +147,7 @@ export function AbilityResultDialog({
                 重试
               </button>
             )}
-            <button
+            <button data-action="save"
               type="submit"
               className="primary-button"
               disabled={!entry?.fields.some((f) => !f.issue)}

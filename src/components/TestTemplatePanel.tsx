@@ -237,7 +237,7 @@ export function TestTemplatePanel({
           <span className="test-template-count">
             {projects.size} 个测试项目 · {headers.length - fixedColumns} 个成绩列
           </span>
-          <button
+          <button data-action="file"
             type="button"
             className="primary-button"
             disabled={
@@ -259,7 +259,7 @@ export function TestTemplatePanel({
       <section className="test-template-config" aria-label="模板配置">
         <div className="test-template-config-heading">
           <h3>已选测试项目</h3>
-          <button
+          <button data-action="edit"
             type="button"
             className="secondary-button"
             disabled={!preview || pending || !choices.length}
@@ -302,7 +302,7 @@ export function TestTemplatePanel({
         <section className="test-template-discard" aria-label="不可用的列">
           <p role="alert">以下指标已停用或移出测试项目，移除后即可下载。</p>
           {invalid.map(({ index, field }) => (
-            <button
+            <button data-action="danger"
               key={testTemplateFieldKey(field)}
               type="button"
               className="secondary-button"

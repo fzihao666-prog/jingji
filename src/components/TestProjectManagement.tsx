@@ -173,7 +173,7 @@ export function TestProjectManagement() {
                     if (file) void importLibrary(file);
                   }}
                 />
-                <button
+                <button data-action="file"
                   type="button"
                   className="secondary-button"
                   aria-disabled={importing}
@@ -187,7 +187,7 @@ export function TestProjectManagement() {
             {directory?.canManageProject && (
               <button
                 type="button"
-                className="primary-button"
+                className="primary-button" data-action="edit"
                 aria-haspopup="dialog"
                 onClick={() => {
                   setMessage('');
@@ -423,7 +423,7 @@ function TestProjectEditor({
         />
       ))}
       {editing && (
-        <button
+        <button data-action="edit"
           ref={addMetric}
           type="button"
           className="secondary-button"
@@ -477,10 +477,10 @@ function TestProjectEditor({
       {content}
       {item?.editable && (
         <div className="management-actions management-form-actions">
-          <button type="button" className="primary-button" disabled={pending} onClick={edit}>
+          <button type="button" className="primary-button" data-action="edit" disabled={pending} onClick={edit}>
             编辑
           </button>
-          <button
+          <button data-action={item.active ? 'danger' : 'edit'}
             type="button"
             className="secondary-button"
             disabled={pending}
@@ -711,7 +711,7 @@ function TestProjectField({
         </>
       )}
       {editing && removable && (
-        <button type="button" className="secondary-button" onClick={remove}>
+        <button data-action="danger" type="button" className="secondary-button" onClick={remove}>
           移除指标 {index + 1}
         </button>
       )}

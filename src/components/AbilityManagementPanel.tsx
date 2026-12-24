@@ -209,7 +209,7 @@ function SyncDialog({
         </fieldset>
         {error && <p role="alert">{error}</p>}
         <div className="test-template-actions">
-          <button type="submit" className="primary-button" disabled={busy || !selected.length}>
+          <button data-action="save" type="submit" className="primary-button" disabled={busy || !selected.length}>
             <Save size={16} aria-hidden />
             {busy ? '正在同步…' : `同步到 ${selected.length} 支队伍`}
           </button>
@@ -283,7 +283,7 @@ export function AbilityManagementPanel() {
             actions={
               <button
                 type="button"
-                className="primary-button"
+                className="primary-button" data-action="edit"
                 disabled={loading}
                 onClick={() => {
                   setNotice('');
@@ -335,7 +335,7 @@ export function AbilityManagementPanel() {
                 <li key={model.id}>
                   <strong>{model.kind ? abilityKindLabels[model.kind] : '原有模型'} · {model.name}</strong>
                   <div className="test-template-actions">
-                    <button
+                    <button data-action="edit"
                       type="button"
                       className="secondary-button"
                       disabled={loading}

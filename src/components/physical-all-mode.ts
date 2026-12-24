@@ -13,8 +13,8 @@ export type AllModeBatch = {
 
 // 每个测试日期一条折线，颜色稳定且互异；超出预设色板后用黄金角生成色相。
 const DATE_SERIES_COLORS = [
-  '#3b82f6', '#0d9488', '#f59e0b', '#8b5cf6', '#ef4444',
-  '#14b8a6', '#d946ef', '#65a30d', '#f97316', '#6366f1',
+  '#3b82f6', '#4338ca', '#f59e0b', '#8b5cf6', '#ef4444',
+  '#5578df', '#d946ef', '#65a30d', '#f97316', '#6366f1',
 ];
 
 function hslToHex(hue: number, saturation: number, lightness: number) {

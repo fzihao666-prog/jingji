@@ -172,7 +172,7 @@ export function StrengthDayActualDialog({ name, date, actions, actualDurationMin
           {error && <p role="alert">{error}</p>}
           <div className="strength-plan-dialog-actions">
             <button type="button" className="secondary-button" disabled={saving} onClick={dismiss}>{readOnly ? '关闭' : '取消'}</button>
-            {!readOnly || editingFields.size > 0 ? <button type="submit" className="primary-button" disabled={saving}>{saving ? '保存中…' : '保存'}</button> : null}
+            {!readOnly || editingFields.size > 0 ? <button data-action="save" type="submit" className="primary-button" disabled={saving}>{saving ? '保存中…' : '保存'}</button> : null}
           </div>
         </footer>
       </form>

@@ -899,47 +899,6 @@
   margin-bottom: 0;
 }
 
-.special-page-tabs {
-  min-width: 0;
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  border-bottom: 1px solid #dce6e8;
-}
-
-.special-page-tabs button {
-  position: relative;
-  flex: 0 0 auto;
-  min-width: 62px;
-  height: 44px;
-  padding: 0 8px;
-  border: 0;
-  color: #71858c;
-  background: transparent;
-  font-size: var(--text-caption);
-  font-weight: var(--weight-bold);
-  cursor: pointer;
-}
-
-.special-page-tabs button::after {
-  content: '';
-  position: absolute;
-  right: 8px;
-  bottom: 0;
-  left: 8px;
-  height: 2px;
-  background: transparent;
-}
-
-.special-page-tabs button:hover,
-.special-page-tabs button.active {
-  color: #117d76;
-}
-
-.special-page-tabs button.active::after {
-  background: #15978d;
-}
-
 .special-metrics {
   min-width: 0;
   display: grid;
@@ -1079,7 +1038,7 @@
 }
 
 .special-table-wrap .table-value {
-  color: #10877f;
+  color: #3456ae;
   font-weight: var(--weight-bold);
 }
 
@@ -1152,7 +1111,7 @@
   border-radius: 8px;
   display: grid;
   place-items: center;
-  color: #208f76;
+  color: #3456ae;
   background: #e2f3ed;
 }
 
@@ -1229,7 +1188,7 @@
 }
 
 .special-loading svg {
-  color: #168f88;
+  color: #3456ae;
 }
 
 .special-training-page > .special-empty span {
@@ -1285,7 +1244,7 @@
 }
 
 .strength-dashboard-page .physical-core-metrics {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--overview-gap);
 }
 
@@ -1391,7 +1350,7 @@
 
 @media (width <= 1024px) {
   .strength-dashboard-page .physical-core-metrics {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .strength-dashboard-page .strength-analysis-grid,
@@ -1443,9 +1402,9 @@
 
 .special-entry-notice {
   padding: 0.45rem 0.65rem;
-  border: 1px solid rgb(31 158 151 / 35%);
+  border: 1px solid rgb(65 101 205 / 35%);
   border-radius: 0.5rem;
-  background: rgb(31 158 151 / 8%);
+  background: rgb(65 101 205 / 8%);
   color: var(--ink);
 }
 

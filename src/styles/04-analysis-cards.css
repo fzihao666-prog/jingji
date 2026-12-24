@@ -43,18 +43,20 @@
 }
 
 .analysis-period-tabs button.active {
-  color: #fff;
-  background: var(--action-fill);
+  color: var(--action-hover);
+  background: var(--action-soft);
+  box-shadow: inset 0 0 0 1px var(--action-border);
 }
 
 .analysis-period-tabs button.active:hover {
-  background: var(--action-hover);
+  background: var(--action-soft-hover);
 }
 
 .analysis-stage-calendar footer button.confirm {
   border-color: var(--action-fill);
-  color: #fff;
-  background: var(--action-fill);
+  color: var(--action-hover);
+  background: var(--action-soft);
+  box-shadow: inset 0 0 0 1px var(--action-border);
 }
 
 @keyframes analysis-calendar-in {

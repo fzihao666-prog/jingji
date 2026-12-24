@@ -67,7 +67,7 @@ export function StrengthDayPlanImport({ project, teamId, teamName, onImported }:
   }
 
   return <>
-    <button type="button" className="secondary-button" onClick={open}>
+    <button data-action="file" type="button" className="secondary-button" onClick={open}>
       <Upload size={16} aria-hidden="true" />导入训练计划
     </button>
     <dialog ref={dialog} className="strength-plan-dialog strength-plan-import-dialog" aria-labelledby={titleId}
@@ -79,7 +79,7 @@ export function StrengthDayPlanImport({ project, teamId, teamName, onImported }:
         </header>
         <div className="strength-plan-dialog-body strength-plan-import-body">
           <div className="strength-plan-import-controls" hidden={missing.length > 0}>
-            <button type="button" className="secondary-button" disabled={Boolean(pending)} onClick={download}>
+            <button data-action="file" type="button" className="secondary-button" disabled={Boolean(pending)} onClick={download}>
               <Download size={16} aria-hidden="true" />{pending === 'download' ? '下载中…' : '下载 Excel 模板'}
             </button>
             <label>

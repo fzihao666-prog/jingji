@@ -176,7 +176,7 @@ export function TeamsPage({ onChanged }: { onChanged: () => void }) {
         {canCreateProjects.length > 0 && (
           <button
             type="button"
-            className="primary-button team-create-toggle"
+            className="primary-button team-create-toggle" data-action="edit"
             aria-haspopup="dialog"
             onClick={() => {
               setCreateError('');
@@ -268,7 +268,7 @@ export function TeamsPage({ onChanged }: { onChanged: () => void }) {
             <button type="button" className="secondary-button" disabled={busy} onClick={() => renameDialog.current?.close()}>
               取消
             </button>
-            <button type="submit" className="primary-button" disabled={busy}>
+            <button data-action="save" type="submit" className="primary-button" disabled={busy}>
               {busy ? '保存中…' : '保存'}
             </button>
           </div>
@@ -317,7 +317,7 @@ export function TeamsPage({ onChanged }: { onChanged: () => void }) {
                           {team.canRename && (
                             <button
                               type="button"
-                              className="icon-button"
+                              className="icon-button" data-action="edit"
                               title="修改队伍名"
                               aria-label={`修改${team.name}的名称`}
                               onClick={() => {
@@ -331,7 +331,7 @@ export function TeamsPage({ onChanged }: { onChanged: () => void }) {
                             </button>
                           )}
                           {team.canDelete && (
-                            <button
+                            <button data-action="danger"
                               className="icon-button"
                               onClick={() => void remove(team)}
                               disabled={team.athleteCount > 0}

@@ -79,7 +79,7 @@ it.each([
     days: status ? [{ date, status, hasPlan: false, actualComplete: false }] : [],
     refresh() {}, showPlanMessage() {},
   }));
-  expect(html).toContain('<button type="button" class="primary-button">添加计划</button>');
+  expect(html).toContain('<button type="button" class="primary-button" data-action="edit">添加计划</button>');
   const select = html.match(/<select[^>]*aria-label="训练状态"[^>]*>(.*?)<\/select>/)?.[1];
   expect(select?.match(/<option(?: selected="")?>[^<]+<\/option>/g)).toHaveLength(8);
   expect(select).toContain(`<option selected="">${label}</option>`);

@@ -200,7 +200,7 @@ export function SpecialWeekPlanSlotDialog({
                       </select>
                     </label>
                   </div>
-                  <button
+                  <button data-action="danger"
                     type="button"
                     className="secondary-button"
                     aria-label={`删除训练项目 ${index + 1}`}
@@ -217,7 +217,7 @@ export function SpecialWeekPlanSlotDialog({
             })}
           <div className="week-plan-actions">
             {mode === 'training' && (
-              <button type="button" className="secondary-button" onClick={add}>
+              <button data-action="edit" type="button" className="secondary-button" onClick={add}>
                 <Plus size={16} aria-hidden />
                 添加训练项目
               </button>

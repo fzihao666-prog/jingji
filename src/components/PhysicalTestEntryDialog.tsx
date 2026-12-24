@@ -902,7 +902,7 @@ export function PhysicalTestEntryDialog({
                 <span className="config-page-list-title">表单列表</span>
                 <span className="config-page-list-count">{orderedForms.length}</span>
               </button>
-              <button
+              <button data-action="edit"
                 type="button"
                 className="secondary-button"
                 disabled={formBusy}
@@ -943,7 +943,7 @@ export function PhysicalTestEntryDialog({
                               <td>{form.metricCodes.length} 项</td>
                               <td>{inUse ? '当前使用' : '—'}</td>
                               <td className="config-page-row-actions">
-                                <button
+                                <button data-action="edit"
                                   type="button"
                                   className="config-page-link"
                                   disabled={formBusy}
@@ -959,7 +959,7 @@ export function PhysicalTestEntryDialog({
                                 >
                                   使用
                                 </button>
-                                <button
+                                <button data-action="neutral"
                                   type="button"
                                   className="config-page-link"
                                   disabled={formBusy || !athleteTeamId}
@@ -967,7 +967,7 @@ export function PhysicalTestEntryDialog({
                                 >
                                   {teamDefaultFormId === form.id ? '取消默认' : '设为默认'}
                                 </button>
-                                <button
+                                <button data-action="danger"
                                   type="button"
                                   className="config-page-link danger"
                                   aria-label={`删除表单${form.name}`}
@@ -1038,7 +1038,7 @@ export function PhysicalTestEntryDialog({
             >
               全选
             </button>
-            <button
+            <button data-action="neutral"
               type="button"
               className="ghost-button"
               disabled={formBusy || !filteredPickMetrics.length}
@@ -1119,7 +1119,7 @@ export function PhysicalTestEntryDialog({
                   >
                     <ArrowDown size={16} />
                   </button>
-                  <button
+                  <button data-action="danger"
                     type="button"
                     className="icon-button remove"
                     aria-label={`${metric.label}移除`}
@@ -1150,7 +1150,7 @@ export function PhysicalTestEntryDialog({
             <div className="config-page-confirm" role="alert">
               <span>表单配置有尚未保存的修改，确定放弃并返回录入页面吗？</span>
               <div>
-                <button
+                <button data-action="edit"
                   type="button"
                   className="secondary-button"
                   disabled={formBusy}
@@ -1158,7 +1158,7 @@ export function PhysicalTestEntryDialog({
                 >
                   继续编辑
                 </button>
-                <button
+                <button data-action="danger"
                   type="button"
                   className="ghost-button danger"
                   onClick={cancelConfig}
@@ -1177,7 +1177,7 @@ export function PhysicalTestEntryDialog({
             >
               取消
             </button>
-            <button
+            <button data-action="save"
               type="button"
               className="primary-button"
               disabled={formBusy}
@@ -1542,7 +1542,7 @@ export function PhysicalTestEntryDialog({
             <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>
               取消
             </button>
-            <button
+            <button data-action="save"
               type="button"
               className="ghost-button"
               disabled={busy || !athleteId}
@@ -1551,7 +1551,7 @@ export function PhysicalTestEntryDialog({
             >
               仅保存目标/方向
             </button>
-            <button
+            <button data-action="save"
               type="button"
               className="secondary-button"
               disabled={busy}
@@ -1560,7 +1560,7 @@ export function PhysicalTestEntryDialog({
               {busy ? <LoaderCircle className="spin" size={16} /> : <Save size={16} />}
               保存并下一位
             </button>
-            <button className="primary-button" disabled={busy}>
+            <button data-action="save" className="primary-button" disabled={busy}>
               {busy ? (
                 <>
                   <LoaderCircle className="spin" size={16} />

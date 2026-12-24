@@ -822,7 +822,7 @@ export function AbilityEditor({
                   </select>
                 </label>}
               {model && deleteModel && (
-                <button
+                <button data-action="danger"
                   type="button"
                   className="secondary-button danger-button"
                   disabled={conflict}
@@ -873,7 +873,7 @@ export function AbilityEditor({
                     >
                       <ArrowDown size={16} aria-hidden />
                     </button>
-                    <button
+                    <button data-action="danger"
                       type="button"
                       className="secondary-button ability-icon-button ability-icon-danger"
                       aria-label={`删除维度 ${index + 1}`}
@@ -979,7 +979,7 @@ export function AbilityEditor({
                             <input type="number" min="0" step="any" value={addition.standard}
                               onChange={e=>change({standard:e.target.value})}/>
                           </label>
-                          <button type="button" className="secondary-button" onClick={()=>updateDimension(dimension.key,
+                          <button data-action="danger" type="button" className="secondary-button" onClick={()=>updateDimension(dimension.key,
                             {metrics:dimension.metrics.filter(item=>item.key!==row.key)})}>
                             <Trash2 size={16} aria-hidden/>移除指标
                           </button>
@@ -1125,7 +1125,7 @@ export function AbilityEditor({
                           )}
                             {rowIndex === 0 && !structureOnly && (
                               <>
-                                <button
+                                <button data-action="edit"
                                   type="button"
                                   className="secondary-button ability-metric-action"
                                   disabled={dimension.metrics.length >= 30}
@@ -1139,7 +1139,7 @@ export function AbilityEditor({
                                   {fixedKind ? '选择已有指标' : '添加指标'}
                                 </button>
                                 {fixedKind && (
-                                  <button type="button" className="secondary-button ability-metric-action"
+                                  <button data-action="edit" type="button" className="secondary-button ability-metric-action"
                                     disabled={dimension.metrics.length >= 30 && dimension.metrics.every(item => item.selection || item.addition)}
                                     onClick={() => {
                                       const key = nextKey.current++;
@@ -1155,7 +1155,7 @@ export function AbilityEditor({
                                 )}
                               </>
                             )}
-                            <button
+                            <button data-action="danger"
                               type="button"
                               className="secondary-button ability-metric-action ability-icon-danger"
                               aria-label="删除指标"
@@ -1173,7 +1173,7 @@ export function AbilityEditor({
                   })}
                 {dimension.metrics.length === 0 && !structureOnly && (
                   <div className="test-template-actions ability-metric-standard-row">
-                    <button
+                    <button data-action="edit"
                       type="button"
                       className="secondary-button ability-metric-action"
                       onClick={() =>
@@ -1186,7 +1186,7 @@ export function AbilityEditor({
                       {fixedKind ? '选择已有指标' : '添加指标'}
                     </button>
                     {fixedKind && (
-                      <button
+                      <button data-action="edit"
                         type="button"
                         className="secondary-button ability-metric-action"
                         onClick={() => {
@@ -1213,7 +1213,7 @@ export function AbilityEditor({
               </fieldset>
             ))}
             <div className="test-template-actions">
-              <button
+              <button data-action="edit"
                 type="button"
                 className="secondary-button"
                 disabled={dimensions.length >= 20}
@@ -1227,7 +1227,7 @@ export function AbilityEditor({
                 <Plus size={16} aria-hidden />
                 添加维度
               </button>
-              <button type="submit" className="primary-button" disabled={conflict}>
+              <button data-action="save" type="submit" className="primary-button" disabled={conflict}>
                 保存模型
               </button>
             </div>
@@ -1315,7 +1315,7 @@ export function AbilityEditor({
                       </li>
                     ))}
                   </ul>
-                  <button
+                  <button data-action="edit"
                     type="button"
                     className="secondary-button"
                     onClick={() => {
@@ -1477,7 +1477,7 @@ function AbilityModelConfiguration({
         {defaultError && <span role="alert">{defaultError}</span>}
         {data.canEdit && model && (
           <>
-            <button
+            <button data-action="edit"
               type="button"
               className="secondary-button"
               onClick={() => setEditing('existing')}
@@ -1485,7 +1485,7 @@ function AbilityModelConfiguration({
               <Pencil size={16} aria-hidden />
               编辑模型
             </button>
-            <button type="button" className="secondary-button" onClick={() => setEditing('new')}>
+            <button data-action="edit" type="button" className="secondary-button" onClick={() => setEditing('new')}>
               <Plus size={16} aria-hidden />
               新建模型
             </button>
@@ -1713,7 +1713,7 @@ export function AbilityModelWorkspace(scope: Scope & {
             {profile && data?.canEdit && (
               <button
                 type="button"
-                className="primary-button"
+                className="primary-button" data-action="edit"
                 onClick={() => {
                   if (data.result) setEntryKey(queryKey);
                   else {
@@ -1726,7 +1726,7 @@ export function AbilityModelWorkspace(scope: Scope & {
                 录入/编辑
               </button>
             )}
-            <button
+            <button data-action="edit"
               type="button"
               className="secondary-button"
               aria-disabled={!data}
@@ -1840,7 +1840,7 @@ export function AbilityModelWorkspace(scope: Scope & {
             {standardError && <p role="alert">{standardError}</p>}
             <div className="test-template-actions">
               <button className="secondary-button" disabled={saving} type="button" onClick={() => setEdit(null)}>取消</button>
-              <button className="primary-button" disabled={saving} type="submit">保存标准</button>
+              <button data-action="save" className="primary-button" disabled={saving} type="submit">保存标准</button>
             </div>
           </form>
         </TemplatePreviewDialog>

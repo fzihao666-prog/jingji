@@ -192,7 +192,7 @@ export function ImportConflictReview({
               />
             </label>
           ))}
-          <button
+          <button data-action="save"
             type="button"
             disabled={disabled || !validSplit}
             onClick={() => onSplit(finalDates)}
@@ -298,7 +298,7 @@ export function ImportConflictReview({
             </p>
             <p>原值：{item.rawValue}</p>
             {!decision && !item.payload.reviewDatabase && (
-              <button type="button" disabled={disabled} onClick={() => onExclude(item.id)}>
+              <button data-action="danger" type="button" disabled={disabled} onClick={() => onExclude(item.id)}>
                 排除记录 {index + 1}（整条不导入）
               </button>
             )}

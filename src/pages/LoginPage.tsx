@@ -704,7 +704,7 @@ export function LoginPage({ onLogin }: { onLogin: (token: string, user: User) =>
                 申请已提交
               </h3>
               <p>{success}</p>
-              <button className="primary-button" onClick={() => switchMode('login')}>
+              <button data-action="neutral" className="primary-button" onClick={() => switchMode('login')}>
                 <ArrowLeft size={17} />
                 返回登录
               </button>
@@ -817,7 +817,7 @@ export function LoginPage({ onLogin }: { onLogin: (token: string, user: User) =>
                           )}
                       </select>
                       {role === 'SCC' && !addingTeam && (
-                        <button
+                        <button data-action="edit"
                           type="button"
                           className="secondary-button register-team-add"
                           disabled={!project || submitting}
@@ -1009,11 +1009,11 @@ export function LoginPage({ onLogin }: { onLogin: (token: string, user: User) =>
                 </p>
               )}
               <div className="auth-actions register-actions">
-                <button type="button" className="form-link" onClick={() => switchMode('login')}>
+                <button data-action="neutral" type="button" className="form-link" onClick={() => switchMode('login')}>
                   <ArrowLeft size={14} />
                   返回登录
                 </button>
-                <button className="primary-button login-button" disabled={submitting}>
+                <button data-action="save" className="primary-button login-button" disabled={submitting}>
                   {submitting ? '提交中…' : '提交申请'} <ArrowRight size={18} />
                 </button>
               </div>

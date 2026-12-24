@@ -2,7 +2,7 @@ import { SpecialWeekPlan } from './SpecialWeekPlan';
 import { WeekPlanAnalyticsPanel } from './WeekPlanAnalytics';
 import { specialWeeklyOption } from '../components/special-weekly-option';
 import './SpecialTrainingPage.css';
-import { Activity, Plus } from 'lucide-react';
+import { Activity, CalendarDays, Clock3, Plus, Route, Target } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { TrainingHeader, TrainingTabs, type TrainingTab } from './TrainingControls';
@@ -207,15 +207,17 @@ export function SpecialTrainingDashboard({
     ? [
         {
           label: '专项训练时长',
+          tone: 'blue',
+          icon: Clock3,
           amount:
             training.summary.durationMin === null ? '—' : value(training.summary.durationMin / 60),
           unit: 'h',
         },
         ...(hasRecordedDistance
-          ? [{ label: '专项训练距离', amount: value(training.summary.distanceKm), unit: 'km' }]
+          ? [{ label: '专项训练距离', tone: 'green', icon: Route, amount: value(training.summary.distanceKm), unit: 'km' }]
           : []),
-        { label: '专项训练课次', amount: String(training.summary.sessionCount), unit: '课次' },
-        { label: '专项训练负荷', amount: value(training.summary.load), unit: 'AU' },
+        { label: '专项训练课次', tone: 'amber', icon: CalendarDays, amount: String(training.summary.sessionCount), unit: '课次' },
+        { label: '专项训练负荷', tone: 'red', icon: Target, amount: value(training.summary.load), unit: 'AU' },
       ]
     : [];
   function renderAnalysis(active: TrainingTab) {
@@ -269,7 +271,7 @@ export function SpecialTrainingDashboard({
               title="专项测试成绩录入"
               description="按当前日期回填同类型历史值，保存逐指标覆盖原记录；无原记录的指标填写后新增"
               actions={
-                <button
+                <button data-action="edit"
                   type="button"
                   className="secondary-button physical-test-entry-button"
                   disabled={!roster.length}
@@ -477,8 +479,8 @@ export function SpecialTrainingDashboard({
         training && (
           <section className="training-dashboard-metrics" aria-label="专项重要数据">
             {metricItems.map((item) => (
-              <AppCard key={item.label} variant="compact" className="training-dashboard-metric">
-                <span>{item.label}</span>
+              <AppCard key={item.label} variant="compact" className="training-dashboard-metric" data-tone={item.tone}>
+                <span><item.icon size={16} aria-hidden="true" />{item.label}</span>
                 <strong>
                   {item.amount}
                   <small>{item.unit}</small>

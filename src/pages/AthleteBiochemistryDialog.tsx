@@ -79,7 +79,7 @@ export function AthleteBiochemistryDialog({ athleteId, action, onClose, onSaved 
         {error && <p role="alert" className="biochemistry-dialog-error">{error}</p>}
         <footer>
           <button type="button" className="secondary-button" disabled={saving} onClick={dismiss}>取消</button>
-          <button type="submit" className="primary-button" disabled={saving}>{saving ? '处理中…' : action.kind === 'delete' ? '确认删除' : '保存'}</button>
+          <button data-action={action.kind === 'delete' ? 'danger' : 'save'} type="submit" className="primary-button" disabled={saving}>{saving ? '处理中…' : action.kind === 'delete' ? '确认删除' : '保存'}</button>
         </footer>
       </form>
     </dialog>

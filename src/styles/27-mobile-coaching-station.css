@@ -358,7 +358,7 @@
 
   .plan-matrix-title > span::before {
     content: '左右滑动查看全部训练阶段 · ';
-    color: #11847e;
+    color: #3456ae;
     font-weight: var(--weight-bold);
   }
 
@@ -366,7 +366,7 @@
     width: 100%;
     max-width: 100%;
     overscroll-behavior-x: contain;
-    scrollbar-color: #16958d #dce8e8;
+    scrollbar-color: #4165cd #dce8e8;
   }
 
   .plan-matrix {

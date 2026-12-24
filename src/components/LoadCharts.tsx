@@ -26,7 +26,7 @@ import { formatNumber, percentage } from '../utils';
 import { TREND_CONNECTS_NULLS } from './trend-connection';
 import './EChart.css';
 
-const chartColors = ['#176f7f', '#22a99a', '#71c5aa', '#e5a72e', '#e36146', '#6a7285', '#8b6fb0'];
+const chartColors = ['#176f7f', '#5371d9', '#a4b7f6', '#e5a72e', '#e36146', '#6a7285', '#8b6fb0'];
 
 export function LoadTrendChart({ records }: { records: TrainingRecord[] }) {
   const byDate = new Map<string, { date: string; srpe: number | null; duration: number }>();
@@ -51,8 +51,8 @@ export function LoadTrendChart({ records }: { records: TrainingRecord[] }) {
         <AreaChart data={display.data} margin={{ top: 8, right: 6, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id="loadFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#1f9f9a" stopOpacity={0.28} />
-              <stop offset="100%" stopColor="#1f9f9a" stopOpacity={0.02} />
+              <stop offset="0%" stopColor="#4165cd" stopOpacity={0.28} />
+              <stop offset="100%" stopColor="#4165cd" stopOpacity={0.02} />
             </linearGradient>
           </defs>
           <CartesianGrid stroke="#dce6e9" strokeDasharray="3 5" vertical={false} />
@@ -170,7 +170,7 @@ export function StructureChart({ records }: { records: TrainingRecord[] }) {
 
   const primaryMeta = [
     { key: 'water' as const, name: '水上专项', value: primary.water, color: '#176f7f' },
-    { key: 'erg' as const, name: '测功仪', value: primary.erg, color: '#22a99a' },
+    { key: 'erg' as const, name: '测功仪', value: primary.erg, color: '#5371d9' },
     { key: 'land' as const, name: '陆上训练', value: primary.land, color: '#e5a72e' },
   ];
   const total = primaryMeta.reduce((sum, item) => sum + item.value, 0);
@@ -433,7 +433,7 @@ export function ProfessionalLoadChart({
             yAxisId="load"
             dataKey="srpe"
             name={team ? '人均SRPE' : 'SRPE负荷'}
-            fill="#168f8a"
+            fill="#3456ae"
             radius={[4, 4, 0, 0]}
             maxBarSize={24}
           />
@@ -485,14 +485,14 @@ export function PerformanceRadarChart({ data }: { data: RadarDimension[] }) {
                 <Radar
                   dataKey="score"
                   name="指标评分"
-                  stroke={hasMissingScores ? 'none' : '#138d87'}
+                  stroke={hasMissingScores ? 'none' : '#3456ae'}
                   strokeWidth={2.2}
-                  fill={hasMissingScores ? 'none' : '#20a89a'}
+                  fill={hasMissingScores ? 'none' : '#5578df'}
                   fillOpacity={0.28}
                   activeDot={!hasMissingScores}
                   dot={({ cx, cy, value }) =>
                     typeof value === 'number' ? (
-                      <circle cx={cx} cy={cy} r={3} fill="#138d87" />
+                      <circle cx={cx} cy={cy} r={3} fill="#3456ae" />
                     ) : null
                   }
                   isAnimationActive={false}
@@ -571,7 +571,7 @@ export function StrengthChangeChart({
           />
           <Bar dataKey="change" name="变化率" radius={[5, 5, 0, 0]} maxBarSize={34}>
             {displayComparable.map((item) => (
-              <Cell key={item.key} fill={isPlaceholder ? '#b7d3d0' : (item.change || 0) >= 0 ? '#15958c' : '#db5b46'} />
+              <Cell key={item.key} fill={isPlaceholder ? '#b7d3d0' : (item.change || 0) >= 0 ? '#4165cd' : '#db5b46'} />
             ))}
           </Bar>
         </BarChart>
@@ -609,7 +609,7 @@ export function RelativeStrengthChart({
             radius={[4, 4, 0, 0]}
             maxBarSize={30}
           />
-          <Bar dataKey="current" name="本次" fill="#168f8a" radius={[4, 4, 0, 0]} maxBarSize={30} />
+          <Bar dataKey="current" name="本次" fill="#3456ae" radius={[4, 4, 0, 0]} maxBarSize={30} />
         </BarChart>
       </ResponsiveContainer>
       {isPlaceholder && <p className="app-chart-example-note">暂无真实相对力量数据</p>}

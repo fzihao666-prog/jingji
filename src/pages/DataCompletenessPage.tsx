@@ -153,17 +153,18 @@ export default function DataCompletenessPage({
   const switchTab = (tab: Tab, status = '') =>
     update({ tab, status, metric: '', query: '', latest: false });
   const cards = [
-    [Users, '运动员总数', people.length, isCoach ? '体能测试' : '综合统计', ''],
+    [Users, '运动员总数', people.length, isCoach ? '体能测试' : '综合统计', '', 'blue'],
     [
       ClipboardList,
       '基础信息缺失',
       people.filter((r) => r.missing.length).length,
       '基础信息',
       '部分缺失',
+      'amber',
     ],
-    [Dumbbell, '体测未测', people.filter((r) => !r.fitness).length, '体能测试', '未测试'],
-    [Activity, 'FMS未测', people.filter((r) => !r.fms).length, 'FMS', '未测试'],
-    [CalendarClock, '日期待核查', people.filter((r) => r.issues.size).length, '数据异常', ''],
+    [Dumbbell, '体测未测', people.filter((r) => !r.fitness).length, '体能测试', '未测试', 'red'],
+    [Activity, 'FMS未测', people.filter((r) => !r.fms).length, 'FMS', '未测试', 'blue'],
+    [CalendarClock, '日期待核查', people.filter((r) => r.issues.size).length, '数据异常', '', 'amber'],
   ] as const;
   async function download() {
     try {
@@ -250,9 +251,9 @@ export default function DataCompletenessPage({
               <RefreshCw size={16} aria-hidden />
               刷新
             </button>
-            <button
+            <button data-action="file"
               type="button"
-              className="primary-button"
+              className="secondary-button info-button"
               disabled={!rows.length || !data || invalid}
               onClick={download}
             >
@@ -314,6 +315,7 @@ export default function DataCompletenessPage({
           <input
             aria-label="开始日期"
             type="date"
+            data-filled={!!from}
             value={from}
             onChange={(e) => update({ from: e.target.value, status: '' })}
           />
@@ -322,6 +324,7 @@ export default function DataCompletenessPage({
         <input
           type="date"
           aria-label="结束日期"
+          data-filled={!!to}
           value={to}
           onChange={(e) => update({ to: e.target.value, status: '' })}
         />
@@ -337,10 +340,15 @@ export default function DataCompletenessPage({
       ) : (
         <>
           <div className="upload-cards">
-            {cards.map(([Icon, name, num, target, state]) => (
-              <button type="button" key={name} onClick={() => switchTab(target, state)}>
-                <Icon size={21} aria-hidden />
-                {name}
+            {cards.map(([Icon, name, num, target, state, tone]) => (
+              <button
+                type="button"
+                className="overview-metric"
+                data-tone={tone}
+                key={name}
+                onClick={() => switchTab(target, state)}
+              >
+                <span><Icon size={16} aria-hidden />{name}</span>
                 <strong>{num}</strong>
               </button>
             ))}

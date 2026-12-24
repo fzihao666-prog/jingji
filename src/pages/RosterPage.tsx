@@ -339,7 +339,7 @@ export function RosterPage({
               </div>
               <div className="coach-readonly">{athlete.coaches || '暂无负责教练'}</div>
               {canManage && (
-                <button
+                <button data-action="save"
                   className="save-assignment"
                   disabled={saving === athlete.id}
                   onClick={() => save(athlete.id)}

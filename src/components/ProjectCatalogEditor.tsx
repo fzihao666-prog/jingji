@@ -138,7 +138,7 @@ export function ProjectCatalogEditor({
                     {value.name.trim() || value.source.trim() || '新字段'}
                     {removed && ' · 待移除'}
                   </h3>
-                  <button
+                  <button data-action={removed ? 'neutral' : 'danger'}
                     type="button"
                     className="secondary-button"
                     onClick={() => {
@@ -221,7 +221,7 @@ export function ProjectCatalogEditor({
             ))}
           </div>
           <div>
-            <button type="button" className="secondary-button" onClick={addField}>
+            <button data-action="edit" type="button" className="secondary-button" onClick={addField}>
               <Plus size={16} aria-hidden="true" />
               添加字段
             </button>

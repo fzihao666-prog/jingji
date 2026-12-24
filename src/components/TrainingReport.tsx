@@ -539,11 +539,11 @@ export function TrainingReport({ athleteId, athleteName, initialDate, readOnly =
           </section>}
           {!readOnly && <div className="training-report-controls">
             {!saved && (
-              <button type="button" disabled={busy} onClick={save}>
+              <button data-action="save" type="button" disabled={busy} onClick={save}>
                 确认并保存报告
               </button>
             )}
-            <button
+            <button data-action="file"
               type="button"
               disabled={busy}
               onClick={() => {

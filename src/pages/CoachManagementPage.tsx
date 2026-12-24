@@ -396,7 +396,7 @@ export function CoachManagementPage({
           </select>
         </label>
         {(searchTerm || projectFilter || categoryFilter || statusFilter !== 'all') && (
-          <button className="coach-reset-button" onClick={resetFilters}>
+          <button data-action="neutral" className="coach-reset-button" onClick={resetFilters}>
             重置
           </button>
         )}
@@ -409,7 +409,7 @@ export function CoachManagementPage({
           <RefreshCw size={16} />
         </button>
         {canManage && (
-          <button
+          <button data-action="edit"
             className="coach-create-button"
             onClick={() => {
               setCoachForm(emptyCoachForm);
@@ -563,7 +563,7 @@ export function CoachManagementPage({
             </div>
             {canManageSelected && (
               <div className="coach-detail-actions">
-                <button
+                <button data-action="edit"
                   type="button"
                   className="secondary-button"
                   onClick={() => onEditScope(selectedCoach.id)}
@@ -676,7 +676,7 @@ export function CoachManagementPage({
             )}
             <footer>
               {canManageSelected ? (
-                <button type="submit" form="coach-work-status-form" className="primary-button" disabled={saving}>
+                <button data-action="save" type="submit" form="coach-work-status-form" className="primary-button" disabled={saving}>
                   {saving ? '保存中…' : '完成'}
                 </button>
               ) : (

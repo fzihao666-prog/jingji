@@ -271,7 +271,7 @@ export function AthleteProfileOverview({
   const trainingYearsData: TrainingYearsBand[] = trainingYearsBands.map((band, index) => ({
     ...band,
     percentage: trainingYearsTotal ? (band.athletes / trainingYearsTotal) * 100 : 0,
-    fill: ['#0d8c84', '#2e9bba', '#d49a2e', '#556d83'][index],
+    fill: ['#3456ae', '#2e9bba', '#d49a2e', '#556d83'][index],
   }));
   const leadingTrainingYearsBand = trainingYearsTotal
     ? trainingYearsData.reduce((leading, band) =>
@@ -372,7 +372,7 @@ export function AthleteProfileOverview({
                     content={<TeamProfileTooltip />}
                     cursor={{ stroke: '#a9c5c8', strokeDasharray: '3 4' }}
                   />
-                  <Scatter data={displayScatterData} fill="#12978f" stroke="#fff" strokeWidth={2} />
+                  <Scatter data={displayScatterData} fill="#4165cd" stroke="#fff" strokeWidth={2} />
                 </ScatterChart>
               </ResponsiveContainer>
             )}
@@ -1120,7 +1120,7 @@ function BodyCompositionSimulationDesktop({
 }
 
 const BODY_COMPOSITION_TREND_COLORS = {
-  skeletalMuscleKg: '#0f766e',
+  skeletalMuscleKg: '#4338ca',
   bodyFatPct: '#d97706',
   totalBodyWaterKg: '#2f6f96',
 } as const;

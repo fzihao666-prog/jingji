@@ -315,7 +315,7 @@ export function ProjectNameCatalogPanel({
             editable &&
             view === 'mappings' && (
               <button
-                className="primary-button"
+                className="primary-button" data-action="edit"
                 type="button"
                 aria-haspopup="dialog"
                 onClick={() => setEditing({})}

@@ -13,13 +13,13 @@ import { strengthWorkbenchRows, type WorkbenchFilter } from './strength-workbenc
 import './StrengthWorkbench.css';
 
 const cards = [
-  ['expected', '今日应训练', Activity],
-  ['planned', '已有计划', ClipboardCheck],
-  ['completed', '已完成训练', CheckCircle2],
-  ['incomplete', '未完成计划', AlertTriangle],
-  ['unplanned', '尚未制定计划', CalendarX],
-  ['injury', '伤病或训练限制', HeartPulse],
-  ['missing', '缺少实际记录', Hourglass],
+  ['expected', '今日应训练', Activity, 'blue'],
+  ['planned', '已有计划', ClipboardCheck, 'blue'],
+  ['completed', '已完成训练', CheckCircle2, 'green'],
+  ['incomplete', '未完成计划', AlertTriangle, 'amber'],
+  ['unplanned', '尚未制定计划', CalendarX, 'amber'],
+  ['injury', '伤病或训练限制', HeartPulse, 'red'],
+  ['missing', '缺少实际记录', Hourglass, 'amber'],
 ] as const;
 
 const injuryLabels = { observation: '观察中', restricted: '限制训练', rehab: '康复中', suspended: '暂停训练' };
@@ -66,7 +66,7 @@ function Comparison({ name, date, plan, canRecord, onRecord, onClose }: {
     </div>
     <footer className="strength-plan-dialog-actions">
       <button type="button" className="secondary-button" onClick={onClose}>关闭</button>
-      {canRecord && <button type="button" className="primary-button" onClick={onRecord}>
+      {canRecord && <button type="button" className="primary-button" data-action="edit" onClick={onRecord}>
         <Pencil size={16} aria-hidden="true" />记录实际
       </button>}
     </footer>
@@ -137,13 +137,12 @@ export function StrengthWorkbench({ project, teamName, date, summary, onSaved }:
       <span>{teamName ?? '全部授权运动员'}</span>
     </header>
     <div className="strength-workbench-cards">
-      {cards.map(([key, label, Icon]) => (
-        <button key={key} type="button" data-stat={key} aria-pressed={filter === key}
+      {cards.map(([key, label, Icon, tone]) => (
+        <button key={key} type="button" data-stat={key} data-tone={tone} aria-pressed={filter === key}
           ref={filter === key ? activeButton : undefined}
           onClick={() => { setFilter(filter === key ? null : key); setPage(1); }}>
-          <Icon size={22} aria-hidden="true" />
+          <span><Icon size={16} aria-hidden="true" />{label}</span>
           <strong>{members ? formatNumber(rows.filter(row => row.matches[key]).length) : '—'}</strong>
-          <span>{label}</span>
         </button>
       ))}
     </div>
@@ -152,7 +151,7 @@ export function StrengthWorkbench({ project, teamName, date, summary, onSaved }:
         <span role="status">{error ? '名单读取失败' : !members ? '正在读取运动员名单…'
           : `${cards.find(([key]) => key === filter)?.[1] ?? '全部运动员'} · ${formatNumber(visible.length)} 人`}</span>
         {error ? <button type="button" className="secondary-button" onClick={retry}>重试</button>
-          : filter !== null && <button type="button" className="secondary-button"
+          : filter !== null && <button type="button" className="secondary-button info-button"
             onClick={() => { setFilter(null); setPage(1); }}>查看全部</button>}
       </div>
       {actionError && <p className="message-banner" role="alert">{actionError}</p>}
@@ -180,17 +179,17 @@ export function StrengthWorkbench({ project, teamName, date, summary, onSaved }:
                 <td>{actual}</td>
                 <td>{row.injuryStatus ? <span className="strength-workbench-injury">{injuryLabels[row.injuryStatus]}</span> : '—'}</td>
                 <td><div className="strength-workbench-actions">
-                  {row.matches.expected && <button type="button" className={planned ? 'secondary-button' : 'primary-button'}
+                  {row.matches.expected && <button type="button" className={planned ? 'secondary-button edit-button' : 'primary-button'} data-action="edit"
                     aria-label={`${row.name}：${planAction}`} title={planAction}
                     onClick={event => void open(row, 'plan', event.currentTarget)}>
                     <CalendarPlus size={16} aria-hidden="true" />
                   </button>}
-                  {row.matches.planned && <button type="button" className="secondary-button"
+                  {row.matches.planned && <button data-action="edit" type="button" className="secondary-button"
                     aria-label={`${row.name}：记录实际`} title="记录实际"
                     onClick={event => void open(row, 'actual', event.currentTarget)}>
                     <Pencil size={16} aria-hidden="true" />
                   </button>}
-                  {planned && <button type="button" className="secondary-button"
+                  {planned && <button type="button" className="secondary-button info-button"
                     aria-label={`${row.name}：查看计划与实际`} title="查看计划与实际"
                     onClick={event => void open(row, 'compare', event.currentTarget)}>
                     <Eye size={16} aria-hidden="true" />

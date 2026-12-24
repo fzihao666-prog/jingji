@@ -129,7 +129,7 @@ export function ImportSourceRowEditor({
         </div>
       )}
       <div className="import-source-editor-actions">
-        {visibleColumns.length > 0 && <button
+        {visibleColumns.length > 0 && <button data-action="save"
           type="button"
           className="primary-button"
           disabled={disabled || !pending || !Object.keys(pending).length}
@@ -138,7 +138,7 @@ export function ImportSourceRowEditor({
           <Save size={16} aria-hidden="true" />
           保存并校验
         </button>}
-        {row.columns.length > problemColumns.length && <button
+        {row.columns.length > problemColumns.length && <button data-action="edit"
           type="button"
           className="secondary-button"
           aria-expanded={showAll}

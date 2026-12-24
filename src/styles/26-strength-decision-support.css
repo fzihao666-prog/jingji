@@ -60,7 +60,7 @@
 .strength-advice-empty > div {
   width: 58px;
   height: 58px;
-  color: #168f88;
+  color: #3456ae;
   background: #e7f5f2;
   display: grid;
   place-items: center;
@@ -263,7 +263,7 @@
 
 .test-event-strip > button.active {
   transform: translateY(-2px);
-  border-color: #1ba39a;
+  border-color: #4165cd;
   background: #ebf8f6;
   box-shadow: 0 10px 24px rgb(20 121 118 / 12%);
 }
@@ -282,7 +282,7 @@
 }
 
 .special-empty svg {
-  color: #1b9b94;
+  color: #4165cd;
 }
 
 .special-empty strong {

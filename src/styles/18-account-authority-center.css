@@ -64,7 +64,7 @@
   height: 31px;
   padding: 7px;
   border-radius: 9px;
-  color: #16827c;
+  color: #3456ae;
   background: #e5f4f1;
 }
 
@@ -255,7 +255,7 @@
 }
 
 .role-atl {
-  background: #3d8a84;
+  background: #3456ae;
 }
 
 .role-scc {
@@ -290,7 +290,7 @@
   padding: 2px 4px;
   border-radius: 4px;
   color: #31756e;
-  background: rgb(38 147 137 / 10%);
+  background: rgb(65 101 205 / 10%);
   font:
     normal 700 8px Bahnschrift,
     sans-serif;
@@ -419,7 +419,7 @@
   gap: 13px;
   color: #fff;
   background:
-    radial-gradient(circle at 84% 10%, rgb(58 180 168 / 20%), transparent 28%),
+    radial-gradient(circle at 84% 10%, rgb(85 120 223 / 20%), transparent 28%),
     linear-gradient(110deg, #082c3a, #0b4754);
 }
 

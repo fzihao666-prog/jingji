@@ -148,7 +148,7 @@
 }
 
 .strength-poster-header > div:nth-child(2) > span {
-  color: #168b85;
+  color: #3456ae;
   font:
     var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
@@ -223,8 +223,8 @@
   border-radius: 50%;
   background: radial-gradient(
     circle at center,
-    rgb(29 154 145 / 11%),
-    rgb(29 154 145 / 2.5%) 52%,
+    rgb(65 101 205 / 11%),
+    rgb(65 101 205 / 2.5%) 52%,
     transparent 74%
   );
 }
@@ -242,7 +242,7 @@
 .strength-morphology-column > div {
   min-height: 31px;
   padding: 4px 8px;
-  border-left: 2px solid #28bda8;
+  border-left: 2px solid #5578df;
   background: rgb(255 255 255 / 88%);
   display: flex;
   align-items: baseline;
@@ -276,7 +276,7 @@
 .strength-measure-axis {
   position: absolute;
   z-index: 3;
-  background: rgb(27 175 160 / 62%);
+  background: rgb(85 120 223 / 62%);
 }
 
 .strength-measure-axis.height {
@@ -299,8 +299,8 @@
   position: absolute;
   width: 8px;
   height: 8px;
-  border-top: 1px solid #1bb09f;
-  border-right: 1px solid #1bb09f;
+  border-top: 1px solid #5578df;
+  border-right: 1px solid #5578df;
 }
 
 .strength-measure-axis.height::before {
@@ -505,13 +505,13 @@
 .strength-evaluation {
   margin-top: 13px;
   padding: 15px 17px;
-  border-left: 4px solid #15948c;
+  border-left: 4px solid #4165cd;
   color: #36535d;
   background: #f1f7f6;
 }
 
 .strength-evaluation > span {
-  color: #13857f;
+  color: #3456ae;
   font-size: var(--text-caption);
   font-weight: var(--weight-bold);
   letter-spacing: 0.08em;

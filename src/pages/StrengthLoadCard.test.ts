@@ -17,8 +17,8 @@ it.each([
     overview: (attendanceCard, loadCard) => createElement(Fragment, null, attendanceCard, loadCard),
   }));
   expect(html).toContain(`<h2><span>整体体能指标概览</span><small class="strength-summary-scope">${scope}</small></h2>`);
-  expect(html).toContain('class="strength-metric-heading">参训情况</span>');
-  expect(html).toContain('class="strength-metric-heading">训练负荷完成情况</span>');
+  expect(html).toMatch(/class="strength-metric-heading"><svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg>参训情况<\/span>/);
+  expect(html).toMatch(/class="strength-metric-heading"><svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg>训练负荷完成情况<\/span>/);
 });
 
 it.each([null, 1])('体能计划导入始终显示上传控件，选定队伍后可用（%s）', teamId => {

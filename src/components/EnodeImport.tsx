@@ -289,7 +289,7 @@ export function EnodeImport({
                         ) : (
                           <button
                             type="button"
-                            className="secondary-button"
+                            className="secondary-button" data-action="edit"
                             disabled={busy || !preview.teams.length}
                             onClick={() => choose(person.key, { action: 'create', team })}
                           >
@@ -322,7 +322,7 @@ export function EnodeImport({
             >
               取消
             </button>
-            <button
+            <button data-action="save"
               type="button"
               className="primary-button"
               disabled={busy || unresolved > 0}

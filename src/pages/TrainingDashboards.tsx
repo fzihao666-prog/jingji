@@ -1,4 +1,4 @@
-import { Activity } from 'lucide-react';
+import { Activity, Clock3, type LucideIcon } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -132,7 +132,7 @@ function PhysicalCoreMetrics({
 }) {
   const summary = strengthSessionSummary(sessions);
   const durations = sessions.filter((session) => session.durationReported !== false);
-  const cards: Array<[string, string | number, string, string]> = [
+  const cards: Array<[string, string | number, string, string, string, LucideIcon]> = [
     [
       '累计体能训练时长',
       durations.length
@@ -140,20 +140,24 @@ function PhysicalCoreMetrics({
         : '—',
       'h',
       '按当前周期已记录时长汇总',
+      'blue',
+      Clock3,
     ],
     [
       '平均 RPE',
       summary.rpe === null ? '—' : formatNumber(summary.rpe, 1),
       '分',
       '按当前周期有效 RPE 取平均',
+      'amber',
+      Activity,
     ],
   ];
   // 测试结果在下方测试模块展示，顶部集中呈现训练投入。
   return (
     <section className="training-dashboard-metrics physical-core-metrics">
-      {cards.map(([label, value, unit, note]) => (
-        <AppCard key={label} variant="compact" className="training-dashboard-metric">
-          <span className="strength-metric-heading">{label}</span>
+      {cards.map(([label, value, unit, note, tone, Icon]) => (
+        <AppCard key={label} variant="compact" className="training-dashboard-metric" data-tone={tone}>
+          <span className="strength-metric-heading"><Icon size={16} aria-hidden="true" />{label}</span>
           <strong>
             {value}
             <small>{unit}</small>
@@ -188,12 +192,12 @@ function AbilityProfile({
               {
                 '--profile-score': `${metric.score === null ? 0 : Math.min(metric.score, 100)}%`,
                 '--profile-color': [
-                  '#0d9488',
+                  '#4338ca',
                   '#3b82f6',
                   '#f59e0b',
                   '#8b5cf6',
                   '#ef6b5b',
-                  '#22a06b',
+                  '#b45309',
                 ][index % 6],
               } as CSSProperties
             }
@@ -270,12 +274,12 @@ function TrainingStructure({
     name,
     value: counts.get(name) ?? 0,
     color: [
-      '#0d9488',
+      '#4338ca',
       '#3b82f6',
       '#8b5cf6',
       '#f59e0b',
       '#ef6b5b',
-      '#22a06b',
+      '#b45309',
       '#64748b',
       '#16a3b6',
       '#475569',
@@ -695,7 +699,7 @@ export function StrengthTrainingDashboard({
           description={<span className="strength-training-period">{trainingDateLabel}</span>}
           className="strength-day-status"
           variant="compact"
-          actions={<button type="button" className="primary-button"
+          actions={<button type="button" className="primary-button" data-action="edit"
             onClick={() => setPlanMessageText(teamId == null
               ? '请先选择队伍，再添加训练计划。' : '请先选择运动员，再添加训练计划。')}>添加计划</button>}
         >

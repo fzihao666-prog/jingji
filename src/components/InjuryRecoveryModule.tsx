@@ -16,7 +16,7 @@ import { formatDate, toIsoDate } from '../utils';
 type Props = { athlete: Athlete; user: User; asOfDate?: string; focusRecordId?: number; onSaved?: () => void; onOpenTestModule?: (kind: 'strength' | 'special') => void };
 
 const statusMeta: Record<InjuryStatus, { label: string; color: string; description: string }> = {
-  healthy: { label: '健康', color: '#16978d', description: '当前没有训练限制' },
+  healthy: { label: '健康', color: '#504bc5', description: '当前没有训练限制' },
   observation: { label: '观察中', color: '#d79a16', description: '需要持续关注症状变化' },
   restricted: { label: '限制训练', color: '#e17636', description: '按训练限制调整计划' },
   rehab: { label: '康复中', color: '#397da6', description: '正在执行恢复安排' },
@@ -255,7 +255,7 @@ export function InjuryRecoveryModule({ athlete, user, asOfDate, focusRecordId, o
           <h2>伤病与恢复</h2>
           <p>训练限制、恢复安排与历史记录</p>
         </div>
-        <button type="button" className="secondary-button" onClick={openDialog}>
+        <button data-action="edit" type="button" className="secondary-button" onClick={openDialog}>
           <Plus size={16} />
           {isAthlete ? '提交疼痛反馈' : '新增伤病记录'}
         </button>
@@ -347,7 +347,7 @@ export function InjuryRecoveryModule({ athlete, user, asOfDate, focusRecordId, o
               <div className="injury-rtp-heading"><div><strong>复出评估</strong><span>测试内容在体能和专项训练页面维护，这里只记录评估阶段与确认情况。</span></div><small>{rtpWorkflow.updatedBy && rtpWorkflow.updatedAt ? `${rtpWorkflow.updatedBy}更新于${formatDate(rtpWorkflow.updatedAt)}` : '尚未保存评估'}</small></div>
               <div className="injury-rtp-controls"><label><span>当前阶段</span><select value={rtpWorkflow.stage} onChange={(event) => setRtpWorkflow({ ...rtpWorkflow, stage: event.target.value as InjuryRtpWorkflow['stage'] })}>{Object.entries(rtpStageLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label className="injury-rtp-goal"><span>阶段目标</span><input maxLength={300} value={rtpWorkflow.stageGoal} onChange={(event) => setRtpWorkflow({ ...rtpWorkflow, stageGoal: event.target.value })} placeholder="例如：完成专项动作且疼痛不增加" /></label></div>
               <div className="injury-rtp-checklist"><label><input type="checkbox" checked={rtpWorkflow.painReviewed} onChange={(event) => setRtpWorkflow({ ...rtpWorkflow, painReviewed: event.target.checked })} />疼痛状态已复核</label><label><input type="checkbox" checked={rtpWorkflow.trainingRestrictionReviewed} onChange={(event) => setRtpWorkflow({ ...rtpWorkflow, trainingRestrictionReviewed: event.target.checked })} />训练限制已复核</label><label><input type="checkbox" checked={rtpWorkflow.strengthTestReviewed} onChange={(event) => setRtpWorkflow({ ...rtpWorkflow, strengthTestReviewed: event.target.checked })} />力量测试已查看</label><label><input type="checkbox" checked={rtpWorkflow.specialTestReviewed} onChange={(event) => setRtpWorkflow({ ...rtpWorkflow, specialTestReviewed: event.target.checked })} />专项测试已查看</label><label><input type="checkbox" checked={rtpWorkflow.rehabConfirmed} onChange={(event) => setRtpWorkflow({ ...rtpWorkflow, rehabConfirmed: event.target.checked })} />康复师已确认</label><label><input type="checkbox" checked={rtpWorkflow.conditioningConfirmed} onChange={(event) => setRtpWorkflow({ ...rtpWorkflow, conditioningConfirmed: event.target.checked })} />体能教练已确认</label><label><input type="checkbox" checked={rtpWorkflow.headCoachConfirmed} onChange={(event) => setRtpWorkflow({ ...rtpWorkflow, headCoachConfirmed: event.target.checked })} />主管教练已确认</label></div>
-              <footer className="injury-rtp-footer">{onOpenTestModule && <div className="injury-rtp-links"><span>相关测试：</span><button type="button" className="table-link" onClick={() => onOpenTestModule('strength')}>查看力量测试</button><button type="button" className="table-link" onClick={() => onOpenTestModule('special')}>查看专项测试</button></div>}<div><span>评估清单不会自动判定能否参赛。</span><button type="button" className="primary-button" disabled={rtpSaving} onClick={() => void saveRtpWorkflow()}>{rtpSaving ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}保存复出评估</button></div></footer>
+              <footer className="injury-rtp-footer">{onOpenTestModule && <div className="injury-rtp-links"><span>相关测试：</span><button type="button" className="table-link" onClick={() => onOpenTestModule('strength')}>查看力量测试</button><button type="button" className="table-link" onClick={() => onOpenTestModule('special')}>查看专项测试</button></div>}<div><span>评估清单不会自动判定能否参赛。</span><button data-action="save" type="button" className="primary-button" disabled={rtpSaving} onClick={() => void saveRtpWorkflow()}>{rtpSaving ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}保存复出评估</button></div></footer>
             </div>
           )}
 
@@ -575,7 +575,7 @@ export function InjuryRecoveryModule({ athlete, user, asOfDate, focusRecordId, o
                 >
                   取消
                 </button>
-                <button type="submit" className="primary-button" disabled={saving}>
+                <button data-action="save" type="submit" className="primary-button" disabled={saving}>
                   {saving ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}
                   {isAthlete ? '提交反馈' : '保存记录'}
                 </button>
@@ -595,7 +595,7 @@ export function InjuryRecoveryModule({ athlete, user, asOfDate, focusRecordId, o
               <label className="wide"><span>训练限制</span><textarea maxLength={500} value={confirmationForm.restrictions} onChange={(event) => setConfirmationForm({ ...confirmationForm, restrictions: event.target.value })} placeholder="例如：暂停大重量卧拉，水上训练控制在U2以下" /></label>
               <label className="wide"><span>恢复安排</span><textarea maxLength={500} value={confirmationForm.rehabPlan} onChange={(event) => setConfirmationForm({ ...confirmationForm, rehabPlan: event.target.value })} placeholder="填写当前阶段的恢复安排" /></label>
               <label className="wide"><span>处理说明</span><textarea maxLength={800} value={confirmationForm.note} onChange={(event) => setConfirmationForm({ ...confirmationForm, note: event.target.value })} /></label>
-            </div><footer><p>原始运动员反馈会保留，当前操作将新增一条正式记录。</p><button type="button" className="secondary-button" disabled={actionBusy} onClick={() => setConfirmationOpen(false)}>取消</button><button type="submit" className="primary-button" disabled={actionBusy}>{actionBusy ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}确认保存</button></footer></form>
+            </div><footer><p>原始运动员反馈会保留，当前操作将新增一条正式记录。</p><button type="button" className="secondary-button" disabled={actionBusy} onClick={() => setConfirmationOpen(false)}>取消</button><button data-action="save" type="submit" className="primary-button" disabled={actionBusy}>{actionBusy ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}确认保存</button></footer></form>
           </section>
         </div>
       )}

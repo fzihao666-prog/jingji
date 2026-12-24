@@ -10,7 +10,7 @@ type Props = {
 };
 
 const statusMeta = {
-  target: { label: '冠军区间', color: '#168f8a' },
+  target: { label: '冠军区间', color: '#3456ae' },
   improve: { label: '接近区间', color: '#d9a326' },
   practice: { label: '重点补强', color: '#e87a35' },
   missing: { label: '待采集', color: '#87979d' },

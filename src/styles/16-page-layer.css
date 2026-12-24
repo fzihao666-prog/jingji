@@ -238,7 +238,7 @@
   min-height: 69px;
   padding: 9px 10px;
   border: 1px solid #dce7e8;
-  border-left: 3px solid #17968d;
+  border-left: 3px solid #4165cd;
   background: #f9fbfb;
 }
 
@@ -337,8 +337,8 @@
 }
 
 .movement-matrix .available i {
-  background: #16968d;
-  box-shadow: 0 0 0 4px rgb(22 150 141 / 10%);
+  background: #4165cd;
+  box-shadow: 0 0 0 4px rgb(65 101 205 / 10%);
 }
 
 .movement-matrix span strong,

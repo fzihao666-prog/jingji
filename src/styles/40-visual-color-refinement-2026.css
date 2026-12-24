@@ -3,127 +3,166 @@
 /* ========================================================================== */
 
 @media screen {
+  /* 屏幕主题独立于纸质报告和 PDF。 */
   :root {
-    /* Keep the original teal sports identity, just make it cleaner/brighter. */
-    --ink: #0b3140;
-    --ink-deep: #072633;
-    --river: #167b8d;
-    --teal: #18a49a;
-    --mint: #75cdbc;
-    --signal: #e66047;
-    --amber: #e4a52a;
-    --mist: #edf4f5;
+    --ink: #1d2129;
+    --ink-deep: #121a2b;
+    --mist: #f7f8fa;
     --paper: #fff;
-    --line: #d7e4e7;
-    --shadow: 0 16px 42px rgb(12 52 66 / 7.5%);
+    --line: #e5e7eb;
+    --muted: #596273;
+    --action-fill: #c8102e;
+    --action-hover: #a30d25;
+    --river: #2563eb;
+    --teal: #435ac3;
+    --mint: #a5b4fc;
+    --amber: #d97706;
+    --signal: #b91c1c;
+    --shadow: 0 12px 32px rgb(18 26 43 / 6%);
+
+    color: var(--ink);
+    accent-color: var(--action-fill);
   }
-
-  /* ---------------------------------------------------------------------- */
-
-  /* App background: almost unchanged, slightly cleaner.                    */
-
-  /* ---------------------------------------------------------------------- */
 
   html,
   body,
   .app-frame {
-    background: #edf4f5;
+    background: var(--mist);
   }
 
-  /* ---------------------------------------------------------------------- */
+  .sidebar {
+    color: #fff;
+    background: linear-gradient(165deg, #ac102b, #bd1634 48%, #991029);
+  }
 
-  /* 侧栏保留深色背景，通过色阶区分内容与交互状态。 */
+  .brand-block,
+  .sidebar-footer {
+    border-color: rgb(255 255 255 / 22%);
+  }
 
-  /* ---------------------------------------------------------------------- */
+  .brand-block .brand-logo {
+    box-shadow: none;
+  }
 
-  .brand-block {
-    border-bottom-color: rgb(255 255 255 / 11%);
+  .brand-block small {
+    letter-spacing: 0.08em;
+    opacity: 0.84;
   }
 
   .scope-card {
-    border-color: rgb(108 224 207 / 18%);
-    background: rgb(70 190 177 / 10.5%);
+    border-color: rgb(255 255 255 / 18%);
+    background: rgb(255 255 255 / 9%);
+    margin-bottom: 0;
   }
 
-  .scope-icon {
-    background: rgb(50 192 176 / 24%);
-    color: #83e1d1;
+  .scope-icon,
+  .sidebar-footer .icon-button:hover,
+  .sidebar-footer .name-edit-trigger:hover {
+    color: #fff;
+    background: rgb(255 255 255 / 14%);
+    border-color: transparent;
   }
 
+  .sidebar-footer {
+    padding-inline: 0;
+    gap: 4px;
+  }
+
+  .sidebar-footer .icon-button {
+    width: 32px;
+    min-width: 32px;
+  }
+
+  .user-avatar {
+    color: var(--action-hover);
+    background: var(--action-soft);
+  }
+
+  .sidebar .sidebar-close,
+  .sidebar-footer .icon-button,
+  .sidebar-footer .name-edit-trigger,
+  .sidebar-footer .user-copy small,
   .scope-card small {
-    color: rgb(229 249 245 / 56%);
+    color: #ffe5ea;
   }
 
-  .primary-nav button {
-    color: rgb(232 247 245 / 68%);
+  /* 滚动条留在左侧，选中项右边缘与内容区相接。 */
+  .sidebar .primary-nav {
+    direction: rtl;
+    margin: 0 -18px 0 -10px;
+    padding: 16px 0 16px 10px;
+    gap: 6px;
+    scrollbar-color: rgb(255 255 255 / 46%) transparent;
+    scroll-padding-block: 16px;
+  }
+
+  .primary-nav > * {
+    direction: ltr;
+  }
+
+  .primary-nav button,
+  .primary-nav .special-nav-tree button {
+    color: #fff5f6;
+    padding-right: 24px;
+    border-radius: 14px 0 0 14px;
+    transition: color 0.16s ease;
   }
 
   .primary-nav button:not(.active):hover {
     color: #fff;
-    background: rgb(255 255 255 / 7%);
+    background: rgb(255 255 255 / 11%);
   }
 
-  .special-nav-tree {
-    border-left-color: rgb(112 221 207 / 31%);
-  }
-
-  .primary-nav .special-nav-tree button {
-    color: rgb(230 248 245 / 64%);
-  }
-
-  .primary-nav .special-nav-tree button:hover {
-    background: rgb(255 255 255 / 5.5%);
-  }
-
-  .primary-nav .special-nav-tree button.active {
-    color: #fff;
-    background: #18515b;
-  }
-
-  .primary-nav .special-nav-tree button.active i {
-    background: var(--mint);
+  .special-nav.active {
+    background: transparent;
     box-shadow: none;
   }
 
-  .sidebar-footer {
-    border-top-color: rgb(255 255 255 / 11%);
+  .special-nav-tree {
+    padding-right: 0;
+    border-left-color: rgb(255 255 255 / 32%);
   }
 
-  .sidebar-footer .icon-button:hover {
-    background: rgb(255 255 255 / 8%);
+  .primary-nav .special-nav-tree button i,
+  .primary-nav .special-nav-tree button.active i {
+    background: currentcolor;
+    box-shadow: none;
   }
 
-  .sidebar nav,
-  .app-sidebar nav,
-  .side-nav nav,
-  .navigation-sidebar nav,
-  .sidebar-menu,
-  .nav-menu,
-  .app-nav,
-  .main-nav,
-  .sidebar-scroll,
-  aside nav {
-    scrollbar-color: rgb(113 224 210 / 65%) transparent;
+  .primary-nav :is(button.active, .special-nav.active.collapsed > button) {
+    position: relative;
+    z-index: 1;
+    color: var(--action-hover);
+    background: var(--mist);
+    box-shadow: -4px 3px 10px rgb(82 0 13 / 12%);
+    font-weight: var(--weight-bold);
   }
 
-  .sidebar nav::-webkit-scrollbar-thumb,
-  .app-sidebar nav::-webkit-scrollbar-thumb,
-  .side-nav nav::-webkit-scrollbar-thumb,
-  .navigation-sidebar nav::-webkit-scrollbar-thumb,
-  .sidebar-menu::-webkit-scrollbar-thumb,
-  .nav-menu::-webkit-scrollbar-thumb,
-  .app-nav::-webkit-scrollbar-thumb,
-  .main-nav::-webkit-scrollbar-thumb,
-  .sidebar-scroll::-webkit-scrollbar-thumb,
-  aside nav::-webkit-scrollbar-thumb {
-    background: rgb(113 224 210 / 58%);
+  /* 两段反向圆角延伸到菜单外沿，不占用相邻按钮的点击区域。 */
+  .primary-nav :is(button.active, .special-nav.active.collapsed > button)::before,
+  .primary-nav :is(button.active, .special-nav.active.collapsed > button)::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    width: 14px;
+    height: 14px;
+    pointer-events: none;
+    background: radial-gradient(circle at left top, transparent 13.3px, var(--mist) 14px);
   }
 
-  /* ---------------------------------------------------------------------- */
+  .primary-nav :is(button.active, .special-nav.active.collapsed > button)::before {
+    bottom: 100%;
+  }
 
-  /* Main cards: no redesign, only slightly stronger layering.              */
+  .primary-nav :is(button.active, .special-nav.active.collapsed > button)::after {
+    top: 100%;
+    transform: scaleY(-1);
+  }
 
-  /* ---------------------------------------------------------------------- */
+  .primary-nav button:focus-visible {
+    outline: 2px solid currentcolor;
+    outline-offset: -4px;
+  }
 
   .panel,
   .calendar-panel,
@@ -133,65 +172,260 @@
   .coach-bench,
   .personal-calendar-section,
   .stored-dynamic-plan > article {
-    border-color: #d7e4e7;
-    background: rgb(255 255 255 / 95%);
-    box-shadow: 0 12px 32px rgb(10 52 66 / 5.5%);
+    border-color: var(--line);
+    background: var(--paper);
+    box-shadow: var(--shadow);
   }
 
   .panel:hover,
   .strength-chart-card:hover,
   .coach-directory-card:hover {
-    border-color: #cbdfe2;
+    border-color: #cbd5e1;
   }
 
-  /* ---------------------------------------------------------------------- */
+  .champion-insight-panel > div {
+    background: #fff9eb;
+    color: #805619;
+  }
 
-  /* Analysis modules: retain structure, brighten only key accents.          */
-
-  /* ---------------------------------------------------------------------- */
-
-  .champion-benchmark-hero small {
-    color: #8ce6d9;
+  .champion-insight-panel > div svg {
+    color: #c6a15b;
   }
 
   .roster-filter-summary {
-    background: linear-gradient(135deg, #0b4b5d, #107b78);
+    background: #eff6ff;
+    color: var(--ink);
   }
 
-  /* ---------------------------------------------------------------------- */
+  .roster-filter-summary strong {
+    color: var(--ink);
+  }
 
-  /* Controls / status: only tune saturation, do not change sizing.          */
+  .roster-filter-summary > small,
+  .roster-filter-summary strong span {
+    color: var(--muted);
+  }
 
-  /* ---------------------------------------------------------------------- */
+  .roster-filter-summary button {
+    color: #1d4ed8;
+    background: var(--paper);
+    border-color: #bfdbfe;
+  }
+
+  .roster-filter-summary button:hover {
+    background: #dbeafe;
+  }
+
+  .project-select-option.selected,
+  .app-page-header-eyebrow {
+    color: var(--action-fill);
+  }
 
   .project-select-option.selected {
-    color: var(--action-fill);
-    background: #e0f5f0;
+    background: var(--action-soft);
   }
 
   .count-chip {
-    background: #e2f3f0;
+    color: #1d4ed8;
+    background: #eff6ff;
+    border-color: #bfdbfe;
+  }
+
+  /* 选中标签的两侧圆弧与底线相接。 */
+  :is(.strength-analysis-tabs, .special-page-tabs, .upload-tabs) {
+    min-width: 0;
+    overflow-x: auto;
+    border-bottom: 2px solid var(--action-fill);
+  }
+
+  :is(.strength-analysis-tabs > div, .special-page-tabs, .upload-tabs) {
+    display: flex;
+    gap: 6px;
+    padding-inline: 10px;
+  }
+
+  :is(.strength-analysis-tabs, .special-page-tabs, .upload-tabs) button {
+    position: relative;
+    flex: none;
+    min-height: 40px;
+    padding: 0 18px;
+    border: 0;
+    border-radius: 12px 12px 0 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--text-body);
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  :is(.strength-analysis-tabs, .special-page-tabs, .upload-tabs) button:hover {
+    background: #fff1f3;
+    color: var(--action-hover);
+  }
+
+  :is(.strength-analysis-tabs, .special-page-tabs, .upload-tabs) button:focus-visible {
+    outline: 2px solid currentcolor;
+    outline-offset: -4px;
+  }
+
+  :is(.strength-analysis-tabs, .special-page-tabs, .upload-tabs) button:is(.active, [aria-selected='true'], [aria-pressed='true']) {
+    z-index: 1;
+    background: var(--action-fill);
+    color: white;
+    font-weight: var(--weight-bold);
+  }
+
+  :is(.strength-analysis-tabs, .special-page-tabs, .upload-tabs) button:is(.active, [aria-selected='true'], [aria-pressed='true'])::before,
+  :is(.strength-analysis-tabs, .special-page-tabs, .upload-tabs) button:is(.active, [aria-selected='true'], [aria-pressed='true'])::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 100%;
+    width: 10px;
+    height: 10px;
+    background: radial-gradient(circle at top right, transparent 9.5px, var(--action-fill) 10px);
+    pointer-events: none;
+  }
+
+  :is(.strength-analysis-tabs, .special-page-tabs, .upload-tabs) button:is(.active, [aria-selected='true'], [aria-pressed='true'])::before {
+    left: -10px;
+    transform: scaleX(-1);
+  }
+
+  :is(.upload-toggle, .range-presets, .analysis-period-tabs, .strength-calendar, .date-input, .upload-bar input[type='date']) {
+    --action-soft: #eaf3ff;
+    --action-hover: #194fa6;
+    --action-border: #97bff6;
+    --action-soft-hover: #dcecff;
+    --action-fill: #2563eb;
+
+    accent-color: var(--action-fill);
+  }
+
+  .upload-bar input[type='date'][data-filled='true'],
+  :is(.upload-bar, .date-input) input[type='date']:focus {
+    color: var(--action-hover);
+    border-color: var(--action-border);
+    background: var(--action-soft);
+  }
+
+  :is(.upload-bar, .date-input) input[type='date']:focus,
+  :is(.upload-toggle, .range-presets) button:focus-visible {
+    outline: 2px solid var(--action-fill);
+    outline-offset: -2px;
+  }
+
+  .table-link {
+    color: var(--river);
+  }
+
+  /* 导航保留品牌色，业务按钮按操作用途配色。 */
+  :where(.primary-button, .secondary-button, button[data-action], .coach-create-button, .athlete-primary-action, .approve-button, .reject-button, .special-data-button, .analysis-stage-calendar footer button.confirm) {
+    --btn-bg: #f5f6f8;
+    --btn-ink: #455064;
+    --btn-line: #dce1e8;
+    --btn-hover: #e9edf2;
+  }
+
+  :where(.primary-button, .info-button, .coach-create-button, .athlete-primary-action, .special-data-button.primary, .analysis-stage-calendar footer button.confirm) {
+    --btn-bg: #eff6ff;
+    --btn-ink: #1e50ad;
+    --btn-line: #bed5fa;
+    --btn-hover: #dcecff;
+  }
+
+  button[data-action='edit'],
+  .profile-snapshot .profile-inline-editor button[data-action='save'] {
+    --btn-bg: #fae8c1;
+    --btn-ink: #75450c;
+    --btn-line: #dcb774;
+    --btn-hover: #f5d798;
+  }
+
+  button[data-action='neutral'] {
+    --btn-bg: #f5f6f8;
+    --btn-ink: #455064;
+    --btn-line: #dce1e8;
+    --btn-hover: #e9edf2;
+  }
+
+  button[data-action='save'],
+  .approve-button {
+    --btn-bg: #e8edff;
+    --btn-ink: #3543a1;
+    --btn-line: #b4bff1;
+    --btn-hover: #dbe2ff;
+  }
+
+  button[data-action='file'] {
+    --btn-bg: #f5f2ff;
+    --btn-ink: #6041a5;
+    --btn-line: #d9ccfa;
+    --btn-hover: #ebe5ff;
+  }
+
+  button[data-action='warning'] {
+    --btn-bg: #fffaeb;
+    --btn-ink: #8c500b;
+    --btn-line: #efd09d;
+    --btn-hover: #fff0cd;
+  }
+
+  button[data-action='danger'],
+  .danger-button,
+  .reject-button {
+    --btn-bg: #fff2f3;
+    --btn-ink: #ad1931;
+    --btn-line: #fac4cb;
+    --btn-hover: #ffe0e4;
+  }
+
+  /* 仅统一操作按钮外观，保留表格、图标和弹窗各自的尺寸。 */
+  :is(.primary-button, .secondary-button, button[data-action], .coach-create-button, .athlete-primary-action, .approve-button, .reject-button, .special-data-button, .analysis-stage-calendar footer button.confirm) {
+    background: var(--btn-bg);
+    color: var(--btn-ink);
+    border: 1px solid var(--btn-line);
+    border-radius: 9px;
+    box-shadow: none;
+    font-weight: var(--weight-semibold);
+  }
+
+  button:is(.primary-button, .secondary-button, [data-action], .coach-create-button, .athlete-primary-action, .approve-button, .reject-button, .special-data-button, .analysis-stage-calendar footer button.confirm):enabled:hover {
+    background: var(--btn-hover);
+    color: var(--btn-ink);
+    border-color: var(--btn-ink);
+    box-shadow: none;
+  }
+
+  button:is(.primary-button, .secondary-button, [data-action]):focus-visible {
+    outline: 2px solid var(--btn-ink);
+    outline-offset: 2px;
+  }
+
+  button:is(.primary-button, .secondary-button, [data-action]):disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
   }
 
   .dot.normal,
   .status-bg-normal {
-    background: #16ad91 !important;
+    background: var(--teal) !important;
   }
 
   .dot.attention,
   .status-bg-attention {
-    background: #edaa20 !important;
+    background: var(--amber) !important;
   }
 
   .dot.alert,
   .status-bg-alert {
-    background: #eb5d45 !important;
+    background: var(--signal) !important;
   }
 
-  /* Tooltip: slightly crisper, no structural changes. */
   .recharts-default-tooltip {
-    border-color: #d4e2e4 !important;
-    box-shadow: 0 8px 22px rgb(8 48 61 / 12%) !important;
+    border-color: var(--line) !important;
+    box-shadow: var(--shadow) !important;
   }
 }
-

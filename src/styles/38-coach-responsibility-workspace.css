@@ -5,7 +5,7 @@
   border-color: #9fd3cd;
   color: #147b75;
   background: linear-gradient(105deg, #e6f6f2, #f7fbfa);
-  box-shadow: inset 3px 0 #229d94;
+  box-shadow: inset 3px 0 #4165cd;
 }
 
 .coach-workspace-identity .editable-name-value {
@@ -93,7 +93,7 @@
 
 .coach-scope-toolbar label:focus-within {
   border-color: #75bdb7;
-  box-shadow: 0 0 0 3px rgb(27 157 149 / 9%);
+  box-shadow: 0 0 0 3px rgb(65 101 205 / 9%);
 }
 
 .coach-scope-toolbar input {
@@ -183,8 +183,8 @@
 }
 
 .coach-scope-list label.selected > i {
-  border-color: #209c92;
-  background: #209c92;
+  border-color: #4165cd;
+  background: #4165cd;
 }
 
 .coach-scope-avatar {

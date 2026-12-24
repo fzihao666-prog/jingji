@@ -58,7 +58,7 @@
 }
 
 .physiology-waveform-legend .previous { color: #e58b32; }
-.physiology-waveform-legend .current { color: #168d86; }
+.physiology-waveform-legend .current { color: #3456ae; }
 
 .physiology-waveform-chart {
   height: 235px;
@@ -458,7 +458,7 @@
 
 .intensity-tooltip em {
   margin-top: 2px;
-  color: #168d86;
+  color: #3456ae;
   font-size: var(--text-caption);
   font-style: normal;
   font-weight: var(--weight-bold);
@@ -570,7 +570,7 @@
 }
 
 .training-load-energy-column.special {
-  --energy-color: #128a84;
+  --energy-color: #3456ae;
 }
 
 .training-load-energy-column.physical {
@@ -633,7 +633,7 @@
 }
 
 .training-load-energy-tooltip.special {
-  border-left: 3px solid #128a84;
+  border-left: 3px solid #3456ae;
 }
 
 .training-load-energy-tooltip.physical {
@@ -725,7 +725,7 @@
   width: 13px;
   height: 6px;
   border-radius: 3px;
-  background: #178e87;
+  background: #3456ae;
 }
 
 .fms-team-legend span:last-child i {
@@ -1343,7 +1343,7 @@
 
 .fms-status.good {
   color: #166047;
-  background: rgb(39 181 132 / 18%);
+  background: rgb(85 120 223 / 18%);
 }
 
 .fms-status.watch {
@@ -1937,7 +1937,7 @@
 .structure-insight {
   min-height: 38px;
   padding: 8px 9px;
-  border-left: 3px solid #15938a;
+  border-left: 3px solid #4165cd;
   color: #60767e;
   background: #f0f8f6;
   font-size: var(--text-caption);
@@ -2005,7 +2005,7 @@
 
 .dot.normal,
 .status-bg-normal {
-  background: #18a38f !important;
+  background: #4165cd !important;
 }
 
 .dot.attention,
@@ -2192,7 +2192,7 @@
   display: inline-block;
   width: 18px;
   margin-right: 6px;
-  border-top: 3px solid #178e87;
+  border-top: 3px solid #3456ae;
   vertical-align: middle;
 }
 

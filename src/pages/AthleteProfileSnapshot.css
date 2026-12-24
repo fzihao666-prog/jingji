@@ -8,6 +8,7 @@
   --dossier-recess: #f1f4f4;
   --dossier-accent: var(--action-fill);
 }
+
 .main-area:has(.personal-page) {
   background: #fff;
 }
@@ -19,13 +20,11 @@
   z-index: 20;
 
   /* 外边距：顶部保留原负边距抵消，底部与下方卡片间距 16px */
-  margin-block-start: -34px;
-  margin-block-end: 16px;
+  margin-block: -34px 16px;
 
   /* 内边距：顶部留白补偿，左右向内缩进 24px，底部留白 20px */
-  padding-block-start: 34px;
+  padding-block: 34px 20px;
   padding-inline: 24px;
-  padding-block-end: 20px;
 
   /* 卡片视觉：纯白底色、四边细边框、四角圆角、底部柔和阴影 */
   background: #fff;
@@ -56,24 +55,24 @@
 }
 
 .profile-snapshot {
-  --profile-accent: #43c6b7;
-  --profile-rule: rgb(174 239 228 / 26%);
+  --profile-accent: #88571a;
+  --profile-rule: rgb(157 113 45 / 24%);
   --profile-inset: clamp(16px, 3cqi, 32px);
 
   min-inline-size: 0;
-  border: 1px solid #0b6367;
+  border: 1px solid #e7d4ae;
   border-radius: 16px;
-  color: #fff;
+  color: var(--ink);
   background:
     radial-gradient(
       circle at 76% 5%,
       transparent 0 12cqi,
-      rgb(138 222 218 / 13%) 12cqi 12.12cqi,
-      rgb(138 222 218 / 7%) 12.12cqi 16cqi,
-      rgb(138 222 218 / 4%) 16cqi 20cqi,
+      rgb(198 151 70 / 13%) 12cqi 12.12cqi,
+      rgb(198 151 70 / 7%) 12.12cqi 16cqi,
+      rgb(198 151 70 / 4%) 16cqi 20cqi,
       transparent 20cqi
     ),
-    linear-gradient(115deg, #0a303d, #07545a 72%, #0d616d) #07545a;
+    linear-gradient(115deg, #fffdf7, #fff6e3 65%, #faebce) #fff7e7;
 }
 
 .profile-snapshot-top,
@@ -117,9 +116,9 @@
   border-radius: 50%;
   color: var(--profile-accent);
   background:
-    linear-gradient(145deg, #305967, #173f4b) padding-box,
-    linear-gradient(145deg, #a0e9df, #43c6b7 48%, #287b89) border-box;
-  box-shadow: 0 0 0 4px rgb(152 222 218 / 12%);
+    linear-gradient(145deg, #fff, #fff2d4) padding-box,
+    linear-gradient(145deg, #efd6a4, #d6aa5e 48%, #b98639) border-box;
+  box-shadow: 0 0 0 4px rgb(185 134 56 / 12%);
   font-size: 32px;
   font-weight: 600;
 }
@@ -152,13 +151,91 @@
   border: 1px solid var(--profile-rule);
   border-radius: 6px;
   color: var(--profile-accent);
+  background: rgb(255 255 255 / 55%);
   font-size: var(--text-caption);
 }
 
-.profile-basic-info-edit {
+.profile-inline-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  cursor: text;
+  touch-action: manipulation;
+}
+
+.profile-inline-value button {
+  display: inline-grid;
+  place-items: center;
   flex: none;
-  padding: 7px 12px;
-  font-size: var(--text-caption);
+  padding: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--profile-accent);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.profile-inline-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26px 26px;
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
+  font-size: 14px;
+}
+
+.profile-inline-editor :is(input, select) {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 32px;
+  border: 1px solid #bfa57d;
+  border-radius: 7px;
+  padding: 4px;
+  background: white;
+  font: inherit;
+}
+
+.profile-inline-editor :is(input, select):not(:has(~ input)) {
+  grid-column: 1;
+}
+
+.profile-snapshot .profile-inline-editor button {
+  --btn-bg: #fffdf8;
+  --btn-ink: #75634b;
+  --btn-line: #e3d4bb;
+  --btn-hover: #f6ebd6;
+
+  min-height: 26px;
+  width: 26px;
+  padding: 0;
+  border-radius: 7px;
+}
+
+.profile-inline-editor button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.profile-identity-name h2:has(.profile-inline-editor) {
+  width: 100%;
+}
+
+@container athlete-dossier (width < 1250px) {
+  .profile-summary-rows > div:has(.profile-inline-editor) {
+    grid-column: 1 / -1;
+  }
+}
+
+.profile-inline-value button:enabled:hover {
+  background: #fff;
+}
+
+.profile-inline-editor [role='alert'] {
+  grid-column: 1 / -1;
+  color: #ad1931;
 }
 
 .profile-identity-project {
@@ -190,7 +267,7 @@
 }
 
 .profile-summary-rows dt {
-  color: #c8eeeb;
+  color: #665744;
 }
 
 .profile-summary-rows dd {
@@ -200,7 +277,7 @@
 }
 
 .profile-summary-rows small {
-  color: #c8eeeb;
+  color: #665744;
   font-size: var(--text-caption);
   font-weight: var(--weight-regular);
 }
@@ -225,7 +302,7 @@
 
 .profile-detail .profile-summary-rows > div {
   padding-inline-start: 8px;
-  border-inline-start: 2px solid rgb(135 224 209 / 56%);
+  border-inline-start: 2px solid rgb(186 140 61 / 48%);
 }
 
 .profile-detail .profile-summary-rows {
@@ -251,47 +328,9 @@
   outline-offset: 2px;
 }
 
-.profile-position-editor {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-block-start: 8px;
-}
-
-.profile-position-editor label {
-  flex: 1 1 112px;
-  min-inline-size: 0;
-}
-
-.profile-position-editor input {
-  inline-size: 100%;
-  min-block-size: 44px;
-  padding-inline: 8px;
-  min-inline-size: 0;
-  border: 1px solid var(--dossier-control, #818e92);
-  border-radius: 8px;
-  color: var(--ink);
-  background: var(--dossier-surface, var(--paper, #fff));
-  font: inherit;
-  font-size: 14px;
-}
-
-.profile-position-editor .primary-button {
-  min-block-size: 44px;
-}
-
-.profile-position-editor small {
-  flex: 0 0 100%;
-  color: var(--dossier-muted);
-}
-
-.profile-position-editor small:where(:empty) {
-  position: absolute;
-}
-
 @container athlete-dossier (width < 640px) {
-  .profile-snapshot,
+  .profile-snapshot-top,
+  .profile-details,
   .profile-card-grid {
     grid-template-columns: minmax(0, 1fr);
   }

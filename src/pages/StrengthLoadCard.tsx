@@ -1,3 +1,4 @@
+import { Dumbbell } from 'lucide-react';
 import { AppCard } from '../components/PageLayout';
 import { formatNumber } from '../utils';
 
@@ -43,8 +44,8 @@ export function StrengthLoadCard({ days, loadError }: { days?: readonly DailyLoa
   const { planned, actual, scale, completion } = summarizeStrengthLoad(days ?? []);
 
   return (
-    <AppCard variant="compact" className="training-dashboard-metric strength-load-card">
-      <span className="strength-metric-heading">训练负荷完成情况</span>
+    <AppCard variant="compact" data-tone="amber" className="training-dashboard-metric strength-load-card">
+      <span className="strength-metric-heading"><Dumbbell size={16} aria-hidden="true" />训练负荷完成情况</span>
       {loadError ? <em role="alert">训练负荷读取失败</em> : days === undefined ? (
         <em role="status">正在读取训练负荷…</em>
       ) : (

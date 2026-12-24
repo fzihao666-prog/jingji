@@ -2,7 +2,7 @@ import type { TrainingRecord, TrainingStatus } from './types';
 import { ROLE_META } from '../shared/access';
 
 export const statusMeta: Record<TrainingStatus, { label: string; short: string; color: string }> = {
-  normal: { label: '状态正常', short: '正常', color: '#18a38f' },
+  normal: { label: '状态正常', short: '正常', color: '#4165cd' },
   attention: { label: '需要关注', short: '关注', color: '#e2a323' },
   alert: { label: '指标异常', short: '异常', color: '#e4533f' },
   rest: { label: '休息恢复', short: '休息', color: '#7c8e97' },

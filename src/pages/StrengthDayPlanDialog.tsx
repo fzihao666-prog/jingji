@@ -133,7 +133,7 @@ export function StrengthDayPlanDialog({ name, date, actions, plannedDurationMin,
                       editAction(action.id, (current) => ({ ...current, name }));
                     }} />
                 </label>
-                <button type="button" className="secondary-button" onClick={() => {
+                <button data-action="danger" type="button" className="secondary-button" onClick={() => {
                   addAction.current?.focus();
                   setDraft((current) => current.filter((item) => item.id !== action.id));
                 }}><Trash2 size={16} aria-hidden="true" />删除动作</button>
@@ -153,7 +153,7 @@ export function StrengthDayPlanDialog({ name, date, actions, plannedDurationMin,
                         onChange={(event) => editSet(action.id, set.id, 'plannedWeightKg', event.target.value)} />
                     </label>
                     <div>计划负荷<strong>{plannedLoad === null ? '—' : `${formatNumber(plannedLoad, 2)} kg`}</strong></div>
-                    <button type="button" className="secondary-button" aria-label={`删除第 ${index + 1} 组`}
+                    <button data-action="danger" type="button" className="secondary-button" aria-label={`删除第 ${index + 1} 组`}
                       onClick={(event) => {
                         event.currentTarget.closest('fieldset')?.querySelector<HTMLButtonElement>('[data-add-group]')?.focus();
                         editAction(action.id, (current) => ({
@@ -163,12 +163,12 @@ export function StrengthDayPlanDialog({ name, date, actions, plannedDurationMin,
                   </div>
                 );
               })}
-              <button type="button" className="secondary-button" data-add-group onClick={() => editAction(action.id, (current) => ({
+              <button data-action="edit" type="button" className="secondary-button" data-add-group onClick={() => editAction(action.id, (current) => ({
                 ...current, sets: [...current.sets, newSet()],
               }))}><Plus size={16} aria-hidden="true" />添加组</button>
             </fieldset>
           ))}
-          <button ref={addAction} type="button" className="secondary-button" disabled={saving} onClick={() => setDraft((current) => [...current, newAction()])}>
+          <button data-action="edit" ref={addAction} type="button" className="secondary-button" disabled={saving} onClick={() => setDraft((current) => [...current, newAction()])}>
             <Plus size={16} aria-hidden="true" />添加动作
           </button>
         </div>
@@ -176,7 +176,7 @@ export function StrengthDayPlanDialog({ name, date, actions, plannedDurationMin,
           {error && <p role="alert">{error}</p>}
           <div className="strength-plan-dialog-actions">
             <button type="button" className="secondary-button" disabled={saving} onClick={dismiss}>取消</button>
-            <button type="submit" className="primary-button" disabled={saving}>{saving ? '保存中…' : '完成并保存'}</button>
+            <button data-action="save" type="submit" className="primary-button" disabled={saving}>{saving ? '保存中…' : '完成并保存'}</button>
           </div>
         </footer>
       </form>

@@ -106,7 +106,7 @@
 }
 
 .data-import-card-heading > svg {
-  color: #128e84;
+  color: #3456ae;
 }
 
 .data-import-card-heading strong {
@@ -129,7 +129,7 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  color: #178c83;
+  color: #3456ae;
   background: #f1faf8;
   cursor: pointer;
 }
@@ -174,7 +174,7 @@
   justify-content: center;
   gap: 7px;
   color: #fff;
-  background: #108b81;
+  background: #3456ae;
   font-size: var(--text-caption);
   font-weight: var(--weight-bold);
   cursor: pointer;
@@ -432,7 +432,7 @@
 
 .data-import-summary .status-text {
   font-size: var(--text-subheading);
-  color: #148a81;
+  color: #3456ae;
 }
 
 .data-import-sheet-audit {
@@ -453,7 +453,7 @@
   border-radius: 10px;
   display: flex;
   gap: 8px;
-  color: #10897f;
+  color: #3456ae;
   background: #f5fbfa;
 }
 
@@ -578,8 +578,8 @@
 
 .data-import-filters button.active {
   color: #fff;
-  border-color: #118a81;
-  background: #118a81;
+  border-color: #3456ae;
+  background: #3456ae;
 }
 
 .data-import-table-wrap {
@@ -1139,7 +1139,7 @@
 }
 
 .data-import-dialog > header span {
-  color: #0d9488;
+  color: #4338ca;
   font:
     var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
@@ -1190,9 +1190,9 @@
 }
 
 .data-import-dialog-actions > button.data-import-primary {
-  border-color: #148a81;
+  border-color: #3456ae;
   color: #fff;
-  background: #148a81;
+  background: #3456ae;
 }
 
 .data-import-confirm-dialog {

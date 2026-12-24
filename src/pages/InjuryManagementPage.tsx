@@ -36,7 +36,7 @@ type InjuryRow = {
 };
 
 const statusMeta: Record<InjuryRecord['status'], { label: string; color: string }> = {
-  healthy: { label: '健康', color: '#16978d' },
+  healthy: { label: '健康', color: '#504bc5' },
   observation: { label: '观察中', color: '#c48b12' },
   restricted: { label: '限制训练', color: '#d86f2c' },
   rehab: { label: '康复中', color: '#397da6' },
@@ -159,7 +159,7 @@ export function InjuryManagementPage({ project, projects, teamId, teams, athlete
         eyebrow="健康与恢复"
         title="伤病管理"
         supportingContent={<p className="page-supporting-text">关注队伍健康状态、训练限制与复查安排</p>}
-        actions={<button type="button" className="primary-button" onClick={openNewRecord}><ClipboardPlus size={16} aria-hidden="true" />新增伤病记录</button>}
+        actions={<button type="button" className="primary-button" data-action="edit" onClick={openNewRecord}><ClipboardPlus size={16} aria-hidden="true" />新增伤病记录</button>}
       />
 
       <div className="injury-scope-controls">
@@ -189,11 +189,11 @@ export function InjuryManagementPage({ project, projects, teamId, teams, athlete
       ) : (
         <>
           <section className="injury-kpi-grid" aria-label="伤病汇总">
-            <Kpi icon={<AlertTriangle size={18} />} label="当前关注" value={active.length} tone="amber" />
-            <Kpi icon={<ShieldCheck size={18} />} label="限制训练" value={rows.filter((row) => row.status === 'restricted').length} tone="orange" />
-            <Kpi icon={<HeartPulse size={18} />} label="康复中" value={rows.filter((row) => row.status === 'rehab').length} tone="blue" />
-            <Kpi icon={<CalendarClock size={18} />} label="7天内复查" value={due.length} tone="red" />
-            <Kpi icon={<ClipboardPlus size={18} />} label="近7天新增" value={recent.length} tone="teal" />
+            <Kpi icon={<AlertTriangle size={16} aria-hidden="true" />} label="当前关注" value={active.length} tone="amber" />
+            <Kpi icon={<ShieldCheck size={16} aria-hidden="true" />} label="限制训练" value={rows.filter((row) => row.status === 'restricted').length} tone="red" />
+            <Kpi icon={<HeartPulse size={16} aria-hidden="true" />} label="康复中" value={rows.filter((row) => row.status === 'rehab').length} tone="blue" />
+            <Kpi icon={<CalendarClock size={16} aria-hidden="true" />} label="7天内复查" value={due.length} tone="amber" />
+            <Kpi icon={<ClipboardPlus size={16} aria-hidden="true" />} label="近7天新增" value={recent.length} tone="blue" />
           </section>
 
           <AppCard className="injury-priority-card">
@@ -238,8 +238,13 @@ export function InjuryManagementPage({ project, projects, teamId, teams, athlete
   );
 }
 
-function Kpi({ icon, label, value, tone }: { icon: ReactNode; label: string; value: number; tone: string }) {
-  return <article className={`injury-kpi injury-kpi-${tone}`}><span>{icon}</span><div><small>{label}</small><strong>{new Intl.NumberFormat('zh-CN').format(value)}</strong></div></article>;
+function Kpi({ icon, label, value, tone }: { icon: ReactNode; label: string; value: number; tone: 'amber' | 'red' | 'blue' }) {
+  return (
+    <article className="injury-kpi" data-tone={tone}>
+      <span>{icon}{label}</span>
+      <strong>{new Intl.NumberFormat('zh-CN').format(value)}</strong>
+    </article>
+  );
 }
 
 function ActionList<T extends InjuryRow>({ title, description, empty, rows, renderRow, onSelect }: { title: string; description: string; empty: string; rows: T[]; renderRow: (row: T) => ReactNode; onSelect: (row: T) => void }) {

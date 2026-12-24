@@ -196,7 +196,7 @@ export function ReportsPage({ project, teamId }: Props) {
             <p className="reports-period">
               {range ? `${range.from} 至 ${range.to}（周一至周日）` : '请选择周次'}
             </p>
-            <button
+            <button data-action="file"
               className="primary-button"
               type="submit"
               disabled={busy || loading || !teams.length || selectedTeamIsEmpty}

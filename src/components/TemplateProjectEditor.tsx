@@ -26,7 +26,7 @@ export function TemplateProjectEditor({ name, fields, onName, onFields, fieldLim
       {children}
       <div className="template-project-field-toolbar">
         <strong>项目字段（{fields.length}）</strong>
-        <button ref={addButton} type="button" className="secondary-button" disabled={fields.length >= fieldLimit} onClick={() => {
+        <button data-action="edit" ref={addButton} type="button" className="secondary-button" disabled={fields.length >= fieldLimit} onClick={() => {
           onFields([...fields, { ...blankTemplateField }]);
           requestAnimationFrame(() => {
             const input = fieldInputs.current[fields.length];
@@ -58,7 +58,7 @@ export function TemplateProjectEditor({ name, fields, onName, onFields, fieldLim
                 {allowText && <option value="text">文字</option>}
               </select>
             </label>
-            <button type="button" className="secondary-button" aria-label={`移除第 ${index + 1} 个字段`} onClick={() => {
+            <button data-action="danger" type="button" className="secondary-button" aria-label={`移除第 ${index + 1} 个字段`} onClick={() => {
               onFields(fields.filter((_, position) => index !== position));
               addButton.current?.focus();
             }}>移除</button>

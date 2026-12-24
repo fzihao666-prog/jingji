@@ -270,8 +270,8 @@ export function AccountsPage() {
                         ))}
                       </select>
                     </label>
-                    <button type="submit" disabled={workingId === request.id}>保存更正</button>
-                    <button type="button" disabled={workingId === request.id} onClick={() => { pendingFocus.current = { id: request.id, target: 'edit' }; setTeamEdit(null); }}>取消</button>
+                    <button data-action="save" type="submit" disabled={workingId === request.id}>保存更正</button>
+                    <button data-action="neutral" type="button" disabled={workingId === request.id} onClick={() => { pendingFocus.current = { id: request.id, target: 'edit' }; setTeamEdit(null); }}>取消</button>
                   </form>
                 ) : (
                   <button type="button" ref={(element) => focusTarget(element, request.id, 'edit')} disabled={workingId === request.id} onClick={() => { pendingFocus.current = { id: request.id, target: 'project' }; setTeamEdit({ id: request.id, project: request.project || '', team: request.team || '' }); }}>
@@ -284,7 +284,7 @@ export function AccountsPage() {
               </time>
               {filter === 'pending' && (
                 <div className="review-actions">
-                  <button
+                  <button data-action="danger"
                     className="reject-button"
                     disabled={workingId === request.id || teamEdit?.id === request.id}
                     onClick={() => review(request, 'reject')}
@@ -292,7 +292,7 @@ export function AccountsPage() {
                     <X size={16} />
                     拒绝
                   </button>
-                  <button
+                  <button data-action="save"
                     className="approve-button"
                     disabled={workingId === request.id || teamEdit?.id === request.id}
                     onClick={() => review(request, 'approve')}
@@ -304,10 +304,10 @@ export function AccountsPage() {
               )}
               {request.status === 'approved' && request.teamVerification === 'pending' && (
                 <div className="review-actions">
-                  <button type="button" className="reject-button" disabled={workingId === request.id} onClick={() => void verifyTeam(request, false)}>
+                  <button data-action="danger" type="button" className="reject-button" disabled={workingId === request.id} onClick={() => void verifyTeam(request, false)}>
                     <X size={16} />拒绝入队
                   </button>
-                  <button type="button" className="approve-button" disabled={workingId === request.id} onClick={() => void verifyTeam(request, true)}>
+                  <button data-action="save" type="button" className="approve-button" disabled={workingId === request.id} onClick={() => void verifyTeam(request, true)}>
                     <Check size={16} />确认入队
                   </button>
                 </div>

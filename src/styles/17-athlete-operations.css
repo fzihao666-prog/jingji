@@ -14,7 +14,7 @@
 }
 
 .athlete-management-heading > div > span {
-  color: #0b9088;
+  color: #3456ae;
   font:
     var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
@@ -100,7 +100,7 @@
 }
 
 .athlete-pulse-rail button.active::after {
-  background: #15958d;
+  background: #4165cd;
 }
 
 .athlete-pulse-rail button.active.risk::after {
@@ -398,8 +398,8 @@
 }
 
 .athlete-checkbox.checked {
-  border-color: #1b9a91;
-  background: #1b9a91;
+  border-color: #4165cd;
+  background: #4165cd;
 }
 
 .athlete-person-cell {
@@ -516,7 +516,7 @@
 }
 
 .athlete-health-tag.healthy i {
-  background: #36bc82;
+  background: #5578df;
   box-shadow: 0 0 0 3px #e0f5eb;
 }
 
@@ -788,7 +788,7 @@
 .athlete-injury-grid textarea:focus {
   outline: 0;
   border-color: #55a69f;
-  box-shadow: 0 0 0 3px rgb(27 157 149 / 8%);
+  box-shadow: 0 0 0 3px rgb(65 101 205 / 8%);
 }
 
 .athlete-readonly-field output {

@@ -133,7 +133,7 @@ export function BodyCompositionDialog({ athlete, history, defaultDate, onClose, 
             <button type="button" className="secondary-button" disabled={saving} onClick={dismiss}>
               取消
             </button>
-            <button type="submit" className="primary-button" disabled={saving}>
+            <button data-action="save" type="submit" className="primary-button" disabled={saving}>
               <Save size={16} aria-hidden="true" />
               {saving ? '保存中…' : '保存'}
             </button>

@@ -1,5 +1,5 @@
-import { PencilLine, Trophy, UserRound, UsersRound } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Trophy, UserRound, UsersRound } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { formatAthleteNumber } from '../../shared/athlete-number';
 import { formatBirthDate } from '../../shared/age';
 import {
@@ -13,6 +13,7 @@ import ProtectedAthletePhoto from '../components/ProtectedAthletePhoto';
 import type { Athlete, OverviewPayload } from '../types';
 import { formatNumber } from '../utils';
 import type { ProfileResult } from './athlete-profile-snapshot';
+import { InlineProfileField, type ProfileKey } from './InlineProfileField';
 import './AthleteProfileSnapshot.css';
 
 type Row = { label: string; value: ReactNode };
@@ -49,18 +50,37 @@ export function AthleteProfileSnapshot({
   observer,
   age,
   asOf,
-  onEdit,
-  positionEditor,
+  canEdit,
+  canEditOwnPosition,
+  onChanged,
   overview,
 }: {
   athlete: Athlete;
   observer: boolean;
   age: number | null;
   asOf: string;
-  onEdit?: (athlete: Athlete) => void;
-  positionEditor?: ReactNode;
+  canEdit: boolean;
+  canEditOwnPosition: boolean;
+  onChanged: () => void;
   overview: ProfileResult<{ overview: OverviewPayload }>;
 }) {
+  const [active, setActive] = useState<ProfileKey | null>(null);
+  function field(
+    id: ProfileKey,
+    label: string,
+    value: ReactNode,
+    measurement?: { date: string; value: number } | null
+  ) {
+    if (!canEdit && !(id === 'athletePosition' && canEditOwnPosition)) return value;
+    return (
+      <InlineProfileField
+        {...{ athlete, id, label, active, setActive, onChanged, measurement, asOf }}
+        own={canEditOwnPosition}
+      >
+        {value}
+      </InlineProfileField>
+    );
+  }
   const overviewData = overview.data?.overview;
   const profile = overviewData?.profiles.find((item) => item.athleteId === athlete.id);
   const showOriginUnit = !observer && !profile?.originIsDemo;
@@ -104,21 +124,11 @@ export function AthleteProfileSnapshot({
             </div>
             <div>
               <div className="profile-identity-name">
-                <h2>{athlete.name}</h2>
+                <h2>{field('name', '姓名', athlete.name)}</h2>
                 <span>
                   <span className="visually-hidden">运动员编号 </span>
                   {athlete.athleteNumber || formatAthleteNumber(athlete.id)}
                 </span>
-                {onEdit && (
-                  <button
-                    type="button"
-                    className="primary-button profile-basic-info-edit"
-                    onClick={() => onEdit(athlete)}
-                  >
-                    <PencilLine size={16} aria-hidden="true" />
-                    基础信息编辑
-                  </button>
-                )}
               </div>
               <p className="profile-identity-project">{projectEvent}</p>
             </div>
@@ -130,9 +140,18 @@ export function AthleteProfileSnapshot({
             </h3>
             <Rows
               rows={[
-                { label: '备战赛事', value: display(athlete.currentEvent) },
-                { label: '备战阶段', value: display(athlete.trainingPhase) },
-                { label: '档案最好成绩', value: best ?? '未记录' },
+                {
+                  label: '备战赛事',
+                  value: field('currentEvent', '备战赛事', display(athlete.currentEvent)),
+                },
+                {
+                  label: '备战阶段',
+                  value: field('trainingPhase', '备战阶段', display(athlete.trainingPhase)),
+                },
+                {
+                  label: '档案最好成绩',
+                  value: field('bestResult', '档案最好成绩', best ?? '未记录'),
+                },
               ]}
             />
           </div>
@@ -145,9 +164,16 @@ export function AthleteProfileSnapshot({
             </h3>
             <Rows
               rows={[
-                { label: '性别', value: display(athlete.gender) },
+                { label: '性别', value: field('gender', '性别', display(athlete.gender)) },
                 { label: '年龄', value: age === null ? '未记录' : `${age} 岁` },
-                { label: '训练年限', value: formatTrainingYears(trainingYears) ?? '未记录' },
+                {
+                  label: '训练年限',
+                  value: field(
+                    'trainingStartMonth',
+                    '起训年月',
+                    formatTrainingYears(trainingYears) ?? '未记录'
+                  ),
+                },
                 { label: '所属队伍', value: display(teamName) },
                 ...(
                   [
@@ -156,15 +182,30 @@ export function AthleteProfileSnapshot({
                   ] as const
                 ).map(([label, measurement, unit]) => ({
                   label,
-                  value: measurement ? (
-                    <>
-                      {quantity(measurement.value, unit)} <small>{measurement.date}</small>
-                    </>
-                  ) : (
-                    dataMessage(overview.status, '未记录')
-                  ),
+                  value:
+                    overview.status !== 'ready'
+                      ? dataMessage(overview.status)
+                      : field(
+                          label === '身高' ? 'heightCm' : 'weightKg',
+                          label,
+                          measurement ? (
+                            <>
+                              {quantity(measurement.value, unit)} <small>{measurement.date}</small>
+                            </>
+                          ) : (
+                            '未记录'
+                          ),
+                          measurement
+                        ),
                 })),
-                { label: '出生日期', value: formatBirthDate(athlete.birthDate || athlete.birthMonth) },
+                {
+                  label: '出生日期',
+                  value: field(
+                    'birthDate',
+                    '出生日期',
+                    formatBirthDate(athlete.birthDate || athlete.birthMonth)
+                  ),
+                },
               ]}
             />
           </div>
@@ -176,16 +217,30 @@ export function AthleteProfileSnapshot({
             <Rows
               rows={[
                 { label: '所属队伍', value: display(teamName) },
-                { label: '代表单位', value: display(athlete.representativeUnit) },
+                {
+                  label: '代表单位',
+                  value: field(
+                    'representativeUnit',
+                    '代表单位',
+                    display(athlete.representativeUnit)
+                  ),
+                },
                 ...(showOriginUnit
-                  ? [{ label: '输送单位', value: display(athlete.originUnit) }]
+                  ? [
+                      {
+                        label: '输送单位',
+                        value: field('originUnit', '输送单位', display(athlete.originUnit)),
+                      },
+                    ]
                   : []),
                 { label: '负责教练', value: display(coach) },
-                { label: '项目 / 小项', value: projectEvent },
-                { label: '位置号位', value: display(athlete.athletePosition) },
+                { label: '项目 / 小项', value: field('eventItem', '小项', projectEvent) },
+                {
+                  label: '位置号位',
+                  value: field('athletePosition', '位置号位', display(athlete.athletePosition)),
+                },
               ]}
             />
-            {positionEditor}
           </div>
         </div>
       </section>

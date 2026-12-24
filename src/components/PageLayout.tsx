@@ -72,11 +72,19 @@ export function PageHeader({
   );
 }
 
-type AppCardProps = ClassNameProps & { variant?: 'default' | 'chart' | 'compact' };
+type AppCardProps = ClassNameProps & {
+  variant?: 'default' | 'chart' | 'compact';
+  'data-tone'?: string;
+};
 
-export function AppCard({ variant = 'default', className = '', children }: AppCardProps) {
+export function AppCard({
+  variant = 'default',
+  className = '',
+  children,
+  'data-tone': tone,
+}: AppCardProps) {
   return (
-    <section className={`panel app-card app-card-${variant} ${className}`.trim()}>
+    <section data-tone={tone} className={`panel app-card app-card-${variant} ${className}`.trim()}>
       {children}
     </section>
   );

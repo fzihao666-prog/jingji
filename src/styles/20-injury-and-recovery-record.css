@@ -155,7 +155,7 @@
 }
 
 .injury-clear-state svg {
-  color: #16978d;
+  color: #504bc5;
 }
 
 .injury-guidance-grid {
@@ -172,7 +172,7 @@
 }
 
 .injury-guidance-grid span {
-  color: #168c85;
+  color: #3456ae;
   font-size: var(--text-caption);
   font-weight: var(--weight-bold);
 }
@@ -322,7 +322,7 @@
 }
 
 .injury-message.success {
-  border-left-color: #16968d;
+  border-left-color: #4165cd;
   color: #116e69;
   background: #eaf7f4;
 }
@@ -433,8 +433,8 @@
 .injury-form-grid input:focus,
 .injury-form-grid select:focus,
 .injury-form-grid textarea:focus {
-  border-color: #16958d;
-  box-shadow: 0 0 0 3px rgb(22 149 141 / 9%);
+  border-color: #4165cd;
+  box-shadow: 0 0 0 3px rgb(65 101 205 / 9%);
 }
 
 .injury-dialog form > footer {

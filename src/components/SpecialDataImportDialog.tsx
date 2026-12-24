@@ -159,7 +159,7 @@ export function SpecialDataImportDialog({ project, onClose, onCommitted }: Props
             )}
 
             <footer>
-              <button
+              <button data-action="file"
                 type="button"
                 className="special-data-button ghost"
                 onClick={downloadTemplate}
@@ -291,7 +291,7 @@ export function SpecialDataImportDialog({ project, onClose, onCommitted }: Props
               >
                 重新选择
               </button>
-              <button
+              <button data-action="save"
                 type="button"
                 className="special-data-button primary"
                 disabled={preview.valid === 0 || Boolean(busy)}

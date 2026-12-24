@@ -1,3 +1,4 @@
+import { Users } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { StrengthTeamAttendance } from '../../shared/strength-day-status';
 import { api } from '../api';
@@ -36,8 +37,8 @@ export function StrengthTeamAttendanceCard({ project, teamId, from, to, attendan
   }
 
   return (
-    <AppCard variant="compact" className="training-dashboard-metric strength-team-attendance">
-      <span ref={heading} tabIndex={-1} className="strength-metric-heading">参训情况</span>
+    <AppCard variant="compact" data-tone="green" className="training-dashboard-metric strength-team-attendance">
+      <span ref={heading} tabIndex={-1} className="strength-metric-heading"><Users size={16} aria-hidden="true" />参训情况</span>
       {baseline ? (
         <div className="strength-team-attendance-breakdown">
           <div className="strength-team-attendance-ring" style={{

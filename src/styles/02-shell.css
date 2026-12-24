@@ -57,7 +57,7 @@
   border-radius: 8px;
   display: grid;
   place-items: center;
-  background: rgb(49 176 160 / 20%);
+  background: rgb(85 120 223 / 20%);
   color: #7bdbcc;
 }
 
@@ -256,7 +256,7 @@
 
 .primary-nav .special-nav-tree button.active {
   color: #fff;
-  background: rgb(62 178 164 / 20%);
+  background: rgb(85 120 223 / 20%);
   box-shadow: none;
 }
 
@@ -282,7 +282,7 @@
   display: grid;
   place-items: center;
   font-weight: var(--weight-bold);
-  background: #d8efea;
+  background: #dbeafe;
   color: var(--ink);
 }
 
@@ -434,13 +434,13 @@
 }
 
 .name-edit-trigger:hover {
-  color: #117c76;
-  border-color: #b7d9d5;
-  background: #eaf7f4;
+  color: var(--action-fill);
+  border-color: #fecdd3;
+  background: var(--action-soft);
 }
 
 .name-edit-trigger:focus-visible {
-  outline: 2px solid rgb(31 159 154 / 32%);
+  outline: 2px solid rgb(65 101 205 / 32%);
   outline-offset: 1px;
 }
 
@@ -501,7 +501,7 @@
 .name-editor-modal input:focus {
   outline: 0;
   border-color: var(--teal);
-  box-shadow: 0 0 0 3px rgb(27 157 149 / 12%);
+  box-shadow: 0 0 0 3px rgb(65 101 205 / 12%);
 }
 
 .name-editor-error {
@@ -589,17 +589,18 @@
 
 .range-presets button:hover {
   color: var(--ink);
-  background: #e9f2f2;
+  background: var(--action-soft);
 }
 
 .range-presets button.active {
-  color: #fff;
-  background: var(--action-fill);
+  color: var(--action-hover);
+  background: var(--action-soft);
+  box-shadow: inset 0 0 0 1px var(--action-border);
 }
 
 .range-presets button.active:hover {
-  color: #fff;
-  background: var(--action-hover);
+  color: var(--action-hover);
+  background: var(--action-soft-hover);
 }
 
 .date-input {
@@ -662,12 +663,12 @@
 }
 
 .project-select-trigger:hover {
-  background: rgb(17 139 131 / 6%);
+  background: rgb(52 86 174 / 6%);
 }
 
 .project-select.open .project-select-trigger {
   background: #fff;
-  box-shadow: 0 0 0 3px rgb(25 156 148 / 10%);
+  box-shadow: 0 0 0 3px rgb(65 101 205 / 10%);
 }
 
 .project-select-trigger .project-mark {
@@ -741,8 +742,8 @@
 }
 
 .project-select-search:focus {
-  border-color: #13958b;
-  box-shadow: 0 0 0 2px rgb(19 149 139 / 12%);
+  border-color: var(--action-fill);
+  box-shadow: 0 0 0 2px rgb(65 101 205 / 12%);
 }
 
 .project-select-option {
@@ -779,7 +780,7 @@
 }
 
 .project-select-option:hover {
-  background: #edf6f4;
+  background: var(--mist);
   color: var(--ink);
 }
 
@@ -798,11 +799,11 @@
 .project-select-option svg:last-child {
   flex-shrink: 0;
   margin-left: auto;
-  color: #118b83;
+  color: var(--action-fill);
 }
 
 .project-select-option-rowing {
-  --project-accent: #168f89;
+  --project-accent: #3456ae;
 }
 
 .project-select-option-canoe {
@@ -814,7 +815,7 @@
 }
 
 .project-select-rowing {
-  --project-accent: #168f89;
+  --project-accent: #3456ae;
 }
 
 .project-select-canoe {
@@ -855,7 +856,7 @@
 }
 
 .toolbar-project-segments button.rowing {
-  --project-accent: #168f89;
+  --project-accent: #3456ae;
 }
 
 .toolbar-project-segments button.canoe {
@@ -875,7 +876,7 @@
 
 .toolbar-project-segments button:hover {
   color: #173f49;
-  background: #edf6f4;
+  background: var(--mist);
 }
 
 .toolbar-project-segments button.active {

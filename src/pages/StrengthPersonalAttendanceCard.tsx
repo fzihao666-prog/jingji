@@ -1,3 +1,4 @@
+import { Users } from 'lucide-react';
 import type { StrengthPersonalAttendance } from '../../shared/strength-day-status';
 import { AppCard } from '../components/PageLayout';
 import { formatNumber } from '../utils';
@@ -54,8 +55,8 @@ export function StrengthPersonalAttendanceCard({ period, attendance, loadError }
   loadError: string;
 }) {
   return (
-    <AppCard variant="compact" className="training-dashboard-metric strength-personal-attendance">
-      <span className="strength-metric-heading">参训情况</span>
+    <AppCard variant="compact" data-tone="green" className="training-dashboard-metric strength-personal-attendance">
+      <span className="strength-metric-heading"><Users size={16} aria-hidden="true" />参训情况</span>
       {loadError ? <em role="alert">参训情况读取失败</em>
         : attendance === undefined ? <em role="status">正在读取参训情况…</em>
         : attendance === null ? <em>暂无个人参训数据</em>

@@ -367,7 +367,7 @@ function WeekPlanCard({
       >
         取消
       </button>
-      <button
+      <button data-action="save"
         type="button"
         className="primary-button"
         disabled={busy || stale || !canSave}
@@ -392,7 +392,7 @@ function WeekPlanCard({
         <FileSpreadsheet size={16} aria-hidden />
         模板
       </button>
-      <button type="button" className="primary-button" disabled={busy} onClick={begin}>
+      <button type="button" className="primary-button" data-action="edit" disabled={busy} onClick={begin}>
         {planned ? <Pencil size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
         {planned ? '编辑计划' : '新建计划'}
       </button>
@@ -414,7 +414,7 @@ function WeekPlanCard({
         <div className="week-plan-actions">
           <p role="alert">{error}</p>
           {stale && (
-            <button
+            <button data-action="danger"
               type="button"
               className="secondary-button"
               onClick={() => {
@@ -748,7 +748,7 @@ function WeekPlanCard({
           onClose={closeTemplate}
         >
           <div className="week-plan-actions week-plan-template-actions">
-            <button
+            <button data-action="file"
               type="button"
               className="secondary-button"
               onClick={() => {
@@ -773,7 +773,7 @@ function WeekPlanCard({
                 });
               }}
             />
-            <button
+            <button data-action="file"
               type="button"
               className="secondary-button"
               onClick={() => fileInput.current?.click()}

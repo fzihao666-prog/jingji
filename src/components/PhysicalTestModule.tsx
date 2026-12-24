@@ -91,7 +91,7 @@ const teamModeOptions: Array<[TeamMode, string, string]> = [
 ];
 
 // 折线、数据点与悬浮卡片共用同一组颜色，避免团队/个人提示混淆。
-const TEAM_SERIES_COLOR = '#0d9488';
+const TEAM_SERIES_COLOR = '#4338ca';
 const PERSONAL_SERIES_COLOR = '#3b82f6';
 
 // 命中半径：小于该距离才显示提示卡，空白绘图区不会误触发。
@@ -743,7 +743,7 @@ export function PhysicalTestModule({
       className="physical-test-module"
       actions={
         canEditEntry ? (
-          <button
+          <button data-action="edit"
             type="button"
             className="secondary-button physical-test-entry-button"
             onClick={() => setEntryOpen(true)}

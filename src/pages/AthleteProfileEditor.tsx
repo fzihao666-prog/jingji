@@ -2,11 +2,8 @@ import { Save, Upload, UserRound } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ageAtBirthMonth, formatBirthDate } from '../../shared/age';
 import { formatAthleteNumber } from '../../shared/athlete-number';
-import {
-  mergeAthleteProfileNotes,
-  readAthleteProfileNotes,
-} from '../../shared/athlete-profile-notes';
-import { currentTrainingDate, resolveTrainingStartMonth } from '../../shared/training-years';
+import { blankForm, formFromAthlete, profilePayload } from './athlete-profile-form';
+import { currentTrainingDate } from '../../shared/training-years';
 import { TECHNICAL_LEVELS } from '../../shared/athlete-technical-level';
 import { projectLabel } from '../../shared/projects';
 import { PROVINCES, PROVINCE_CITIES } from '../../shared/regions';
@@ -17,110 +14,6 @@ import './AthleteProfileEditor.css';
 
 const HEALTH_OPTIONS = ['健康', '观察', '训练受限', '康复中'];
 const ATHLETE_STATUS_OPTIONS = ['在训', '集训', '休整', '离队'];
-
-type AthleteForm = {
-  name: string;
-  gender: string;
-  birthDate: string;
-  birthMonth: string;
-  ethnicity: string;
-  phone: string;
-  bloodType: string;
-  emergencyContact: string;
-  emergencyPhone: string;
-  education: string;
-  technicalLevel: string;
-  athletePosition: string;
-  healthStatus: string;
-  bestResult: string;
-  eventItem: string;
-  representativeUnit: string;
-  bestResultEvent: string;
-  bestResultDate: string;
-  nativePlace: string;
-  homeAddress: string;
-  project: string;
-  team: string;
-  region: string;
-  city: string;
-  county: string;
-  athleteStatus: string;
-  trainingStartMonth: string;
-  trainingRestriction: string;
-  trainingVenue: string;
-  currentEvent: string;
-  trainingPhase: string;
-  campPeriod: string;
-  originPlace: string;
-  originUnit: string;
-  originCoach: string;
-  specialties: string;
-  notes: string;
-  username: string;
-  password: string;
-  createAccount: boolean;
-};
-
-const blankForm: AthleteForm = {
-  name: '',
-  gender: '',
-  birthDate: '',
-  birthMonth: '',
-  ethnicity: '汉族',
-  phone: '',
-  bloodType: '',
-  emergencyContact: '',
-  emergencyPhone: '',
-  education: '',
-  technicalLevel: '',
-  athletePosition: '',
-  healthStatus: '健康',
-  bestResult: '',
-  eventItem: '',
-  representativeUnit: '',
-  bestResultEvent: '',
-  bestResultDate: '',
-  nativePlace: '',
-  homeAddress: '',
-  project: '',
-  team: '',
-  region: '',
-  city: '',
-  county: '',
-  athleteStatus: '在训',
-  trainingStartMonth: '',
-  trainingRestriction: '',
-  trainingVenue: '',
-  currentEvent: '',
-  trainingPhase: '',
-  campPeriod: '',
-  originPlace: '',
-  originUnit: '',
-  originCoach: '',
-  specialties: '',
-  notes: '',
-  username: '',
-  password: '',
-  createAccount: false,
-};
-
-function formFromAthlete(athlete: Athlete): AthleteForm {
-  return {
-    ...blankForm,
-    ...Object.fromEntries(
-      Object.keys(blankForm).map((key) => [key, String(athlete[key as keyof Athlete] ?? '')])
-    ),
-    ...readAthleteProfileNotes(athlete.notes ?? ''),
-    birthMonth: athlete.birthMonth ?? '',
-    trainingStartMonth:
-      athlete.trainingStartMonth ??
-      resolveTrainingStartMonth(athlete.startSportDate, athlete.trainingStartYear) ??
-      '',
-    username: '',
-    password: '',
-    createAccount: false,
-  } as AthleteForm;
-}
 
 type Props = {
   athlete: Athlete | null;
@@ -254,32 +147,11 @@ export function AthleteProfileEditor({
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const openProfile =
       !editingAthlete && submitter instanceof HTMLButtonElement && submitter.value === 'profile';
-    const { birthMonth: _birthMonth, trainingRestriction, trainingStartMonth, ...profile } = form;
-    const storedNotes = editingAthlete?.notes ?? '';
-    const originalNotes = readAthleteProfileNotes(storedNotes);
-    const notesChanged = profile.notes !== originalNotes.notes;
-    const storedStartMonth = editingAthlete
-      ? (editingAthlete.trainingStartMonth ??
-        resolveTrainingStartMonth(
-          editingAthlete.startSportDate,
-          editingAthlete.trainingStartYear
-        ) ??
-        '')
-      : '';
-    const payload = {
-      ...profile,
+    const payload = profilePayload({
+      ...form,
       project: selectedFormTeam?.project ?? form.project,
       team: selectedFormTeam?.name ?? form.team,
-      notes: mergeAthleteProfileNotes(notesChanged ? profile.notes : storedNotes, {
-        birthMonth: originalNotes.birthMonth || undefined,
-        trainingRestriction:
-          notesChanged || trainingRestriction !== originalNotes.trainingRestriction
-            ? trainingRestriction
-            : undefined,
-      }),
-      startSportDate: editingAthlete?.startSportDate ?? '',
-      trainingStartMonth: trainingStartMonth !== storedStartMonth ? trainingStartMonth : undefined,
-    };
+    }, editingAthlete);
 
     setSaving(true);
     setSaveError('');
@@ -856,7 +728,7 @@ export function AthleteProfileEditor({
           <button type="button" className="secondary-button" onClick={dismiss} disabled={saving}>
             取消
           </button>
-          <button
+          <button data-action="save"
             type="submit"
             className={editingAthlete ? 'primary-button' : 'secondary-button'}
             disabled={saving || measurementsLoading || (!editingAthlete && !teams)}
@@ -865,7 +737,7 @@ export function AthleteProfileEditor({
             {saving ? '保存中…' : editingAthlete ? '保存' : '保存资料'}
           </button>
           {!editingAthlete && (
-            <button
+            <button data-action="save"
               type="submit"
               value="profile"
               className="primary-button"

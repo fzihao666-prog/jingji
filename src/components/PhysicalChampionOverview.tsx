@@ -162,14 +162,14 @@ export function PhysicalChampionOverview({
           </button>
         )}
         {editValue && !!editableKeys?.length && (
-          <button type="button" className={choosing ? 'secondary-button' : 'primary-button'}
+          <button type="button" className={choosing ? 'secondary-button' : 'primary-button'} data-action={choosing ? 'neutral' : 'edit'}
             aria-pressed={choosing} onClick={() => setChoosing(value => !value)}>
             <PencilLine size={16} aria-hidden />{choosing ? '取消修改' : '修改冠军模型'}
           </button>
         )}
         {canEdit && !editing && (
           <button
-            className="primary-button"
+            className="primary-button" data-action="edit"
             type="button"
             onClick={(event) => {
               event.preventDefault();
@@ -232,7 +232,7 @@ export function PhysicalChampionOverview({
                       />
                     ) : (
                       choosing && editValue && editableKeys?.includes(reference.key) ? (
-                        <button type="button" className="secondary-button" aria-label={'修改冠军标准 · ' + reference.label}
+                        <button data-action="edit" type="button" className="secondary-button" aria-label={'修改冠军标准 · ' + reference.label}
                           onClick={() => editValue(reference.key)}>{format(reference.value)} <PencilLine size={16} aria-hidden /></button>
                       ) : format(reference.value)
                     )}
@@ -250,7 +250,7 @@ export function PhysicalChampionOverview({
         </div>
         {canEdit && editing && (
           <div className="physical-champion-actions">
-            <button
+            <button data-action="save"
               className="primary-button"
               type="submit"
               disabled={saving}
@@ -332,7 +332,7 @@ export function PhysicalChampionOverview({
             <div className="physical-champion-dialog-actions">
               {onOpenTestProjectManagement && (
                 <button
-                  className="secondary-button physical-champion-dialog-maintenance"
+                  className="secondary-button physical-champion-dialog-maintenance" data-action="edit"
                   type="button"
                   disabled={adding}
                   onClick={() => {
@@ -343,7 +343,7 @@ export function PhysicalChampionOverview({
                   新建或维护测试项目指标
                 </button>
               )}
-              <button className="primary-button" type="submit" disabled={adding || !availableMetrics.length}>
+              <button data-action="save" className="primary-button" type="submit" disabled={adding || !availableMetrics.length}>
                 {adding ? '保存中…' : '加入模型'}
               </button>
               <button

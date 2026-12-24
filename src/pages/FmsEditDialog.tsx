@@ -276,7 +276,7 @@ export function FmsEditDialog({
               关闭
             </button>
             {!loading && !loadError && (
-              <button type="submit" className="primary-button" disabled={!hasChanges || saving}>
+              <button data-action="save" type="submit" className="primary-button" disabled={!hasChanges || saving}>
                 <Save size={16} aria-hidden="true" />
                 {saving ? '保存中…' : selected ? '保存修改' : '添加场次'}
               </button>

@@ -101,7 +101,7 @@ export function TemplatePreviewColumns({ headers, fixedColumns = headers.length,
                   aria-label={`右移列：${header}`} onClick={() => onMove(group, 1)}><ArrowRight size={16} aria-hidden /></button>
               </>}
               {onRemove && (
-                <button type="button" className="secondary-button template-preview-remove" disabled={busy}
+                <button data-action="danger" type="button" className="secondary-button template-preview-remove" disabled={busy}
                   aria-label={`删除列：${header}`} onClick={() => {
                     region.current?.focus({ preventScroll: true });
                     onRemove(group);

@@ -20,42 +20,6 @@
 
 .strength-analysis-tabs {
   margin-block: 18px 12px;
-  border-bottom: 1px solid var(--line);
-  overflow-x: auto;
-}
-
-.strength-analysis-tabs > div {
-  display: flex;
-  min-width: max-content;
-  gap: 4px;
-}
-
-.strength-analysis-tab {
-  min-height: 44px;
-  padding: 8px 16px;
-  border: 0;
-  border-bottom: 3px solid transparent;
-  border-radius: 8px 8px 0 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
-}
-
-.strength-analysis-tab:hover {
-  background: var(--mist);
-  color: var(--ink);
-}
-
-.strength-analysis-tab[aria-selected='true'] {
-  border-bottom-color: var(--teal);
-  color: var(--ink);
-}
-
-.strength-analysis-tab:focus-visible {
-  outline: 2px solid var(--teal);
-  outline-offset: -4px;
 }
 
 .strength-analysis-panel {
@@ -63,7 +27,7 @@
 }
 
 .strength-analysis-panel:focus-visible {
-  outline: 2px solid var(--teal);
+  outline: 2px solid var(--action-fill);
   outline-offset: 2px;
 }
 
@@ -179,7 +143,7 @@
 
 .strength-dashboard-page .physical-core-metrics .strength-load-completion strong {
   margin-top: 0;
-  color: var(--action-fill);
+  color: var(--ink);
   font-size: var(--text-heading);
 }
 
@@ -207,7 +171,7 @@
 }
 
 .strength-dashboard-page .physical-core-metrics .strength-personal-attendance-status.attended {
-  color: var(--action-fill);
+  color: #354fa7;
 }
 
 .strength-dashboard-page .physical-core-metrics .strength-personal-attendance-status.pending {
@@ -394,9 +358,9 @@
 }
 
 .strength-calendar :is(.strength-calendar-week, .strength-calendar-months) button[aria-pressed='true'] {
-  border-color: #007d76;
-  background: #e1f4f1;
-  color: #005e58;
+  border-color: var(--action-fill);
+  background: var(--action-soft);
+  color: var(--action-hover);
 }
 
 .strength-calendar-month-grid {
@@ -565,7 +529,7 @@
 
 
 .strength-day-plan-scroll:focus-visible {
-  outline: 2px solid #007d76;
+  outline: 2px solid var(--action-fill);
   outline-offset: 2px;
 }
 
@@ -839,7 +803,7 @@
   color: #516976;
 }
 
-.strength-athlete-search:focus-within { border-color: #007d76; }
+.strength-athlete-search:focus-within { border-color: var(--action-fill); }
 
 .strength-athlete-search input {
   flex: 1;
@@ -897,12 +861,12 @@
 
 .strength-athlete-option:hover,
 .strength-athlete-search button:hover {
-  background: #edf7f6;
+  background: var(--mist);
 }
 
 .strength-athlete-option[aria-pressed='true'] {
-  background: #e1f4f1;
-  color: #00635d;
+  background: var(--action-soft);
+  color: var(--action-hover);
 }
 
 @media (width <= 820px) {

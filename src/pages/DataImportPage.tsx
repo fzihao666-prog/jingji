@@ -1086,7 +1086,7 @@ export function DataImportPage({ user, focusTrainingImport, initialTeamId, proje
               <span>选择测试项目，保存并下载 Excel</span>
             </div>
           </button>
-          <button
+          <button data-action="file"
             type="button"
             className="data-import-template"
             disabled={Boolean(busy) || templateTeamsProject !== project || !templateTeam}
@@ -1098,7 +1098,7 @@ export function DataImportPage({ user, focusTrainingImport, initialTeamId, proje
               <span>运动员档案、体能与专项测试、功能筛查</span>
             </div>
           </button>
-          <button
+          <button data-action="file"
             type="button"
             className="data-import-template"
             disabled={Boolean(busy) || templateTeamsProject !== project || !templateTeam}
@@ -1223,8 +1223,8 @@ export function DataImportPage({ user, focusTrainingImport, initialTeamId, proje
             <p>创建超过{cleanupPreview.retentionDays}天、且最近{cleanupPreview.retentionDays}天未保存校对的本人草稿，共{cleanupPreview.drafts.length}批。仅显示当前项目授权范围，每次最多200批；当前打开的批次不参与。缺少最后编辑时间的历史已校对草稿会保留。</p>
             {cleanupPreview.drafts.length > 0 && <details open><summary>查看待清理草稿及暂存条数</summary><ul>{cleanupPreview.drafts.map(item => <li key={item.id}>{item.filename} · 创建于{new Date(item.createdAt.endsWith('Z') ? item.createdAt : `${item.createdAt}Z`).toLocaleString('zh-CN')} · 暂存{item.itemCount}条</li>)}</ul></details>}
             <p>确认后永久删除草稿及暂存明细；已入库批次和正式数据会保留。数据库空闲空间可供后续复用，文件大小不一定立即缩小。</p>
-            <button type="button" disabled={Boolean(busy) || hasUnsavedChanges || !cleanupPreview.drafts.length} onClick={() => void cleanupExpiredDrafts()}>确认清理{cleanupPreview.drafts.length}个草稿</button>
-            <button type="button" disabled={Boolean(busy)} onClick={() => setCleanupPreview(null)}>取消清理</button>
+            <button data-action="danger" type="button" disabled={Boolean(busy) || hasUnsavedChanges || !cleanupPreview.drafts.length} onClick={() => void cleanupExpiredDrafts()}>确认清理{cleanupPreview.drafts.length}个草稿</button>
+            <button data-action="neutral" type="button" disabled={Boolean(busy)} onClick={() => setCleanupPreview(null)}>取消清理</button>
           </section>}
           <div className="data-import-history-list">
             {!batches.length && <p className="data-import-empty">当前项目还没有导入记录。</p>}
@@ -1247,7 +1247,7 @@ export function DataImportPage({ user, focusTrainingImport, initialTeamId, proje
                   </small>
                 </button>
                 {item.status === 'reviewing' && (
-                  <button
+                  <button data-action="danger"
                     type="button"
                     className="data-import-discard"
                     disabled={Boolean(busy)}
@@ -1374,7 +1374,7 @@ export function DataImportPage({ user, focusTrainingImport, initialTeamId, proje
                 <strong>工作表识别结果</strong>
                 <span>展示哪些工作表会入库、哪些被安全忽略</span>
               </div>
-              <button
+              <button data-action="file"
                 type="button"
                 className="data-import-outline"
                 disabled={Boolean(busy)}
@@ -1920,10 +1920,10 @@ export function DataImportPage({ user, focusTrainingImport, initialTeamId, proje
                 <strong>{batch.errorCount || unconfirmedPersons.length ? `还需处理：${unconfirmedPersons.length}名人员、${batch.errorCount}条错误` : hasUnsavedChanges ? '修改待保存，校验后可确认导入' : '校对完成，可以确认导入'}</strong>
                 {unconfirmedPersons.length > 0 && <button type="button" disabled={Boolean(busy)} onClick={() => setPersonDialogOpen(true)}>去确认人员</button>}
                 {batch.errorCount > 0 && <button type="button" onClick={goToErrors}>去修正错误</button>}
-                {saveFailed && <button type="button" disabled={Boolean(busy)} onClick={() => void saveCorrections()}>重试保存</button>}
+                {saveFailed && <button data-action="save" type="button" disabled={Boolean(busy)} onClick={() => void saveCorrections()}>重试保存</button>}
               </div>
               <div>
-                <button
+                <button data-action="save"
                   type="button"
                   className="secondary-button"
                   disabled={Boolean(busy) || batch.status !== 'reviewing'}

@@ -89,7 +89,7 @@ function AiManagementModule() {
   return (
     <div className="parameter-ai-content">
       <div className="test-template-actions">
-        <button
+        <button data-action="file"
           type="button"
           className="primary-button"
           disabled={Boolean(exporting)}
@@ -98,7 +98,7 @@ function AiManagementModule() {
           <Download size={16} aria-hidden="true" />
           {exporting === 'team' ? '正在生成 Excel…' : '队伍数据检查Excel'}
         </button>
-        <button
+        <button data-action="file"
           type="button"
           className="secondary-button"
           disabled={Boolean(exporting)}
@@ -197,7 +197,7 @@ function AiManagementModule() {
               onChange={(event) => setBudget(event.target.value)}
             />
           </label>
-          <button className="primary-button" type="submit" disabled={!data || loading || saving}>
+          <button data-action="save" className="primary-button" type="submit" disabled={!data || loading || saving}>
             <Save size={16} aria-hidden="true" />
             {saving ? '正在保存…' : '保存设置'}
           </button>

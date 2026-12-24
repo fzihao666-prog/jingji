@@ -434,7 +434,7 @@ export function AthleteManagementPage({
         title="运动员管理"
         actions={
           canEdit && (
-            <button className="athlete-primary-action" onClick={() => setEditingAthlete(null)}>
+            <button data-action="edit" className="athlete-primary-action" onClick={() => setEditingAthlete(null)}>
               <Plus size={17} />
               新增运动员
             </button>
@@ -611,7 +611,7 @@ export function AthleteManagementPage({
           eventFilter ||
           monthlyOnly ||
           Object.values(advanced).some(Boolean)) && (
-          <button className="athlete-reset-button" onClick={resetFilters}>
+          <button data-action="neutral" className="athlete-reset-button" onClick={resetFilters}>
             重置
           </button>
         )}
@@ -623,7 +623,7 @@ export function AthleteManagementPage({
             已选择 <strong>{selectedIds.size}</strong> 名运动员
           </span>
           {canAdmin && (
-          <button
+          <button data-action="edit"
             onClick={() => {
               setBulkForm({
                 technicalLevel: '',
@@ -641,7 +641,7 @@ export function AthleteManagementPage({
             批量修改
           </button>
           )}
-          <button
+          <button data-action="danger"
             className="danger"
             onClick={() => void deleteSelected()}
             disabled={!selectedIds.size}
@@ -796,13 +796,13 @@ export function AthleteManagementPage({
                         伤病
                       </button>
                       {canEdit && (
-                        <button onClick={() => setEditingAthlete(athlete)}>
+                        <button data-action="edit" onClick={() => setEditingAthlete(athlete)}>
                           <PencilLine size={14} />
                           编辑
                         </button>
                       )}
                       {canDelete && (
-                        <button className="danger" onClick={() => void deleteOne(athlete)}>
+                        <button data-action="danger" className="danger" onClick={() => void deleteOne(athlete)}>
                           <Trash2 size={14} />
                           停用
                         </button>
@@ -1213,7 +1213,7 @@ export function AthleteManagementPage({
               <button className="secondary-button" onClick={() => setBulkOpen(false)}>
                 取消
               </button>
-              <button className="primary-button" onClick={() => void saveBulk()} disabled={saving}>
+              <button data-action="save" className="primary-button" onClick={() => void saveBulk()} disabled={saving}>
                 {saving ? '保存中…' : '保存批量修改'}
               </button>
             </footer>
@@ -1395,7 +1395,7 @@ export function AthleteManagementPage({
                 >
                   取消
                 </button>
-                <button className="primary-button" disabled={saving}>
+                <button data-action="save" className="primary-button" disabled={saving}>
                   <ClipboardPlus size={15} />
                   {saving ? '保存中…' : '保存伤病记录'}
                 </button>

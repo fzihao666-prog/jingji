@@ -33,7 +33,7 @@
 }
 
 .special-data-dialog > header span {
-  color: #0d9488;
+  color: #4338ca;
   font:
     var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
@@ -76,7 +76,7 @@
   place-content: center;
   justify-items: center;
   gap: 8px;
-  color: #0d9488;
+  color: #4338ca;
   background: #f8fcfb;
   cursor: pointer;
 }
@@ -143,9 +143,9 @@
 }
 
 .special-data-button.primary {
-  border: 1px solid #0d9488;
+  border: 1px solid #4338ca;
   color: #fff;
-  background: #0d9488;
+  background: #4338ca;
 }
 
 .special-data-button:disabled,
@@ -265,7 +265,7 @@
 
 .row-ok,
 .validation-ok {
-  color: #0a8d7d;
+  color: #3456ae;
 }
 
 .row-error,

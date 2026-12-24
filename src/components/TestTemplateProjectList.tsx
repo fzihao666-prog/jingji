@@ -51,7 +51,7 @@ export function TestTemplateProjectList({
                 >
                   <ArrowDown size={16} aria-hidden />
                 </button>
-                <button
+                <button data-action="danger"
                   type="button"
                   className="secondary-button"
                   aria-label={`移除测试项目：${name}`}

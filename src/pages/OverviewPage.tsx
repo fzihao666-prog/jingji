@@ -1,4 +1,4 @@
-import { ArrowRight } from 'lucide-react';
+import { Activity, ArrowRight, Clock3, Dumbbell, HeartPulse, Target, Users, type LucideIcon } from 'lucide-react';
 import { currentTrainingDate } from '../../shared/training-years';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import type { ReactNode } from 'react';
@@ -253,6 +253,8 @@ export function OverviewPage(props: Props) {
   const cards: Record<string, ReactNode> = {
     duration: (
       <Metric
+        tone="blue"
+        icon={Clock3}
         label="计划训练时长"
         value={
           displayTrainingDuration === null ? '—' : planValue(displayTrainingDuration)
@@ -263,6 +265,8 @@ export function OverviewPage(props: Props) {
     ),
     distance: (
       <Metric
+        tone="amber"
+        icon={Activity}
         label="疲劳指数"
         value={fatigueSummary.average === null ? '—' : formatNumber(fatigueSummary.average, 1)}
         unit={fatigueSummary.average === null ? '' : '分'}
@@ -275,6 +279,8 @@ export function OverviewPage(props: Props) {
     ),
     srpe: (
       <Metric
+        tone="red"
+        icon={Target}
         label="专项计划负荷"
         value={planValue(plan?.specialLoadAu)}
         unit="AU"
@@ -283,6 +289,8 @@ export function OverviewPage(props: Props) {
     ),
     rpe: (
       <Metric
+        tone="blue"
+        icon={Users}
         label={isIndividualOverview ? '当前运动员' : '运动员总数'}
         value={formatNumber(scopeAthleteCount)}
         unit="人"
@@ -293,6 +301,8 @@ export function OverviewPage(props: Props) {
     ),
     'acute-load': (
       <Metric
+        tone="amber"
+        icon={Dumbbell}
         label="体能计划负荷"
         value={planValue(plan?.physicalLoadKg)}
         unit="kg"
@@ -301,6 +311,8 @@ export function OverviewPage(props: Props) {
     ),
     'recovery-time': (
       <Metric
+        tone={injurySummary.active ? 'red' : 'green'}
+        icon={HeartPulse}
         label="损伤情况"
         value={formatNumber(injurySummary.active)}
         unit="人"
@@ -548,19 +560,26 @@ function PanelHeading({
 }
 
 function Metric({
+  tone,
+  icon: Icon,
   label,
   value,
   unit,
   note,
 }: {
+  tone: 'blue' | 'amber' | 'green' | 'red';
+  icon: LucideIcon;
   label: string;
   value: string;
   unit: string;
   note: string;
 }) {
   return (
-    <article className="overview-metric">
-      <span>{label}</span>
+    <article className="overview-metric" data-tone={tone}>
+      <span>
+        <Icon size={16} aria-hidden="true" />
+        {label}
+      </span>
       <strong>
         {value}
         {unit && <small>{unit}</small>}

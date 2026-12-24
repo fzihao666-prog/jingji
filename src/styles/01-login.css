@@ -147,7 +147,7 @@
   bottom: -3%;
   width: 74%;
   height: 1px;
-  background: linear-gradient(90deg, rgb(44 211 202 / 72%), rgb(44 211 202 / 8%));
+  background: linear-gradient(90deg, rgb(255 176 180 / 72%), rgb(255 176 180 / 8%));
   transform: rotate(-44deg);
   transform-origin: left center;
   opacity: 0.82;
@@ -160,7 +160,7 @@
   top: 28px;
   width: 57%;
   height: 2px;
-  background: repeating-linear-gradient(90deg, rgb(50 218 209 / 60%) 0 10px, transparent 10px 26px);
+  background: repeating-linear-gradient(90deg, rgb(255 176 180 / 60%) 0 10px, transparent 10px 26px);
 }
 
 .training-route i,
@@ -170,8 +170,8 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #47ded4;
-  box-shadow: 0 0 0 4px rgb(54 217 208 / 12%);
+  background: #ffb0b4;
+  box-shadow: 0 0 0 4px rgb(255 176 180 / 12%);
 }
 
 .training-route i {
@@ -189,9 +189,9 @@
 .olympic-story {
   padding: clamp(28px, 3.5vw, 58px);
   background:
-    radial-gradient(circle at 82% 5%, rgb(41 140 199 / 24%), transparent 32%),
-    radial-gradient(circle at 8% 94%, rgb(22 182 174 / 18%), transparent 30%),
-    linear-gradient(145deg, #06182e 0%, #092b4e 54%, #063f58 100%);
+    radial-gradient(circle at 82% 5%, rgb(255 127 141 / 24%), transparent 32%),
+    radial-gradient(circle at 8% 94%, rgb(200 16 46 / 18%), transparent 30%),
+    linear-gradient(145deg, #780b23 0%, #ac0d29 54%, #840b20 100%);
 }
 
 .olympic-story::before {
@@ -211,11 +211,11 @@
   aspect-ratio: 1;
   right: -23%;
   top: -34%;
-  border: 1px solid rgb(100 218 224 / 13%);
+  border: 1px solid rgb(255 219 221 / 13%);
   border-radius: 50%;
   box-shadow:
-    0 0 0 54px rgb(47 159 188 / 3.5%),
-    0 0 0 126px rgb(47 159 188 / 2.5%);
+    0 0 0 54px rgb(255 183 190 / 3.5%),
+    0 0 0 126px rgb(255 183 190 / 2.5%);
 }
 
 .olympic-story .login-brand {
@@ -234,7 +234,7 @@
 
 .olympic-story-heading > div > p {
   margin-bottom: 10px;
-  color: #7de5dd;
+  color: #ffced4;
   font:
     var(--weight-bold) var(--text-caption)/var(--leading-heading) Bahnschrift,
     sans-serif;
@@ -246,7 +246,7 @@
   width: 28px;
   height: 2px;
   margin: 0 8px 3px 0;
-  background: #58dbd3;
+  background: #ef405a;
 }
 
 .olympic-story-heading h1 {
@@ -257,7 +257,7 @@
 }
 
 .olympic-story-heading h1 em {
-  color: #7fe8df;
+  color: #ffe1b5;
   font-style: normal;
 }
 
@@ -265,7 +265,7 @@
   flex: 0 0 auto;
   min-width: 132px;
   padding: 2px 0 5px 22px;
-  border-left: 1px solid rgb(127 232 223 / 42%);
+  border-left: 1px solid rgb(255 219 221 / 42%);
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: end;
@@ -282,14 +282,14 @@
 }
 
 .olympic-story-heading aside span {
-  color: #e6f8f8;
+  color: #fff1f2;
   font-size: var(--text-caption);
   font-weight: var(--weight-bold);
   white-space: nowrap;
 }
 
 .olympic-story-heading aside small {
-  color: rgb(194 230 235 / 54%);
+  color: rgb(255 239 241 / 86%);
   font:
     var(--weight-semibold) var(--text-caption)/var(--leading-heading) Bahnschrift,
     sans-serif;
@@ -314,7 +314,7 @@
   position: absolute;
   inset: 0 0 auto;
   height: 3px;
-  background: linear-gradient(90deg, #19a6a2, #51d9cf 45%, #2b7db5);
+  background: linear-gradient(90deg, var(--action-fill), #ef405a 45%, #c6a15b);
 }
 
 .olympic-sports-grid {
@@ -407,7 +407,7 @@
 }
 
 .login-heading p {
-  color: var(--teal);
+  color: var(--action-fill);
   margin-bottom: 12px;
   font:
     var(--weight-bold) var(--text-caption)/var(--leading-heading) Bahnschrift,
@@ -467,8 +467,8 @@
 .login-box input:focus,
 .login-box select:focus {
   outline: 0;
-  border-color: #278f8a;
-  box-shadow: 0 0 0 3px rgb(39 143 138 / 12%);
+  border-color: var(--action-fill);
+  box-shadow: 0 0 0 3px rgb(200 16 46 / 12%);
 }
 
 .login-box input::placeholder {
@@ -490,8 +490,8 @@
 }
 
 .auth-input:focus-within {
-  border-color: #278f8a;
-  box-shadow: 0 0 0 3px rgb(39 143 138 / 12%);
+  border-color: var(--action-fill);
+  box-shadow: 0 0 0 3px rgb(200 16 46 / 12%);
 }
 
 .auth-input > svg {
@@ -560,7 +560,7 @@
   width: 18px;
   height: 18px;
   margin: 0;
-  accent-color: #168c88;
+  accent-color: var(--action-fill);
 }
 
 .login-box form .remember-control > span {
@@ -576,7 +576,7 @@
   border: 0;
   border-bottom: 1px solid transparent;
   background: transparent;
-  color: #167982;
+  color: var(--river);
   font-size: var(--text-small);
   font-weight: var(--weight-bold);
   cursor: pointer;
@@ -600,18 +600,21 @@
 }
 
 .login-submit-stack .login-button {
-  background: linear-gradient(105deg, #075364, #0b686a);
-  box-shadow: 0 12px 25px rgb(6 75 85 / 18%);
+  box-shadow: 0 5px 14px rgb(140 16 38 / 6%);
   font-size: var(--text-body);
 }
 
 .login-submit-stack .login-button:hover {
-  box-shadow: 0 15px 30px rgb(6 75 85 / 25%);
+  box-shadow: 0 6px 16px rgb(140 16 38 / 10%);
+}
+
+.secondary-button.register-entry:enabled:hover {
+  background: var(--action-soft);
 }
 
 .register-entry {
-  border-color: #2f858a;
-  color: #0b5c65;
+  border-color: var(--line);
+  color: var(--ink);
   background: #fff;
   font-size: var(--text-body);
 }
@@ -641,7 +644,7 @@
 
 .form-success {
   padding: 9px 10px;
-  border-left: 3px solid #2f9b83;
+  border-left: 3px solid #4165cd;
   background: #edf8f4;
   color: #187866;
   font-size: var(--text-caption);
@@ -696,7 +699,7 @@
 }
 
 .register-section-title b {
-  color: #258e87;
+  color: var(--action-fill);
   font:
     var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;
@@ -727,7 +730,7 @@
 }
 
 .registration-complete > svg {
-  color: var(--teal);
+  color: var(--action-fill);
 }
 
 .registration-complete h3 {
@@ -751,27 +754,32 @@
   align-content: start;
   min-width: 0;
 }
+
 .register-team-select {
   display: flex;
   align-items: center;
   gap: 8px;
 }
+
 .register-team-select select {
   flex: 1;
   min-width: 0;
   width: 0;
 }
+
 .register-team-add {
   flex: none;
   width: auto;
   padding-inline: 12px;
   white-space: nowrap;
 }
+
 .register-team-create {
   margin-top: 12px;
   display: grid;
   gap: 12px;
 }
+
 .register-team-actions {
   display: flex;
   flex-wrap: wrap;

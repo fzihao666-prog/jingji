@@ -107,7 +107,7 @@ const SECTION_META: Record<
   },
 };
 
-const COLORS = ['#12978f', '#347fe5', '#78b83f', '#f69a33', '#8b65d4'];
+const COLORS = ['#4165cd', '#347fe5', '#78b83f', '#f69a33', '#8b65d4'];
 const tooltipStyle = {
   border: '1px solid #d8e5e6',
   borderRadius: 10,
@@ -357,7 +357,7 @@ function MetricCard({
 export function TrendChart({
   data,
   metric,
-  color = '#12978f',
+  color = '#4165cd',
   secondary,
 }: {
   data: ReturnType<typeof aggregateDays>;
@@ -778,7 +778,7 @@ function MetricPage({ section, sessions, days, project }: {
       <MetricCard label="最高课次记录值" value={values.length ? Math.max(...values) : '—'} unit={unit} change="不代表瞬时峰值，不用于达标分区" />
     </div>
     <SectionCard title={`${label}趋势`} note="仅展示实测，不推算强度阈值或效率评分" className="span-12">
-      <TrendChart data={scopedDays} metric={kind} color="#12978f" />
+      <TrendChart data={scopedDays} metric={kind} color="#4165cd" />
     </SectionCard>
     <SectionCard title={`${label}课次汇总`} note="描述性统计，不作为冠军评分" className="span-12">
       <AthleteTable sessions={scopedSessions} metric={key} />

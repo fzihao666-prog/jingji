@@ -21,7 +21,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 4px;
-  background: linear-gradient(180deg, #0b8f88, #66b9ad);
+  background: linear-gradient(180deg, #3456ae, #66b9ad);
 }
 
 .roster-control-bar label > span,
@@ -54,13 +54,13 @@
 .roster-filter-field > div:focus-within {
   border-color: #62aaa2;
   background: #fff;
-  box-shadow: 0 0 0 3px rgb(14 143 135 / 9%);
+  box-shadow: 0 0 0 3px rgb(52 86 174 / 9%);
 }
 
 .roster-search-field svg,
 .roster-filter-field svg {
   flex: 0 0 auto;
-  color: #168f8a;
+  color: #3456ae;
 }
 
 .roster-search-field input,
@@ -259,10 +259,10 @@
 }
 
 .roster-pagination button.active {
-  border-color: #0e8f87;
+  border-color: #3456ae;
   color: #fff;
-  background: #0e8f87;
-  box-shadow: 0 6px 14px rgb(14 143 135 / 18%);
+  background: #3456ae;
+  box-shadow: 0 6px 14px rgb(52 86 174 / 18%);
 }
 
 .roster-pagination-ellipsis {

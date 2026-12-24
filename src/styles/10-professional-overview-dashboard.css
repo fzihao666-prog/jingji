@@ -16,7 +16,7 @@
 }
 
 .overview-heading-note svg {
-  color: #14938b;
+  color: #4165cd;
 }
 
 .overview-page-heading {
@@ -66,7 +66,7 @@
   margin-bottom: 13px;
   padding: 8px 12px;
   border: 1px solid #cfe0df;
-  border-left: 4px solid #168f88;
+  border-left: 4px solid #3456ae;
   border-radius: 9px;
   color: #47636c;
   background: #f8fbfa;
@@ -77,7 +77,7 @@
 }
 
 .overview-data-provenance svg {
-  color: #168f88;
+  color: #3456ae;
   flex: 0 0 auto;
 }
 
@@ -147,7 +147,7 @@
 
 @media (width <= 620px) {
   .overview-metric-row > .overview-card-shell {
-    flex-basis: 100%;
+    flex-basis: max(140px, calc((100% - var(--overview-gap)) / 2));
   }
 }
 
@@ -195,8 +195,78 @@
   font-variant-numeric: tabular-nums;
 }
 
+:is(.overview-metric, .injury-kpi, .strength-workbench-cards > button)[data-tone='blue'],
+.training-dashboard-page .app-card.training-dashboard-metric[data-tone='blue'] {
+  --metric-icon: var(--river);
+
+  background: #eff6ff;
+  border-color: #dbeafe;
+}
+
+:is(.overview-metric, .injury-kpi, .strength-workbench-cards > button)[data-tone='amber'],
+.training-dashboard-page .app-card.training-dashboard-metric[data-tone='amber'] {
+  --metric-icon: #b45309;
+
+  background: #fffbeb;
+  border-color: #fde9b1;
+}
+
+:is(.overview-metric, .injury-kpi, .strength-workbench-cards > button)[data-tone='red'],
+.training-dashboard-page .app-card.training-dashboard-metric[data-tone='red'] {
+  --metric-icon: var(--action-fill);
+
+  background: var(--action-soft);
+  border-color: #fecdd3;
+}
+
+:is(.overview-metric, .injury-kpi, .strength-workbench-cards > button)[data-tone='green'],
+.training-dashboard-page .app-card.training-dashboard-metric[data-tone='green'] {
+  --metric-icon: #354fa7;
+
+  background: #eef2ff;
+  border-color: #c7d2fe;
+}
+
+.training-dashboard-page .app-card.training-dashboard-metric[data-tone] {
+  padding: 16px;
+  border-radius: 12px;
+  box-shadow: none;
+  align-content: start;
+  gap: 4px;
+}
+
+.overview-metric[data-tone] > span,
+.injury-kpi[data-tone] > span,
+.strength-workbench-cards > button[data-tone] > span,
+.training-dashboard-page .training-dashboard-metric[data-tone] > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #4e5969;
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+}
+
+:is(.overview-metric, .injury-kpi, .training-dashboard-metric, .strength-workbench-cards > button)[data-tone] > span:first-child svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--metric-icon);
+}
+
+.injury-kpi > strong,
+.strength-workbench-cards > button > strong,
+.training-dashboard-page .training-dashboard-metric[data-tone] > strong {
+  color: var(--ink);
+  font-size: var(--text-page);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-tight);
+  margin: 0;
+}
+
 .overview-metric > span {
-  color: #52636a;
+  color: #4e5969;
   font-size: var(--text-small);
   font-weight: var(--weight-medium);
 }
@@ -287,7 +357,7 @@
 }
 
 .training-analytics-team-filter select:focus {
-  outline: 2px solid rgb(22 141 134 / 18%);
+  outline: 2px solid rgb(52 86 174 / 18%);
   outline-offset: 1px;
 }
 
@@ -323,7 +393,7 @@
   min-height: 76px;
   padding: 10px 11px;
   border: 1px solid #dbe6e8;
-  border-top: 3px solid #168f88;
+  border-top: 3px solid #3456ae;
   background: #f7faf9;
 }
 

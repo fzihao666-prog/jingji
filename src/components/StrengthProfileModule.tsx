@@ -279,7 +279,7 @@ export function StrengthProfileModule({ athlete, user, preloaded, onTestsChanged
             </label>
           )}
           {canEdit && (
-            <button
+            <button data-action="edit"
               className="secondary-button archive-new-test-button"
               onClick={() => openEditor('new')}
             >
@@ -288,13 +288,13 @@ export function StrengthProfileModule({ athlete, user, preloaded, onTestsChanged
             </button>
           )}
           {canEdit && selected && (
-            <button className="secondary-button" onClick={() => openEditor('edit')}>
+            <button data-action="edit" className="secondary-button" onClick={() => openEditor('edit')}>
               <PencilLine size={16} />
               编辑本次数据
             </button>
           )}
           {user.role !== 'OBS' && (
-          <button
+          <button data-action="file"
             className="primary-button"
             onClick={() => {
               if (selected) {
@@ -345,7 +345,7 @@ export function StrengthProfileModule({ athlete, user, preloaded, onTestsChanged
           </p>
           {canEdit && (
             <div className="archive-empty-actions">
-              <button className="primary-button" onClick={() => openEditor('new')}>
+              <button className="primary-button" data-action="edit" onClick={() => openEditor('new')}>
                 <Plus size={16} />
                 录入第一次测试
               </button>
@@ -548,12 +548,12 @@ export function StrengthProfileModule({ athlete, user, preloaded, onTestsChanged
                   {editorMode === 'new' ? '稍后继续' : '取消'}
                 </button>
                 {editorMode === 'new' && (
-                  <button type="button" className="secondary-button" onClick={persistDraft}>
+                  <button data-action="save" type="button" className="secondary-button" onClick={persistDraft}>
                     <Save size={16} />
                     保存草稿
                   </button>
                 )}
-                <button className="primary-button" disabled={saveBusy}>
+                <button data-action="save" className="primary-button" disabled={saveBusy}>
                   {saveBusy ? (
                     <>
                       <LoaderCircle className="spin" size={16} />

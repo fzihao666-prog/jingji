@@ -3,12 +3,12 @@
 /* stylelint-disable selector-class-pattern -- 状态类来自既有的中文领域值。 */
 .composition-band.偏低,
 .composition-legend i.偏低 {
-  background: #77a7d2;
+  background: #93c5fd;
 }
 
 .composition-band.目标范围,
 .composition-legend i.目标范围 {
-  background: #22a18f;
+  background: #345fd3;
 }
 
 .composition-band.偏高,
@@ -68,7 +68,7 @@
   gap: 6px;
   overflow: hidden;
   background:
-    radial-gradient(circle at 50% 43%, rgb(18 143 135 / 8%), transparent 42%),
+    radial-gradient(circle at 50% 43%, rgb(52 86 174 / 8%), transparent 42%),
     linear-gradient(180deg, #fbfdfd, #f3f8f8);
 }
 
@@ -79,7 +79,7 @@
   left: 11%;
   right: 11%;
   height: 1px;
-  background: linear-gradient(90deg, #8ccfc7, #1b978f 48%, #d7a33d 74%, #627a8b);
+  background: linear-gradient(90deg, #8ccfc7, #4165cd 48%, #d7a33d 74%, #627a8b);
 }
 
 .training-years-swarm-path::after {
@@ -198,7 +198,7 @@
 
 .training-years-swarm article:focus-visible {
   border-radius: 7px;
-  box-shadow: inset 0 0 0 2px rgb(13 140 132 / 58%);
+  box-shadow: inset 0 0 0 2px rgb(52 86 174 / 58%);
 }
 
 .training-years-swarm.has-active-stage article:not(.is-active) {
@@ -273,7 +273,7 @@
   border-radius: 50%;
   display: inline-block;
   vertical-align: 1px;
-  background: #2b9b8f;
+  background: #4165cd;
 }
 
 .body-report-source i {
@@ -292,7 +292,7 @@
 
 .origin-measured,
 .body-report-source .is-measured {
-  background: #21a387 !important;
+  background: #4165cd !important;
 }
 
 .human-model-svg .human-visible-segment.active {

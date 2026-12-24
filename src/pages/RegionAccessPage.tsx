@@ -572,7 +572,7 @@ export function RegionAccessPage({ user, preferredAccountId, onAccountDeleted }:
               <span>组织账号</span>
               <strong>本级及下级</strong>
             </div>
-            <button
+            <button data-action="edit"
               ref={createTriggerRef}
               type="button"
               disabled={loading || saving || resetBusy || !manageableRoles.length}
@@ -976,7 +976,7 @@ export function RegionAccessPage({ user, preferredAccountId, onAccountDeleted }:
                 >
                   <div className="account-password-toolbar">
                     <p className="account-password-username">用户名：{selected.username}</p>
-                    <button
+                    <button data-action="warning"
                       type="button"
                       className="secondary-button"
                       ref={resetTriggerRef}
@@ -1055,7 +1055,7 @@ export function RegionAccessPage({ user, preferredAccountId, onAccountDeleted }:
                         >
                           取消
                         </button>
-                        <button type="submit" className="primary-button" disabled={resetBusy}>
+                        <button data-action="warning" type="submit" className="primary-button" disabled={resetBusy}>
                           {resetBusy ? '重置中…' : '确认重置密码'}
                         </button>
                       </div>
@@ -1341,7 +1341,7 @@ export function RegionAccessPage({ user, preferredAccountId, onAccountDeleted }:
                         )}
                       </select>
                       {canEditAccess && selected.role !== 'ATL' && teams.length > 1 && (
-                        <button
+                        <button data-action="danger"
                           aria-label={`删除队伍范围 ${index + 1}`}
                           onClick={() => {
                             setTeams(teams.filter((_, itemIndex) => itemIndex !== index));
@@ -1391,7 +1391,7 @@ export function RegionAccessPage({ user, preferredAccountId, onAccountDeleted }:
                     {!message && !error && <span>保存后，服务端查询会立即应用新的权限条件。</span>}
                   </div>
                   {canManageRole(user.role, selected.role) && (
-                    <button
+                    <button data-action="danger"
                       type="button"
                       className="secondary-button access-delete-account"
                       disabled={saving || resetBusy}
@@ -1401,7 +1401,7 @@ export function RegionAccessPage({ user, preferredAccountId, onAccountDeleted }:
                       删除账号
                     </button>
                   )}
-                  <button className="primary-button" disabled={saving || resetBusy} onClick={save}>
+                  <button data-action="save" className="primary-button" disabled={saving || resetBusy} onClick={save}>
                     <Save size={16} />
                     {saving ? '保存中…' : '保存账号权限'}
                   </button>

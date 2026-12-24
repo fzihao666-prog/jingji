@@ -71,7 +71,7 @@
 }
 
 .body-segment-bar {
-  fill: #238f8b;
+  fill: #3456ae;
 }
 
 .body-chart-axis {
@@ -238,7 +238,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    border-left: 3px solid #19857f;
+    border-left: 3px solid #3456ae;
     background: #f2f8f7;
   }
 
@@ -361,12 +361,12 @@
 }
 
 .birthplace-map-stage path.has-origin-data {
-  fill: rgb(20 142 134 / var(--origin-opacity));
+  fill: rgb(52 86 174 / var(--origin-opacity));
 }
 
 .birthplace-map-stage path:hover,
 .birthplace-map-stage path:focus-visible {
-  fill: #269b94;
+  fill: #4165cd;
   stroke: #fff;
   stroke-width: 1.1;
   filter: brightness(0.96);
@@ -395,7 +395,7 @@
 
 .birthplace-map-legend i {
   height: 7px;
-  background: linear-gradient(90deg, rgb(20 142 134 / 25%), #0b7773);
+  background: linear-gradient(90deg, rgb(52 86 174 / 25%), #0b7773);
 }
 
 .birthplace-map-legend em {
@@ -498,7 +498,7 @@
 }
 
 .birthplace-city-list em {
-  color: #12867f;
+  color: #3456ae;
   font:
     var(--weight-bold) var(--text-caption) Bahnschrift,
     sans-serif;

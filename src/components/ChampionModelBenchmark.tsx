@@ -43,7 +43,7 @@ function splitDimensionLabel(label: string) {
 
 function dimensionState(dimension: ChampionBenchmarkDimension) {
   if (dimension.current === null) return { label: '待采集', color: '#87979d' };
-  if (dimension.current >= 100) return { label: '冠军区间', color: '#178f86' };
+  if (dimension.current >= 100) return { label: '冠军区间', color: '#3456ae' };
   if (dimension.current >= 90) return { label: '接近冠军', color: '#d5a02b' };
   return { label: '优先补强', color: '#df7040' };
 }

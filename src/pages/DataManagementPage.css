@@ -172,7 +172,7 @@
 }
 
 .management-status[data-tone='positive'] {
-  color: var(--action-hover);
+  color: #354fa7;
   background: color-mix(in srgb, var(--mint) 25%, var(--paper));
 }
 
@@ -334,7 +334,7 @@
 .management-record-name {
   padding: 0;
   border: 0;
-  color: var(--action-hover);
+  color: #1d4ed8;
   background: transparent;
   font: inherit;
   text-align: start;
@@ -356,6 +356,6 @@
 .management-advanced summary,
 .management-form details summary {
   padding-block: 8px;
-  color: var(--action-hover);
+  color: #1d4ed8;
   cursor: pointer;
 }

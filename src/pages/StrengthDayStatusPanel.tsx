@@ -151,11 +151,11 @@ export function StrengthDayStatusPanel({
     </>} className="strength-day-status" variant="compact"
       actions={(
         <>
-          <button type="button" className="primary-button" onClick={openPlan}>添加计划</button>
+          <button type="button" className="primary-button" data-action="edit" onClick={openPlan}>添加计划</button>
           {canEdit && status === '在训' && plan && !planError && plan.actions.length > 0 && (
             <>
-              <button type="button" className="secondary-button" onClick={() => setEditingPlan(plan)}>编辑计划</button>
-              <button type="button" className="primary-button" onClick={() => setRecordingActual(plan)}>记录实际完成</button>
+              <button data-action="edit" type="button" className="secondary-button" onClick={() => setEditingPlan(plan)}>编辑计划</button>
+              <button type="button" className="primary-button" data-action="edit" onClick={() => setRecordingActual(plan)}>记录实际完成</button>
             </>
           )}
         </>

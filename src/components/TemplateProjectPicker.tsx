@@ -24,7 +24,7 @@ export function TemplateProjectPicker({ groups, value, onChange, onAdd, onNew, n
         </select>
       </label>
       <button type="button" className="secondary-button" disabled={disabled || !value} onClick={onAdd}>加入 Excel</button>
-      {onNew && <button ref={newButton} type="button" className="secondary-button" disabled={disabled} onClick={onNew}>
+      {onNew && <button data-action="edit" ref={newButton} type="button" className="secondary-button" disabled={disabled} onClick={onNew}>
         <Plus size={16} aria-hidden />{newLabel}
       </button>}
     </div>
