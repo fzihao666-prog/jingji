@@ -11,6 +11,16 @@
   margin: 16px 0;
   font-size: var(--text-body);
 }
+.uploads {
+  height: auto;
+  min-height: calc(100vh - 76px);
+  overflow: visible;
+}
+.uploads > .panel {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .upload-bar :is(input, select) {
   min-height: 38px;
   max-width: 220px;
@@ -93,6 +103,53 @@
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+.team-data-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+  min-height: 0;
+}
+.team-info-card {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  min-height: 180px;
+  padding: 20px 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f4f8f9;
+  box-shadow: 8px 0 14px -14px rgb(9 43 57 / 45%);
+  z-index: 5;
+}
+.team-info-card h3 {
+  margin: 0 0 18px;
+  color: var(--ink);
+  font-size: var(--text-subheading);
+}
+.team-info-item {
+  padding: 0 0 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.team-info-item:last-child {
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+.team-info-item span {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+.team-info-item strong {
+  display: block;
+  color: var(--ink);
+  font-size: var(--text-body);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .upload-scroll .data-table {
   border-collapse: separate;
   border-spacing: 0;
@@ -150,11 +207,24 @@
   .uploads .panel {
     padding: 12px;
   }
+  .team-data-layout {
+    grid-template-columns: 170px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .team-info-card {
+    padding: 14px 12px;
+  }
 }
 
 .upload-scroll {
   container-type: inline-size;
   isolation: isolate;
+}
+.team-data-layout .upload-scroll {
+  min-width: 0;
+  min-height: 0;
+  max-height: calc(100vh - 470px);
+  height: auto;
 }
 .upload-scroll .data-table {
   table-layout: fixed;
@@ -179,18 +249,59 @@
 .upload-scroll [data-edge='true'] {
   box-shadow: 6px 0 8px -6px rgb(9 43 57 / 32%);
 }
+.upload-scroll .data-table [data-pin] {
+  background: #fff;
+}
+.upload-scroll .data-table th[data-pin] {
+  background: #e6eff2;
+}
 .upload-scroll [data-pin='运动员'] {
   font-weight: 600;
 }
 .upload-values {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
   text-align: left;
 }
+.upload-values > span,
 .upload-values button {
-  grid-column: 1/-1;
-  justify-self: start;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.upload-values > span {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #edf4f7;
+  color: var(--ink);
+}
+.upload-values small {
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+.upload-values > span strong {
+  color: var(--action-hover);
+  font-variant-numeric: tabular-nums;
+}
+.upload-values button {
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--action-fill);
+  cursor: pointer;
+  font: inherit;
+}
+.upload-values button:hover {
+  text-decoration: underline;
+}
+.upload-values button:focus-visible {
+  outline: 2px solid var(--action-fill);
+  outline-offset: -2px;
 }
 .upload-chooser {
   margin-bottom: 14px;
