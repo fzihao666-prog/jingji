@@ -31,3 +31,5 @@ data/*.db.before-*
 output/~$*
 output/.report-build/
 output/竞迹项目需求差距分析报告.docx
+
+AGENTS.local.md

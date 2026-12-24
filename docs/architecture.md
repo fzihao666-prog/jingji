@@ -86,7 +86,7 @@ Docker 部署时，`compose.yaml` 显式覆盖 `HOST=0.0.0.0` 与 `PORT=8787`，
 
 Gitee Go 的 `deploy/gitee-go-pipeline.yml` 执行静态检查、小程序契约、Vitest 回归和构建，随后归档本次提交源码。手动确认发布阶段后，专用构建主机的 Agent 校验本次构建制品与主分支标记，以完整提交 SHA 构建并推送 ACR 镜像，再经 `scripts/gitee-release.sh` 调用既有 `scripts/release.sh --tag` 部署到 ECS；生产 ECS 不接收源码或执行镜像构建。Gitee 不再通过 PM2 单独替换前端；凭据、主机组与 SSH 主机公钥在平台或发布主机配置。发布后的 HTTP 检查访问 `/health` 验证数据库连接，并设置超时和有限重试。
 
-生产发布脚本 `scripts/release.sh` 在服务器部署目录持有 `flock` 发布锁，等待 Compose 健康状态与 HTTP 检查通过后，原子更新 `.release-successful-images` 成功版本记录，再保留当前版与上一成功版并清理本仓库其余未被容器引用的 SHA 镜像。发布失败不更新成功记录、不清理；无法确认上一成功版时跳过清理。清理仅作用于 ECS 镜像标签，不涉及 ACR、数据目录、备份或其它服务；清理失败不改变部署成功状态。
+生产发布脚本 `scripts/release.sh` 在服务器部署目录持有 `flock` 发布锁，通过临时 Compose 配置拉取并尝试替换容器，待 Compose 健康状态、HTTP 与静态分包检查通过后，更新正式 `.env.compose` 并原子更新 `.release-successful-images` 成功版本记录，再保留当前版与上一成功版并清理本仓库其余未被容器引用的 SHA 镜像。发布失败保留原正式配置和成功记录，恢复旧分包指针；若已尝试替换容器，按提示手动恢复。无法确认上一成功版时跳过清理。清理仅作用于 ECS 镜像标签，不涉及 ACR、数据目录、备份或其它服务；清理失败不改变部署成功状态。
 
 小程序训练填报经 `/api/me/training-sessions` 写入正式 `training_sessions`；服务端从登录账号确定运动员，并只允许修改或删除该账号创建的填报。`/api/teams` 要求登录；注册页面使用 `/api/registration/teams` 获取不含运动员数量的队伍名称。教练每日待办同时校验角色和当前项目授权。
 
