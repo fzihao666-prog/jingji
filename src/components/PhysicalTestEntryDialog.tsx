@@ -411,12 +411,24 @@ export function PhysicalTestEntryDialog({
   // 表单下拉：历史动态表单优先展示，本队默认排前，其余按名称排序。
   const orderedForms = useMemo(() => {
     const list = [...forms];
+    if (autoFormSelection.dynamicCodes.length) {
+      list.unshift({
+        id: -1,
+        project,
+        name: '历史指标动态表单',
+        metricCodes: autoFormSelection.dynamicCodes,
+        showTargets: true,
+        updatedAt: '',
+      });
+    }
     return list.sort((a, b) => {
+      if (a.id === -1) return -1;
+      if (b.id === -1) return 1;
       if (a.id === teamDefaultFormId) return -1;
       if (b.id === teamDefaultFormId) return 1;
       return a.name.localeCompare(b.name);
     });
-  }, [forms, teamDefaultFormId]);
+  }, [autoFormSelection.dynamicCodes, forms, project, teamDefaultFormId]);
   // 名称过长时 select 内省略，悬停仍可看到完整名称与指标数。
   const formOptionLabel = (form: StrengthEntryForm) =>
     `${form.name}（${form.metricCodes.length} 项）${form.id === teamDefaultFormId ? ' · 本队默认' : ''}`;
@@ -634,13 +646,19 @@ export function PhysicalTestEntryDialog({
   }
 
   function startEditForm(form: StrengthEntryForm) {
-    resetDraftFromForm(form);
-    setEditingFormId(form.id);
+    if (form.id === -1) {
+      resetDraftFromForm(null, form.metricCodes);
+      setDraftName('');
+      setEditingFormId(null);
+    } else {
+      resetDraftFromForm(form);
+      setEditingFormId(form.id);
+    }
     setFormError('');
   }
 
   function useForm(form: StrengthEntryForm) {
-    chooseForm(form.id);
+    chooseForm(form.id === -1 ? 'dynamic' : form.id);
     setConfigOpen(false);
     setNotice(`已选用表单「${form.name}」。`);
   }
@@ -725,6 +743,7 @@ export function PhysicalTestEntryDialog({
 
   // 删除表单：作用于列表指定行；删除当前录入表单时退回系统默认，其余录入状态保留。
   async function removeForm(form: StrengthEntryForm) {
+    if (form.id === -1) return;
     setFormBusy(true);
     setFormError('');
     try {
@@ -747,6 +766,16 @@ export function PhysicalTestEntryDialog({
 
   async function setTeamDefault(formId: number | null) {
     if (!athleteTeamId) return;
+    if (formId === -1) {
+      const dynamic = orderedForms.find((form) => form.id === -1);
+      if (dynamic) {
+        resetDraftFromForm(null, dynamic.metricCodes);
+        setDraftName('');
+        setEditingFormId(null);
+        setFormError('历史指标表单需要先另存为正式表单，保存后即可设为小队默认。');
+      }
+      return;
+    }
     setFormBusy(true);
     setFormError('');
     try {
@@ -898,13 +927,16 @@ export function PhysicalTestEntryDialog({
                       </thead>
                       <tbody>
                         {orderedForms.map((form) => {
-                          const inUse = formSelection.form?.id === form.id;
+                          const inUse = form.id === -1
+                            ? formSelection.choice === 'dynamic'
+                            : formSelection.form?.id === form.id;
                           const isEditing = editingFormId === form.id;
                           return (
                             <tr key={form.id} className={isEditing ? 'editing' : undefined}>
                               <td>
                                 <span className="config-page-form-name">
                                   <strong>{form.name}</strong>
+                                  {form.id === -1 && <em>历史上传指标</em>}
                                   {teamDefaultFormId === form.id && <em>本队默认</em>}
                                 </span>
                               </td>
@@ -940,7 +972,7 @@ export function PhysicalTestEntryDialog({
                                   className="config-page-link danger"
                                   aria-label={`删除表单${form.name}`}
                                   title="删除表单"
-                                  disabled={formBusy}
+                                  disabled={formBusy || form.id === -1}
                                   onClick={() => void removeForm(form)}
                                 >
                                   <Trash2 size={16} />
