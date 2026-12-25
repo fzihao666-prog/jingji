@@ -55,6 +55,7 @@ export function registerResetPasswordRoutes(app: Express) {
         db.prepare(
           'UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?'
         ).run(hash, target.id);
+        db.prepare('DELETE FROM login_phones WHERE user_id = ?').run(target.id);
         db.prepare(
           'INSERT INTO audit_logs (user_id, action, entity_type, entity_id) VALUES (?, ?, ?, ?)'
         ).run(actor.id, 'RESET_ACCOUNT_PASSWORD', 'user', target.id);
@@ -63,7 +64,7 @@ export function registerResetPasswordRoutes(app: Express) {
         db.exec('ROLLBACK');
         return res.status(500).json({ message: '密码重置失败，请稍后重试。' });
       }
-      return res.json({ message: '密码已重置，该账号需使用新密码重新登录。' });
+      return res.json({ message: '密码已重置，原手机号绑定已清除。请使用新密码登录后重新绑定。' });
     }
   );
 }

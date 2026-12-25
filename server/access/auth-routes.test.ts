@@ -49,6 +49,8 @@ beforeAll(async () => {
   db.exec(`
     CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT, display_name TEXT,
       role TEXT, athlete_id INTEGER, active INTEGER DEFAULT 1, session_version INTEGER DEFAULT 0);
+    CREATE TABLE remembered_logins (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      session_version INTEGER NOT NULL, expires_at INTEGER NOT NULL);
     CREATE TABLE registration_requests (id INTEGER PRIMARY KEY, username TEXT UNIQUE, status TEXT DEFAULT 'pending',
       password_hash TEXT, display_name TEXT, requested_role TEXT, coach_category TEXT, project TEXT, team TEXT, create_team INTEGER NOT NULL DEFAULT 0, gender TEXT,
       birth_date TEXT, native_place TEXT, phone TEXT, region TEXT, city TEXT, county TEXT,
@@ -210,6 +212,151 @@ describe('登录接口错误码', () => {
     const revoked = await fetch(`${baseUrl}/api/me`, { headers });
     expect(revoked.status).toBe(401);
     await expect(revoked.json()).resolves.toMatchObject({ code: 'SESSION_EXPIRED' });
+  });
+});
+
+describe('网页登录记住密码', () => {
+  const username = 'active_user';
+  const credentials = { username, password: correctPassword, rememberPassword: true };
+  let client = 0;
+
+  beforeEach(() => {
+    // 每个用例独立限流，避免影响其他登录测试。
+    client++;
+    db.exec('DELETE FROM remembered_logins');
+  });
+
+  type RequestOptions = {
+    method?: string;
+    cookie?: string;
+    origin?: string | null;
+    token?: string;
+    body?: object;
+  };
+  function auth(path: string, options: RequestOptions = {}) {
+    const { method = 'POST', cookie, origin = baseUrl, token, body } = options;
+    return fetch(`${baseUrl}/api/auth/${path}`, {
+      method,
+      headers: {
+        'content-type': 'application/json',
+        'x-forwarded-for': `192.0.2.${client}`,
+        ...(cookie && { cookie }),
+        ...(origin && { origin }),
+        ...(token && { authorization: `Bearer ${token}` }),
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  function readCookie(response: Response) {
+    const header = response.headers.get('set-cookie') ?? '';
+    expect(header).toMatch(/^[^=;]+=[^;]+;/);
+    return header.split(';')[0];
+  }
+
+  async function remember() {
+    const response = await auth('login', { body: credentials });
+    expect(response.status).toBe(200);
+    const { token } = (await response.json()) as { token: string };
+    return { cookie: readCookie(response), token };
+  }
+
+  it('仅在验密成功后写入受保护的凭据，查询只返回账号', async () => {
+    const failed = await auth('login', { body: { ...credentials, password: 'WrongPass123' } });
+    expect(failed.status).toBe(401);
+    expect(failed.headers.has('set-cookie')).toBe(false);
+    const response = await auth('login', { body: credentials });
+    const header = response.headers.get('set-cookie');
+    expect(header).toContain('HttpOnly');
+    expect(header).toContain('Secure');
+    expect(header).toContain('Max-Age=2592000');
+    expect(header).toContain('SameSite=Strict');
+    expect(header).toContain('Path=/api/auth');
+    const hint = await auth('remembered', { method: 'GET', cookie: readCookie(response), origin: null });
+    expect(hint.headers.get('cache-control')).toBe('no-store');
+    await expect(hint.json()).resolves.toEqual({ username });
+  });
+
+  it('退出使原会话失效，保留本机快捷登录，退出和再次登录均轮换凭据', async () => {
+    const { cookie, token } = await remember();
+    const expires = db.prepare('SELECT expires_at FROM remembered_logins').get();
+    const logout = await auth('logout', { cookie, token });
+    expect(logout.status).toBe(200);
+    const next = readCookie(logout);
+    expect(next).not.toBe(cookie);
+    const me = await fetch(`${baseUrl}/api/me`, { headers: { authorization: `Bearer ${token}` } });
+    expect(me.status).toBe(401);
+    expect((await auth('remembered', { cookie, body: { username } })).status).toBe(401);
+    const result = await auth('remembered', { cookie: next, body: { username } });
+    expect(result.status).toBe(200);
+    expect(readCookie(result)).not.toBe(next);
+    expect(db.prepare('SELECT expires_at FROM remembered_logins').get()).toEqual(expires);
+    await expect(result.json()).resolves.toMatchObject({
+      token: expect.any(String),
+      user: { username },
+    });
+    expect((await auth('remembered', { cookie: next, body: { username } })).status).toBe(401);
+  });
+
+  it('不能用已保存的凭据登录另一个有效账号', async () => {
+    db.exec("UPDATE users SET active = 1, username = 'second_user' WHERE id = 2");
+    const { cookie } = await remember();
+    const result = await auth('remembered', { cookie, body: { username: 'second_user' } });
+    expect(result.status).toBe(401);
+  });
+
+  it.each([
+    ['密码重置', "UPDATE users SET password_hash='changed', session_version=session_version+1"],
+    ['会话版本变化', 'UPDATE users SET session_version=session_version+1'],
+    ['账号停用', 'UPDATE users SET active=0'],
+    ['凭据过期', 'UPDATE remembered_logins SET expires_at=1'],
+  ])('%s后旧凭据失效', async (_, sql) => {
+    const { cookie } = await remember();
+    db.exec(sql);
+    expect((await auth('remembered', { cookie, body: { username } })).status).toBe(401);
+    const hint = await auth('remembered', { method: 'GET', cookie });
+    await expect(hint.json()).resolves.toEqual({ username: null });
+  });
+
+  it.each([null, 'https://other.example'])('拒绝使用或清除凭据的异常来源 %s', async (origin) => {
+    const { cookie } = await remember();
+    const save = await auth('login', { origin, body: credentials });
+    expect(save.status).toBe(403);
+    expect(save.headers.has('set-cookie')).toBe(false);
+    const use = await auth('remembered', { cookie, origin, body: { username } });
+    const clear = await auth('remembered', { cookie, origin, method: 'DELETE' });
+    expect(use.status).toBe(403);
+    expect(clear.status).toBe(403);
+    expect((await auth('remembered', { cookie, body: { username } })).status).toBe(200);
+  });
+
+  it('查找凭据异常时隐藏数据库错误，服务恢复后原凭据仍可用', async () => {
+    const { cookie } = await remember();
+    const temp = new DatabaseSync(':memory:');
+    fixture.db = temp;
+    try {
+      const failure = await auth('remembered', { cookie, body: { username } });
+      expect(failure.status).toBe(500);
+      await expect(failure.json()).resolves.toEqual({
+        message: LOGIN_ERROR_MESSAGES.SERVER_ERROR,
+        code: 'SERVER_ERROR',
+      });
+    } finally {
+      fixture.db = db;
+      temp.close();
+    }
+    expect((await auth('remembered', { cookie, body: { username } })).status).toBe(200);
+  });
+
+  it.each([
+    { action: '主动忘记', path: 'remembered', method: 'DELETE' },
+    { action: '取消勾选后登录', path: 'login', body: { ...credentials, rememberPassword: false } },
+  ])('$action 会撤销原凭据', async ({ path, method, body }) => {
+    const { cookie } = await remember();
+    const clear = await auth(path, { method, body, cookie });
+    expect(clear.status).toBe(200);
+    expect(clear.headers.get('set-cookie')).toMatch(/^[^=;]+=;/);
+    expect((await auth('remembered', { cookie, body: { username } })).status).toBe(401);
   });
 });
 

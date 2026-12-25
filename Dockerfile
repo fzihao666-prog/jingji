@@ -14,6 +14,7 @@ COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY . .
 COPY --from=build /app/dist ./dist
+RUN ln -s /run/jingji-sms/config /app/.env.sms.local
 ENV NODE_ENV=production
 EXPOSE 8787
 CMD ["npm", "run", "start"]

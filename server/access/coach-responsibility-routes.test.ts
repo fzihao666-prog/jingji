@@ -53,6 +53,7 @@ beforeAll(async () => {
     CREATE TABLE user_team_permissions (user_id INTEGER, project TEXT, team TEXT, granted_by INTEGER);
     ALTER TABLE users ADD COLUMN password_hash TEXT NOT NULL DEFAULT '';
     CREATE TABLE user_dashboard_preferences (user_id INTEGER);
+    CREATE TABLE login_phones (user_id INTEGER PRIMARY KEY, phone TEXT UNIQUE);
     CREATE TABLE registration_requests (username TEXT);
     CREATE TABLE account_profiles (user_id INTEGER PRIMARY KEY, parent_user_id INTEGER, account_code TEXT, updated_at TEXT);
     CREATE TABLE audit_logs (user_id INTEGER, action TEXT, entity_type TEXT, entity_id INTEGER, detail TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
@@ -332,8 +333,10 @@ describe('队伍责任范围 HTTP 集成', () => {
     const remove = (id: number, actor: number) => fetch(`${baseUrl}/api/access/accounts/${id}`, {
       method: 'DELETE', headers: headers(actor),
     });
+    database.prepare('INSERT INTO login_phones VALUES (?, ?)').run(2, '13800000001');
     expect((await remove(2, 2)).status).toBe(403);
     expect((await remove(2, 1)).status).toBe(200);
+    expect(database.prepare('SELECT 1 FROM login_phones WHERE user_id = 2').get()).toBeUndefined();
     expect((await remove(2, 1)).status).toBe(404);
     const enable = await fetch(`${baseUrl}/api/access/accounts/2/status`, {
       method: 'PUT', headers: headers(1), body: JSON.stringify({ active: true }),

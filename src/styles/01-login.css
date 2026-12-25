@@ -431,6 +431,145 @@
   font-size: var(--text-small);
 }
 
+.login-box-login .login-heading {
+  margin-bottom: 20px;
+}
+
+.login-methods {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 20px;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--mist);
+}
+
+.login-methods button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  gap: 7px;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.login-methods button[aria-pressed='true'] {
+  background: var(--paper);
+  color: var(--action-fill);
+  box-shadow: 0 1px 5px rgb(9 43 57 / 12%);
+}
+
+.login-methods button:hover:enabled {
+  color: var(--action-hover);
+}
+
+.login-methods button:disabled {
+  cursor: wait;
+}
+
+.password-modal.account-security {
+  min-width: 0;
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+}
+
+.password-modal .sms-form .auth-input {
+  height: 44px;
+}
+
+.password-modal .sms-form .auth-input input {
+  height: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+}
+
+.password-modal .auth-input > svg {
+  margin-left: 12px;
+}
+
+.sms-form,
+.sms-form label,
+.sms-code-row {
+  min-width: 0;
+}
+
+.sms-code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.sms-code-row .sms-send {
+  height: 44px;
+  min-width: 114px;
+  padding-inline: 10px;
+  color: var(--action-fill);
+  border-color: var(--line);
+  border-radius: 7px;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.login-box-login .sms-send {
+  height: 60px;
+}
+
+.sms-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+}
+
+.login-box-login .sms-status {
+  min-height: 26px;
+}
+
+.sms-status button {
+  flex-shrink: 0;
+}
+
+@media (860px < width < 1000px) {
+  .login-page-login {
+    grid-template-columns: minmax(0, 1fr) 420px;
+  }
+}
+
+@media (width <= 620px) {
+  .login-box-login .sms-send {
+    height: 56px;
+  }
+
+  .sms-code-row {
+    gap: 8px;
+  }
+
+  .sms-code-row .sms-send {
+    min-width: 100px;
+    padding-inline: 5px;
+    font-size: var(--text-caption);
+  }
+
+  .sms-code-row .auth-input > svg {
+    display: none;
+  }
+}
+
 .login-box form {
   display: grid;
   gap: 18px;
@@ -537,6 +676,16 @@
 .password-visibility:hover {
   color: var(--river);
   background: #f2f7f7;
+}
+
+.saved-password-mark {
+  position: absolute;
+  right: 19px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  color: var(--river);
+  pointer-events: none;
 }
 
 .auth-preferences {

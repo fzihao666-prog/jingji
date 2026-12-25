@@ -31,6 +31,7 @@ import { roleMeta } from '../utils';
 import { BrandLogo } from './BrandLogo';
 import { EditableName } from './EditableName';
 import { IcpFooter } from './IcpFooter';
+import { LoginMethodSwitch, SmsForm } from './SmsForm';
 
 export type SpecialPageKey =
   | 'special-overview'
@@ -129,7 +130,7 @@ export function AppShell({
   children,
 }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [securityPanel, setSecurityPanel] = useState<'password' | 'phone' | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -172,8 +173,18 @@ export function AppShell({
     setMobileOpen(false);
   };
 
+  const showSecurityPanel = (next: typeof securityPanel) => {
+    if (passwordBusy) return;
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPasswordMessage('');
+    setSecurityPanel(next);
+  };
+
   const changePassword = async (event: FormEvent) => {
     event.preventDefault();
+    if (passwordBusy) return;
     setPasswordMessage('');
     if (newPassword !== confirmPassword) {
       setPasswordMessage('两次输入的新密码不一致。');
@@ -376,11 +387,9 @@ export function AppShell({
           </div>
           <button
             className="icon-button"
-            onClick={() => {
-              setPasswordOpen(true);
-              setPasswordMessage('');
-            }}
-            aria-label="修改密码"
+            onClick={() => showSecurityPanel('password')}
+            aria-label="账号安全，修改密码或绑定登录手机号"
+            title="账号安全"
           >
             <KeyRound size={17} />
           </button>
@@ -397,64 +406,78 @@ export function AppShell({
           aria-label="关闭菜单"
         />
       )}
-      {passwordOpen && (
+      {securityPanel && (
         <div
           className="modal-backdrop"
           role="presentation"
           onPointerDown={(event) => {
-            if (event.target === event.currentTarget) setPasswordOpen(false);
+            if (event.target === event.currentTarget) showSecurityPanel(null);
           }}
         >
           <section
-            className="password-modal"
+            className="password-modal account-security"
             role="dialog"
             aria-modal="true"
             aria-labelledby="password-title"
           >
             <div className="modal-heading">
-              <h2 id="password-title">修改密码</h2>
+              <h2 id="password-title">账号安全</h2>
               <button
                 className="icon-button"
-                onClick={() => setPasswordOpen(false)}
+                onClick={() => showSecurityPanel(null)}
+                disabled={passwordBusy}
                 aria-label="关闭"
               >
                 <X size={19} />
               </button>
             </div>
-            <form onSubmit={changePassword}>
-              <label>
-                <span>当前密码</span>
-                <input
-                  type="password"
-                  value={currentPassword}
-                  onChange={(event) => setCurrentPassword(event.target.value)}
-                  required
-                />
-              </label>
-              <label>
-                <span>新密码</span>
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(event) => setNewPassword(event.target.value)}
-                  placeholder="至少8位，含字母和数字"
-                  required
-                />
-              </label>
-              <label>
-                <span>确认新密码</span>
-                <input
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(event) => setConfirmPassword(event.target.value)}
-                  required
-                />
-              </label>
-              {passwordMessage && <p className="modal-message">{passwordMessage}</p>}
-              <button className="primary-button" disabled={passwordBusy}>
-                {passwordBusy ? '保存中…' : '保存密码'}
-              </button>
-            </form>
+            <LoginMethodSwitch
+              settings
+              sms={securityPanel === 'phone'}
+              disabled={passwordBusy}
+              onChange={(sms) => showSecurityPanel(sms ? 'phone' : 'password')}
+            />
+            {securityPanel === 'phone' ? (
+              <SmsForm purpose="bind" busy={passwordBusy} setBusy={setPasswordBusy} />
+            ) : (
+              <form onSubmit={changePassword}>
+                <label>
+                  <span>当前密码</span>
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(event) => setCurrentPassword(event.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  <span>新密码</span>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(event) => setNewPassword(event.target.value)}
+                    placeholder="至少8位，含字母和数字"
+                    required
+                  />
+                </label>
+                <label>
+                  <span>确认新密码</span>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.target.value)}
+                    required
+                  />
+                </label>
+                {passwordMessage && <p className="modal-message" role="status">{passwordMessage}</p>}
+                <button type="submit" className="primary-button" disabled={passwordBusy}>
+                  {passwordBusy ? '保存中…' : '保存密码'}
+                </button>
+              </form>
+            )}
           </section>
         </div>
       )}

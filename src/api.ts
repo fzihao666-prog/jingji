@@ -92,6 +92,7 @@ export function setToken(token: string | null) {
 export class ApiRequestError extends Error {
   readonly code?: string;
   readonly status?: number;
+  readonly retryAfter?: number;
   readonly timedOut: boolean;
   readonly networkError: boolean;
   readonly serverMessage: string;
@@ -102,6 +103,7 @@ export class ApiRequestError extends Error {
     detail: {
       code?: string;
       status?: number;
+      retryAfter?: number;
       timedOut?: boolean;
       networkError?: boolean;
       serverMessage?: string;
@@ -112,6 +114,7 @@ export class ApiRequestError extends Error {
     this.name = 'ApiRequestError';
     this.code = detail.code;
     this.status = detail.status;
+    this.retryAfter = detail.retryAfter;
     this.timedOut = detail.timedOut ?? false;
     this.networkError = detail.networkError ?? false;
     this.serverMessage = detail.serverMessage ?? '';
@@ -166,6 +169,7 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
   const code = typeof body?.code === 'string' ? body.code : undefined;
   const serverMessage = typeof body?.message === 'string' ? body.message : '';
   if (!response.ok) {
+    const retryAfter = Number(response.headers.get('retry-after'));
     // 只清除服务端已确认失效的当前令牌，避免旧请求影响新会话。
     if (response.status === 401 && code === 'SESSION_EXPIRED' && auth && token && token === getToken()) {
       setToken(null);
@@ -174,6 +178,9 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
     throw new ApiRequestError(serverMessage || `请求失败（${response.status}）`, {
       code,
       status: response.status,
+      retryAfter: Number.isSafeInteger(retryAfter) && retryAfter > 0 && retryAfter <= 3600
+        ? retryAfter
+        : undefined,
       serverMessage,
       fieldErrors: (() => {
         const parsed = z
@@ -499,13 +506,69 @@ export const api = {
   async deleteTeam(id: number) {
     return request<{ message: string }>(`/api/admin/teams/${id}`, { method: 'DELETE' });
   },
-  async login(username: string, password: string) {
+  async login(username: string, password: string, rememberPassword = false) {
     return request<{ token: string; user: User }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, rememberPassword }),
       auth: false,
       timeoutMs: 30000,
     });
+  },
+  async smsStatus() {
+    return request<{ enabled: boolean }>('/api/auth/sms/status', { auth: false, timeoutMs: 5000 });
+  },
+  async loginPhone() {
+    return request<{ enabled: boolean; maskedPhone: string | null }>('/api/auth/login-phone', {
+      timeoutMs: 5000,
+    });
+  },
+  async sendSmsCode(phone: string, purpose: 'login' | 'bind') {
+    return request<{ message: string; retryAfter: number }>('/api/auth/sms/send', {
+      method: 'POST',
+      body: JSON.stringify({ phone, purpose }),
+      auth: purpose === 'bind',
+      timeoutMs: 15000,
+    });
+  },
+  async smsLogin(phone: string, code: string) {
+    return request<{ token: string; user: User }>('/api/auth/sms/login', {
+      method: 'POST',
+      body: JSON.stringify({ phone, code }),
+      auth: false,
+      timeoutMs: 15000,
+    });
+  },
+  async bindLoginPhone(phone: string, code: string, currentPassword: string) {
+    return request<{ message: string; maskedPhone: string }>('/api/auth/login-phone', {
+      method: 'POST',
+      body: JSON.stringify({ phone, code, currentPassword }),
+      timeoutMs: 20000,
+    });
+  },
+  async unbindLoginPhone(currentPassword: string) {
+    return request<{ message: string }>('/api/auth/login-phone', {
+      method: 'DELETE',
+      body: JSON.stringify({ currentPassword }),
+      timeoutMs: 20000,
+    });
+  },
+  async rememberedUsername() {
+    const result = await request<unknown>('/api/auth/remembered', {
+      auth: false,
+      timeoutMs: 5000,
+    });
+    return z.strictObject({ username: z.string().min(1).max(128).nullable() }).parse(result).username;
+  },
+  async loginWithSavedPassword(username: string) {
+    return request<{ token: string; user: User }>('/api/auth/remembered', {
+      method: 'POST',
+      body: JSON.stringify({ username }),
+      auth: false,
+      timeoutMs: 30000,
+    });
+  },
+  async forgetPassword() {
+    return request('/api/auth/remembered', { method: 'DELETE', auth: false, timeoutMs: 5000 });
   },
   async register(input: {
     username: string;

@@ -1004,7 +1004,7 @@ export function RegionAccessPage({ user, preferredAccountId, onAccountDeleted }:
                     >
                       <p>
                         为 {selected.displayName}（@{selected.username}
-                        ）设置新密码。确认后，该账号当前登录会话将失效，请将新密码告知本人。
+                        ）设置新密码。确认后，该账号将退出登录并解除登录手机号绑定。请通知本人用新密码登录后重新绑定。
                       </p>
                       <p id="reset-password-hint">{ACCOUNT_PASSWORD_HINT}</p>
                       <div className="coordinate-grid">

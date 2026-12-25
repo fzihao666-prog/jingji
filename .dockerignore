@@ -4,6 +4,7 @@ data
 .git
 .env
 .env.*
+.jingji-sms
 *.log
 tmp
 .DS_Store

@@ -56,6 +56,7 @@ beforeAll(async () => {
     CREATE TABLE user_area_permissions (user_id INTEGER, area_level TEXT, province TEXT, city TEXT, county TEXT);
     CREATE TABLE user_project_permissions (user_id INTEGER, project TEXT);
     CREATE TABLE user_team_permissions (user_id INTEGER, project TEXT, team TEXT);
+    CREATE TABLE login_phones (user_id INTEGER PRIMARY KEY, phone TEXT UNIQUE NOT NULL);
     CREATE TABLE audit_logs (user_id INTEGER, action TEXT, entity_type TEXT, entity_id INTEGER, detail TEXT,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP);
   `);
@@ -80,6 +81,7 @@ beforeEach(() => {
   // 每个用例使用不同时间窗口，避免限流状态串扰。
   clock += 16 * 60 * 1000;
   vi.spyOn(Date, 'now').mockReturnValue(clock);
+  db.exec('DELETE FROM login_phones');
   db.exec(
     'DELETE FROM users; DELETE FROM user_area_permissions; DELETE FROM user_project_permissions; DELETE FROM user_team_permissions; DELETE FROM audit_logs;'
   );
@@ -115,6 +117,11 @@ afterAll(async () => {
 });
 
 describe('上级重置下级账号密码', () => {
+  it('重置只解除目标账号的登录手机号绑定', async () => {
+    db.exec("INSERT INTO login_phones VALUES (2, '13800000001'), (3, '13800000002')");
+    expect((await reset(2)).status).toBe(200);
+    expect(db.prepare('SELECT user_id FROM login_phones').all()).toEqual([{ user_id: 3 }]);
+  });
   it('保存 bcrypt 哈希、递增会话版本且审计不含密码，旧会话失效', async () => {
     expect((await reset(2)).status).toBe(200);
     const row = snapshot();
@@ -190,7 +197,8 @@ describe('上级重置下级账号密码', () => {
     expect((await reset(2)).status).toBe(200);
     expect(snapshot()?.active).toBe(0);
   });
-  it('审计写入失败时回滚密码和会话版本', async () => {
+  it('审计写入失败时回滚密码、会话版本和登录手机号绑定', async () => {
+    db.exec("INSERT INTO login_phones VALUES (2, '13800000001')");
     db.exec(
       "CREATE TRIGGER reject_reset_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT, 'test failure'); END;"
     );
@@ -198,6 +206,7 @@ describe('上级重置下级账号密码', () => {
       const before = snapshot();
       expect((await reset(2)).status).toBe(500);
       expect(snapshot()).toEqual(before);
+      expect(db.prepare('SELECT user_id FROM login_phones').get()).toEqual({ user_id: 2 });
     } finally {
       db.exec('DROP TRIGGER reject_reset_audit');
     }

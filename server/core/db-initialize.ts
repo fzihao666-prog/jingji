@@ -94,6 +94,21 @@ export function initializeDatabase(
     FOREIGN KEY (athlete_id) REFERENCES athletes(id)
   );
 
+  CREATE TABLE IF NOT EXISTS remembered_logins (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_version INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_remembered_logins_expiry ON remembered_logins(expires_at);
+
+  -- 自助绑定须校验密码和验证码。授权的一次性预绑定独立执行，启动时不自动导入。
+  CREATE TABLE IF NOT EXISTS login_phones (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    phone TEXT NOT NULL UNIQUE,
+    verified_at TEXT DEFAULT CURRENT_TIMESTAMP
+  );
+
   CREATE TABLE IF NOT EXISTS user_dashboard_preferences (
     user_id INTEGER NOT NULL,
     dashboard TEXT NOT NULL,

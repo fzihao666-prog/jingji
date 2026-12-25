@@ -1,6 +1,7 @@
 // 外部阅览账号仅能访问逐项确认的接口，新增业务接口默认不可见。
 const observerReads = new Set([
   '/api/me',
+  '/api/auth/login-phone',
   '/api/teams',
   '/api/observer/teams',
   '/api/athletes',
@@ -32,8 +33,11 @@ const athleteRead =
   /^\/api\/athletes\/[1-9]\d*\/(?:overview|training-sessions|strength-day-statuses|strength-day-plan|body-composition|photo|wellness-trends|aerobic-endurance|profile-comparison|radar-models|ability-models|champion-model|reports(?:\/[a-f0-9-]{36})?)$/;
 
 export function observerRequestAllowed(method: string, path: string) {
-  if (method === 'POST' && ['/api/auth/logout', '/api/auth/change-password'].includes(path))
+  if (method === 'POST' && [
+    '/api/auth/logout', '/api/auth/change-password', '/api/auth/sms/send', '/api/auth/login-phone',
+  ].includes(path))
     return true;
+  if (method === 'DELETE' && path === '/api/auth/login-phone') return true;
   if (method === 'PUT' && path === '/api/preferences/current-project') return true;
   return (
     method === 'GET' &&

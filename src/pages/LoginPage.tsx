@@ -17,6 +17,7 @@ import { PROVINCES, PROVINCE_CITIES } from '../../shared/regions';
 import { ApiRequestError, api } from '../api';
 import { BrandLogo } from '../components/BrandLogo';
 import { IcpFooter } from '../components/IcpFooter';
+import { LoginMethodSwitch, SmsForm } from '../components/SmsForm';
 import type { ProjectTeam, User } from '../types';
 
 import {
@@ -377,14 +378,16 @@ const OLYMPIC_SPRITE_ROW_Y = [-16, -73, -131, -186, -246, -300, -358, -408] as c
 
 export function LoginPage({ onLogin }: { onLogin: (token: string, user: User) => void }) {
   const [mode, setMode] = useState<Mode>('login');
-  const [username, setUsername] = useState(
-    () => localStorage.getItem('jingji.rememberedUsername') || ''
-  );
+  const [smsLogin, setSmsLogin] = useState(false);
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberUsername, setRememberUsername] = useState(() =>
-    Boolean(localStorage.getItem('jingji.rememberedUsername'))
-  );
+  const [savedUsername, setSavedUsername] = useState('');
+  const [rememberPassword, setRememberPassword] = useState(false);
+  const [forgetting, setForgetting] = useState(false);
+  const loginEdited = useRef(false);
+  const savedAccount = !!savedUsername && savedUsername === username.trim().toLowerCase();
+  const useSavedPassword = mode === 'login' && savedAccount && rememberPassword && !password;
   const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [project, setProject] = useState('');
@@ -412,6 +415,27 @@ export function LoginPage({ onLogin }: { onLogin: (token: string, user: User) =>
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const projectTeams = teams.filter((item) => item.project === project);
+
+  useEffect(() => {
+    // 旧选项只允许记住账号，不据此开启密码保存。手动输入后不再覆盖表单。
+    localStorage.removeItem('jingji.rememberedUsername');
+    let active = true;
+    api
+      .rememberedUsername()
+      .then((saved) => {
+        if (!active || !saved) return;
+        setSavedUsername(saved);
+        if (loginEdited.current) return;
+        setUsername(saved);
+        setRememberPassword(true);
+      })
+      .catch(() => {
+        // 读取失败时仍可输入密码登录。
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     api
@@ -444,8 +468,12 @@ export function LoginPage({ onLogin }: { onLogin: (token: string, user: User) =>
   };
 
   const switchMode = (next: Mode) => {
+    loginEdited.current = next === 'register' || !!success;
     setMode(next);
+    setSmsLogin(false);
     if (next === 'register') setUsername(phone);
+    if (next === 'login' && !success && savedUsername) setUsername(savedUsername);
+    setRememberPassword(next === 'login' && !success && !!savedUsername);
     setError('');
     setSuccess('');
     setFieldErrors({});
@@ -455,21 +483,44 @@ export function LoginPage({ onLogin }: { onLogin: (token: string, user: User) =>
     requestAnimationFrame(() => headingRef.current?.focus());
   };
 
+  const changeRememberPassword = async (checked: boolean) => {
+    setError('');
+    setRememberPassword(checked);
+    if (checked || !savedAccount) return;
+    setForgetting(true);
+    try {
+      await api.forgetPassword();
+      setSavedUsername('');
+    } catch {
+      setRememberPassword(true);
+      setError('未能清除本机保存的登录信息，请重试。');
+    } finally {
+      setForgetting(false);
+    }
+  };
+
   const login = async (event: FormEvent) => {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || forgetting) return;
+    loginEdited.current = true;
     setError('');
-    if (!username.trim() || !password) {
+    if (!username.trim() || (!password && !useSavedPassword)) {
       setError(LOGIN_ERROR_MESSAGES.MISSING_CREDENTIALS);
       return;
     }
     setSubmitting(true);
     try {
-      const result = await api.login(username, password);
-      if (rememberUsername) localStorage.setItem('jingji.rememberedUsername', username);
-      else localStorage.removeItem('jingji.rememberedUsername');
+      const result = useSavedPassword
+        ? await api.loginWithSavedPassword(username)
+        : await api.login(username, password, rememberPassword);
       onLogin(result.token, result.user);
     } catch (requestError) {
+      if (useSavedPassword && requestError instanceof ApiRequestError && requestError.status === 401) {
+        setSavedUsername('');
+        setRememberPassword(false);
+        setError('登录信息已失效，请重新输入密码。');
+        return;
+      }
       // 按服务端错误码映射提示；5xx 与内部错误不向用户展示原始内容。
       setError(
         requestError instanceof ApiRequestError
@@ -608,12 +659,46 @@ export function LoginPage({ onLogin }: { onLogin: (token: string, user: User) =>
               {mode === 'login' ? '欢迎回来' : '账号注册'}
             </h2>
             <span>
-              {mode === 'login' ? '请输入账号和密码进入系统' : '提交资料，审核通过后即可登录'}
+              {mode === 'register'
+                ? '提交资料，审核通过后即可登录'
+                : smsLogin
+                  ? '请输入已绑定的手机号和短信验证码'
+                  : useSavedPassword
+                    ? '已记住密码，点击「登录系统」即可进入'
+                    : rememberPassword
+                      ? '本机记住密码 30 天，公用设备请勿勾选'
+                      : '请输入账号和密码进入系统'}
             </span>
           </div>
 
-          {mode === 'login' ? (
-            <form onSubmit={login}>
+          {mode === 'login' && (
+            <LoginMethodSwitch
+              sms={smsLogin}
+              disabled={submitting || forgetting}
+              onChange={(sms) => {
+                setSmsLogin(sms);
+                setShowPassword(false);
+                setPassword('');
+                setError('');
+              }}
+            />
+          )}
+
+          {smsLogin ? (
+            <SmsForm
+              purpose="login"
+              busy={submitting}
+              setBusy={setSubmitting}
+              onLogin={onLogin}
+              onRegister={() => switchMode('register')}
+            />
+          ) : mode === 'login' ? (
+            <form
+              onSubmit={login}
+              onChangeCapture={() => {
+                loginEdited.current = true;
+              }}
+            >
               {success && (
                 <p className="form-success">
                   <CheckCircle2 size={17} />
@@ -626,8 +711,16 @@ export function LoginPage({ onLogin }: { onLogin: (token: string, user: User) =>
                   <UserRound size={18} />
                   <input
                     value={username}
+                    disabled={submitting || forgetting}
                     onChange={(event) => {
-                      setUsername(event.target.value);
+                      const next = event.target.value;
+                      const matches = !!savedUsername && next.trim().toLowerCase() === savedUsername;
+                      if (matches !== savedAccount) {
+                        setPassword('');
+                        setShowPassword(false);
+                        setRememberPassword(matches);
+                      }
+                      setUsername(next);
                       setError('');
                     }}
                     autoComplete="username"
@@ -643,32 +736,41 @@ export function LoginPage({ onLogin }: { onLogin: (token: string, user: User) =>
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
+                    disabled={submitting || forgetting}
                     onChange={(event) => {
                       setPassword(event.target.value);
+                      if (!event.target.value) setShowPassword(false);
                       setError('');
                     }}
                     autoComplete="current-password"
-                    placeholder="请输入密码"
-                    aria-required="true"
+                    placeholder={useSavedPassword ? '••••••••' : '请输入密码'}
+                    aria-required={!useSavedPassword}
                   />
-                  <button
-                    type="button"
-                    className="password-visibility"
-                    onClick={() => setShowPassword((visible) => !visible)}
-                    aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                  >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
+                  {useSavedPassword ? (
+                    <span className="saved-password-mark" role="img" aria-label="密码已记住">
+                      <CheckCircle2 size={18} aria-hidden="true" />
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="password-visibility"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                      aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                    >
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  )}
                 </div>
               </label>
               <div className="auth-preferences">
                 <label className="remember-control">
                   <input
                     type="checkbox"
-                    checked={rememberUsername}
-                    onChange={(event) => setRememberUsername(event.target.checked)}
+                    checked={rememberPassword}
+                    disabled={submitting || forgetting}
+                    onChange={(event) => void changeRememberPassword(event.target.checked)}
                   />
-                  <span>记住账号</span>
+                  <span>记住密码</span>
                 </label>
                 <button
                   type="button"
@@ -685,12 +787,13 @@ export function LoginPage({ onLogin }: { onLogin: (token: string, user: User) =>
                 </p>
               )}
               <div className="login-submit-stack">
-                <button className="primary-button login-button" disabled={submitting}>
+                <button className="primary-button login-button" disabled={submitting || forgetting}>
                   {submitting ? '登录中…' : '登录系统'} <ArrowRight size={18} />
                 </button>
                 <button
                   type="button"
                   className="secondary-button register-entry"
+                  disabled={submitting || forgetting}
                   onClick={() => switchMode('register')}
                 >
                   账号注册

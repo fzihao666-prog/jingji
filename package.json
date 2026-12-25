@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "sms:configure": "node scripts/configure-sms.mjs",
     "template:build": "tsx scripts/build-data-import-template.mjs",
     "dev": "tsx server/dev.ts",
     "dev:web": "vite",
@@ -35,6 +36,9 @@
     "test:coverage": "node scripts/run-vitest.mjs run --coverage"
   },
   "dependencies": {
+    "@alicloud/dysmsapi20170525": "5.1.0",
+    "@alicloud/openapi-core": "1.0.11",
+    "@darabonba/typescript": "1.0.7",
     "@e965/xlsx": "^0.20.3",
     "@vitejs/plugin-react": "latest",
     "bcryptjs": "latest",

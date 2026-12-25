@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { validateRegistrationDemographics } from '../../shared/registration-demographics.ts';
 import { beijingDate } from '../core/coach-daily-todos.ts';
 import { passwordPool, PasswordPoolError } from '../core/password-pool.ts';
-import type { Express } from 'express';
+import type { Express, NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import {
   clearRateLimit,
@@ -29,6 +29,15 @@ import { logger } from '../core/logger.ts';
 import { PROVINCE_CITIES } from '../../shared/regions.ts';
 import { isProject, PROJECTS } from '../../shared/projects.ts';
 import { LOGIN_ERROR_MESSAGES } from '../../shared/login-errors.ts';
+import type { SmsSender } from './aliyun-sms.ts';
+import { registerSmsRoutes } from './sms-routes.ts';
+import {
+  forgetLogin,
+  rememberedUser,
+  rotateLogin,
+  sameOrigin,
+  saveLogin,
+} from './remembered-login.ts';
 
 import type { AuthUser, Project } from '../core/shared-server.ts';
 import type { Role } from '../../shared/access.ts';
@@ -44,10 +53,50 @@ function withCoachCategories(user: AuthUser) {
   return { ...user, coachCategories: categories };
 }
 
+function limitLogin(req: Request, res: Response, next: NextFunction) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (consumeRateLimit(req, 'login', 12, 15 * 60 * 1000)) {
+    return res.status(429).json({
+      message: LOGIN_ERROR_MESSAGES.RATE_LIMITED,
+      code: 'RATE_LIMITED',
+    });
+  }
+  next();
+}
+
+function finishLogin(
+  req: Request,
+  res: Response,
+  user: AuthUser,
+  remember?: boolean | 'reuse'
+) {
+  const profile = withCoachCategories(user);
+  if (remember === 'reuse') {
+    if (!rotateLogin(req, res, user)) return savedLoginExpired(res);
+  } else if (remember) {
+    saveLogin(req, res, user);
+  } else if (remember === false && sameOrigin(req)) {
+    forgetLogin(req, res);
+  }
+  const token = jwt.sign(user, jwtSecret, { expiresIn: '12h' });
+  clearRateLimit(req, 'login');
+  res.json({ token, user: profile });
+}
+
+function savedLoginExpired(res: Response) {
+  return res.status(401).json({ message: '请重新输入密码。', code: 'REMEMBERED_LOGIN_INVALID' });
+}
+
+const rememberedInput = z.strictObject({ username: z.string().trim().min(1).max(128).toLowerCase() });
+const rememberOption = z.boolean().optional();
+
 export function registerAuthRoutes(
   app: Express,
-  passwords: Pick<typeof passwordPool, 'hash' | 'compare'> = passwordPool
+  passwords: Pick<typeof passwordPool, 'hash' | 'compare'> = passwordPool,
+  smsSender?: SmsSender | null
 ) {
+  registerSmsRoutes(app, passwords, limitLogin, finishLogin, smsSender);
+
   app.get('/api/observer/teams', requireAuth, (req, res) => {
     const teams = accessibleTeams(req.authUser!)
       .map((team) => ({ ...team, coaches: readTeamCoaches(db, team.project, team.name) }));
@@ -448,13 +497,45 @@ export function registerAuthRoutes(
     }
   });
 
-  app.post('/api/auth/login', async (req, res) => {
+  app.get('/api/auth/remembered', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const site = req.get('sec-fetch-site');
+    if ((req.get('origin') && !sameOrigin(req)) || (site && site !== 'same-origin')) {
+      return res.sendStatus(403);
+    }
+    res.json({ username: rememberedUser(req)?.username ?? null });
+  });
+
+  app.delete('/api/auth/remembered', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!sameOrigin(req)) return res.sendStatus(403);
+    forgetLogin(req, res);
+    res.json({ username: null });
+  });
+
+  app.post('/api/auth/remembered', limitLogin, (req, res) => {
+    if (!sameOrigin(req)) return res.sendStatus(403);
+    const input = rememberedInput.safeParse(req.body);
+    const user = rememberedUser(req);
+    if (!input.success || !user || input.data.username !== user.username) {
+      return savedLoginExpired(res);
+    }
+    finishLogin(req, res, user, 'reuse');
+  });
+
+  app.use('/api/auth/remembered', (error: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(error);
+    if (error instanceof SyntaxError) return res.status(400).json({ message: '登录参数无效。' });
+    logger.error('remembered login failed');
+    res.status(500).json({ message: LOGIN_ERROR_MESSAGES.SERVER_ERROR, code: 'SERVER_ERROR' });
+  });
+
+  app.post('/api/auth/login', limitLogin, async (req, res) => {
     try {
-      if (consumeRateLimit(req, 'login', 12, 15 * 60 * 1000)) {
-        return res.status(429).json({
-          message: LOGIN_ERROR_MESSAGES.RATE_LIMITED,
-          code: 'RATE_LIMITED',
-        });
+      const remember = rememberOption.safeParse(req.body?.rememberPassword);
+      if (!remember.success) return res.status(400).json({ message: '记住密码选项无效。' });
+      if (remember.data && !sameOrigin(req)) {
+        return res.status(403).json({ message: '无法在当前页面记住密码，请取消勾选后登录。' });
       }
       const username = cleanString(req.body?.username).toLowerCase();
       const password = cleanString(req.body?.password);
@@ -535,9 +616,7 @@ export function registerAuthRoutes(
         athleteId: row.athlete_id,
         sessionVersion: row.session_version,
       };
-      const token = jwt.sign(user, jwtSecret, { expiresIn: '12h' });
-      clearRateLimit(req, 'login');
-      res.json({ token, user: withCoachCategories(user) });
+      finishLogin(req, res, user, remember.data);
     } catch (error) {
       if (error instanceof PasswordPoolError) {
         res.setHeader('Retry-After', '1');
@@ -561,6 +640,7 @@ export function registerAuthRoutes(
   app.post('/api/auth/logout', requireAuth, (req, res) => {
     const userId = req.authUser!.id;
     db.prepare('UPDATE users SET session_version = session_version + 1 WHERE id = ?').run(userId);
+    if (sameOrigin(req)) rotateLogin(req, res, req.authUser!, req.authUser!.sessionVersion + 1);
     db.prepare(
       'INSERT INTO audit_logs (user_id, action, entity_type, entity_id) VALUES (?, ?, ?, ?)'
     ).run(userId, 'LOGOUT', 'user', userId);

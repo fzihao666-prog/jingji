@@ -25,6 +25,11 @@ describe('外部阅览接口边界', () => {
     ).toBe(true);
     expect(observerRequestAllowed('POST', '/api/auth/logout')).toBe(true);
     expect(observerRequestAllowed('POST', '/api/auth/change-password')).toBe(true);
+    expect(observerRequestAllowed('POST', '/api/auth/sms/send')).toBe(true);
+    expect(observerRequestAllowed('GET', '/api/auth/login-phone')).toBe(true);
+    expect(observerRequestAllowed('POST', '/api/auth/login-phone')).toBe(true);
+    expect(observerRequestAllowed('DELETE', '/api/auth/login-phone')).toBe(true);
+    expect(observerRequestAllowed('DELETE', '/api/auth/login-phone/1')).toBe(false);
   });
   it('剔除嵌套历史快照的私人信息和内部自由备注，保留训练数值', () => {
     expect(

@@ -1021,6 +1021,7 @@ export function registerAccessRoutes(app: Express) {
         for (const table of [
           'user_project_permissions', 'user_team_permissions', 'user_area_permissions',
           'coach_profiles', 'coach_work_status', 'account_profiles', 'user_dashboard_preferences',
+          'login_phones',
         ]) {
           db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(id);
         }

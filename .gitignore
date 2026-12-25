@@ -9,6 +9,9 @@ data/*.db-wal
 /data/uploads/athlete-photos/
 data/.jwt-secret
 .env
+.env.sms.local
+.env.sms.local.*
+/.jingji-sms/
 .env.compose
 *.log
 tmp/
