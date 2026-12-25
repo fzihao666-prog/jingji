@@ -14,6 +14,7 @@ import { ContentState } from './components/PageLayout';
 import { LoginPage } from './pages/LoginPage';
 import type { Athlete, Project, ProjectTeam, TrainingRecord, User } from './types';
 import { addDays, toIsoDate } from './utils';
+import { TeamWeekPage } from './pages/TeamWeekPage';
 import { SYSTEM_MANAGEMENT_ROLES } from '../shared/access';
 import { isProject, PROJECTS } from '../shared/projects';
 
@@ -465,6 +466,8 @@ export default function App() {
     return (
       <>
         {page === 'overview' && <OverviewPage {...shared} user={user} filters={trainingFilters} />}
+        {page === 'week-plans' && <TeamWeekPage project={project} teamId={teamId} teamName={teams.find(t=>t.id===teamId)?.name}
+          filters={renderTrainingFilters(undefined,false)} onNavigationGuardChange={setNavigationGuard} />}
         {page === 'special-overview' && (
           <SpecialTrainingDashboard
             renderFilters={(controls) => renderTrainingFilters(controls, false)}

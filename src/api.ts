@@ -31,7 +31,7 @@ import type { StrengthActualSet, StrengthDayPlan, StrengthDayPlanImportPreview, 
 import type { StrengthCatalogMetric, StrengthEntryForm } from '../shared/strength-model';
 import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance, StrengthWorkbenchMember } from '../shared/strength-day-status';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
-import type { TeamPlan, TeamPlanChartSession, TeamPlanInput } from '../shared/team-plan';
+import type { PlanLibrary, TeamPlan, TeamPlanChartSession, TeamPlanInput } from '../shared/team-plan';
 import type { TeamTrainingBoard, TeamTrainingColumnMapping, TrainingUploadResult, TrainingConfirmation, TeamTrainingPeriod } from '../shared/team-training-stats';
 import type { WeeklyGenerationInput } from '../shared/team-weekly-generation';
 import type { NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestProjectLibraryImport, TestTemplateField, TestTemplatePreview } from '../shared/test-template';
@@ -1735,8 +1735,11 @@ export const api = {
       body: JSON.stringify({ importId }),
     });
   },
+  savePlanForms(project:string,teamId:number,library:PlanLibrary){
+    return request<PlanLibrary>('/api/team-plans/forms',{method:'PUT',body:JSON.stringify({project,teamId,...library})})
+  },
   teamPlanWeek(query: TeamPlanWeekQuery, signal?: AbortSignal) {
-    return request<{ plans: TeamPlan[]; canEdit: boolean; coachNames: string[] }>(
+    return request<{ plans: TeamPlan[]; library?:PlanLibrary; canEdit: boolean; coachNames: string[] }>(
       `/api/team-plans?${teamPlanWeekQuery(query)}`,
       { signal }
     );

@@ -1,5 +1,6 @@
 import {
   Download,
+  FileDown,
   FileSpreadsheet,
   Pencil,
   Plus,
@@ -48,6 +49,7 @@ type CurrentEdit = {
 };
 type Cell = { date: string; label: string; period: PlanWeekPeriod };
 type Props = {
+  view?:PlanView;
   project: Project;
   teamId: number | null;
   teamName?: string;
@@ -59,12 +61,8 @@ type Props = {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败，请重试。');
 
-function activePlan(plans: TeamPlan[], editing = false) {
-  const rootIds = new Set(plans.map((plan) => plan.rootId));
-  if (rootIds.size !== 1) return undefined;
-  const ordered = [...plans].sort((a, b) => b.version - a.version);
-  return ordered.find(plan => editing ? plan.status === 'draft' || plan.status === 'pending' : plan.status === 'published') ?? ordered[0];
-}
+import { activePlan, planSessions, type PlanView } from './plan-session-text';
+import { PlanSession, PlanMode } from './PlanSession';
 
 export function SpecialWeekPlan(props: Props) {
   if (props.teamId !== null) {
@@ -82,7 +80,7 @@ export function SpecialWeekPlan(props: Props) {
 function WeekPlanCard({
   project,
   teamId,
-  teamName, week, setWeek,
+  teamName, week, setWeek, view='special',
   onNavigationGuardChange,
   onPlanSaved,
 }: Props & { teamId: number }) {
@@ -97,6 +95,9 @@ function WeekPlanCard({
     setHover((current) => (!anchor || current?.anchor === anchor ? undefined : current));
   }, []);
   const [templateOpen, setTemplateOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportView,setExportView]=useState<PlanView>(view)
+  const [compact, setCompact] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
@@ -155,7 +156,7 @@ function WeekPlanCard({
   const coaching = loaded?.coachNames ?? [];
   const end = weekDate(week, 6);
   const days = planWeekdays.map((label, index) => ({ label, date: weekDate(week, index) }));
-  const sessions = displayed?.data.sessions ?? [];
+  const sessions = planSessions(displayed?.data.sessions ?? [],edit?'all':view);
   const unassigned = sessions.filter((session) => !planWeekPeriod(session.period));
 
   const editing = Boolean(edit);
@@ -183,6 +184,17 @@ function WeekPlanCard({
     setEdit({ base: editable, input, original: input });
   }
 
+  async function copyPrevious(){
+    setBusy(true);setError('')
+    try{
+      const prior=activePlan((await api.teamPlanWeek({project,teamId,week:weekDate(week,-7)})).plans)
+      if(!prior||prior.status!=='published')throw Error('上周没有可复制的已生效计划。')
+      const info=prior.data.week??emptyPlanWeek()
+      const slots=Object.fromEntries(Object.entries(info.slots).map(([key,value])=>[weekDate(key.slice(0,10),7)+key.slice(10),value]))
+      const input:TeamPlanInput={title:prior.title,startDate:week,endDate:end,data:{...prior.data,overrides:[],week:{...info,slots,countsTowardExecution:undefined},sessions:prior.data.sessions.map(({statsSource,...s})=>({...s,id:crypto.randomUUID(),date:weekDate(s.date,7)}))}}
+      setEdit({input,original:{...input,title:'',data:{goal:'',focus:'',sessions:[],overrides:[],week:emptyPlanWeek()}}})
+    }catch(err){setError(message(err))}finally{setBusy(false)}
+  }
   function retry() {
     setResult(null);
     setLoadError('');
@@ -351,6 +363,22 @@ function WeekPlanCard({
     closeCell();
   }
 
+  async function downloadPlan(format: 'pdf' | 'xlsx' | 'docx' | 'md') {
+    if (!planned) return;
+    setExportOpen(false);
+    closeHover();
+    setBusy(true);
+    setError('');
+    try {
+      const { exportWeekPlan } = await import('../pdf/exportWeekPlan');
+      await exportWeekPlan({...planned,data:{...planned.data,sessions:planSessions(planned.data.sessions,exportView)}}, [projectLabel(project), teamName].filter(Boolean).join(' · '), week, format);
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const actions = edit ? (
     <div className="week-plan-actions week-plan-header-actions">
       <button
@@ -376,8 +404,17 @@ function WeekPlanCard({
         保存
       </button>
     </div>
-  ) : canEdit ? (
+  ) : planned || canEdit ? (
     <div className="week-plan-actions week-plan-header-actions">
+      {planned && (
+        <button type="button" className="secondary-button" disabled={busy} aria-haspopup="dialog"
+          onClick={() => { closeHover(); setExportOpen(true); }}>
+          <FileDown size={16} aria-hidden />
+          导出
+        </button>
+      )}
+      {canEdit && <>
+      {!editable && <button type="button" className="secondary-button" disabled={busy} onClick={()=>void copyPrevious()}>复制上周</button>}
       <button
         ref={templateButton}
         type="button"
@@ -396,11 +433,12 @@ function WeekPlanCard({
         {planned ? <Pencil size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
         {planned ? '编辑计划' : '新建计划'}
       </button>
+      </>}
     </div>
   ) : null;
 
   return (
-    <ChartCard title="训练计划" className="special-week-plan" actions={actions}>
+    <ChartCard title={view==='all'?'队伍周计划':edit?'编辑整队周计划':'训练计划'} className="special-week-plan" actions={actions}>
       {!loaded && !loadError && <p role="status">正在读取周计划…</p>}
       {loadError && (
         <div className="week-plan-actions">
@@ -434,6 +472,7 @@ function WeekPlanCard({
       {hasConflict && <p role="alert">本周有多份队伍计划，请先在队伍训练计划中处理冲突。</p>}
 
       <div className="week-plan-heading">
+        <PlanMode compact={compact} onChange={setCompact} />
         <h3 ref={heading} tabIndex={-1}>
           {edit
             ? edit.imported
@@ -637,23 +676,12 @@ function WeekPlanCard({
                     const arranged = sessions.filter(
                       (item) => item.date === day.date && planWeekPeriod(item.period) === code
                     );
-                    const summary = arranged
-                      .map((item) =>
-                        [
-                          item.content,
-                          item.distanceKm == null ? '' : item.distanceKm + ' km',
-                          item.durationMin == null ? '' : item.durationMin + ' min',
-                          item.intensity,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')
-                      )
-                      .join('\n');
+                    const summary = arranged.length > 0;
                     const slotKey = planWeekSlotKey(day.date, code);
                     const slot = weekInfo.slots[slotKey];
                     const change = importChanges?.slots[slotKey];
                     const text =
-                      summary ||
+                      summary ? arranged.map(item => <PlanSession key={item.id} session={item} compact={compact} />) :
                       (slot === 'rest' ? (
                         planWeekSlotLabel(slot)
                       ) : (
@@ -679,7 +707,7 @@ function WeekPlanCard({
                                 pointsAtPreview(hoverPanel.current, event.nativeEvent)
                               )
                                 return;
-                              if (!arranged.length || busy || cell) {
+                              if (!compact || !arranged.length || busy || cell) {
                                 closeHover();
                                 return;
                               }
@@ -740,6 +768,21 @@ function WeekPlanCard({
           ))}
         </details>
       )}
+      {exportOpen && planned && (
+        <TemplatePreviewDialog title="导出周训练计划" busy={false} closeLabel="关闭" onClose={() => setExportOpen(false)}>
+          <label>导出内容 <select value={exportView} onChange={e=>setExportView(e.target.value as PlanView)}>
+<option value="all">全部训练计划</option><option value="special">仅专项（含恢复）</option><option value="physical">仅体能</option>
+</select></label>
+<div className="week-plan-template-actions week-plan-export-options">
+            {([['pdf', 'PDF'], ['xlsx', 'Excel'], ['docx', 'Word'], ['md', 'Markdown']] as const).map(([format, label]) => (
+              <button key={format} type="button" className="secondary-button" onClick={() => void downloadPlan(format)}>
+                <Download size={16} aria-hidden />
+                {label} (.{format})
+              </button>
+            ))}
+          </div>
+        </TemplatePreviewDialog>
+      )}
       {templateOpen && (
         <TemplatePreviewDialog
           title="训练计划模板"
@@ -789,6 +832,8 @@ function WeekPlanCard({
       )}
       {cell && (
         <SpecialWeekPlanSlotDialog
+          project={project} teamId={teamId} library={loaded?.library}
+          onLibrary={library=>setResult(old=>old?{...old,library}:old)}
           title={cell.label}
           date={cell.date}
           period={cell.period}

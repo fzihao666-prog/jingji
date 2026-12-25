@@ -59,7 +59,7 @@ function drawWatermark(canvas: HTMLCanvasElement, text: string) {
   context.restore();
 }
 
-function safeFileName(value: string) {
+export function safeFileName(value: string) {
   return value
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
     .replace(/\s+/g, '_')

@@ -45,6 +45,7 @@ export type DataCollectionPageKey =
   'bluetooth' | 'data-completeness' | 'data-import' | 'data-management' | 'reports';
 export type PageKey =
   | 'overview'
+  | 'week-plans'
   | SpecialPageKey
   | 'strength-overview'
   | 'strength-enode'
@@ -236,6 +237,10 @@ export function AppShell({
               </button>
             );
           })}
+          <button className={page === 'week-plans' ? 'active' : ''} onClick={() => choosePage('week-plans')}>
+            <ClipboardList size={19} strokeWidth={1.8} aria-hidden />
+            <span><strong>训练计划</strong></span>
+          </button>
           <button
             className={page.startsWith('special-') ? 'active' : ''}
             onClick={() => choosePage('special-overview')}

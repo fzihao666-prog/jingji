@@ -199,12 +199,13 @@
 }
 
 .week-plan-cell > span {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  display: block;
+  min-width: 0;
   overflow-wrap: anywhere;
   white-space: pre-line;
+}
+.week-plan-scroll td[data-scheduled='true'] {
+  vertical-align: top;
 }
 
 .week-plan-cell > [data-empty='true'],
@@ -269,6 +270,12 @@
 
 .week-plan-header-actions {
   justify-content: flex-end;
+}
+
+.week-plan-export-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 12px;
 }
 
 .template-preview-dialog:has(.week-plan-template-actions) {

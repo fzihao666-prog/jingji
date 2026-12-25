@@ -2,7 +2,11 @@ import type { TeamPlanWeek } from './team-plan-week.js';
 
 export const MAX_TEAM_PLAN_SESSIONS = 1000;
 
+export type PlanField={name:string;unit:string;value:string;target:boolean;actual:boolean}
+export type PlanForm={name:string;session:TeamPlanSession;isDefault:boolean}
+export type PlanLibrary={revision:number;forms:PlanForm[]}
 export interface TeamPlanItem {
+  fields?:PlanField[];
   exerciseCode?: string;
   id: string;
   title: string;

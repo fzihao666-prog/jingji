@@ -35,10 +35,11 @@ const item = z
     id: z.string().trim().min(1).max(100),
     title: z.string().trim().min(1).max(200),
     exerciseCode: z.string().trim().min(1).max(80).optional(),
+    fields:z.array(z.object({name:z.string().trim().min(1).max(80),unit:z.string().trim().max(40),value:z.string().trim().max(100),target:z.boolean(),actual:z.boolean()}).strict()).optional(),
     description: z.string().max(2000).default(''),
   })
   .strict();
-const session = z
+export const session = z
   .object({
     id: z.string().trim().min(1).max(100),
     date,

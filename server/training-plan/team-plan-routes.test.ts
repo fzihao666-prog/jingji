@@ -85,6 +85,16 @@ const data = {
   ],
 };
 
+it('小队表单按整队权限、项目和版本隔离', async()=>{
+ const body={teamId:1,project:'赛艇',revision:0,forms:[{name:'核心',isDefault:true,session:{...data.sessions[0],category:'physical',items:[{id:'a',title:'平板支撑',fields:[{name:'时长',value:'60',unit:'秒',target:true,actual:true}]}]}}]}
+ const save=(v=body)=>call('/forms',v,'PUT')
+ expect((await save({...body,project:'排球'})).status).toBe(403)
+ expect((await save({...body,forms:body.forms.concat(body.forms)})).status).toBe(400)
+ expect((await save()).status).toBe(200)
+ expect((await save()).status).toBe(409)
+ expect(await call('?teamId=1&project=赛艇&week=2026-10-12',undefined,'GET')).toMatchObject({library:{revision:1,forms:[{name:'核心'}]}})
+ expect((await save({...body,revision:1,forms:[]})).status).toBe(200)
+})
 it('下载模板并导入多个队伍计划草稿，按整队和项目授权校验，重传不重复写入', async () => {
   fixture.ids = [1, 2];
   fixture.role = 'SCC';

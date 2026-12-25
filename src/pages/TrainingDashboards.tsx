@@ -666,7 +666,7 @@ export function StrengthTrainingDashboard({
   }
 
   const planPanel = (
-    <StrengthPeriodPlan teamId={teamId ?? null} athleteId={athleteId} athletes={athletes}
+    <StrengthPeriodPlan project={project} teamId={teamId ?? null} athleteId={athleteId} athletes={athletes}
       from={from} to={to} period={period} summary={periodSummary}
       onSelect={(day, memberId) => {
         chooseDate(day);

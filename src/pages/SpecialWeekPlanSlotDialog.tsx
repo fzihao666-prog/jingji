@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
-import type { TeamPlanSession } from '../../shared/team-plan';
+import { applyForm, PlanFormPicker } from './PlanFormPicker';
+import type { PlanLibrary, TeamPlanSession } from '../../shared/team-plan';
 import {
   newWeekSession,
   planWeekRpeOptions,
@@ -9,8 +10,13 @@ import {
   type PlanWeekSlot,
 } from '../../shared/team-plan-week';
 import { TemplatePreviewDialog } from '../components/TemplatePreviewDialog';
+import { PlanSession } from './PlanSession';
 
 type Props = {
+  library?: PlanLibrary;
+  teamId?: number;
+  project?: string;
+  onLibrary?: (library: PlanLibrary) => void;
   title: string;
   date: string;
   period: PlanWeekPeriod;
@@ -21,21 +27,19 @@ type Props = {
 };
 
 export function WeekPlanSessionDetails({ session }: { session: TeamPlanSession }) {
-  const details = [
-    typeof session.distanceKm === 'number' && session.distanceKm+' km',
-    typeof session.durationMin === 'number' && `计划 ${session.durationMin} 分钟`,
-    session.intensity && `计划强度 ${session.intensity}`,
-  ].filter(Boolean);
   return (
     <article className="week-plan-lesson">
-      <p className="week-plan-text">{session.content}</p>
-      {!!details.length && <p className="week-plan-muted">{details.join(' · ')}</p>}
+      <PlanSession session={session} />
     </article>
   );
 }
 
 export function SpecialWeekPlanSlotDialog({
   title,
+  library,
+  teamId,
+  project,
+  onLibrary,
   date,
   period,
   sessions,
@@ -44,17 +48,21 @@ export function SpecialWeekPlanSlotDialog({
   onSave,
 }: Props) {
   const intensityHelpId = useId();
+  function fresh() {
+    return applyForm(
+      newWeekSession(crypto.randomUUID(), date, period),
+      library?.forms.find((f) => f.isDefault && f.session.category === 'special')
+    );
+  }
   const initialMode = status === 'rest' ? 'rest' : 'training';
   const [initial] = useState(() =>
-    onSave && initialMode === 'training' && !sessions.length
-      ? [newWeekSession(crypto.randomUUID(), date, period)]
-      : sessions
+    onSave && initialMode === 'training' && !sessions.length ? [fresh()] : sessions
   );
   const [draft, setDraft] = useState(initial);
   const [mode, setMode] = useState<'training' | 'blank' | 'rest'>(initialMode);
 
   function add() {
-    setDraft((items) => [...items, newWeekSession(crypto.randomUUID(), date, period)]);
+    setDraft((items) => [...items, fresh()]);
   }
 
   function update(id: string, patch: Partial<TeamPlanSession>) {
@@ -130,6 +138,45 @@ export function SpecialWeekPlanSlotDialog({
                 <fieldset key={item.id} className="week-plan-lesson">
                   {draft.length > 1 && <legend>训练项目 {index + 1}</legend>}
                   <label>
+                    训练类型
+                    <select
+                      value={item.category}
+                      onChange={(event) => {
+                        const category = event.target.value as TeamPlanSession['category'];
+                        const next = library?.forms.find(
+                          (f) => f.isDefault && f.session.category === category
+                        );
+                        if (
+                          next &&
+                          (!item.content ||
+                            window.confirm('套用该类型的小队默认表单并替换当前训练内容？'))
+                        )
+                          setDraft((old) =>
+                            old.map((s) => (s.id === item.id ? applyForm(s, next) : s))
+                          );
+                        else
+                          update(item.id, {
+                            category,
+                            activityCode: undefined,
+                            intensitySystem: undefined,
+                          });
+                      }}
+                    >
+                      <option value="special">专项</option>
+                      <option value="physical">体能</option>
+                      <option value="recovery">恢复</option>
+                    </select>
+                  </label>
+                  {library && teamId && project && onLibrary && (
+                    <PlanFormPicker
+                      key={item.category}
+                      {...{ library, item, teamId, project, onLibrary }}
+                      replace={(next) =>
+                        setDraft((old) => old.map((s) => (s.id === item.id ? next : s)))
+                      }
+                    />
+                  )}
+                  <label>
                     训练内容
                     <textarea
                       required
@@ -142,6 +189,157 @@ export function SpecialWeekPlanSlotDialog({
                       }}
                     />
                   </label>
+                  {item.items?.map((part, i) => (
+                    <div key={part.id}>
+                      <div className="week-plan-fields">
+                        <label>
+                          子项名称
+                          <input
+                            required
+                            pattern=".*\S.*"
+                            maxLength={200}
+                            value={part.title}
+                            onChange={(event) =>
+                              update(item.id, {
+                                items: item.items?.map((p, j) =>
+                                  i === j ? { ...p, title: event.target.value } : p
+                                ),
+                              })
+                            }
+                          />
+                        </label>
+                        <label>
+                          训练参数
+                          <textarea
+                            rows={2}
+                            maxLength={2000}
+                            value={part.description}
+                            placeholder="例如 5组 × 5次 × 100kg"
+                            onChange={(event) =>
+                              update(item.id, {
+                                items: item.items?.map((p, j) =>
+                                  i === j ? { ...p, description: event.target.value } : p
+                                ),
+                              })
+                            }
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() =>
+                            update(item.id, { items: item.items?.filter((_, j) => j !== i) })
+                          }
+                        >
+                          <Trash2 size={16} aria-hidden />
+                          删除子项
+                        </button>
+                      </div>
+                      {(part.fields ?? []).map((f, k) => {
+                        function patch(field: Partial<typeof f> | null) {
+                          update(item.id, {
+                            items: item.items?.map((p) =>
+                              p !== part
+                                ? p
+                                : {
+                                    ...part,
+                                    fields: part.fields?.flatMap((v, j) =>
+                                      k !== j ? [v] : field ? [{ ...v, ...field }] : []
+                                    ),
+                                  }
+                            ),
+                          });
+                        }
+                        return (
+                          <div className="plan-parameter" key={k}>
+                            <input
+                              required
+                              aria-label="指标"
+                              placeholder="指标"
+                              maxLength={80}
+                              value={f.name}
+                              onChange={(e) => patch({ name: e.target.value })}
+                            />
+                            <input
+                              aria-label="数值"
+                              placeholder="数值"
+                              maxLength={100}
+                              value={f.value}
+                              onChange={(e) => patch({ value: e.target.value })}
+                            />
+                            <input
+                              aria-label="单位"
+                              placeholder="单位"
+                              maxLength={40}
+                              value={f.unit}
+                              onChange={(e) => patch({ unit: e.target.value })}
+                            />
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={f.target}
+                                onChange={(e) => patch({ target: e.target.checked })}
+                              />
+                              计划
+                            </label>
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={f.actual}
+                                onChange={(e) => patch({ actual: e.target.checked })}
+                              />
+                              成绩
+                            </label>
+                            <button
+                              type="button"
+                              className="secondary-button"
+                              aria-label="删除指标"
+                              onClick={() => patch(null)}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() =>
+                          update(item.id, {
+                            items: item.items?.map((p) =>
+                              p !== part
+                                ? p
+                                : {
+                                    ...part,
+                                    fields: [
+                                      ...(part.fields ?? []),
+                                      { name: '', unit: '', value: '', target: true, actual: true },
+                                    ],
+                                  }
+                            ),
+                          })
+                        }
+                      >
+                        添加指标
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={(item.items?.length ?? 0) >= 50}
+                    onClick={() =>
+                      update(item.id, {
+                        items: [
+                          ...(item.items ?? []),
+                          { id: crypto.randomUUID(), title: '', description: '' },
+                        ],
+                      })
+                    }
+                  >
+                    <Plus size={16} aria-hidden />
+                    添加子项
+                  </button>
                   <div className="week-plan-fields">
                     <label>
                       计划距离（公里，选填）
@@ -200,7 +398,8 @@ export function SpecialWeekPlanSlotDialog({
                       </select>
                     </label>
                   </div>
-                  <button data-action="danger"
+                  <button
+                    data-action="danger"
                     type="button"
                     className="secondary-button"
                     aria-label={`删除训练项目 ${index + 1}`}
