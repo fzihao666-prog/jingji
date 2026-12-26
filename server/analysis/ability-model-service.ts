@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { buildRadarComparison } from '../../shared/athlete-radar-model.ts';
+import { abilityMeasurementKey } from '../../shared/ability-model.ts';
 import { isOfficialBodyMeasurement } from '../core/body-measurement-quality.ts';
 import type {
   AbilityMetricInput,
@@ -219,6 +220,14 @@ export function evaluateAbilityModel(
           ? abilityStandard(db, athleteId, athlete, model, input, metric, measurement?.testDate ?? to,
               references, weight ? weight.value : undefined)
           : undefined;
+        // 未确认的旧版或已换协议的快照仍能读取原始值，不能直接回写成当前目录标准。
+        if (match?.display.token && (!input.measurement || !live ||
+            abilityMeasurementKey(live.measurement) !== abilityMeasurementKey(input.measurement))) {
+          match.display.token = undefined;
+          match.display.unsupported = live
+            ? '请先在模型配置中核对并采用当前目录版本。'
+            : '当前目录中无此指标，保留原有数据。';
+        }
         const standard = input.basisMode !== 'team' ? match?.display : undefined;
         const threshold =
           input.basisMode !== 'team' && measurement && thresholdScore(rules, measurement);
@@ -227,7 +236,9 @@ export function evaluateAbilityModel(
         let basis: string | null = null;
         let basisSource: 'system' | 'team' | null = null;
         let referenceUnit = metric?.unit ?? '';
-        let evaluatedValue: number | null = null;
+        // 冠军值尚未填写时也能按同次实测体重显示原有相对成绩，不把缺失体重替换为零。
+        let evaluatedValue: number | null = match?.relative && weight && value !== null
+          ? value / weight.value : null;
         let method: AbilityResult['dimensions'][number]['metrics'][number]['method'] = null;
         if (standard?.value != null && metric?.allowsTarget && metric.direction !== 'neutral' &&
             value !== null && (!match?.relative || weight)) {

@@ -111,8 +111,8 @@ it.each([
     expect(html).not.toContain('趋势');
     expect(html).not.toContain('参考差距分析');
     expect(html).not.toContain('<input');
-    if (athleteId === 1) expect(html).toContain('修改冠军模型');
-    else expect(html).not.toContain('修改冠军模型');
+    if (athleteId === 1) expect(html).toContain('修改冠军标准');
+    else expect(html).not.toContain('修改冠军标准');
     expect(html).toContain(achieved === null ? '<td>—</td>' : '<td>' + achieved / 2 + '</td>');
   }
 );
@@ -180,22 +180,34 @@ it.each([
     expect(html).not.toContain('<td>0</td>');
     expect(html).not.toContain('<td>55</td>');
     expect(html).toContain('未配置冠军值的指标暂不对比');
-    expect(html.includes('修改冠军模型')).toBe(canEdit);
+    expect(html.includes('修改冠军标准')).toBe(canEdit);
   }
 );
 
 it('小队对标复用冠军表，少于三项只显示实测均值并保留真实零', () => {
-  const html = renderToStaticMarkup(createElement(PhysicalChampionOverview, {
-    group: {
-      references: [],
-      modelDimensions:[{id:null,key:'grip',revision:0,label:'握力',value:50,unit:'kg',estimated:false}],
-      team:[{key:'grip',value:0,sampleCount:1,achievedPercent:0}],
-    },
-    canEdit:false,
-    editableKeys:['grip'],
-    editValue:()=>{},
-  }));
-  expect(html).toContain('修改冠军模型');
+  const html = renderToStaticMarkup(
+    createElement(PhysicalChampionOverview, {
+      group: {
+        references: [],
+        modelDimensions: [
+          {
+            id: null,
+            key: 'grip',
+            revision: 0,
+            label: '握力',
+            value: 50,
+            unit: 'kg',
+            estimated: false,
+          },
+        ],
+        team: [{ key: 'grip', value: 0, sampleCount: 1, achievedPercent: 0 }],
+      },
+      canEdit: true,
+      editableKeys: ['grip'],
+      onSave: async () => {},
+    })
+  );
+  expect(html).toContain('修改冠军标准');
   expect(html).toContain('<td>50</td>');
   expect(html).toContain('<td>0</td>');
   expect(html).not.toMatch(/physical-champion-chart|对标运动员/);

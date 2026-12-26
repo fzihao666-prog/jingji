@@ -2,6 +2,12 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Save } from 'lucide-react';
 import type { AbilityEntry } from '../../shared/ability-model';
 import { api, type AbilityEntryQuery } from '../api';
+import {
+  championUnit,
+  formatChampionValue,
+  isTimedMetric,
+  parseChampionValue,
+} from './champion-values';
 import { toIsoDate } from '../utils';
 import { TemplatePreviewDialog } from './TemplatePreviewDialog';
 
@@ -60,11 +66,24 @@ export function AbilityResultDialog({
     event.preventDefault();
     if (!entry || busy) return;
     const form = new FormData(event.currentTarget);
-    const changes = entry.fields.flatMap(({ key, value, issue }, i) => {
-      const raw = form.get('result' + i);
-      if (issue || raw === null || raw === '' || Number(raw) === value) return [];
-      return [{ key, value: Number(raw) }];
-    });
+    const changes: Array<{ key: string; value: number }> = [];
+    for (const [i, field] of entry.fields.entries()) {
+      const raw = String(form.get('result' + i) ?? '').trim();
+      if (field.issue || !raw) continue;
+      const timed = isTimedMetric(field.unit);
+      if (timed && raw === formatChampionValue(field.value, field.unit)) continue;
+      const value = parseChampionValue(raw, field.unit);
+      if (value === field.value || value === null) continue;
+      if (!Number.isFinite(value) || (timed && value < 0)) {
+        return setError(
+          field.label + (timed ? '请填写分:秒或总秒数，例如 6:05.3 或 365.3。' : '请填写有效数字。')
+        );
+      }
+      if ((field.min != null && value < field.min) || (field.max != null && value > field.max)) {
+        return setError(field.label + '超出测试范围，请检查数值和单位。');
+      }
+      changes.push({ key: field.key, value });
+    }
     if (!changes.length) return setError('请填写或修改至少一项测试结果。');
     setBusy(true);
     setError('');
@@ -116,18 +135,27 @@ export function AbilityResultDialog({
           {entry?.fields.map((field, i) => (
             <label key={entry.token + field.key}>
               {field.label}
-              {field.unit && '（' + field.unit + '）'}
+              {field.unit && '（' + championUnit(field.unit) + '）'}
               {field.protocol && <small>{field.protocol}</small>}
               {field.issue ? (
                 <small>{field.issue}</small>
               ) : (
                 <input
-                  type="number"
                   name={'result' + i}
-                  step="any"
-                  min={field.min}
-                  max={field.max}
-                  defaultValue={field.value ?? ''}
+                  {...(isTimedMetric(field.unit)
+                    ? {
+                        type: 'text',
+                        placeholder: '分:秒或总秒数',
+                        defaultValue:
+                          field.value == null ? '' : formatChampionValue(field.value, field.unit),
+                      }
+                    : {
+                        type: 'number',
+                        step: 'any',
+                        min: field.min,
+                        max: field.max,
+                        defaultValue: field.value ?? '',
+                      })}
                 />
               )}
             </label>
@@ -147,7 +175,8 @@ export function AbilityResultDialog({
                 重试
               </button>
             )}
-            <button data-action="save"
+            <button
+              data-action="save"
               type="submit"
               className="primary-button"
               disabled={!entry?.fields.some((f) => !f.issue)}

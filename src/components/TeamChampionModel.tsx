@@ -1,179 +1,254 @@
 import { useState } from 'react';
-import { SlidersHorizontal, Upload } from 'lucide-react';
-import type { AbilityKind } from '../../shared/ability-model';
+import { ClipboardPenLine, SlidersHorizontal } from 'lucide-react';
+import type { AbilityKind, AbilityStandardChange } from '../../shared/ability-model';
 import type { Athlete, Project } from '../types';
 import { AbilityModelWorkspace, metricLabel } from './AthleteAbilityCard';
 import { ChartCard, ContentState } from './PageLayout';
 import { PhysicalChampionOverview } from './PhysicalChampionOverview';
 import './PhysicalChampionModel.css';
 
-type Props = {
+type ChampionScope = {
   project: Project;
-  teamId: number | null;
+  teamId?: number | null;
+  teamName?: string;
   athleteId?: number | null;
   athletes: Athlete[];
   from: string;
   to: string;
-  kind: AbilityKind;
-  onOpenDataImport?: () => void;
+  onResultsSaved?: () => void;
 };
 
-function TeamComparison({
-  project,
-  teamId,
-  athletes,
-  athleteId,
-  from,
-  to,
-  kind,
-  onOpenDataImport,
-}: Props) {
-  const [selection, setSelection] = useState('');
-  const groupKey = (a: Athlete) =>
-    [a.gender || '未分组', kind === 'special' && a.eventItem].filter(Boolean).join(' · ');
-  const members = athletes.filter((a) => a.project === project && a.teamId === teamId);
-  const groups = [...new Set(members.map(groupKey))];
-  const preferred = members.find((a) => a.id === athleteId);
-  const group = groups.includes(selection)
-    ? selection
-    : preferred
-      ? groupKey(preferred)
-      : groups[0];
-  const anchor = members.find((a) => groupKey(a) === group);
-  const upload = onOpenDataImport && (
-    <button type="button" className="primary-button" onClick={onOpenDataImport}>
-      <Upload size={16} aria-hidden />
-      批量上传{kind === 'special' ? '专项' : '体能'}测试
-    </button>
-  );
-  if (!teamId || !anchor)
-    return (
-      <ContentState
-        kind="empty"
-        title={teamId ? '当前队伍暂无可对标的运动员' : '选择队伍查看小队冠军模型'}
-        action={upload}
-      />
-    );
-  return (
-    <AbilityModelWorkspace
-      key={anchor.id}
-      athleteId={anchor.id}
-      teamId={teamId}
-      from={from}
-      to={to}
-      kind={kind}
-      renderTeam={(data, actions) => {
-        const columns = data.comparison ?? [];
-        const details = columns.map(
-          ({ dimension, metric }) => data.result?.dimensions[dimension].metrics[metric]
-        );
-        const labels = columns.map((item, i) =>
-          metricLabel(item.label, details[i]?.side ?? 'center')
-        );
-        const editable = details.flatMap((item, i) => {
-          const ref = item?.standard;
-          return data.canEditStandards &&
-            !columns[i].mixed &&
-            (ref?.token || ref?.physicalId || ref?.physicalGroup)
-            ? [String(i)]
-            : [];
-        });
-        const toolbar = (
-          <>
-            <label>
-              冠军模型参考分组
-              <select
-                value={group}
-                disabled={groups.length === 1}
-                onChange={(event) => setSelection(event.target.value)}
-              >
-                {groups.map((label) => (
-                  <option key={label}>{label}</option>
-                ))}
-              </select>
-            </label>
-            {data.models.length > 0 && (
-              <label>
-                小队模型
-                <select
-                  value={data.selectedId ?? ''}
-                  onChange={(event) => actions.select(event.target.value)}
-                >
-                  {data.models.map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.name}
-                      {model.id === data.teamDefaultId ? '（默认）' : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {upload}
-            {data.canEdit && (
-              <button type="button" className="primary-button" onClick={actions.configure}>
-                <SlidersHorizontal size={16} aria-hidden />
-                配置冠军指标
-              </button>
-            )}
-          </>
-        );
-        if (!columns.length)
-          return (
-            <>
-              <div className="physical-champion-toolbar physical-champion-model-actions">
-                {toolbar}
-              </div>
-              <ContentState kind="empty" title="暂无小队模型" />
-            </>
-          );
-        return (
-          <>
-            <PhysicalChampionOverview
-              canEdit={false}
-              toolbarContent={toolbar}
-              editableKeys={editable}
-              editValue={(key) => {
-                const i = Number(key);
-                const standard = details[i]?.standard;
-                const { dimension, metric } = columns[i];
-                if (standard) actions.edit({ standard, dimension, metric, label: labels[i] });
-              }}
-              group={{
-                references: [],
-                modelDimensions: columns.map((item, i) => ({
-                  id: null,
-                  revision: 0,
-                  key: String(i),
-                  label: labels[i],
-                  unit: item.unit,
-                  value: item.standard,
-                  estimated: details[i]?.standard?.label === '手填参考',
-                })),
-                team: columns.map((item, i) => ({
-                  key: String(i),
-                  value: item.average,
-                  achievedPercent: item.percent,
-                  sampleCount: item.sampleCount,
-                })),
-              }}
-            />
-            {columns.some((c) => c.mixed) && <p>组内参考标准不同的指标仅展示实测均值。</p>}
-          </>
-        );
-      }}
-    />
-  );
+function groupLabel(athlete: Athlete, kind: AbilityKind) {
+  return [athlete.gender || '未分组', kind === 'special' && athlete.eventItem]
+    .filter(Boolean)
+    .join(' · ');
 }
 
-export function TeamChampionModel(props: Props) {
-  if (props.kind === 'fitness') return <TeamComparison key={props.athleteId} {...props} />;
+export function championSubject(
+  { project, teamId, athletes, athleteId, kind }: ChampionScope & { kind: AbilityKind },
+  selection: string
+) {
+  const selected =
+    athleteId == null
+      ? undefined
+      : athletes.find(
+          (a) =>
+            a.id === athleteId && a.project === project && (teamId == null || a.teamId === teamId)
+        );
+  const team = teamId ?? selected?.teamId;
+  const members = athletes.filter((a) => a.project === project && a.teamId === team);
+  const groups = [...new Set(members.map((a) => groupLabel(a, kind)))];
+  const group = selected
+    ? groupLabel(selected, kind)
+    : groups.includes(selection)
+      ? selection
+      : groups[0];
+  // 仅在同组视图用组内成员定位服务端分组。个人模式必须使用当前选中的运动员。
+  const anchor = athleteId == null ? members.find((a) => groupLabel(a, kind) === group) : selected;
+  return { team, selected, groups, group, anchor };
+}
+
+export function TeamChampionModel(props: ChampionScope & { kind: AbilityKind }) {
+  const { project, from, to, teamName, kind, athleteId, onResultsSaved } = props;
+  const [selection, setSelection] = useState('');
+  const { team, selected, groups, group, anchor } = championSubject(props, selection);
+  const description = [
+    teamName || anchor?.team,
+    selected?.name,
+    selected && group,
+    from === to ? from : from + ' 至 ' + to,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <ChartCard
-      title="专项冠军模型"
+      title={kind === 'special' ? '专项冠军模型' : '体能冠军模型'}
+      description={description}
       className="physical-champion"
-      description={props.from + ' — ' + props.to}
     >
-      <TeamComparison key={props.athleteId} {...props} />
+      {!team || !anchor ? (
+        <ContentState
+          kind="empty"
+          title={
+            athleteId != null
+              ? '请重新选择有所属队伍的运动员'
+              : team
+                ? '当前队伍暂无可对标的运动员'
+                : '请先选择队伍查看冠军模型'
+          }
+        />
+      ) : (
+        <AbilityModelWorkspace
+          key={[project, team, kind, athleteId ?? 'group', anchor.id, from, to].join(':')}
+          athleteId={anchor.id}
+          athleteName={selected?.name}
+          teamName={teamName || anchor.team}
+          personal={!!selected}
+          teamId={team}
+          from={from}
+          to={to}
+          kind={kind}
+          onResultsSaved={onResultsSaved}
+          renderTeam={(data, actions) => {
+            const columns = data.comparison ?? [];
+            const details = columns.map(
+              ({ dimension, metric }) => data.result?.dimensions[dimension]?.metrics[metric]
+            );
+            const editable = columns.flatMap((item, i) =>
+              data.canEditStandards && item.canSetStandard !== false && details[i]?.standard?.token
+                ? [String(i)]
+                : []
+            );
+            const toolbar = (
+              <>
+                {!selected && (
+                  <label>
+                    对比分组
+                    <select
+                      value={group}
+                      disabled={groups.length === 1}
+                      onChange={(event) => setSelection(event.target.value)}
+                    >
+                      {groups.map((label) => (
+                        <option key={label}>{label}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {data.models.length > 0 && (
+                  <label>
+                    冠军模型
+                    <select
+                      value={data.selectedId ?? ''}
+                      onChange={(event) => actions.select(event.target.value)}
+                    >
+                      {data.models.map((model) => (
+                        <option key={model.id} value={model.id}>
+                          {model.name}
+                          {model.id === data.teamDefaultId ? '（默认）' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {data.canEdit && (
+                  <button
+                    type="button"
+                    className="primary-button"
+                    data-action="edit"
+                    onClick={actions.configure}
+                  >
+                    <SlidersHorizontal size={16} aria-hidden />
+                    {data.models.length ? '配置冠军指标' : '新建冠军模型'}
+                  </button>
+                )}
+              </>
+            );
+            if (!columns.length)
+              return (
+                <>
+                  <div className="physical-champion-toolbar physical-champion-model-actions">
+                    {toolbar}
+                  </div>
+                  <ContentState
+                    kind="empty"
+                    title="当前分组暂无冠军指标"
+                    description={
+                      data.canEdit
+                        ? '选择已有测试或自定义指标，填写冠军标准后即可对比。'
+                        : undefined
+                    }
+                  />
+                </>
+              );
+            return (
+              <>
+                <PhysicalChampionOverview
+                  key={data.selectedId}
+                  comparisonLabel={selected?.name ?? '同组平均'}
+                  personal={!!selected}
+                  canEdit={editable.length > 0}
+                  toolbarContent={toolbar}
+                  resultAction={
+                    selected &&
+                    data.canEdit &&
+                    data.result && (
+                      <button
+                        type="button"
+                        className="primary-button"
+                        data-action="edit"
+                        onClick={actions.enterResults}
+                      >
+                        <ClipboardPenLine size={16} aria-hidden />
+                        录入个人成绩
+                      </button>
+                    )
+                  }
+                  editableKeys={editable}
+                  onEditingChange={actions.setEditing}
+                  onSave={async (changes) => {
+                    const values = new Map<string, AbilityStandardChange>();
+                    for (const { key, value } of changes) {
+                      const index = Number(key);
+                      const ref = details[index]?.standard;
+                      if (!ref?.token) throw new Error('指标已变更，请重新选择模型。');
+                      const { dimension, metric } = columns[index];
+                      const previous = values.get(ref.token);
+                      if (previous && previous.value !== value)
+                        throw new Error(
+                          columns[index].label + '重复使用了同一测试，请填写相同的标准。'
+                        );
+                      values.set(ref.token, {
+                        dimension,
+                        metric,
+                        token: ref.token,
+                        expectedRevision: ref.revision ?? 0,
+                        value,
+                      });
+                    }
+                    await actions.saveStandards([...values.values()]);
+                  }}
+                  group={{
+                    references: [],
+                    modelDimensions: columns.map((item, i) => ({
+                      id: null,
+                      revision: 0,
+                      key: String(i),
+                      label: metricLabel(item.label, details[i]?.side ?? 'center'),
+                      unit: item.unit,
+                      value: item.standard,
+                      estimated:
+                        details[i]?.standard?.label === '手填参考' &&
+                        details[i]?.standard?.source !== '本队模型',
+                    })),
+                    team: columns.map((item, i) => ({
+                      key: String(i),
+                      value: item.average,
+                      achievedPercent: item.percent,
+                      sampleCount: item.sampleCount,
+                      direction: item.direction,
+                      issue:
+                        details[i]?.standard?.unsupported ||
+                        (item.canSetStandard === false && data.canEditStandards
+                          ? '请在配置中核对指标口径'
+                          : undefined),
+                      sourceLabel:
+                        item.standard == null
+                          ? undefined
+                          : details[i]?.standard?.source === '本队模型'
+                            ? '本队标准'
+                            : details[i]?.standard?.label,
+                    })),
+                  }}
+                />
+                {columns.some((c) => c.mixed) && (
+                  <p className="physical-champion-note">组内标准不同的指标仅显示实测均值。</p>
+                )}
+              </>
+            );
+          }}
+        />
+      )}
     </ChartCard>
   );
 }

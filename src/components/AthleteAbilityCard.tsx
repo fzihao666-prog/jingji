@@ -1,39 +1,42 @@
-import type { EChartsOption, RadarSeriesOption } from 'echarts';
-import { ArrowDown, ArrowUp, Pencil, Plus, RefreshCw, Search, Settings2, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Pencil, Plus, RefreshCw, Save, Search, Settings2, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
-  abilityMeasurementKey,
   abilityMetricKey,
   abilityKindLabels,
   abilityMetricKind,
   type AbilityKind,
-  legacyAbilityMeasurementKey,
-  type AbilityDraftMetric,
-  type AbilityMeasurement,
-  type AbilityMetricInput,
-  type AbilityMetricAddition,
   type AbilityMetricOption,
   type AbilityModel,
   type AbilityModelDraft,
   type AbilityModelInput,
+  type AbilityModelScope,
+  type AbilityStandardChange,
   type AbilityModelsPayload,
   type AbilityResult,
 } from '../../shared/ability-model';
-import { testMeasurementSideLabels, testMeasurementSides } from '../../shared/test-template';
+import { testMeasurementSides } from '../../shared/test-template';
+import {
+  blankMetric, buildDraftDimensions, changeProjectStandard, draftForReference, hasNewMeasurement, invalidStandard, metricLabel, storedDraftMetric,
+  type DraftDimension, type DraftMetric,
+} from './champion-draft';
+import { ChampionBuilder } from './ChampionBuilder';
+export { championStandardPatch, metricLabel } from './champion-draft';
 import { api, ApiRequestError } from '../api';
-import { EChart } from './EChart';
+import { AbilityRadar } from './AbilityRadar';
+export { AbilityRadar, abilityRadarScale } from './AbilityRadar';
 import { AppCard, ContentState } from './PageLayout';
-import { profileRadarFrame } from './profile-radar-frame';
 import { TemplatePreviewDialog } from './TemplatePreviewDialog';
 import { AbilityResultDialog } from './AbilityResultDialog';
 import './AthleteAbilityCard.css';
 import { ERGOMETER_LEVELS } from '../../shared/champion-model';
 import { ergometerType } from '../../shared/ability-model';
-import { isProject } from '../../shared/projects';
-import type { AbilityStandard, ErgLevel } from '../../shared/ability-model';
+import { championUnit, formatChampionValue, isTimedMetric, parseChampionValue } from './champion-values';
+import type { ErgLevel } from '../../shared/ability-model';
 
 type Scope = {
+  teamName?: string;
   athleteId: number;
+  athleteName?: string;
   teamId: number | null;
   from: string;
   to: string;
@@ -44,292 +47,6 @@ type Scope = {
   onStandardSaved?: () => void;
   onResultsSaved?: () => void;
 };
-type StandardEdit = { standard:AbilityStandard; dimension:number; metric:number; label:string };
-type StandardChange = StandardEdit & { value: number };
-/** 同步失败或未能同步的冠军标准；change 保留原始变更，供只重试失败项。 */
-type StandardSyncFailure = { label: string; reason: string; change?: StandardChange };
-const standardFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 });
-function standardText(standard?: AbilityStandard) {
-  if (!standard || standard.label === '未配置') return '未配置冠军标准';
-  return [standard.label, standard.value == null ? '' : standardFormat.format(standard.value) + ' ' + standard.unit,
-    standard.source].filter(Boolean).join(' · ');
-}
-const scoreFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
-
-type MetricResult = AbilityResult['dimensions'][number]['metrics'][number];
-
-function referenceText(item: MetricResult) {
-  if (item.basisSource === 'team' || item.basisMode === 'team') {
-    return `${item.basis ?? '队伍目标'} · ${item.reference ?? item.target} ${item.referenceUnit || item.unit}`;
-  }
-  if (item.method === 'threshold') return `${item.basis} ${item.reference} ${item.unit}`;
-  return standardText(item.standard);
-}
-
-function achievementText(item: MetricResult) {
-  if (item.basisSource !== 'system' || !item.method || item.method === 'threshold' || item.score === null ||
-      item.reference === null || item.value === null) return null;
-  const rate = `达成率 ${scoreFormat.format(item.score)}%`;
-  const value = item.evaluatedValue ?? item.value;
-  const difference = item.method === 'lower_better' ? item.reference - value : value - item.reference;
-  if (difference < 0) return rate;
-  if (difference === 0) return rate + ' · 达标';
-  const delta = standardFormat.format(difference);
-  return rate + ' · 优于标准' + (delta === '0' ? '' : ` ${delta} ${item.referenceUnit}`);
-}
-
-export function abilityRadarScale(result: AbilityResult) {
-  const axes = [...result.beforeDimensions, ...result.dimensions];
-  const highest = Math.max(100, ...axes.map(axis => axis.score ?? 0));
-  // 两个周期共用量程，隐藏某次成绩时坐标不跳动。
-  const step = highest <= 200 ? 20 : 100 * Math.ceil(highest / 1000);
-  const splitNumber = Math.ceil(highest / step);
-  return { max: splitNumber * step, splitNumber };
-}
-
-export function metricLabel(label: string, side: AbilityMetricInput['side']) {
-  const suffix = testMeasurementSideLabels[side];
-  return suffix ? `${label} · ${suffix}` : label;
-}
-
-const scoreText = (score: number | null) =>
-  score === null ? '—' : `${scoreFormat.format(score)} 分`;
-const scoreStatus = {
-  scored: '',
-  unmeasured: '待测',
-  no_reference: '缺评分参考',
-  check_configuration: '配置待核对',
-  unscorable: '无法计分',
-} satisfies Record<AbilityResult['dimensions'][number]['metrics'][number]['status'], string>;
-
-export function AbilityRadar({
-  result,
-  showDetails = true,
-  compact = false,
-}: {
-  result: AbilityResult;
-  showDetails?: boolean;
-  compact?: boolean;
-}) {
-  const { dimensions, beforeDimensions } = result;
-  const scale = abilityRadarScale(result);
-  const baseline = result.scoreDates ? '历史满分' : dimensions.every(d => d.metrics.length && d.metrics.every(m =>
-    m.standard?.label === '冠军标准' && m.basisMode !== 'team' && m.method !== 'threshold' && m.basisSource !== 'team'))
-    ? '冠军标准' : '参考线';
-  const hasScores = [...dimensions, ...beforeDimensions].some(d => d.score !== null);
-  const showLine = dimensions.length >= 3 && (hasScores || dimensions.every(d =>
-    d.metrics.length && d.metrics.every(m => m.standard?.value != null || m.target != null)));
-  const [visiblePhases, setVisiblePhases] = useState({ before: true, after: true });
-  const phases = [
-    {
-      key: 'before',
-      name: '上一次测试',
-      dimensions: beforeDimensions,
-      color: '#188047',
-      fill: 'rgba(24, 128, 71, 0.15)',
-      symbol: 'diamond',
-      lineType: 'dashed',
-      partialLabelPosition: 'top',
-    },
-    {
-      key: 'after',
-      name: '本次测试',
-      dimensions,
-      color: '#c52e3a',
-      fill: 'rgba(197, 46, 58, 0.17)',
-      symbol: 'circle',
-      lineType: 'solid',
-      partialLabelPosition: 'bottom',
-    },
-  ] as const;
-  const shownPhases = phases.filter(({ key }) => visiblePhases[key]);
-  const emptyMetricCount = result.scoreDates ? 0 : dimensions.filter((dimension) => !dimension.metrics.length).length;
-  const data: NonNullable<RadarSeriesOption['data']> = showLine ? [
-    {
-      name: baseline,
-      value: dimensions.map(() => 100),
-      symbol: 'none',
-      itemStyle: { color: '#c16815' },
-      lineStyle: { color: '#c16815', type: 'dashed', width: 2 },
-    },
-  ] : [];
-  const scoreDescriptions: string[] = [];
-  for (const phase of shownPhases) {
-    const value = phase.dimensions.map((dimension) => dimension.score);
-    const scored = phase.dimensions.flatMap(({ name, score }) =>
-      score === null ? [] : [`${name} ${scoreFormat.format(score)} 分`]
-    );
-    if (!scored.length) continue;
-    const complete = scored.length === value.length;
-    scoreDescriptions.push(`${phase.name} ${scored.join('、')}`);
-    data.push({
-      name: phase.name,
-      value,
-      symbol: phase.symbol,
-      // 雷达图把缺测点定位在中心。缺测时仅显示有效分数的标签。
-      symbolSize: complete ? 6 : 0,
-      itemStyle: { color: phase.color },
-      ...(complete
-        ? { lineStyle: { type: phase.lineType, width: 2 }, areaStyle: { color: phase.fill } }
-        : {
-            lineStyle: { opacity: 0 },
-            label: { show: true, color: phase.color, position: phase.partialLabelPosition },
-          }),
-    });
-  }
-  const option: EChartsOption = {
-    animation: false,
-    radar: {
-      ...profileRadarFrame(
-        dimensions.map((dimension) => dimension.name),
-        scale.max
-      ),
-      radius: '59%',
-      splitNumber: scale.splitNumber,
-      splitArea: { show: false },
-    },
-    series: [{ type: 'radar', data }],
-  };
-  return (
-    <section className="ability-radar-result" aria-label="能力维度评分">
-      <div className="ability-radar-legend" role="group" aria-label="显示测试成绩">
-        {showLine && <span>
-          <span className="ability-radar-legend-standard" aria-hidden />
-          {baseline}（100 分）
-        </span>}
-        {showLine && scale.max > 100 && <span>外圈 {scoreFormat.format(scale.max)} 分</span>}
-        {phases.map(({ key, name, color }) => (
-          <button
-            key={key}
-            type="button"
-            className="secondary-button"
-            aria-pressed={visiblePhases[key]}
-            onClick={() => setVisiblePhases((current) => ({ ...current, [key]: !current[key] }))}
-          >
-            <span
-              className="ability-radar-legend-marker"
-              style={{ backgroundColor: color }}
-              aria-hidden
-            />
-            {name}
-          </button>
-        ))}
-      </div>
-      {dimensions.length < 3 ? (
-        compact ? (
-          <p className="ability-radar-short-hint">当前有 {dimensions.length} 个维度，满 3 个可绘制雷达图。</p>
-        ) : (
-          <ContentState
-            className="ability-radar-empty-state"
-            kind="empty"
-            title="维度不足，暂无法绘制雷达图"
-            description={`当前有 ${dimensions.length} 个维度，满 3 个可绘制雷达图；请在配置能力模型中补充维度。`}
-          />
-        )
-      ) : <EChart
-        option={option}
-        label={[
-          '各能力维度',
-          ...(showLine ? [`${baseline} 100 分，外圈 ${scale.max} 分`] : []),
-          ...scoreDescriptions,
-        ].join('。')}
-      />}
-      {showDetails && shownPhases.length > 0 && (
-        <div className="ability-radar-details">
-          {!compact && emptyMetricCount > 0 && (
-            <p className="ability-radar-metrics-note">{emptyMetricCount} 个维度尚未配置指标</p>
-          )}
-          <dl
-            className={compact ? 'ability-preview-scores' : 'ability-radar-metrics'}
-            aria-label={compact ? '各维度评分' : '各维度指标与评分'}
-          >
-          {dimensions.map((dimension, index) => (
-            <div key={`${index}:${dimension.name}`}>
-              <dt>{dimension.name}</dt>
-              <dd>
-                {!compact && dimension.metrics.length > 0 && (
-                  <ul className="ability-radar-reference-list" aria-label={`${dimension.name}参考标准`}>
-                    {dimension.metrics.map(item => {
-                      const achievement = achievementText(item);
-                      const unmeasured = item.value == null;
-                      return (
-                      <li key={abilityMetricKey(item)} className={unmeasured ? 'ability-metric-unmeasured' : 'ability-metric-measured'}>
-                        {metricLabel(item.label,item.side)} · {unmeasured ? '未测' : `${item.value} ${item.unit}`}
-                        {' · '}{referenceText(item)}
-                        {achievement && (
-                          <small className={(item.score ?? 0) > 100 ? 'ability-above-standard' : undefined}>
-                            {achievement}
-                          </small>
-                        )}
-                      </li>
-                      );
-                    })}
-                  </ul>
-                )}
-                <small>
-                  {shownPhases
-                    .map((phase) => {
-                      const { score, metrics } = phase.dimensions[index];
-                      const reasons =
-                        !compact && score === null
-                          ? [
-                              ...new Set(
-                                metrics.map(({ status }) => scoreStatus[status]).filter(Boolean)
-                              ),
-                            ]
-                          : [];
-                      return `${phase.name} ${scoreText(score)}${reasons.length ? `（${reasons.join('、')}）` : ''}`;
-                    })
-                    .join(' · ')}
-                </small>
-              </dd>
-            </div>
-          ))}
-          </dl>
-        </div>
-      )}
-    </section>
-  );
-}
-
-type MetricIdentity = Pick<AbilityMetricInput, 'code' | 'projectId' | 'side'>;
-type DraftMetric = {
-  addition?: Omit<AbilityMetricAddition, 'standard'> & { standard: string };
-  key: number;
-  selection: MetricIdentity | null;
-  target: string;
-  basisMode?: AbilityMetricInput['basisMode'];
-  measurement?: AbilityMeasurement;
-  source?: 'saved' | 'catalog';
-  championStandard?: string;
-};
-type DraftDimension = { key: number; name: string; metrics: DraftMetric[] };
-const blankMetric = (key: number): DraftMetric => ({
-  key,
-  selection: null,
-  target: '',
-  basisMode: 'system',
-});
-
-function storedDraftMetric(
-  {
-    target,
-    basisMode,
-    measurement,
-    ...selection
-  }: AbilityModel['dimensions'][number]['metrics'][number],
-  key: number,
-  source: DraftMetric['source'] = 'saved'
-): DraftMetric {
-  return {
-    key,
-    selection,
-    target: target?.toString() ?? '',
-    basisMode,
-    measurement,
-    source,
-  };
-}
 
 type MetricComboOption = {
   key: string;
@@ -342,8 +59,10 @@ function MetricCombobox({
   options,
   value,
   onSelect,
+  autoFocus,
 }: {
   options: MetricComboOption[];
+  autoFocus?: boolean;
   value: string;
   onSelect: (key: string) => void;
 }) {
@@ -366,7 +85,7 @@ function MetricCombobox({
 
   function commit(option: MetricComboOption) {
     if (option.disabled) return;
-    onSelect(option.key);
+    if (option.key !== value) onSelect(option.key);
     setQuery('');
     setOpen(false);
     setActive(0);
@@ -407,6 +126,7 @@ function MetricCombobox({
     <div className="ability-metric-combo">
       <input
         ref={inputRef}
+        autoFocus={autoFocus}
         type="text"
         role="combobox"
         aria-label="测试指标"
@@ -414,7 +134,6 @@ function MetricCombobox({
         aria-expanded={expanded}
         aria-controls={expanded ? listId : undefined}
         aria-activedescendant={expanded && visible[index] ? optionId(index) : undefined}
-        required
         autoComplete="off"
         placeholder="选择指标"
         value={open ? query : selected?.label ?? ''}
@@ -455,8 +174,93 @@ function MetricCombobox({
   );
 }
 
+type AthleteGroup = Pick<AbilityModelsPayload, 'gender' | 'event'>;
+type CopyModel = (source: AbilityModel, input: AbilityModelScope & { name: string }) => Promise<AbilityModel>;
+
+function defaultScope(kind: AbilityKind | undefined, group?: AthleteGroup): AbilityModelScope {
+  return {
+    gender: group?.gender === '男' || group?.gender === '女' ? group.gender : null,
+    event: kind === 'special' ? group?.event || null : null,
+  };
+}
+
+function ModelScopeFields({ group, kind, value, onChange }: {
+  group: AthleteGroup;
+  kind?: AbilityKind;
+  value: AbilityModelScope;
+  onChange: (scope: AbilityModelScope) => void;
+}) {
+  const { gender, event } = defaultScope(kind, group);
+  return (
+    <>
+      <label>
+        适用性别
+        <select value={value.gender ?? ''} onChange={e => onChange({ ...value, gender: e.target.value ? gender : null })}>
+          <option value="">不限</option>
+          {gender && <option value={gender}>{gender}</option>}
+        </select>
+      </label>
+      {kind === 'special' && (
+        <label>
+          适用小项
+          <select value={value.event ?? ''} onChange={e => onChange({ ...value, event: e.target.value || null })}>
+            <option value="">不限</option>
+            {event && <option value={event}>{event}</option>}
+          </select>
+        </label>
+      )}
+    </>
+  );
+}
+
+function CopyModelDialog({ model, group, copyModel, onSaved, onClose }: {
+  model: AbilityModel;
+  group: AthleteGroup;
+  copyModel: CopyModel;
+  onSaved: (model: AbilityModel) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(model.name.slice(0, 77) + ' 副本');
+  const [scope, setScope] = useState<AbilityModelScope>({ gender: model.gender, event: model.event });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !name.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      onSaved(await copyModel(model, { name: name.trim(), ...scope }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '复制模型失败。');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <TemplatePreviewDialog title="复制为新模型" subtitle={`复制「${model.name}」的指标和适用分组的手填标准。`}
+      busy={busy} onClose={onClose} closeLabel="返回">
+      <form className="test-template-editor ability-model-editor" onSubmit={submit}>
+        <fieldset className="test-template-actions ability-copy-fields" disabled={busy}>
+          <label>
+            新模型名称
+            <input value={name} required maxLength={80} onChange={e => setName(e.target.value)} />
+          </label>
+          <ModelScopeFields kind={model.kind} group={group} value={scope} onChange={setScope} />
+          <button data-action="save" type="submit" className="primary-button" disabled={!name.trim()}>
+            <Copy size={16} aria-hidden />复制模型
+          </button>
+        </fieldset>
+        {error && <p role="alert">{error}</p>}
+      </form>
+    </TemplatePreviewDialog>
+  );
+}
+
 export function AbilityEditor({
   fixedKind,
+  teamName,
+  project,
   title = '配置队伍能力模型',
   saveDraft,
   previewDraft,
@@ -469,9 +273,12 @@ export function AbilityEditor({
   onSaved,
   deleteModel,
   canEditStandards = false,
-  syncStandards,
+  group,
+  teamView = false,
 }: {
   title?: string;
+  teamName?: string;
+  project?: string;
   fixedKind?: AbilityKind;
   saveDraft: (draft: AbilityModelDraft) => Promise<AbilityModel>;
   previewDraft?: (draft: AbilityModelDraft, signal: AbortSignal) => Promise<AbilityResult>;
@@ -484,13 +291,24 @@ export function AbilityEditor({
   onSaved: (model: AbilityModel) => void;
   deleteModel?: (id: string, revision: number) => Promise<void>;
   canEditStandards?: boolean;
-  syncStandards?: (changes: StandardChange[], model: AbilityModel) => Promise<StandardSyncFailure[]>;
+  group?: AthleteGroup;
+  teamView?: boolean;
 }) {
   const nextKey = useRef(30);
+  const [advanced, setAdvanced] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const quick = teamView && fixedKind && !advanced;
+  const nameField = useRef<HTMLInputElement>(null);
+  const [newSelection, setNewSelection] = useState<number>();
   const initialModel = model ?? defaultModel;
   const [kind, setKind] = useState<AbilityKind | undefined>(initialModel ? initialModel.kind : fixedKind ?? 'fitness');
   const [ergLevel,setErgLevel] = useState<ErgLevel>(initialModel?.ergLevel ?? 'INTERNATIONAL_EXCELLENT');
   const [name, setName] = useState(initialModel?.name ?? '');
+  const showPreview = !!previewDraft && !teamView;
+  const [scope, setScope] = useState<AbilityModelScope>(() => initialModel
+    ? { gender: initialModel.gender, event: initialModel.event }
+    : defaultScope(kind, group));
   const [dimensions, setDimensions] = useState<DraftDimension[]>(() =>
     initialModel
       ? initialModel.dimensions.map((dimension, index) => ({
@@ -500,30 +318,28 @@ export function AbilityEditor({
             storedDraftMetric(metric, key, model ? 'saved' : 'catalog')
           ),
         }))
-      : (fixedKind ? [0] : [0, 1, 2]).map((key) => ({ key, name: `维度 ${key + 1}`, metrics: [blankMetric(0)] }))
+      : teamView
+        ? []
+        : (fixedKind ? [0] : [0, 1, 2]).map((key) => ({ key, name: `维度 ${key + 1}`, metrics: [blankMetric(0)] }))
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const errorRef = useRef<HTMLParagraphElement>(null);
   const [preview, setPreview] = useState<{
-    draft: AbilityModelDraft;
+    key: string;
     result?: AbilityResult;
     error?: string;
   }>();
   const [savedModel, setSavedModel] = useState(model);
   const revision = savedModel?.revision;
-  // 模型保存成功后，冠军标准可能部分未同步；保留明细而不是让模型保存看起来失败。
-  const [syncNotice, setSyncNotice] = useState<{
-    failures: StandardSyncFailure[];
-    skipped: string[];
-  } | null>(null);
   const [conflict, setConflict] = useState(false);
   const [latest, setLatest] = useState<AbilityModel>();
   const [updatedCatalog, setUpdatedCatalog] = useState<AbilityMetricOption[]>();
-  const draftSignature = JSON.stringify([name, kind, ergLevel, dimensions]);
+  const draftSignature = JSON.stringify([name, kind, ergLevel, scope, dimensions]);
   const initialSignature = useRef(draftSignature);
+  const optionKind = kind ?? (teamView ? fixedKind : undefined);
   const options = (updatedCatalog ?? catalog).filter(metric =>
-    !kind || abilityMetricKind(metric.measurement.testType) === kind
+    !optionKind || abilityMetricKind(metric.measurement.testType) === optionKind
   ).flatMap((metric) =>
     testMeasurementSides[metric.measurementMode ?? 'single'].map((side) => {
       const selection = { code: metric.code, projectId: metric.templateProjectId, side };
@@ -533,7 +349,7 @@ export function AbilityEditor({
   const choices = new Map(options.map((option) => [option.key, option]));
 
   function discard(action: () => void) {
-    if (draftSignature === initialSignature.current || window.confirm('放弃当前未保存的模型修改？'))
+    if ((!customOpen && draftSignature === initialSignature.current) || window.confirm('放弃当前未保存的模型修改？'))
       action();
   }
 
@@ -567,6 +383,15 @@ export function AbilityEditor({
     setError('');
   }
 
+  function returnToProjects() {
+    // 下拉框中尚未选定的空白行不会保存，也不应影响组合内的顺序。
+    changeDimensions(dimensions.map(axis => ({
+      ...axis, metrics: axis.metrics.filter(row => row.selection || row.addition),
+    })));
+    setNewSelection(undefined);
+    setAdvanced(false);
+  }
+
   function updateDimension(key: number, changes: Partial<Omit<DraftDimension, 'key'>>) {
     changeDimensions(
       dimensions.map((dimension) =>
@@ -581,87 +406,71 @@ export function AbilityEditor({
     changeDimensions(next);
   }
 
-  // 冠军标准不进入模型 draft，避免输入标准值时反复触发预览刷新。
-  const dimensionsSignature = JSON.stringify(dimensions.map(dimension => ({
-    ...dimension,
-    metrics: dimension.metrics.map(({ championStandard, ...metric }) => metric),
-  })));
   const draft = useMemo<AbilityModelDraft>(
     () => ({
-      additions: dimensions.some(d => d.metrics.some(item => item.addition))
-        ? dimensions.flatMap(d => d.metrics.flatMap(({ addition }) => addition ? [{
-        ...addition, label: addition.label.trim(), unit: addition.unit.trim(),
-        standard: addition.standard.trim() ? Number(addition.standard) : undefined,
-      }] : [])) : undefined,
       name: name.trim(),
+      ...scope,
       kind,
       ...(kind === 'special' && {ergLevel}),
       ...(model && { id: model.id, revision }),
-      dimensions: dimensions.map((dimension) => ({
-        name: dimension.name.trim(),
-        metrics: dimension.metrics.flatMap((item): AbilityDraftMetric[] => {
-          if (item.addition) return [{ code: item.addition.code, side: 'center', target: null, basisMode: 'system' }];
-          if (!item.selection) return [];
-          const measurementKey = item.measurement && abilityMeasurementKey(item.measurement);
-          return [
-            {
-              ...item.selection,
-              basisMode: item.basisMode,
-              target: item.target ? Number(item.target) : null,
-              ...(item.source === 'saved' && {
-                savedMeasurementKey: measurementKey ?? legacyAbilityMeasurementKey,
-              }),
-              ...(item.source === 'catalog' && { catalogMeasurementKey: measurementKey }),
-            },
-          ];
-        }),
-      })),
+      ...buildDraftDimensions(dimensions),
     }),
-    [name, kind, ergLevel, model, revision, dimensionsSignature]
+    [name, kind, ergLevel, scope, model, revision, dimensions]
   );
+  // 按实际请求内容识别预览，填写名称和标准时不取消正在读取的参考值。
+  const previewKey = JSON.stringify(teamView ? draftForReference(draft) : draft);
+  const hasMetrics = draft.dimensions.some(d => d.metrics.length > 0);
+  const missingAddition = draft.additions?.some(m => !m.label || !m.unit);
   const invalidTarget = draft.dimensions.some(({ metrics }) =>
     metrics.some(({ basisMode, target }) =>
       target === null ? basisMode === 'team' : !Number.isFinite(target) || target <= 0
     )
   );
   const missingNameIndex = draft.dimensions.findIndex((d) => !d.name);
-  const invalidChampionStandard = dimensions.some(d => d.metrics.some(item =>
-    item.championStandard !== undefined && item.championStandard !== '' && !(Number(item.championStandard) > 0)
+  const invalidChampionStandard = dimensions.some(d => d.metrics.some(({ championStandard }) =>
+    championStandard && invalidStandard(parseChampionValue(championStandard.text, championStandard.reference.unit))
   ));
-  const draftError =
-    draft.additions?.some(m => !m.label || !m.unit || (m.standard !== undefined && !(m.standard > 0))) || invalidChampionStandard
-      ? '请填写指标名称和单位，冠军标准可留空或填写正数。'
-      : invalidTarget
-      ? '队伍目标值须大于零。'
-      : !draft.name
-      ? '请填写模型名称。'
-      : missingNameIndex >= 0
-      ? `请填写第 ${missingNameIndex + 1} 个维度的名称。`
-      : draft.dimensions.length < (kind || model ? 1 : 3)
-      ? structureOnly
-        ? '请至少配置三个维度，并保留至少一个已配置评分的维度。'
-        : kind || fixedKind
-        ? '请至少配置一个维度。'
-        : '请至少配置三个维度。'
-      : !draft.dimensions.some(({ metrics }) => metrics.length)
-      ? structureOnly
-        ? '请保留至少一个已配置评分的维度。'
-        : '请至少选择一项测试指标。'
-      : '';
-
+  function validateDraft() {
+    if (customOpen) return '请先完成自定义项目，或返回项目列表。';
+    if (quick) {
+      if (!draft.name) return '请填写模型名称。';
+      if (!hasMetrics) return '请至少添加一个测试项目。';
+      if (missingNameIndex >= 0) return `请在高级设置中填写第 ${missingNameIndex + 1} 个维度的名称。`;
+      if (invalidTarget) return '请在高级设置中填写大于零的队伍目标值。';
+      if (missingAddition) return '请在高级设置中补全项目名称和单位。';
+      if (draft.additions?.some(m => invalidStandard(m.standard)))
+        return '冠军标准须为正数，计时可填分:秒或总秒数。';
+      return '';
+    }
+    if (missingAddition || draft.additions?.some(m => invalidStandard(m.standard)))
+      return '请填写指标名称和单位。冠军标准可留空或填写正数，计时可填分:秒。';
+    if (invalidTarget) return '队伍目标值须大于零。';
+    if (!draft.name) return '请填写模型名称。';
+    if (missingNameIndex >= 0) return `请填写第 ${missingNameIndex + 1} 个维度的名称。`;
+    if (draft.dimensions.length < (kind || model ? 1 : 3)) {
+      if (structureOnly) return '请至少配置三个维度，并保留至少一个已配置评分的维度。';
+      return kind || fixedKind ? '请至少配置一个维度。' : '请至少配置三个维度。';
+    }
+    if (!hasMetrics) return structureOnly ? '请保留至少一个已配置评分的维度。' : '请至少选择一项测试指标。';
+    return '';
+  }
+  const draftError = validateDraft();
+  const canPreview = teamView
+    ? hasMetrics && !invalidTarget && missingNameIndex < 0 && !missingAddition
+    : !draftError;
   useEffect(() => {
-    if (!previewDraft || draftError || pending || conflict) return;
+    if (!previewDraft || !canPreview || pending || conflict || preview?.key === previewKey) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      previewDraft(draft, controller.signal).then(
+      previewDraft(JSON.parse(previewKey), controller.signal).then(
         (result) => {
-          if (!controller.signal.aborted) setPreview({ draft, result });
+          if (!controller.signal.aborted) setPreview({ key: previewKey, result });
         },
         (cause: unknown) => {
           if (!controller.signal.aborted)
             setPreview({
-              draft,
-              error: cause instanceof Error ? cause.message : '雷达图预览失败。',
+              key: previewKey,
+              error: cause instanceof Error ? cause.message : teamView ? '冠军标准读取失败。' : '雷达图预览失败。',
             });
         }
       );
@@ -670,9 +479,9 @@ export function AbilityEditor({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [previewDraft, draft, draftError, pending, conflict]);
+  }, [previewDraft, previewKey, preview?.key, canPreview, pending, conflict, teamView]);
 
-  const currentPreview = preview?.draft === draft && !draftError && !conflict ? preview : undefined;
+  const currentPreview = preview?.key === previewKey && canPreview && !conflict ? preview : undefined;
   const previewAxes = draft.dimensions.map(({ name }, index) => ({
     name: name || `维度 ${index + 1}`,
     metrics: [],
@@ -683,10 +492,11 @@ export function AbilityEditor({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || conflict) return;
-    if (draftError) {
-      setError(draftError);
-      const form = errorRef.current?.closest('form');
-      const firstInvalid = form?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    setSubmitted(true);
+    if (draftError || invalidChampionStandard) {
+      setError(draftError || '冠军标准须为正数，计时可填分:秒或总秒数。');
+      const firstInvalid = quick && !draft.name ? nameField.current :
+        event.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]');
       if (firstInvalid) {
         firstInvalid.scrollIntoView({ block: 'center' });
         firstInvalid.focus({ preventScroll: true });
@@ -695,59 +505,19 @@ export function AbilityEditor({
       }
       return;
     }
-    const standardChanges: StandardChange[] = [];
-    const skipped: string[] = [];
-    dimensions.forEach((dimension, dimensionIndex) => {
-      dimension.metrics.forEach((item) => {
-        const selection = item.selection;
-        if (item.championStandard === undefined || item.championStandard === '' || !selection) return;
-        const value = Number(item.championStandard);
-        if (!(value > 0)) return;
-        const metrics = currentPreview?.result?.dimensions[dimensionIndex]?.metrics ?? [];
-        const metricIndex = metrics.findIndex(metric => abilityMetricKey(metric) === abilityMetricKey(selection));
-        const standard = metrics[metricIndex]?.standard;
-        // 预览尚未返回标准时不能静默丢弃，否则用户会以为已经保存。
-        if (!standard) {
-          skipped.push(item.measurement?.label ?? selection.code);
-          return;
-        }
-        if (standard.value === value) return;
-        standardChanges.push({
-          standard, dimension: dimensionIndex, metric: metricIndex,
-          label: metrics[metricIndex].label, value,
-        });
-      });
-    });
     setPending(true);
     setError('');
     try {
-      const saved = await saveDraft(draft);
+      const saved = await saveDraft({
+        ...draft,
+        ...buildDraftDimensions(dimensions, true, !!model),
+      });
       initialSignature.current = draftSignature;
       setSavedModel(saved);
-      const failures =
-        standardChanges.length && syncStandards ? await syncStandards(standardChanges, saved) : [];
-      if (failures.length || skipped.length) setSyncNotice({ failures, skipped });
-      else onSaved(saved);
+      onSaved(saved);
     } catch (cause) {
       showConflict(cause);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function retryStandards() {
-    if (!syncNotice || !syncStandards || !savedModel || pending) return;
-    const changes = syncNotice.failures.flatMap((failure) => (failure.change ? [failure.change] : []));
-    if (!changes.length) return;
-    setPending(true);
-    setError('');
-    try {
-      const failures = await syncStandards(changes, savedModel);
-      if (failures.length) setSyncNotice({ ...syncNotice, failures });
-      else if (syncNotice.skipped.length) setSyncNotice({ failures, skipped: syncNotice.skipped });
-      else onSaved(savedModel);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '冠军标准同步失败。');
+      if (teamView) errorRef.current?.scrollIntoView({ block: 'nearest' });
     } finally {
       setPending(false);
     }
@@ -770,16 +540,123 @@ export function AbilityEditor({
     }
   }
 
+  const messages = (
+    <>
+      <p ref={errorRef} role="alert" className={error ? (quick ? 'jm-error' : undefined) : 'visually-hidden'}>
+        {error}
+      </p>
+      {teamView && !error && currentPreview?.error && (
+        <div role="alert">
+          <p>{currentPreview.error}</p>
+          <button type="button" className="secondary-button" onClick={() => setPreview(undefined)}>
+            <RefreshCw size={16} aria-hidden />重新读取标准
+          </button>
+        </div>
+      )}
+      {conflict && (
+        <section aria-label="保存冲突">
+          <p>草稿已保留。查看队伍最新版本，核对后再保存。</p>
+          {!latest ? (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={pending}
+              onClick={loadLatest}
+            >
+              查看最新版本
+            </button>
+          ) : (
+            <>
+              <h3>
+                {latest.name} · 修订 {latest.revision}
+              </h3>
+              <ul>
+                {latest.dimensions.map((dimension, index) => (
+                  <li key={index}>
+                    {dimension.name}
+                    {!structureOnly && (
+                      <ul>
+                        {dimension.metrics.map((item) => (
+                          <li key={abilityMetricKey(item)}>
+                            {metricLabel(item.measurement?.label ?? item.code, item.side)}
+                            {item.measurement?.protocol && ` · ${item.measurement.protocol}`}
+                            {item.measurement?.protocolVersion &&
+                              ` · v${item.measurement.protocolVersion}`}
+                            {` · ${item.basisMode === 'team' ? '队伍目标' : item.basisMode === 'system' ? '系统参考' : '旧规则'}`}
+                            {item.target !== null &&
+                              ` · ${item.target} ${item.measurement?.unit ?? ''}`}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <button data-action="edit"
+                type="button"
+                className="secondary-button"
+                onClick={() => {
+                  setSavedModel(latest);
+                  setLatest(undefined);
+                  setError('');
+                  setConflict(false);
+                }}
+              >
+                已核对，保留草稿继续编辑
+              </button>
+            </>
+          )}
+        </section>
+      )}
+    </>
+  );
+
+  if (quick && fixedKind) {
+    return (
+      <ChampionBuilder
+        title={model ? '编辑冠军模型' : '新建冠军模型'}
+        kind={fixedKind}
+        teamName={teamName}
+        project={project}
+        name={name}
+        nameField={nameField}
+        nameInvalid={submitted && !name.trim()}
+        onNameChange={(value) => { setName(value); setError(''); }}
+        scope={scope}
+        group={group}
+        scopeFields={group && <ModelScopeFields group={group} kind={fixedKind} value={scope} onChange={setScope} />}
+        dimensions={dimensions}
+        options={options}
+        nextKey={() => nextKey.current++}
+        onChange={changeDimensions}
+        preview={currentPreview?.result}
+        loading={!!previewDraft && canPreview && !currentPreview}
+        canEditStandards={canEditStandards}
+        pending={pending}
+        conflict={conflict}
+        customOpen={customOpen}
+        onDraftChange={(open) => { setCustomOpen(open); setError(''); }}
+        onAdvanced={() => { setAdvanced(true); setError(''); }}
+        onCancel={() => discard(onClose)}
+        onSubmit={submit}
+        messages={messages}
+      />
+    );
+  }
+
   return (
     <TemplatePreviewDialog
-      title={title}
+      title={teamView ? '高级设置' : title}
+      subtitle={teamView && group ? [
+        '手填标准仅用于本队当前分组', group.gender, kind === 'special' && group.event,
+      ].filter(Boolean).join(' · ') : undefined}
       busy={pending}
-      onClose={() => discard(onClose)}
-      closeLabel={structureOnly ? '返回模型选择' : '关闭'}
-      className={previewDraft ? 'ability-model-preview-dialog' : undefined}
+      onClose={() => teamView ? returnToProjects() : discard(onClose)}
+      closeLabel={teamView ? '返回项目清单' : structureOnly ? '返回模型选择' : '关闭'}
+      className={showPreview ? 'ability-model-preview-dialog' : undefined}
     >
       <form
-        className={`test-template-editor ability-model-editor${previewDraft ? ' ability-model-editor-split' : ''}${structureOnly ? ' ability-model-structure-editor' : ''}`}
+        className={`test-template-editor ability-model-editor${showPreview ? ' ability-model-editor-split' : ''}${structureOnly ? ' ability-model-structure-editor' : ''}`}
         onSubmit={submit}
         aria-busy={pending}
       >
@@ -790,17 +667,21 @@ export function AbilityEditor({
                 模型名称
                 <input
                   value={name}
+                  placeholder={teamView ? '如青年组、成年组' : undefined}
                   required
                   maxLength={80}
-                  aria-invalid={!draft.name}
-                  className={!draft.name ? 'field-invalid' : undefined}
+                  aria-invalid={!draft.name && (!teamView || submitted)}
+                  className={!draft.name && (!teamView || submitted) ? 'field-invalid' : undefined}
                   onChange={(event) => {
                     setName(event.target.value);
                     setError('');
                   }}
                 />
               </label>
-              {kind && (
+              {teamView && group && (
+                <ModelScopeFields kind={kind} group={group} value={scope} onChange={setScope} />
+              )}
+              {kind && !teamView && (
                 <label>
                   模型类型
                   <select value={kind} disabled={!!model || !!fixedKind} onChange={(event) => {
@@ -887,6 +768,36 @@ export function AbilityEditor({
                 </div>
                 {!structureOnly &&
                   dimension.metrics.map((row, rowIndex) => {
+                    const moveMetric = (offset: -1 | 1) => {
+                      const metrics = [...dimension.metrics];
+                      const next = rowIndex + offset;
+                      [metrics[rowIndex], metrics[next]] = [metrics[next], metrics[rowIndex]];
+                      updateDimension(dimension.key, { metrics });
+                    };
+                    const metricControls = (
+                      <div className="ability-dimension-actions">
+                        {dimension.metrics.length > 1 && (
+                          <>
+                            <button type="button" className="secondary-button ability-icon-button"
+                              disabled={rowIndex === 0} aria-label={`上移指标 ${rowIndex + 1}`} onClick={() => moveMetric(-1)}>
+                              <ArrowUp size={16} aria-hidden />
+                            </button>
+                            <button type="button" className="secondary-button ability-icon-button"
+                              disabled={rowIndex === dimension.metrics.length - 1} aria-label={`下移指标 ${rowIndex + 1}`} onClick={() => moveMetric(1)}>
+                              <ArrowDown size={16} aria-hidden />
+                            </button>
+                          </>
+                        )}
+                        <button data-action="danger" type="button" className="secondary-button ability-icon-button ability-icon-danger"
+                          aria-label={`删除指标 ${rowIndex + 1}`}
+                          onClick={() => updateDimension(dimension.key, {
+                            metrics: dimension.metrics.filter(item => item.key !== row.key),
+                          })}>
+                          <Trash2 size={16} aria-hidden />
+                        </button>
+                      </div>
+                    );
+                    const autoName = rowIndex === 0 && (!dimension.name || /^维度 \d+$/.test(dimension.name));
                     const selectionKey = row.selection ? abilityMetricKey(row.selection) : '';
                     const option = choices.get(selectionKey);
                     const measurement = row.measurement ?? option?.metric.measurement;
@@ -924,19 +835,18 @@ export function AbilityEditor({
                     ];
                     const selectMetric = (key: string) => {
                       const choice = choices.get(key);
-                      update({
+                      const next = {
+                        ...blankMetric(row.key),
                         selection: choice?.selection ?? null,
                         measurement: choice?.metric.measurement,
-                        source: choice ? 'catalog' : undefined,
-                        basisMode: 'system',
-                        target: '',
+                        source: choice ? 'catalog' as const : undefined,
+                      };
+                      updateDimension(dimension.key, {
+                        name: choice && autoName ? choice.metric.measurement.label.slice(0, 40) : dimension.name,
+                        metrics: dimension.metrics.map(item => item.key === row.key ? next : item),
                       });
                     };
-                    const newVersion =
-                      catalogMeasurement &&
-                      (!row.measurement ||
-                        abilityMeasurementKey(catalogMeasurement) !==
-                          abilityMeasurementKey(row.measurement));
+                    const newVersion = hasNewMeasurement(row, catalogMeasurement);
                     const update = (changes: Partial<DraftMetric>) =>
                       updateDimension(dimension.key, {
                         metrics: dimension.metrics.map((item) =>
@@ -945,17 +855,18 @@ export function AbilityEditor({
                       });
                     const resultMetric = currentPreview?.result?.dimensions[index]?.metrics
                       .find(metric => abilityMetricKey(metric) === selectionKey);
-                    const standard = resultMetric?.standard;
+                    const standard = row.championStandard?.reference ?? resultMetric?.standard;
                     const standardUnsupported = standard?.unsupported;
-                    const canEditStandard =
-                      canEditStandards && !!syncStandards && !!standard && !standardUnsupported;
-                    const championValue = row.championStandard ?? (standard?.value == null ? '' : String(standard.value));
+                    const canEditStandard = canEditStandards && !!standard?.token && !standardUnsupported && !newVersion && !!option;
+                    const unit = standard?.unit || measurement?.unit || '';
+                    const championValue = row.championStandard?.text ??
+                      (standard?.value == null ? '' : formatChampionValue(standard.value, unit));
                     const addition = row.addition;
                     if (addition) {
                       const change = (patch: Partial<typeof addition>) => {
                         const next = {...addition,...patch};
                         updateDimension(dimension.key, {
-                          name: patch.label !== undefined && (!dimension.name || dimension.name === addition.label.slice(0,40))
+                          name: patch.label !== undefined && (autoName || dimension.name === addition.label.slice(0,40))
                             ? patch.label.slice(0,40) : dimension.name,
                           metrics: dimension.metrics.map(item => item.key === row.key ? {...item,addition:next} : item),
                         });
@@ -975,14 +886,16 @@ export function AbilityEditor({
                               <option value="lower_better">越小越好</option>
                             </select>
                           </label>
-                          <label>冠军标准（选填）
-                            <input type="number" min="0" step="any" value={addition.standard}
-                              onChange={e=>change({standard:e.target.value})}/>
-                          </label>
-                          <button data-action="danger" type="button" className="secondary-button" onClick={()=>updateDimension(dimension.key,
-                            {metrics:dimension.metrics.filter(item=>item.key!==row.key)})}>
-                            <Trash2 size={16} aria-hidden/>移除指标
-                          </button>
+                          {canEditStandards && (
+                            <label>冠军标准（选填）
+                              <input value={addition.standard}
+                                placeholder={isTimedMetric(addition.unit) ? '分:秒或总秒数' : undefined}
+                                inputMode={isTimedMetric(addition.unit) ? 'text' : 'decimal'}
+                                aria-invalid={invalidStandard(parseChampionValue(addition.standard, addition.unit))}
+                                onChange={e => change({ standard: e.target.value })} />
+                            </label>
+                          )}
+                          {metricControls}
                           <p className="ability-new-metric-note">
                             新建指标从保存后开始记录成绩，不会继承同名旧指标的历史成绩。
                           </p>
@@ -996,11 +909,12 @@ export function AbilityEditor({
                           <span>测试指标</span>
                           <MetricCombobox
                             options={metricOptions}
+                            autoFocus={newSelection === row.key}
                             value={selectionKey}
                             onSelect={selectMetric}
                           />
                         </label>
-                        {row.selection && (
+                        {row.selection && (!teamView || row.basisMode !== 'system') && (
                           <label className="ability-inline-field">
                             <span>评分依据</span>
                             <select
@@ -1009,7 +923,7 @@ export function AbilityEditor({
                               onChange={(event) => {
                                 const basisMode =
                                   event.target.value === 'team' ? 'team' : 'system';
-                                update({ basisMode, target: '' });
+                                update({ basisMode, target: '', championStandard: undefined });
                               }}
                             >
                               {!row.basisMode && (
@@ -1017,14 +931,14 @@ export function AbilityEditor({
                                   旧规则（系统参考优先）
                                 </option>
                               )}
-                              <option value="system">系统参考</option>
+                              <option value="system">{teamView ? '冠军标准' : '系统参考'}</option>
                               <option value="team" disabled={!measurement?.allowsTarget}>
                                 队伍目标
                               </option>
                             </select>
                           </label>
                         )}
-                        {row.selection && newVersion && (
+                        {row.selection && newVersion && catalogMeasurement && (
                           <button
                             type="button"
                             className="secondary-button ability-icon-button ability-metric-tool"
@@ -1036,13 +950,14 @@ export function AbilityEditor({
                                 measurement?.direction === catalogMeasurement.direction &&
                                 catalogMeasurement.allowsTarget;
                               update({
+                                championStandard: undefined,
                                 measurement: catalogMeasurement,
                                 source: 'catalog',
                                 ...(!preserveTarget && { target: '', basisMode: 'system' }),
                               });
                             }}
                           >
-                            <RefreshCw size={14} aria-hidden />
+                            <RefreshCw size={16} aria-hidden />
                           </button>
                         )}
                         {(row.basisMode === 'team' || (!row.basisMode && row.target)) && (
@@ -1068,19 +983,27 @@ export function AbilityEditor({
                               <span>冠军标准</span>
                               <span className="ability-champion-control">
                                 <input
-                                  type="number"
-                                  min="0"
-                                  step="any"
                                   value={championValue}
                                   disabled={!canEditStandard}
-                                  aria-invalid={row.championStandard !== undefined && !(Number(row.championStandard) > 0)}
-                                  onChange={(event) => update({ championStandard: event.target.value })}
+                                  inputMode={isTimedMetric(unit) ? 'text' : 'decimal'}
+                                  placeholder={standard?.value != null ? '留空保留' : isTimedMetric(unit) ? '分:秒或秒' : '选填'}
+                                  aria-invalid={!!row.championStandard && invalidStandard(parseChampionValue(championValue, unit))}
+                                  onChange={e => {
+                                    if (!standard) return;
+                                    if (teamView) changeDimensions(changeProjectStandard(
+                                      dimensions, currentPreview?.result, standard, e.target.value
+                                    ));
+                                    else update({ championStandard: { text: e.target.value, reference: standard } });
+                                  }}
                                 />
-                                {(standard?.unit || measurement?.unit) && (
-                                  <small>{standard?.unit || measurement?.unit}</small>
-                                )}
+                                {unit && <small>{championUnit(unit)}</small>}
                               </span>
                             </label>
+                          )}
+                          {row.selection && (newVersion || !option) && !standardUnsupported && (
+                            <span className="ability-champion-hint">
+                              {newVersion ? '请先采用目录中的最新指标，再填写冠军标准。' : '当前目录中无此指标，保留原有数据。'}
+                            </span>
                           )}
                           {row.selection && standardUnsupported && (
                             <span className="ability-champion-hint" role="note">
@@ -1118,81 +1041,38 @@ export function AbilityEditor({
                               )}
                             </span>
                           )}
-                          {row.selection && !standard && !draftError && (
+                          {row.selection && !standard && previewDraft && !currentPreview && (
                             <span className="ability-champion-hint" role="status">
-                              正在读取标准…
+                              {draftError || '正在读取标准…'}
                             </span>
                           )}
-                            {rowIndex === 0 && !structureOnly && (
-                              <>
-                                <button data-action="edit"
-                                  type="button"
-                                  className="secondary-button ability-metric-action"
-                                  disabled={dimension.metrics.length >= 30}
-                                  onClick={() =>
-                                    updateDimension(dimension.key, {
-                                      metrics: [...dimension.metrics, blankMetric(nextKey.current++)],
-                                    })
-                                  }
-                                >
-                                  <Plus size={16} aria-hidden />
-                                  {fixedKind ? '选择已有指标' : '添加指标'}
-                                </button>
-                                {fixedKind && (
-                                  <button data-action="edit" type="button" className="secondary-button ability-metric-action"
-                                    disabled={dimension.metrics.length >= 30 && dimension.metrics.every(item => item.selection || item.addition)}
-                                    onClick={() => {
-                                      const key = nextKey.current++;
-                                      updateDimension(dimension.key, {
-                                        metrics: [...dimension.metrics.filter(item=>item.selection || item.addition), {
-                                          ...blankMetric(key), addition: {code:'inline:'+key,label:'',unit:'',standard:'',
-                                            direction:fixedKind==='special'?'lower_better':'higher_better'},
-                                        }],
-                                      });
-                                    }}>
-                                    <Plus size={16} aria-hidden/>新建测试指标
-                                  </button>
-                                )}
-                              </>
-                            )}
-                            <button data-action="danger"
-                              type="button"
-                              className="secondary-button ability-metric-action ability-icon-danger"
-                              aria-label="删除指标"
-                              onClick={() =>
-                                updateDimension(dimension.key, {
-                                  metrics: dimension.metrics.filter((item) => item.key !== row.key),
-                                })
-                              }
-                            >
-                              <Trash2 size={14} aria-hidden />删除指标
-                            </button>
+                          {metricControls}
                         </div>
                       </div>
                     );
                   })}
-                {dimension.metrics.length === 0 && !structureOnly && (
+                {!structureOnly && (
                   <div className="test-template-actions ability-metric-standard-row">
-                    <button data-action="edit"
-                      type="button"
-                      className="secondary-button ability-metric-action"
-                      onClick={() =>
+                    <button data-action="edit" type="button" className="secondary-button ability-metric-action"
+                      disabled={dimension.metrics.length >= 30 ||
+                        dimension.metrics.some(item => !item.selection && !item.addition)}
+                      onClick={() => {
+                        const key = nextKey.current++;
+                        setNewSelection(key);
                         updateDimension(dimension.key, {
-                          metrics: [blankMetric(nextKey.current++)],
-                        })
-                      }
-                    >
+                          metrics: [...dimension.metrics, blankMetric(key)],
+                        });
+                      }}>
                       <Plus size={16} aria-hidden />
                       {fixedKind ? '选择已有指标' : '添加指标'}
                     </button>
                     {fixedKind && (
-                      <button data-action="edit"
-                        type="button"
-                        className="secondary-button ability-metric-action"
+                      <button data-action="edit" type="button" className="secondary-button ability-metric-action"
+                        disabled={dimension.metrics.length >= 30 && dimension.metrics.every(item => item.selection || item.addition)}
                         onClick={() => {
                           const key = nextKey.current++;
                           updateDimension(dimension.key, {
-                            metrics: [{
+                            metrics: [...dimension.metrics.filter(item => item.selection || item.addition), {
                               ...blankMetric(key),
                               addition: {
                                 code: 'inline:' + key,
@@ -1203,8 +1083,7 @@ export function AbilityEditor({
                               },
                             }],
                           });
-                        }}
-                      >
+                        }}>
                         <Plus size={16} aria-hidden />新建测试指标
                       </button>
                     )}
@@ -1220,7 +1099,7 @@ export function AbilityEditor({
                 onClick={() =>
                   changeDimensions([
                     ...dimensions,
-                    { key: nextKey.current++, name: `维度 ${dimensions.length + 1}`, metrics: [blankMetric(0)] },
+                    { key: nextKey.current++, name: `维度 ${dimensions.length + 1}`, metrics: teamView ? [] : [blankMetric(0)] },
                   ])
                 }
               >
@@ -1228,111 +1107,13 @@ export function AbilityEditor({
                 添加维度
               </button>
               <button data-action="save" type="submit" className="primary-button" disabled={conflict}>
-                保存模型
+                <Save size={16} aria-hidden />保存模型
               </button>
             </div>
           </fieldset>
-          <p ref={errorRef} role="alert" className={error ? undefined : 'visually-hidden'}>
-            {error}
-          </p>
-          {syncNotice && (
-            <section className="ability-sync-notice" aria-label="冠军标准同步结果">
-              <p>模型已保存，以下冠军标准尚未同步：</p>
-              <ul>
-                {syncNotice.failures.map((failure, position) => (
-                  <li key={`${failure.label}-${position}`}>
-                    {failure.label} · {failure.reason}
-                  </li>
-                ))}
-                {syncNotice.skipped.map((label, position) => (
-                  <li key={`${label}-${position}`}>
-                    {label} · 标准读取未完成，请待预览计算完成后重新保存。
-                  </li>
-                ))}
-              </ul>
-              <div className="test-template-actions">
-                {syncNotice.failures.some((failure) => failure.change) && (
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    disabled={pending}
-                    onClick={retryStandards}
-                  >
-                    重试同步
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="primary-button"
-                  disabled={pending}
-                  onClick={() => {
-                    const saved = savedModel;
-                    setSyncNotice(null);
-                    if (saved) onSaved(saved);
-                  }}
-                >
-                  知道了
-                </button>
-              </div>
-            </section>
-          )}
-          {conflict && (
-            <section aria-label="保存冲突">
-              <p>草稿已保留。查看队伍最新版本，核对后再保存。</p>
-              {!latest ? (
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={pending}
-                  onClick={loadLatest}
-                >
-                  查看最新版本
-                </button>
-              ) : (
-                <>
-                  <h3>
-                    {latest.name} · 修订 {latest.revision}
-                  </h3>
-                  <ul>
-                    {latest.dimensions.map((dimension, index) => (
-                      <li key={index}>
-                        {dimension.name}
-                        {!structureOnly && (
-                          <ul>
-                            {dimension.metrics.map((item) => (
-                              <li key={abilityMetricKey(item)}>
-                                {metricLabel(item.measurement?.label ?? item.code, item.side)}
-                                {item.measurement?.protocol && ` · ${item.measurement.protocol}`}
-                                {item.measurement?.protocolVersion &&
-                                  ` · v${item.measurement.protocolVersion}`}
-                                {` · ${item.basisMode === 'team' ? '队伍目标' : item.basisMode === 'system' ? '系统参考' : '旧规则'}`}
-                                {item.target !== null &&
-                                  ` · ${item.target} ${item.measurement?.unit ?? ''}`}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  <button data-action="edit"
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => {
-                      setSavedModel(latest);
-                      setLatest(undefined);
-                      setError('');
-                      setConflict(false);
-                    }}
-                  >
-                    已核对，保留草稿继续编辑
-                  </button>
-                </>
-              )}
-            </section>
-          )}
+          {messages}
         </div>
-        {previewDraft && (
+        {showPreview && (
           <section className="ability-model-live-preview" aria-label="雷达图预览">
             <h3>雷达图预览</h3>
             <p className="ability-model-preview-status" role="status">
@@ -1360,6 +1141,7 @@ export function AbilityEditor({
 }
 
 function AbilityModelConfiguration({
+  teamName,
   teamView,
   fixedKind,
   data,
@@ -1371,9 +1153,10 @@ function AbilityModelConfiguration({
   onApply,
   onSaved,
   canEditStandards,
-  syncStandards,
+  copyModel,
   onClose,
 }: {
+  teamName?: string;
   teamView: boolean;
   data: AbilityModelsPayload;
   fixedKind?: AbilityKind;
@@ -1385,13 +1168,13 @@ function AbilityModelConfiguration({
   onApply: (id: string) => void;
   onSaved: (model: AbilityModel) => void;
   canEditStandards: boolean;
-  syncStandards: (changes: StandardChange[], model: AbilityModel) => Promise<StandardSyncFailure[]>;
+  copyModel: CopyModel;
   onClose: () => void;
 }) {
   const [pending, setPending] = useState(false);
   const [defaultError, setDefaultError] = useState('');
   const [choice, setChoice] = useState(data.selectedId ?? '');
-  const [editing, setEditing] = useState<'existing' | 'new' | null>(null);
+  const [editing, setEditing] = useState<'existing' | 'new' | 'copy' | null>(null);
   const [preview, setPreview] = useState<{ id: string; result: AbilityResult | null }>();
   const [retry, setRetry] = useState(0);
   const originalChoice = data.selectedId ?? '';
@@ -1413,21 +1196,37 @@ function AbilityModelConfiguration({
     return () => controller.abort();
   }, [teamView, choice, originalChoice, editing, loadModel, retry]);
 
+  if (data.canEdit && canEditStandards && editing === 'copy' && selected) {
+    return (
+      <CopyModelDialog
+        model={selected}
+        group={data}
+        copyModel={copyModel}
+        onSaved={onSaved}
+        onClose={() => setEditing(null)}
+      />
+    );
+  }
+
   if (data.canEdit && (editing || (!model && fixedKind))) {
     return (
       <AbilityEditor
+        teamName={teamName}
+        project={data.project}
         fixedKind={fixedKind}
         model={editing === 'existing' ? selected : null}
         defaultModel={editing === 'existing' ? data.defaultModel : undefined}
         structureOnly={!fixedKind && editing === 'existing' && !selected?.kind}
         catalog={data.catalog}
         loadModel={loadModel}
-        previewDraft={teamView ? undefined : previewDraft}
+        title={teamView ? (editing === 'existing' ? '编辑冠军模型' : '新建冠军模型') : undefined}
+        previewDraft={previewDraft}
+        group={teamView ? data : undefined}
+        teamView={teamView}
         saveDraft={saveDraft}
         deleteModel={deleteModel}
         onSaved={onSaved}
         canEditStandards={canEditStandards}
-        syncStandards={syncStandards}
         onClose={() => model ? setEditing(null) : onClose()}
       />
     );
@@ -1435,29 +1234,30 @@ function AbilityModelConfiguration({
 
   return (
     <TemplatePreviewDialog
-      title={data.canEdit ? '配置队伍能力模型' : '选择能力模型'}
-      className="ability-model-preview-dialog"
+      title={teamView ? '冠军模型' : data.canEdit ? '配置队伍能力模型' : '选择能力模型'}
+      className={teamView ? undefined : 'ability-model-preview-dialog'}
       closeLabel="关闭"
-      busy={false}
+      busy={pending}
       onClose={onClose}
     >
       <div className="test-template-actions ability-model-picker">
         <label>
           选择模型
-          <select value={choice} onChange={(event) => setChoice(event.target.value)}>
+          <select value={choice} disabled={pending} onChange={(event) => setChoice(event.target.value)}>
             {data.defaultModel && <option value="">{data.defaultModel.name}</option>}
-            {data.models.map(({ id, name, kind }) => (
+            {data.models.map(({ id, name, kind, gender, event }) => (
               <option key={id} value={id}>
-                {kind ? abilityKindLabels[kind] : '原有模型'} · {name}
+                {teamView ? [name, gender, event].filter(Boolean).join(' · ')
+                  : (kind ? abilityKindLabels[kind] : '原有模型') + ' · ' + name}
               </option>
             ))}
           </select>
         </label>
-        {data.models.length > 1 && (
+        {data.models.length + Number(!!data.defaultModel) > 1 && (
           <button
             type="button"
             className="primary-button"
-            disabled={choice === originalChoice}
+            disabled={pending || choice === originalChoice}
             onClick={() => onApply(choice)}
           >
             应用模型
@@ -1480,12 +1280,19 @@ function AbilityModelConfiguration({
             <button data-action="edit"
               type="button"
               className="secondary-button"
+              disabled={pending}
               onClick={() => setEditing('existing')}
             >
               <Pencil size={16} aria-hidden />
               编辑模型
             </button>
-            <button data-action="edit" type="button" className="secondary-button" onClick={() => setEditing('new')}>
+            {teamView && canEditStandards && selected && (
+              <button data-action="edit" type="button" className="secondary-button" disabled={pending} onClick={() => setEditing('copy')}>
+                <Copy size={16} aria-hidden />
+                复制模型
+              </button>
+            )}
+            <button data-action="edit" type="button" className="primary-button" disabled={pending} onClick={() => setEditing('new')}>
               <Plus size={16} aria-hidden />
               新建模型
             </button>
@@ -1533,28 +1340,22 @@ export function AthleteAbilityCard(scope: Scope) {
 }
 
 export function AbilityModelWorkspace(scope: Scope & {
+  personal?: boolean;
   renderTeam?: (data: AbilityModelsPayload, actions: {
     configure: () => void;
     select: (id: string) => void;
-    edit: (item: StandardEdit) => void;
+    enterResults: () => void;
+    saveStandards: (values: AbilityStandardChange[]) => Promise<void>;
+    setEditing: (editing: boolean) => void;
   }) => ReactNode;
 }) {
   const comparison = Boolean(scope.renderTeam);
-  const { athleteId, from, to, kind, profile } = scope;
-  const [edit,setEdit] = useState<(StandardEdit & {key:string}) | null>(null);
-  const [standardError,setStandardError] = useState('');
-  const [saving,setSaving] = useState(false);
+  const { athleteId, from, to, kind, profile, personal = false } = scope;
+  const editingKey = useRef<string | null>(null);
   const [selection, setSelection] = useState<{ teamId: number | null; id: string } | null>(null);
   const [version, setVersion] = useState(0);
   const [configurationKey, setConfigurationKey] = useState<string | null>(null);
   const [entryKey, setEntryKey] = useState<string | null>(null);
-  const [emptyFlash, setEmptyFlash] = useState(false);
-  const emptyRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!emptyFlash) return;
-    const timer = window.setTimeout(() => setEmptyFlash(false), 1600);
-    return () => window.clearTimeout(timer);
-  }, [emptyFlash]);
   const [response, setResponse] = useState<{
     key: string;
     teamId: number | null;
@@ -1563,16 +1364,16 @@ export function AbilityModelWorkspace(scope: Scope & {
   const requestedTeam = scope.teamId;
   const teamId = requestedTeam ?? response?.data?.teamId ?? null;
   const selectedId = selection?.teamId === teamId ? selection.id : undefined;
-  const queryKey = `${athleteId}:${requestedTeam}:${kind}:${from}:${to}:${selectedId ?? ''}:${version}:${scope.refreshKey ?? 0}`;
+  const queryKey = `${athleteId}:${requestedTeam}:${kind}:${comparison}:${personal}:${from}:${to}:${selectedId ?? ''}:${version}:${scope.refreshKey ?? 0}`;
   // 其他标签页可能已保存模型或导入成绩。返回时刷新，编辑中的草稿仍由版本校验保护。
   useEffect(() => {
-    if (configurationKey === queryKey || entryKey === queryKey || edit?.key === queryKey) return;
+    if (configurationKey === queryKey || entryKey === queryKey) return;
     const refresh = () => {
-      if (document.visibilityState === 'visible') setVersion(value => value + 1);
+      if (document.visibilityState === 'visible' && editingKey.current !== queryKey) setVersion(value => value + 1);
     };
     document.addEventListener('visibilitychange', refresh);
     return () => document.removeEventListener('visibilitychange', refresh);
-  }, [configurationKey, entryKey, edit, queryKey]);
+  }, [configurationKey, entryKey, queryKey]);
   const previewDraft = useCallback(
     (draft: AbilityModelDraft, signal: AbortSignal) =>
       teamId === null
@@ -1588,7 +1389,7 @@ export function AbilityModelWorkspace(scope: Scope & {
   useEffect(() => {
     const controller = new AbortController();
     api
-      .abilityModels(athleteId, requestedTeam, from, to, selectedId, controller.signal, kind, profile, comparison)
+      .abilityModels(athleteId, requestedTeam, from, to, selectedId, controller.signal, kind, profile, comparison, personal)
       .then((data) => {
         if (!controller.signal.aborted) setResponse({ key: queryKey, teamId: requestedTeam ?? data.teamId ?? null, data });
       })
@@ -1603,12 +1404,12 @@ export function AbilityModelWorkspace(scope: Scope & {
         setResponse({ key: queryKey, teamId: requestedTeam, data: null });
       });
     return () => controller.abort();
-  }, [athleteId, requestedTeam, from, to, selectedId, queryKey, kind, profile, comparison]);
+  }, [athleteId, requestedTeam, from, to, selectedId, queryKey, kind, profile, comparison, personal]);
 
   const current = response?.key === queryKey ? response : null;
   const data = current?.data;
-  const available = current ? data : response?.teamId === teamId ? response?.data : null;
   const selectedModel = data?.models.find((model) => model.id === data.selectedId) ?? null;
+  const modelName = selectedModel?.name ?? data?.defaultModel?.name;
   const closeDialog = () => setConfigurationKey(null);
   const saveDraft = (draft: AbilityModelDraft) =>
     teamId === null
@@ -1646,50 +1447,15 @@ export function AbilityModelWorkspace(scope: Scope & {
     setVersion((currentVersion) => currentVersion + 1);
   }
 
-  async function syncStandards(
-    changes: StandardChange[],
-    model: AbilityModel
-  ): Promise<StandardSyncFailure[]> {
-    if (!data?.project || !isProject(data.project))
-      return changes.map((change) => ({
-        label: change.label,
-        reason: '当前项目冠军标准不可维护。',
-        change,
-      }));
-    const failures: StandardSyncFailure[] = [];
-    for (const change of changes) {
-      const { standard, value } = change;
-      try {
-        if (standard.physicalId) {
-          await api.updatePhysicalChampionValues({ project: data.project, values: [
-            { id: standard.physicalId, expectedRevision: standard.revision ?? 0, value },
-          ] });
-        } else if (standard.physicalGroup && standard.physicalKey) {
-          await api.updatePhysicalChampionValues({ project: data.project, groupId: standard.physicalGroup,
-            effectiveFrom: from, values: [{ key: standard.physicalKey, value }] });
-        } else if (standard.physicalGroup && standard.physicalCode) {
-          await api.addPhysicalChampionDimension({ project: data.project, groupId: standard.physicalGroup,
-            metricCode: standard.physicalCode, value, effectiveFrom: from });
-        } else if (standard.token && teamId) {
-          await api.saveAbilityStandard(athleteId, from, to, model.id, {
-            teamId, revision: model.revision, dimension: change.dimension, metric: change.metric,
-            token: standard.token, expectedRevision: standard.revision ?? 0, value,
-          });
-        } else throw new Error('标准口径已更新，请重新加载后再试。');
-      } catch (cause) {
-        // 单项失败不中断其余指标，失败明细交由编辑弹窗展示并支持重试。
-        failures.push({
-          label: change.label,
-          reason: cause instanceof Error ? cause.message : '冠军标准同步失败。',
-          change,
-        });
-      }
+  async function saveStandards(values: AbilityStandardChange[]) {
+    if (!teamId || !selectedModel || !data?.canEditStandards) {
+      throw new Error('当前队伍模型不可修改，请重新选择。');
     }
-    if (failures.length < changes.length) {
-      setVersion((currentVersion) => currentVersion + 1);
-      scope.onStandardSaved?.();
-    }
-    return failures;
+    await api.saveAbilityStandards(athleteId, from, to, selectedModel.id, {
+      teamId, revision: selectedModel.revision, values,
+    });
+    setVersion(value => value + 1);
+    scope.onStandardSaved?.();
   }
 
   return (
@@ -1700,40 +1466,44 @@ export function AbilityModelWorkspace(scope: Scope & {
       } /> : scope.renderTeam(data, {
         configure: () => setConfigurationKey(queryKey),
         select: id => setSelection({teamId, id}),
-        edit: item => { setStandardError(''); setEdit({...item,key:queryKey}); },
+        enterResults: () => {
+          if (personal && data.canEdit && data.result) setEntryKey(queryKey);
+        },
+        saveStandards,
+        setEditing: editing => {
+          if (editing || editingKey.current === queryKey) editingKey.current = editing ? queryKey : null;
+        },
       }) : (
     <AppCard
       variant="chart"
       className="professional-panel analysis-feature-panel personal-ability-card"
     >
       <header className="personal-analysis-card-heading">
-        <h3>{scope.title ?? (kind === 'fitness' ? '体能雷达图' : '专项能力雷达图')}</h3>
-        {(available?.canEdit || (available?.models.length ?? 0) > 1) && (
+        <div className="ability-card-title">
+          <h3>{scope.title ?? (kind === 'fitness' ? '体能雷达图' : '专项能力雷达图')}</h3>
+          {modelName && <p>{selectedModel && !selectedModel.kind && '原有模型 · '}{modelName}</p>}
+        </div>
+        {data && (data.canEdit || data.models.length > 1) && (
           <div className="ability-card-actions">
-            {profile && data?.canEdit && (
+            {profile && data.canEdit && data.result && (
               <button
                 type="button"
-                className="primary-button" data-action="edit"
-                onClick={() => {
-                  if (data.result) setEntryKey(queryKey);
-                  else {
-                    emptyRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    setEmptyFlash(true);
-                  }
-                }}
+                className="primary-button"
+                data-action="edit"
+                onClick={() => setEntryKey(queryKey)}
               >
                 <Pencil size={14} aria-hidden />
                 录入/编辑
               </button>
             )}
-            <button data-action="edit"
+            <button
               type="button"
               className="secondary-button"
-              aria-disabled={!data}
-              onClick={() => data && setConfigurationKey(queryKey)}
+              aria-label={data.canEdit ? '配置能力模型' : '切换模型'}
+              onClick={() => setConfigurationKey(queryKey)}
             >
               <Settings2 size={14} aria-hidden />
-              {available?.canEdit ? '配置能力模型' : '切换模型'}
+              {data.canEdit ? '配置模型' : '切换模型'}
             </button>
           </div>
         )}
@@ -1757,25 +1527,14 @@ export function AbilityModelWorkspace(scope: Scope & {
               }
             />
           ) : !data.result ? (
-            <div ref={emptyRef} className={emptyFlash ? 'ability-empty-flash' : undefined}>
-              <ContentState
-                kind="empty"
-                title={`尚未配置${kind ? abilityKindLabels[kind] : '队伍'}能力模型`}
-                description="请先配置模型后再录入成绩。"
-              />
-            </div>
+            <ContentState
+              kind="empty"
+              title={`尚未配置${abilityKindLabels[kind]}能力模型`}
+              description={data.canEdit ? '点击「配置模型」添加测试项目后即可录入。' : undefined}
+            />
           ) : (
             <>
-              <p className="ability-model-name">
-                {selectedModel && !selectedModel.kind && '原有模型 · '}
-                {selectedModel?.name ?? data.defaultModel?.name}
-              </p>
-              {data.result.scoreDates && (
-                <p>
-                  历史评分 · 上一次 {data.result.scoreDates.previous ?? '—'} · 本次{' '}
-                  {data.result.scoreDates.current}
-                </p>
-              )}
+              <AbilityRadar profile result={data.result} />
               {data.historicalScores && (
                 <details>
                   <summary>历史评分</summary>
@@ -1785,7 +1544,6 @@ export function AbilityModelWorkspace(scope: Scope & {
                   ))}
                 </details>
               )}
-              <AbilityRadar result={data.result} />
             </>
           )}
         </div>
@@ -1799,7 +1557,8 @@ export function AbilityModelWorkspace(scope: Scope & {
           kind={kind}
           from={from}
           to={to}
-          name={selectedModel?.name ?? data.defaultModel?.name ?? '测试结果'}
+          name={[scope.athleteName, modelName ?? '测试结果']
+            .filter(Boolean).join(' · ')}
           onClose={() => setEntryKey(null)}
           onSaved={() => {
             setEntryKey(null);
@@ -1808,45 +1567,9 @@ export function AbilityModelWorkspace(scope: Scope & {
           }}
         />
       )}
-      {edit?.key === queryKey && data && teamId && (
-        <TemplatePreviewDialog title={edit.label + ' · 项目共享标准'} closeLabel="关闭" busy={saving} onClose={() => setEdit(null)}>
-          <form className="test-template-editor" onSubmit={async event => {
-            event.preventDefault();
-            const value = Number(new FormData(event.currentTarget).get('value'));
-            if (!(value > 0 && Number.isFinite(value))) return setStandardError('请输入大于零的参考值。');
-            const {standard,dimension,metric} = edit;
-            setSaving(true);
-            try {
-              if (standard.physicalGroup && data.project && isProject(data.project)) {
-                const group = {project:data.project,groupId:standard.physicalGroup,effectiveFrom:from};
-                if (standard.physicalKey) await api.updatePhysicalChampionValues({...group, values:[{key:standard.physicalKey,value}]});
-                else await api.addPhysicalChampionDimension({...group,metricCode:standard.physicalCode!,value});
-              } else if (standard.physicalId && data.project && isProject(data.project)) {
-                await api.updatePhysicalChampionValues({project:data.project, values:[{id:standard.physicalId,expectedRevision:standard.revision!,value}]});
-              } else if (selectedModel && standard.token) {
-                await api.saveAbilityStandard(athleteId,from,to,selectedModel.id,{
-                  teamId,revision:selectedModel.revision,dimension,metric,token:standard.token,expectedRevision:standard.revision!,value,
-                });
-              } else throw new Error('模型已更新，请刷新。');
-              setEdit(null);
-              setVersion(v => v+1);
-              scope.onStandardSaved?.();
-            } catch (cause) {setStandardError(cause instanceof Error ? cause.message : '保存失败。');}
-            finally {setSaving(false);}
-          }}>
-            <label>{edit.standard.scope} · 手填参考（{edit.standard.unit}）
-              <input type="number" step="any" name="value" defaultValue={edit.standard.value ?? ''} required disabled={saving}/>
-            </label>
-            {standardError && <p role="alert">{standardError}</p>}
-            <div className="test-template-actions">
-              <button className="secondary-button" disabled={saving} type="button" onClick={() => setEdit(null)}>取消</button>
-              <button data-action="save" className="primary-button" disabled={saving} type="submit">保存标准</button>
-            </div>
-          </form>
-        </TemplatePreviewDialog>
-      )}
       {configurationKey === queryKey && data && (
         <AbilityModelConfiguration
+          teamName={scope.teamName}
           teamView={comparison}
           fixedKind={kind}
           data={data}
@@ -1867,7 +1590,12 @@ export function AbilityModelWorkspace(scope: Scope & {
           }}
           onSaved={onSaved}
           canEditStandards={!!data.canEditStandards}
-          syncStandards={syncStandards}
+          copyModel={async (source, input) => {
+            if (!teamId) throw new Error('运动员尚未加入队伍。');
+            return api.copyAbilityModel(athleteId, from, to, source.id, {
+              teamId, revision: source.revision, ...input,
+            });
+          }}
           onClose={closeDialog}
         />
       )}

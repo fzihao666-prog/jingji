@@ -214,6 +214,8 @@ it('FMS缺测保留雷达结构和空提示，不伪造零分', () => {
   expect(charts.data.at(-1)).toEqual(expect.arrayContaining([expect.objectContaining({ score: null })]));
   expect(html).not.toContain('training-analytics-empty');
   expect(html).toContain('已完成 0/7 项筛查');
+  expect(html).toMatch(/<details[^>]* open[^>]*><summary>动作明细/);
+  expect(html.match(/<td>—<\/td>/g)).toHaveLength(7);
   expect(charts.radars).not.toContainEqual(expect.objectContaining({ dataKey: 'score' }));
 });
 it('FMS真实零分仍显示评分与雷达，不误判为空状态', () => {

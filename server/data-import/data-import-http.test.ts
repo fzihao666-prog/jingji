@@ -17,6 +17,7 @@ import { db } from '../core/db.ts';
 import { initializeStartupDatabase } from '../core/db-startup.ts';
 import { BASIC_DOWNLOAD_SHEETS, ATHLETE_PROFILE_HEADERS, ATHLETE_PROFILE_SHEET, BASIC_PROFILE_HEADERS, BASIC_TEST_SHEET, BASIC_SCREENING_SHEET } from './basic-profile-workbook.ts';
 import type { DataImportPreview } from './data-import.ts';
+import type { AbilityModel, AbilityModelInput, AbilityModelsPayload } from '../../shared/ability-model.ts';
 import type { ImportStatistics } from '../../shared/import-statistics.js';
 import type { StrengthDayPlan } from '../../shared/strength-day-plan.ts';
 
@@ -1071,7 +1072,17 @@ it('测试模板预览列使用授权项目与队伍，交给队伍教练配置'
   expect((await request('/test-template?project=ROWING&team=HTTP乙队')).status).toBe(403);
 });
 
-it('动态模板实际回传按下载时的范围、指标单位和协议入库，不同项目支持不同字段', async () => {
+async function createAbilityModel(path: string, teamId: number, draft: AbilityModelInput) {
+  const response = await fetch(path, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ teamId, ...draft }),
+  });
+  expect(response.status, response.ok ? undefined : await response.clone().text()).toBe(200);
+  return await response.json() as AbilityModel;
+}
+
+it('动态模板按下载时的项目、单位和协议入库，不创建或改写专项及体能模型', async () => {
   db.exec(`
     INSERT INTO project_teams (project,name) VALUES ('ROWING','动态模板甲队'),('WEIGHTLIFTING','动态模板甲队'),('ROWING','动态模板乙队');
     INSERT OR IGNORE INTO user_project_permissions (user_id,project,granted_by) VALUES (701,'WEIGHTLIFTING',701);
@@ -1164,32 +1175,52 @@ it('动态模板实际回传按下载时的范围、指标单位和协议入库�
     expect(batch.errorCount).toBe(0);
     expect(db.prepare(`SELECT 1 FROM athlete_ability_models m JOIN project_teams t ON t.id=m.team_id
       WHERE t.project=? AND t.name=?`).get(project,team)).toBeUndefined();
-    expect((await request(`/batches/${batch.id}/commit`, 'POST', {})).status).toBe(200);
+    const committed = await request(`/batches/${batch.id}/commit`, 'POST', {});
+    expect(committed.status).toBe(200);
+    expect(committed.body.receipt?.newCount).toBe(batch.itemCount);
+    expect(committed.body.batch!.summary).not.toHaveProperty('createdAbilityModels');
+    if (project === rower) {
+      // 旧批次的模型记录只作为历史摘要回显，重复提交不重建已删除的模型。
+      db.prepare("UPDATE data_import_batches SET summary_json=json_set(summary_json,'$.createdAbilityModels',json_array('old-model')) WHERE id=?")
+        .run(batch.id);
+      const replay = await request(`/batches/${batch.id}/commit`, 'POST', {});
+      expect(replay.status).toBe(200);
+      expect(replay.body.batch!.summary).toMatchObject({
+        receipt: committed.body.receipt, createdAbilityModels: ['old-model'],
+      });
+    }
   }
 
-  const liftingModel = db.prepare(`SELECT m.id FROM athlete_ability_models m JOIN project_teams t ON t.id=m.team_id
-    WHERE t.project=? AND t.name=?`).get(lifter,team)!;
-  db.prepare("UPDATE athlete_ability_models SET name='自定义抓举',revision=2 WHERE id=?").run(liftingModel.id);
+  const models = () => db.prepare(`SELECT m.id, m.model_kind AS kind, m.name, m.revision, m.dimensions_json AS dimensions
+    FROM athlete_ability_models m JOIN project_teams t ON t.id=m.team_id WHERE t.name=? ORDER BY t.project`).all(team);
+  expect(models()).toEqual([]);
+  const configure = async (project: string, kind: 'special' | 'fitness', name: string, code: string) => {
+    const member = db.prepare('SELECT id, team_id AS teamId FROM athletes WHERE project=? AND team=?')
+      .get(project, team) as { id: number; teamId: number };
+    const path = `${base}/api/athletes/${member.id}/ability-models?from=2026-11-17&to=2026-11-20&kind=${kind}`;
+    return createAbilityModel(path, member.teamId, {
+      kind, name, dimensions: [{ name, metrics: [{ code, side: 'center', target: null }] }],
+    });
+  };
+  const specialModel = await configure(rower, 'special', '自定义计时', timed.code);
+  expect(specialModel.dimensions).toMatchObject([
+    { metrics: [{ code: timed.code, target: null, measurement: { unit: 's', protocol: '测试协议A', protocolVersion: '1' } }] },
+  ]);
+  const liftingModel = await configure(lifter, 'fitness', '自定义抓举', revised.code);
+  const beforeRetry = models();
+  expect(beforeRetry.map(model => model.id)).toEqual([specialModel.id, liftingModel.id]);
   XLSX.utils.sheet_add_aoa(lifting.Sheets[sheetName], [[87]], { origin: 'E2' });
   const retry = await write(lifter, lifting);
   expect(retry.status).toBe(200);
   expect((await request(`/batches/${retry.body.batch!.id}/commit`, 'POST', {})).status).toBe(200);
-  expect(db.prepare('SELECT name,revision FROM athlete_ability_models WHERE id=?').get(liftingModel.id))
-    .toMatchObject({name:'自定义抓举',revision:2});
+  expect(models()).toEqual(beforeRetry);
   const revisedWorkbook = await download(lifter, [revised.code], false);
   XLSX.utils.sheet_add_aoa(revisedWorkbook.Sheets[sheetName], [['2026-11-17', 88]], { origin: 'D2' });
   const revisedUpload = await write(lifter, revisedWorkbook);
   expect(revisedUpload.status).toBe(200);
   expect((await request(`/batches/${revisedUpload.body.batch!.id}/commit`, 'POST', {})).status).toBe(200);
 
-  const importedModels = db.prepare(`SELECT t.project, m.model_kind AS kind, m.dimensions_json AS dimensions
-    FROM athlete_ability_models m JOIN project_teams t ON t.id=m.team_id WHERE t.name=?`).all(team);
-  expect(importedModels.filter(m => m.project === rower).map(m => m.kind).sort()).toEqual(['fitness','special']);
-  expect(importedModels.filter(m => m.project === lifter)).toHaveLength(2);
-  const specialModel = importedModels.find(m => m.kind === 'special')!;
-  expect(JSON.parse(String(specialModel.dimensions))).toMatchObject([
-    { metrics:[{code:timed.code, target:null, measurement:{unit:'s',protocol:'测试协议A',protocolVersion:'1'}}] },
-  ]);
+  expect(models()).toEqual(beforeRetry);
   expect(db.prepare(`SELECT t.test_type AS type FROM test_sessions t JOIN test_measurements m ON t.id=m.test_session_id
     WHERE m.metric_code=?`).get(timed.code)).toMatchObject({ type: '专项测试' });
   const stored = db.prepare(`SELECT a.project, a.team, t.protocol, t.protocol_version AS version,
@@ -2895,32 +2926,42 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
 
   const abilityPath = `${radarPath}/ability-models?${radarQuery}`;
   const optionResponse = await fetch(abilityPath, { headers });
-  const auto = await optionResponse.json() as import('../../shared/ability-model.ts').AbilityModelsPayload;
-  const options = auto.catalog;
-  expect(auto.models.some(m => m.kind === 'fitness')).toBe(true);
-  expect(auto.result?.dimensions.flatMap(d => d.metrics).map(m => m.value)).toEqual(expect.arrayContaining([100, 105, 43, 0]));
-  for (const query of ['&kind=fitness', '&kind=fitness&profile=1']) {
-    const response = await fetch(abilityPath + query, { headers });
-    expect(await response.json()).toMatchObject({ selectedId: auto.selectedId, result: auto.result });
-  }
+  const { catalog: options, models } = await optionResponse.json() as AbilityModelsPayload;
+  expect(models).toEqual([]);
   expect(options).toEqual(expect.arrayContaining([
     expect.objectContaining({ code: 'squat_kg', templateProjectId: projectId(strengthA.name) }),
     expect.objectContaining({ code: 'squat_kg', templateProjectId: projectId(strengthB.name) }),
     expect.objectContaining({ code: gripCode }),
   ]));
-  const ability: import('../../shared/ability-model.ts').AbilityModelInput & { teamId: number } = {
-    teamId, name: '虚构能力模型', dimensions: [
+  // 教练手动选择指标后，模型仍能按项目、侧别和试次读取已导入的实测成绩。
+  const manual = await createAbilityModel(abilityPath, teamId, {
+    kind: 'fitness', name: '手动配置的体能模型', dimensions: [
+      { name: '力量', metrics: [strengthA, strengthB].map(item => ({
+        code: 'squat_kg', projectId: projectId(item.name), side: 'center', target: null,
+      })) },
+      { name: '握力', metrics: [{ code: gripCode, side: 'right', target: null }] },
+      { name: '疲劳指数', metrics: [{ code: fatigue, side: 'center', target: null }] },
+      { name: '计时', metrics: [{ code: time, side: 'center', target: null }] },
+    ],
+  });
+  const configured = await fetch(abilityPath, { headers }).then(response => response.json()) as AbilityModelsPayload;
+  expect(configured.selectedId).toBe(manual.id);
+  expect(configured.result?.dimensions.flatMap(d => d.metrics).map(m => m.value)).toEqual([100, 105, 43, 0, 78.5]);
+  for (const query of ['&kind=fitness', '&kind=fitness&profile=1']) {
+    const response = await fetch(abilityPath + query, { headers });
+    expect(await response.json()).toMatchObject({ selectedId: manual.id, result: configured.result });
+  }
+  const ability: AbilityModelInput = {
+    name: '虚构能力模型', dimensions: [
       { name: '力量', metrics: [{ code: 'squat_kg', projectId: projectId(strengthA.name), side: 'center', target: 200 }] },
       { name: '握力', metrics: [{ code: gripCode, side: 'left', target: 50 }, { code: gripCode, side: 'right', target: 50 }] },
       { name: '疲劳指数', metrics: [{ code: fatigue, side: 'center', target: 10 }] },
     ],
   };
-  const savedModel = await fetch(abilityPath, { method: 'PUT', headers, body: JSON.stringify(ability) });
-  expect(savedModel.status, savedModel.ok ? undefined : await savedModel.clone().text()).toBe(200);
-  const model = await savedModel.json() as import('../../shared/ability-model.ts').AbilityModel;
+  const model = await createAbilityModel(abilityPath, teamId, ability);
   const selectedPath = abilityPath + '&modelId=' + model.id;
   expect(await fetch(selectedPath, { headers }).then(res => res.json())).toMatchObject({
-    models: expect.arrayContaining([model, ...auto.models]),
+    models: expect.arrayContaining([model, manual]),
     result: { dimensions: [
       { score: 50, metrics: [{ value: 100 }] },
       { score: 88.4, metrics: [{ value: 45.359237 }, { value: 43 }] },
@@ -2930,7 +2971,7 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
   ability.dimensions[0].metrics[0].projectId = projectId(strengthB.name);
   ability.dimensions.push({ name: '缺测', metrics: [{ code: mean, side: 'center', target: 100 }] });
   const editedModel = await fetch(abilityPath, { method: 'PUT', headers, body: JSON.stringify({
-    ...ability, id: model.id, revision: model.revision,
+    ...ability, teamId, id: model.id, revision: model.revision,
   }) });
   expect(editedModel.status).toBe(200);
   expect(await fetch(selectedPath, { headers }).then(res => res.json())).toMatchObject({
@@ -2942,19 +2983,23 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
   const deniedModel = await fetch(abilityPath, { headers: { authorization: `Bearer ${otherToken}` } });
   expect(deniedModel.status).toBe(403);
 
-  const generated = auto.models.find(item => item.id === auto.selectedId)!;
   const extension = { code: 'inline:50', label: '闭环新握力', unit: 'kg', direction: 'higher_better' };
   const extendResponse = await fetch(abilityPath, { method:'PUT', headers, body: JSON.stringify({
-    teamId, ...generated, additions: [extension], dimensions: [
-      ...generated.dimensions.map(d => ({name:d.name, metrics:d.metrics.map(({measurement,...metric}) => metric)})),
+    teamId, ...manual, additions: [extension], dimensions: [
+      ...manual.dimensions.map(({ name, metrics }) => ({
+        name,
+        metrics: metrics.map(({ code, projectId, side, target, basisMode }) => ({
+          code, projectId, side, target, basisMode,
+        })),
+      })),
       {name:extension.label,metrics:[{code:extension.code,side:'center',target:null,basisMode:'system'}]},
     ],
   }) });
   expect(extendResponse.status,await extendResponse.clone().text()).toBe(200);
-  const extended = await extendResponse.json() as import('../../shared/ability-model.ts').AbilityModel;
-  expect(extended.dimensions.slice(0,-1)).toEqual(generated.dimensions);
+  const extended = await extendResponse.json() as AbilityModel;
+  expect(extended.dimensions.slice(0,-1)).toEqual(manual.dimensions);
   const entryPath = radarPath + '/ability-models/results/' + date + '/1?' + radarQuery +
-    '&kind=fitness&profile=1&modelId=' + generated.id;
+    '&kind=fitness&profile=1&modelId=' + manual.id;
   const entryResponse = await fetch(entryPath,{headers});
   const entry = await entryResponse.json() as import('../../shared/ability-model.ts').AbilityEntry;
   const addedGrip = entry.fields.find(field => field.label === extension.label)!;
@@ -2963,8 +3008,8 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
     token:entry.token,changes:[{key:addedGrip.key,value:42}],
   })});
   expect(saveGrip.status).toBe(200);
-  const refreshed = await fetch(abilityPath+'&kind=fitness&modelId='+generated.id,{headers})
-    .then(res=>res.json()) as import('../../shared/ability-model.ts').AbilityModelsPayload;
+  const refreshed = await fetch(abilityPath+'&kind=fitness&modelId='+manual.id,{headers})
+    .then(res=>res.json()) as AbilityModelsPayload;
   expect(refreshed.result?.dimensions.flatMap(d=>d.metrics.map(m=>m.value))).toEqual(expect.arrayContaining([100,105,43,0,42]));
 
   const renamed = await call(`/projects/${strengthA.id}`, 'PUT', {
@@ -2998,6 +3043,8 @@ it('命名测试模板走通选列、下载、校对、入库和档案查询，�
   });
   expect(retryCommit.status, retryCommit.ok ? undefined : await retryCommit.clone().text()).toBe(200);
   expect(await retryCommit.json()).toMatchObject({ receipt: { newCount: 0, updateCount: 0, excludedCount: 1 } });
+  expect(db.prepare('SELECT id FROM athlete_ability_models WHERE team_id=? ORDER BY id').all(teamId)
+    .map(row => row.id)).toEqual([model.id, manual.id].sort());
   expect(db.prepare(`SELECT m.value_num AS value FROM test_measurements m
     JOIN test_sessions s ON s.id=m.test_session_id WHERE s.athlete_id=? AND m.metric_code=?`).all(athlete, peak))
     .toEqual([{ value: 782 }]);

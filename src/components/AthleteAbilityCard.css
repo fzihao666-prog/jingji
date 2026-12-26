@@ -5,98 +5,178 @@
   min-height: 0;
 }
 
+.personal-ability-card {
+  container-type: inline-size;
+  min-width: 0;
+}
+
 .functional-test-grid .personal-ability-card {
   padding: 0;
 }
 
-/* 卡片等高时内部正文可纵向滚动 */
-.personal-ability-card {
+.ability-metric-combo {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.personal-ability-card .personal-analysis-card-heading {
-  flex: none;
-  padding-block: 16px;
-}
-
-.personal-ability-card .ability-card-actions,
-.fms-card-actions {
-  flex-wrap: nowrap;
+  align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
-/* 三卡头部按钮统一尺寸，保证 460px 卡宽下与标题同一行 */
-.personal-ability-row .personal-analysis-card-heading button {
-  min-height: 28px;
-  padding: 0 9px;
-  gap: 5px;
-  border-radius: 7px;
-  font-size: var(--text-caption);
-  white-space: nowrap;
+.ability-metric-combo svg {
+  flex: none;
+  color: var(--muted);
 }
 
-.personal-ability-row .personal-analysis-card-heading button svg {
-  width: 13px;
-  height: 13px;
+.ability-metric-combo input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
 }
 
-/* 无模型时点「录入/编辑」的短暂高亮 */
-.ability-empty-flash {
-  border-radius: 8px;
-  outline: 2px solid var(--action-fill);
-  outline-offset: 4px;
-  transition: outline-color 0.2s ease;
+.ability-metric-combo input:focus-visible {
+  outline: 2px solid var(--river);
+  outline-offset: 2px;
+}
+
+.ability-metric-combo-list {
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  margin: 4px 0 0;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 15%);
+}
+
+.ability-metric-combo-list li {
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.ability-metric-combo-list li.is-active {
+  background: var(--secondary);
+}
+
+.ability-metric-combo-list li[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 .ability-card-actions button svg {
   color: inherit;
 }
 
-.ability-radar-body {
-  padding: 12px 20px 18px;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.ability-model-name {
-  margin: 0 0 8px;
-}
-
 .ability-radar-result .app-echart {
   --chart-height: 290px;
 }
 
+.ability-radar-toolbar,
 .ability-radar-legend,
 .ability-radar-legend > span {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
+  gap: 6px;
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
 }
 
-.ability-radar-legend .secondary-button[aria-pressed='false'] {
+.ability-radar-toolbar {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  min-height: 40px;
   color: var(--muted);
 }
 
-.ability-radar-legend .secondary-button[aria-pressed='true'] {
-  background: var(--mist);
+.ability-view-switch {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #eff2f7;
+}
+
+.ability-view-switch label {
+  position: relative;
+  cursor: pointer;
+}
+
+.ability-view-switch span {
+  display: grid;
+  place-items: center;
+  padding-inline: 14px;
+  min-height: 34px;
+  border-radius: 8px;
+  color: #526076;
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.ability-view-switch label:hover span {
+  background: #e2e9f6;
+  color: #284daa;
+}
+
+.ability-view-switch input:checked + span {
+  background: var(--river);
+  color: #fff;
+  box-shadow: 0 1px 3px rgb(25 55 130 / 18%);
+}
+
+.ability-view-switch input:focus-visible + span {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.ability-radar-legend {
+  flex-wrap: wrap;
+  justify-content: center;
+  min-height: 36px;
+  gap: 4px 12px;
+  padding-block: 6px 2px;
+  color: #47566a;
 }
 
 .ability-radar-legend-marker {
-  inline-size: 10px;
-  block-size: 10px;
+  inline-size: 8px;
+  block-size: 8px;
+  background: #c52e3a;
   border-radius: 50%;
+}
+
+.ability-marker-previous {
+  border-radius: 1px;
+  background: #2563d4;
+  transform: rotate(45deg);
 }
 
 .ability-radar-legend-standard {
   inline-size: 16px;
-  border-top: 2px dashed #c16815;
+  border-top: 1px dashed #858e9c;
+}
+
+@container (width < 320px) {
+  .ability-view-switch span {
+    padding-inline: 10px;
+  }
+
+  .ability-radar-legend {
+    column-gap: 8px;
+  }
 }
 
 .ability-radar-metrics {
@@ -125,6 +205,13 @@
 .ability-radar-metrics small {
   display: block;
   margin-top: 2px;
+}
+
+.ability-model-dimension-list li {
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--mist);
+  font-weight: var(--weight-semibold);
 }
 
 .ability-radar-reference-list {
@@ -229,7 +316,7 @@
 
 .ability-model-editor .ability-new-metric {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr));
   gap: 12px;
   width: 100%;
   min-width: 0;
@@ -256,6 +343,7 @@
 
 .ability-model-editor .ability-model-fields {
   width: 100%;
+  min-width: 0;
 }
 
 .ability-model-editor-config > fieldset.ability-model-fields {
@@ -294,13 +382,6 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   list-style: none;
-}
-
-.ability-model-dimension-list li {
-  padding: 12px;
-  border-radius: 6px;
-  background: var(--mist);
-  font-weight: var(--weight-semibold);
 }
 
 .ability-preview-scores {
@@ -416,6 +497,7 @@
 }
 
 .ability-model-editor .ability-metric-row {
+  width: 100%;
   display: grid;
   gap: 6px;
   min-width: 0;
@@ -424,15 +506,11 @@
 .ability-model-editor .ability-metric-first-row,
 .ability-model-editor .ability-metric-standard-row {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   width: 100%;
   min-width: 0;
-}
-
-.ability-model-editor .ability-metric-first-row {
-  overflow-x: auto;
 }
 
 .ability-model-editor .ability-metric-first-row .ability-inline-field:first-child {
@@ -464,7 +542,7 @@
 }
 
 .ability-model-editor .ability-champion-control input {
-  width: 82px;
+  width: 110px;
   text-align: right;
 }
 
@@ -474,6 +552,10 @@
 }
 
 .ability-model-editor .ability-champion-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   flex: 1 1 160px;
   min-width: 0;
   color: var(--muted);
@@ -481,26 +563,10 @@
   line-height: 1.4;
 }
 
-.ability-sync-notice {
-  display: grid;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid #e4b8af;
-  border-radius: 8px;
-  background: #fff8f6;
-}
-
-.ability-sync-notice p {
+.ability-model-editor .ability-copy-fields {
   margin: 0;
-  font-weight: 600;
-}
-
-.ability-sync-notice ul {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding-left: 18px;
-  font-size: var(--text-small);
+  border: none;
+  padding: 0;
 }
 
 .ability-model-editor .ability-icon-button {
@@ -525,10 +591,6 @@
 
 .ability-model-editor .ability-metric-tool {
   flex: none;
-}
-
-.ability-model-editor .ability-metric-standard-row {
-  overflow-x: auto;
 }
 
 .ability-model-editor .ability-radar-result {
@@ -582,11 +644,6 @@
     gap: 16px;
   }
 
-  .ability-model-editor .ability-metric-first-row,
-  .ability-model-editor .ability-metric-standard-row {
-    overflow: visible;
-  }
-
   .ability-model-live-preview {
     position: sticky;
     top: 0;
@@ -598,75 +655,6 @@
 .ability-model-editor input.field-invalid {
   border-color: var(--signal);
   box-shadow: 0 0 0 2px rgb(230 93 67 / 15%);
-}
-
-.ability-metric-combo {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.ability-metric-combo svg {
-  flex: none;
-  color: var(--muted);
-}
-
-.ability-metric-combo input {
-  width: 100%;
-  min-width: 0;
-  min-height: 40px;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--paper);
-  color: var(--ink);
-  font: inherit;
-}
-
-.ability-metric-combo input:focus-visible {
-  outline: 2px solid var(--river);
-  outline-offset: 2px;
-}
-
-.ability-metric-combo-list {
-  position: absolute;
-  z-index: 5;
-  top: 100%;
-  left: 0;
-  right: 0;
-  max-height: 260px;
-  margin: 4px 0 0;
-  padding: 4px;
-  overflow: auto;
-  list-style: none;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--paper);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 15%);
-}
-
-.ability-metric-combo-list li {
-  padding: 6px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.ability-metric-combo-list li.is-active {
-  background: var(--secondary);
-}
-
-.ability-metric-combo-list li[aria-disabled='true'] {
-  color: var(--muted);
-  cursor: not-allowed;
-}
-
-.ability-model-editor .ability-champion-hint {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 
 .ability-new-metric-note {

@@ -15,7 +15,6 @@ import {
   PageHeader,
 } from '../components/PageLayout';
 import { EChart } from '../components/EChart';
-import { SpecialChampionModel } from '../components/SpecialChampionModel';
 import { TeamChampionModel } from '../components/TeamChampionModel';
 import { PhysicalTestEntryDialog } from '../components/PhysicalTestEntryDialog';
 import { legacyCatalog } from '../components/strength-test-samples';
@@ -34,7 +33,6 @@ const TeamTrainingStats = lazy(() =>
 type Props = {
   renderFilters: (controls: ReactNode) => ReactNode;
   athletes: Athlete[];
-  onOpenDataImport?: () => void;
   teamTraining?: { teamId: number | null; date?: string; focus: boolean; openPlan?:boolean; onImport?: (id:number|null) => void };
   teamId?: number | null;
   teamName?: string;
@@ -57,7 +55,6 @@ export function SpecialTrainingDashboard({
   onNavigationGuardChange,
   renderFilters,
   athletes: roster,
-  onOpenDataImport,
   teamTraining: teamTrainingStats,
 }: Props) {
   const [tab, setTab] = useState<TrainingTab>(teamTrainingStats?.openPlan?'plan':'analysis');
@@ -116,17 +113,18 @@ export function SpecialTrainingDashboard({
     project: Project;
     teamId: number | null;
     athleteId: number | null;
-  }>({ project, teamId, athleteId: null });
-  const selected =
-    athleteSelection.project === project && athleteSelection.teamId === teamId
-      ? roster.find((a) => a.id === athleteSelection.athleteId)
-      : undefined;
+  } | null>(null);
+  const sameScope = athleteSelection?.project === project && athleteSelection.teamId === teamId;
+  // 冠军模型优先看个人，尊重教练在顶部明确选择的运动员或“全部运动员”。
+  const selected = sameScope
+    ? roster.find((a) => a.id === athleteSelection.athleteId)
+    : tab === 'champion' && teamId != null ? roster.find((a) => a.teamId === teamId) : undefined;
   const selectedAthleteId = selected?.id ?? null;
   const setSelectedAthleteId = (athleteId: number | null) =>
     setAthleteSelection({ project, teamId, athleteId });
   const requestKey = JSON.stringify([project, from, to, teamId, selectedAthleteId, retry]);
   useEffect(() => {
-    setAthleteSelection({ project, teamId, athleteId: null });
+    setAthleteSelection(null);
   }, [project, teamId]);
   useEffect(() => {
     let active = true;
@@ -248,20 +246,18 @@ export function SpecialTrainingDashboard({
       );
     if (active === 'champion')
       return (
-        <>
-          <TeamChampionModel
-            key={project + ':' + teamId}
-            project={project}
-            teamId={teamId}
-            from={from}
-            to={to}
-            kind="special"
-            athleteId={selectedAthleteId}
-            athletes={roster}
-            onOpenDataImport={onOpenDataImport}
-          />
-          {hasProjectReference && <SpecialChampionModel key={project} project={project} />}
-        </>
+        <TeamChampionModel
+          key={project + ':' + teamId}
+          project={project}
+          teamId={teamId}
+          from={from}
+          to={to}
+          kind="special"
+          athleteId={selectedAthleteId}
+          athletes={roster}
+          teamName={teamName}
+          onResultsSaved={() => setRetry((count) => count + 1)}
+        />
       );
     if (active === 'ability')
       return (

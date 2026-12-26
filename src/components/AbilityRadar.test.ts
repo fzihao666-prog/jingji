@@ -1,8 +1,22 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import type { EChartsOption } from 'echarts';
+import { init, use as registerCharts } from 'echarts/core';
+import { RadarChart } from 'echarts/charts';
+import { RadarComponent } from 'echarts/components';
+import { SVGRenderer } from 'echarts/renderers';
 import type { AbilityResult } from '../../shared/ability-model';
 import { AbilityRadar, abilityRadarScale } from './AthleteAbilityCard';
+
+registerCharts([RadarChart, RadarComponent, SVGRenderer]);
+const chart = vi.hoisted(() => ({ option: {} as EChartsOption }));
+vi.mock('./EChart', () => ({
+  EChart: ({ option, label }: { option: EChartsOption; label: string }) => {
+    chart.option = option;
+    return createElement('div', { role: 'img', 'aria-label': label });
+  },
+}));
 
 type Axis = AbilityResult['dimensions'][number];
 function axis(
@@ -80,3 +94,130 @@ it('缺少部分指标标准时保留有效分数，完整零分可区分', () =
   expect(html).toContain('本次测试 —');
   expect(html).not.toContain('冠军标准（100 分）');
 });
+
+const renderProfile = (result: AbilityResult) =>
+  renderToStaticMarkup(createElement(AbilityRadar, { result, profile: true }));
+
+function testedOn(date: string, value: number) {
+  return ['卧推', '卧拉', '深蹲'].map((name) => {
+    const row = axis(name, value, 100, value);
+    row.metrics[0].date = date;
+    return row;
+  });
+}
+
+it('档案默认选中两次对比，展开的明细按日期显示对应实测值和评分', () => {
+  const html = renderProfile({
+    dimensions: testedOn('2026-01-15', 111),
+    beforeDimensions: testedOn('2026-01-08', 93),
+  });
+  expect(html.match(/type="radio"/g)).toHaveLength(2);
+  expect(html).toContain('最近一次');
+  expect(html).toContain('两次对比');
+  expect(html.match(/<input[^>]*checked[^>]*>/g)).toEqual([
+    expect.stringContaining('value="compare"'),
+  ]);
+  expect(html).toContain('>01/08</time>');
+  expect(html).toContain('>01/15</time>');
+  expect(html).toMatch(/<details[^>]* open[^>]*><summary>测试明细/);
+  expect(html).not.toContain('ability-radar-reference-list');
+  expect(html).toContain('<td>93 kg<small>93 分</small></td><td>111 kg<small>111 分</small></td>');
+});
+
+it('只有本次时隐藏切换，维度不足时可对比表格，保留真实零值和缺测', () => {
+  const dimensions = testedOn('2026-01-15', 0);
+  const html = renderProfile({ dimensions, beforeDimensions: [] });
+  expect(html).not.toMatch(/radiogroup|上次|上一次测试/);
+  expect(html).toContain('0 kg<small>0 分</small>');
+  const partial = renderProfile({
+    dimensions: dimensions.slice(0, 2),
+    beforeDimensions: testedOn('2026-01-08', 90).slice(0, 2),
+  });
+  expect(partial).toContain('两次对比');
+  expect(partial).not.toContain('role="img"');
+  expect(partial).toContain('90 kg');
+  const unscored = renderProfile({ dimensions: missing, beforeDimensions: [] });
+  expect(unscored).toContain('0 kg<small>缺评分参考</small>');
+  expect(unscored).toContain('<td>未测</td>');
+});
+
+it('同一轮测试分天完成时逐项显示日期，不用某一项的日期代表全图', () => {
+  const dimensions = testedOn('2026-01-15', 90);
+  dimensions[0].metrics[0].date = '2026-01-14';
+  const html = renderProfile({ dimensions, beforeDimensions: testedOn('2025-12-20', 80) });
+  const [legend, details] = html.split('<details');
+  expect(legend).not.toMatch(/01-1[45]/);
+  expect(legend).toContain('2025-12-20');
+  expect(details).toContain('2026-01-14</time></td>');
+  expect(details).toContain('2026-01-15</time></td>');
+});
+
+it('只读历史评分按手工记录日期展示，未测项目不会误当成实测明细', () => {
+  const dimensions = testedOn('2026-01-15', 75).map((row) => ({ ...row, metrics: [] }));
+  const html = renderProfile({
+    dimensions,
+    beforeDimensions: dimensions.map((row) => ({ ...row, score: 65 })),
+    scoreDates: { current: '2026-01-15', previous: '2025-01-15' },
+  });
+  expect(html).toContain('历史满分');
+  expect(html).toContain('>2025-01-15</time>');
+  expect(html).toContain('>2026-01-15</time>');
+  expect(html).toContain('<td>65 分</td><td>75 分</td>');
+  expect(html).not.toMatch(/kg|未测/);
+});
+
+it('去掉重复的本队来源文案，保留参考值和两轮不同的标准', () => {
+  const dimensions = testedOn('2026-01-15', 92);
+  const beforeDimensions = testedOn('2026-01-08', 90);
+  for (const d of [...dimensions, ...beforeDimensions]) {
+    d.metrics[0].standard = { label: '手填参考', source: '本队模型', value: 100, unit: 'kg' };
+  }
+  beforeDimensions[0].metrics[0].standard!.value = 95;
+  const html = renderProfile({ dimensions, beforeDimensions });
+  expect(html).not.toMatch(/本队模型|手填参考/);
+  expect(html).toContain('参考值');
+  expect(html).toContain('上次 95 kg');
+  expect(html).toContain('本次 100 kg');
+  dimensions[1].metrics[0].standard = { label: '冠军标准', value: 101, unit: 'kg' };
+  expect(renderProfile({ dimensions, beforeDimensions })).toContain('冠军标准 · 101 kg');
+});
+
+it('有两轮实测但没有评分时，切换用于明细，图例不声称有得分', () => {
+  const html = renderProfile({ dimensions: missing, beforeDimensions: missing });
+  expect(html).toContain('最近一次');
+  expect(html).toContain('两次对比');
+  expect(html).not.toContain('aria-label="图例"');
+  expect(html.match(/300 s/g)).toHaveLength(2);
+});
+
+it.each([90, 100, 115, 1100])(
+  '最高 %i 分时只绘制一条灰色虚线作为 100 分参考，红实线和蓝虚线保留',
+  (score) => {
+    const html = renderProfile({
+      dimensions: testedOn('2026-01-15', score),
+      beforeDimensions: testedOn('2026-01-08', 75),
+    });
+    const radar = init(null, undefined, { renderer: 'svg', ssr: true, width: 400, height: 300 });
+    try {
+      radar.setOption(chart.option);
+      const svg = radar.renderToSVGString();
+      const strokes = (color: string) =>
+        (svg.match(/<(?:path|polyline)\b[^>]*>/g) ?? []).filter((path) =>
+          path.includes('stroke="' + color + '"')
+        );
+      const reference = strokes('#858e9c');
+      expect(reference).toHaveLength(1);
+      expect(reference[0]).toContain('stroke-dasharray');
+      expect(strokes('#2563d4').some((p) => p.includes('stroke-dasharray'))).toBe(true);
+      expect(strokes('#c52e3a').some((p) => !p.includes('stroke-dasharray'))).toBe(true);
+      if (score <= 100) {
+        expect(html).toContain('外圈 100 分');
+        expect(html).not.toContain('冠军标准（100 分）');
+      } else {
+        expect(html).toContain('冠军标准（100 分）');
+      }
+    } finally {
+      radar.dispose();
+    }
+  }
+);

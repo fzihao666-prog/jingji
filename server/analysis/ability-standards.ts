@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { ERGOMETER_LEVELS } from '../../shared/champion-model.ts';
 import { radarMetricAliases } from '../../shared/athlete-radar-model.ts';
-import { abilityMetricKind, ergometerType } from '../../shared/ability-model.ts';
+import { abilityMeasurementKey, abilityMetricKind, ergometerType } from '../../shared/ability-model.ts';
 import type { AbilityMeasurement, AbilityMetricInput, AbilityModelInput, AbilityStandard } from '../../shared/ability-model.ts';
 import type { PhysicalReference } from '../../shared/physical-champion.ts';
 import { PHYSICAL_CHAMPION_DIMENSIONS } from '../../shared/physical-champion.ts';
@@ -61,7 +61,7 @@ function rowingStandard(db: DatabaseSync, athleteId: number, athlete: AbilityAth
     : missing('该体重档暂无等级参考');
 }
 
-export function abilityStandard(db: DatabaseSync, athleteId: number, athlete: AbilityAthlete,
+function fallbackStandard(db: DatabaseSync, athleteId: number, athlete: AbilityAthlete,
   model: AbilityModelInput, input: AbilityMetricInput, metric: AbilityMeasurement, date: string,
   refs: PhysicalReference[], weight?: number): { display: AbilityStandard; relative?: boolean; identity?: string } {
   const { unit, protocol, protocolVersion, testContext, direction } = metric;
@@ -110,7 +110,7 @@ export function abilityStandard(db: DatabaseSync, athleteId: number, athlete: Ab
     if (refs.some(ref => ref.gender === athlete.gender && ref.key === key && ref.ageGroup === 'adult' &&
         ref.event === 'open' && ref.position === 'open' && ref.referenceLevel === 'open' && ref.weightClass === 'open'))
       return empty('请核对参考版本或有效期');
-    return {display:{label:'未配置',value:null,unit:common?.unit ?? unit,physicalGroup,
+    return {relative:common?.weightRelative,display:{label:'未配置',value:null,unit:common?.unit ?? unit,physicalGroup,
       physicalKey:common?.key,physicalCode:common ? undefined : code,scope:athlete.gender + ' · 成人组'}};
   }
   const event = kind === 'special' ? athlete.event : '';
@@ -123,4 +123,42 @@ export function abilityStandard(db: DatabaseSync, athleteId: number, athlete: Ab
     scope:[athlete.gender,event].filter(Boolean).join(' · ')}};
   return { identity, display: { label: row ? '手填参考' : '未配置', value: row ? Number(row.value_num) : null,
     unit, token, revision: Number(row?.revision ?? 0), scope: [athlete.gender,event].filter(Boolean).join(' · ') } };
+}
+
+/** 原有项目参考仅供回退。队伍模型的手填值按分组、测试快照和显示单位隔离，避免把倍体重当公斤。 */
+export function abilityStandard(
+  db: DatabaseSync, athleteId: number, athlete: AbilityAthlete,
+  model: AbilityModelInput & { id?: string }, input: AbilityMetricInput,
+  metric: AbilityMeasurement, date: string, refs: PhysicalReference[], weight?: number
+): { display: AbilityStandard; relative?: boolean; identity?: string } {
+  const base = fallbackStandard(db, athleteId, athlete, model, input, metric, date, refs, weight);
+  if (!model.id || !athlete.teamId) return base;
+  const { unit, label, value, source, unsupported, unsupportedCode } = base.display;
+  const display = { unit, label, value, source, unsupported, unsupportedCode };
+  if (unsupported || !metric.allowsTarget || metric.direction === 'neutral') {
+    return { display, relative: base.relative };
+  }
+  if (!athlete.gender || !['男', '女'].includes(athlete.gender)) {
+    return { display: { ...display, unsupported: '请先完善运动员性别。', unsupportedCode: 'gender' },
+      relative: base.relative };
+  }
+  const kind = model.kind ?? 'fitness';
+  const event = kind === 'special' ? athlete.event : '';
+  const identity = JSON.stringify([
+    'team-model', athlete.teamId, model.id, kind, athlete.gender, event,
+    input.code, input.projectId ?? '', input.side, abilityMeasurementKey(metric), unit, !!base.relative,
+  ]);
+  const row = db.prepare('SELECT value_num,revision FROM ability_test_references WHERE project=? AND identity_key=?')
+    .get(athlete.project, identity);
+  const token = createHash('sha256').update(JSON.stringify([athlete.project, identity])).digest('hex');
+  return {
+    identity,
+    relative: base.relative,
+    display: {
+      ...(row ? { label: '手填参考', value: Number(row.value_num), unit, source: '本队模型' } : display),
+      token,
+      revision: Number(row?.revision ?? 0),
+      scope: [athlete.teamName, model.id === 'preview' ? '' : model.name, athlete.gender, event].filter(Boolean).join(' · '),
+    },
+  };
 }

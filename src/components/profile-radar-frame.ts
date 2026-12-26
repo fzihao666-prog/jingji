@@ -3,15 +3,14 @@ import type { EChartsOption } from 'echarts';
 export function profileRadarFrame(
   labels: string[],
   max: number,
-  triggerEvent = false
+  gridColors: string[]
 ): EChartsOption['radar'] {
   return {
-    triggerEvent,
     center: ['50%', '54%'],
     radius: '52%',
-    splitNumber: 4,
+    splitNumber: gridColors.length - 1,
 
-    indicator: labels.map((name) => ({ name, max })),
+    indicator: labels.map((name) => ({ name, min: 0, max })),
 
     axisName: {
       color: '#365660',
@@ -21,13 +20,15 @@ export function profileRadarFrame(
 
     axisLine: {
       lineStyle: {
-        color: '#c8d9dc',
+        color: '#dce3ea',
       },
     },
 
     splitLine: {
       lineStyle: {
-        color: '#c8d9dc',
+        color: gridColors,
+        width: 1,
+        type: 'dashed',
       },
     },
 

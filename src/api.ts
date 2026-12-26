@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AbilityEntry, AbilityKind } from '../shared/ability-model';
+import type { AbilityEntry, AbilityKind, AbilityStandardsInput, AbilityModelCopyInput } from '../shared/ability-model';
 import type { AbilityModel, AbilityModelDraft, AbilityModelSync, AbilityModelsPayload, AbilityResult, AbilityTeamEditorData, AbilityTeamSummary } from '../shared/ability-model';
 import {
   resetAccountPasswordResponseSchema,
@@ -1220,12 +1220,14 @@ export const api = {
     signal?: AbortSignal,
     kind?: AbilityModel['kind'],
     profile = false,
-    comparison = false
+    comparison = false,
+    personal = false
   ) {
     const params = new URLSearchParams({ from, to });
     if (kind) params.set('kind', kind);
     if (profile) params.set('profile', '1');
     if (comparison) params.set('comparison', '1');
+    if (comparison && personal) params.set('personal', '1');
     if (teamId !== null) params.set('teamId', String(teamId));
     if (modelId) params.set('modelId', modelId);
     return request<AbilityModelsPayload>(`/api/athletes/${athleteId}/ability-models?${params}`, {
@@ -1244,6 +1246,30 @@ export const api = {
     return request<{ message: string }>(
       `/api/athletes/${athleteId}/ability-models/default?${params}`,
       { method: 'PUT', body: JSON.stringify({ id }) }
+    );
+  },
+  copyAbilityModel(
+    athleteId: number,
+    from: string,
+    to: string,
+    modelId: string,
+    input: AbilityModelCopyInput
+  ) {
+    return request<AbilityModel>(
+      `/api/athletes/${athleteId}/ability-models/copy?${new URLSearchParams({ from, to, modelId })}`,
+      { method: 'POST', body: JSON.stringify(input) }
+    );
+  },
+  saveAbilityStandards(
+    athleteId: number,
+    from: string,
+    to: string,
+    modelId: string,
+    input: AbilityStandardsInput
+  ) {
+    return request<{ message: string }>(
+      `/api/athletes/${athleteId}/ability-models/standards?${new URLSearchParams({ from, to, modelId })}`,
+      { method: 'PUT', body: JSON.stringify(input) }
     );
   },
   saveAbilityStandard(

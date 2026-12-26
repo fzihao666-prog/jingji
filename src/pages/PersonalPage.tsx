@@ -138,9 +138,6 @@ export function PersonalPage(props: Props) {
   const canEditBodyComposition =
     props.user.role !== 'OBS' && (props.user.role !== 'ATL' || selectedId === props.user.athleteId);
 
-  const fmsMeasurementCount = profileMeasurements.filter(
-    (item) => item.domain === 'fms' && item.value !== null
-  ).length;
   const bodyCompositionProfiles = useMemo(() => {
     if (!selectedAthlete || !bodyCompositionHistory?.length) return [];
 
@@ -340,11 +337,11 @@ export function PersonalPage(props: Props) {
                   className="professional-panel analysis-feature-panel personal-fms-card"
                 >
                   <header className="personal-analysis-card-heading">
-                    <h3>功能动作筛查（FMS）</h3>
+                    <div className="ability-card-title">
+                      <h3>功能动作筛查（FMS）</h3>
+                      <p>单项 0–3 分</p>
+                    </div>
                     <div className="fms-card-actions">
-                      <strong>
-                        {overview.status === 'loading' ? '读取中' : `${fmsMeasurementCount} 项有效`}
-                      </strong>
                       {canEditProfile && (
                         <button
                           type="button"
@@ -394,6 +391,7 @@ export function PersonalPage(props: Props) {
                       profile
                       kind={kind}
                       onResultsSaved={props.onChanged}
+                      athleteName={selectedAthlete.name}
                       refreshKey={props.refreshKey}
                       athleteId={selectedAthlete.id}
                       teamId={selectedAthlete.teamId ?? null}

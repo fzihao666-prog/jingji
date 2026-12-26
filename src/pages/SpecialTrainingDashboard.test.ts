@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import type { Project } from '../types';
 vi.mock('../components/EChart', () => ({ EChart: () => null }));
+import * as controls from './TrainingControls';
 import { SpecialTrainingDashboard } from './SpecialTrainingDashboard';
 import { StrengthTrainingDashboard } from './TrainingDashboards';
 import { StrengthDayStatusPanel } from './StrengthDayStatusPanel';
@@ -83,4 +84,28 @@ it.each([
   const select = html.match(/<select[^>]*aria-label="训练状态"[^>]*>(.*?)<\/select>/)?.[1];
   expect(select?.match(/<option(?: selected="")?>[^<]+<\/option>/g)).toHaveLength(8);
   expect(select).toContain(`<option selected="">${label}</option>`);
+});
+
+it.each([
+  ['专项', SpecialTrainingDashboard],
+  ['体能', StrengthTrainingDashboard],
+] as const)('%s冠军模型页只显示队伍模型，不再附加项目参考资料', (label, Dashboard) => {
+  const { TrainingTabs } = controls;
+  const tabs = vi.spyOn(controls, 'TrainingTabs').mockImplementation((props) =>
+    createElement(TrainingTabs, { ...props, analysisTab: 'champion' })
+  );
+  try {
+    const html = renderToStaticMarkup(
+      createElement(Dashboard, {
+        project: 'ROWING',
+        teamId: 12,
+        athletes: [],
+        renderFilters: (filters) => filters,
+      })
+    );
+    expect(html).toContain(label + '冠军模型');
+    expect(html).not.toMatch(/项目参考资料|champion-reference/);
+  } finally {
+    tabs.mockRestore();
+  }
 });

@@ -27,6 +27,7 @@ import {
   trainingLoadCategory as classifyTrainingLoad,
 } from '../../shared/training-content-category';
 import './EChart.css';
+import { ProfileTestDetails } from './ProfileTestDetails';
 import { sortTrendRows, TREND_CONNECTS_NULLS } from './trend-connection';
 import { OVERVIEW_METRIC_MAP } from '../../shared/overview-metrics';
 import { STRENGTH_INTENSITY_ZONES } from '../../shared/strength-training';
@@ -1391,107 +1392,98 @@ export function FmsPersonalChart({ measurements }: { measurements: OverviewMeasu
           : { label: '整体良好', className: 'good' };
   return (
     <div className="fms-personal-layout">
-      <div className="fms-personal-chart fms-radar-redesign">
-        <div className="fms-radar-heading">动作评分 · 0–3分</div>
-        <div className="fms-radar-legend"><span><i />个人得分</span><span><i />达标参考</span></div>
-        {isPlaceholder && <p className="analysis-empty-note">暂无FMS测试数据</p>}
-          <>
-            <div className="fms-radar-stage"><ResponsiveContainer width="100%" height="100%">
-              <RadarChart
-                data={chartData}
-                outerRadius="70%"
-                margin={{ top: 30, right: 48, bottom: 30, left: 48 }}
-              >
-                <PolarGrid gridType="circle" radialLines={true} stroke="#dce7e7" strokeWidth={1} />
-
-                <PolarAngleAxis
-                  dataKey="name"
-                  tick={{
-                    fontSize: 11,
-                    fill: '#36545d',
-                    fontWeight: 600,
-                  }}
-                />
-
-                <PolarRadiusAxis
-                  domain={[0, 3]}
-                  allowDataOverflow
-                  ticks={[0, 1, 2, 3]}
-                  tickCount={4}
-                  axisLine={false}
-                  tick={{
-                    fontSize: 10,
-                    fill: '#8aa0a6',
-                  }}
-                />
-
-                <Tooltip contentStyle={{ borderRadius: 12, padding: '12px 16px', border: '1px solid var(--line)', fontSize: 12 }}
-                  formatter={(value, name) => [`${formatNumber(Number(value), 1)} 分`, name]}
-                />
-
-                <Radar dataKey="target" name="达标参考" stroke="#b18a42" strokeDasharray="5 4" strokeWidth={1.5} fill="transparent" fillOpacity={0} dot={false} isAnimationActive={false} />
-                {!isPlaceholder && (
-                  <Radar
-                    dataKey="score"
-                    name="个人得分"
-                    stroke={hasMissingScores ? 'none' : '#3456ae'}
-                    strokeWidth={3}
-                    fill={hasMissingScores ? 'none' : '#3456ae'}
-                    fillOpacity={0.14}
-                    isAnimationActive={false}
-                    activeDot={!hasMissingScores}
-                    dot={({ cx, cy, value }) =>
-                      typeof value === 'number' ? (
-                        <circle cx={cx} cy={cy} r={4.5} fill="#fff" stroke="#3456ae" strokeWidth={2} />
-                      ) : null
-                    }
-                  />
-                )}
-              </RadarChart>
-            </ResponsiveContainer></div>
-
-            <span className="visually-hidden fms-radar-center">已测 {available.length}/7 项</span>
-          </>
-      <div className="fms-radar-score-list" aria-label="FMS各项实际得分">
-        {data.map(row => <div key={row.name}><span>{row.name}</span><strong>{row.score === null ? '—' : formatNumber(row.score, 1)}</strong></div>)}
-      </div>
-      </div>
-      <aside className="fms-personal-summary">
-        <article>
-          <div className="fms-summary-top">
-            <span>综合评分</span>
-
-            <i className={`fms-status ${status.className}`}>{status.label}</i>
-          </div>
-
-          <strong>
-            {total === null ? '—' : formatNumber(total, 1)}
-            <small>/21</small>
-          </strong>
-
-          <em>已完成 {available.length}/7 项筛查</em>
-        </article>
-
-        <div>
-          {weakest.length ? (
-            weakest.map((row) => (
-              <p key={row.name}>
-                <b>{row.name}</b>
-                <span>
-                  {(row.score || 0) >= 2
-                    ? '动作质量达标'
-                    : `${formatNumber(row.score || 0, 1)} 分，建议优先纠正`}
-                </span>
-              </p>
-            ))
-          ) : (
-            <p>
-              <b>暂无测试</b>
-
-            </p>
-          )}
+      <div className="fms-personal-chart">
+        <div className="fms-radar-heading">
+          <span>综合评分</span>
+          <strong>{total === null ? '—' : formatNumber(total, 1)}<small> / 21</small></strong>
+          <span className={`fms-status ${status.className}`}>{status.label}</span>
         </div>
-      </aside>
+        <div className="fms-radar-legend">
+          {isPlaceholder ? <span>暂无FMS测试数据</span> : <span><i />个人得分</span>}
+          <span><i />达标参考</span>
+        </div>
+        <div className="fms-radar-stage">
+          <ResponsiveContainer width="100%" height="100%">
+            <RadarChart
+              data={chartData}
+              outerRadius="76%"
+              margin={{ top: 30, right: 48, bottom: 30, left: 48 }}
+            >
+              <PolarGrid gridType="circle" radialLines={true} stroke="#dce7e7" strokeWidth={1} />
+
+              <PolarAngleAxis
+                dataKey="name"
+                tick={{
+                  fontSize: 11,
+                  fill: '#36545d',
+                  fontWeight: 600,
+                }}
+              />
+
+              <PolarRadiusAxis
+                domain={[0, 3]}
+                allowDataOverflow
+                ticks={[0, 1, 2, 3]}
+                tickCount={4}
+                axisLine={false}
+                tick={{
+                  fontSize: 10,
+                  fill: '#8aa0a6',
+                }}
+              />
+
+              <Tooltip contentStyle={{ borderRadius: 12, padding: '12px 16px', border: '1px solid var(--line)', fontSize: 12 }}
+                formatter={(value, name) => [`${formatNumber(Number(value), 1)} 分`, name]}
+              />
+
+              <Radar dataKey="target" name="达标参考" stroke="#b18a42" strokeDasharray="5 4" strokeWidth={1.5} fill="transparent" fillOpacity={0} dot={false} isAnimationActive={false} />
+              {!isPlaceholder && (
+                <Radar
+                  dataKey="score"
+                  name="个人得分"
+                  stroke={hasMissingScores ? 'none' : '#3456ae'}
+                  strokeWidth={3}
+                  fill={hasMissingScores ? 'none' : '#3456ae'}
+                  fillOpacity={0.14}
+                  isAnimationActive={false}
+                  activeDot={!hasMissingScores}
+                  dot={({ cx, cy, value }) =>
+                    typeof value === 'number' ? (
+                      <circle cx={cx} cy={cy} r={4.5} fill="#fff" stroke="#3456ae" strokeWidth={2} />
+                    ) : null
+                  }
+                />
+              )}
+            </RadarChart>
+          </ResponsiveContainer>
+          <span className="visually-hidden fms-radar-center">已测 {available.length}/7 项</span>
+        </div>
+      </div>
+      <ProfileTestDetails title="动作明细" note={`已完成 ${available.length}/7 项筛查`}>
+        <table aria-label="FMS各项实际得分">
+          <thead>
+            <tr>
+              <th scope="col">动作</th>
+              <th scope="col">达标参考</th>
+              <th scope="col">个人得分</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((row) => (
+              <tr key={row.name}>
+                <th scope="row">
+                  {row.name}
+                  {weakest.includes(row) && (
+                    <small>{(row.score ?? 0) >= 2 ? '动作质量达标' : '建议优先纠正'}</small>
+                  )}
+                </th>
+                <td>{formatNumber(row.target, 1)} 分</td>
+                <td>{row.score === null ? '—' : formatNumber(row.score, 1) + ' 分'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ProfileTestDetails>
     </div>
   );
 }
