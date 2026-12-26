@@ -25,6 +25,7 @@ import {
   type AbilityModel,
   type AbilityModelInput,
   type AbilityModelsPayload,
+  type AbilityResult,
 } from '../../shared/ability-model.ts';
 import {
   testMeasurementSides,
@@ -482,6 +483,33 @@ function preferredModel(models: AbilityModel[], id: number, athlete: AbilityAthl
   return best;
 }
 
+// 只比较本次请求已获授权的适用模型。评分、参考值和导入批次都不能替代实测。
+function preferredMeasuredModel(
+  models: AbilityModel[],
+  teamDefault: AbilityModel | undefined,
+  evaluate: (model: AbilityModel) => AbilityResult,
+  savedProfileModel: () => AbilityModel | undefined
+) {
+  if (models.length < 2) return models[0];
+  const candidates = teamDefault ? [teamDefault, ...models.filter(m => m !== teamDefault)] : models;
+  let best: AbilityModel | undefined;
+  let latest = '', count = 0;
+  for (const model of candidates) {
+    const metrics = evaluate(model).dimensions.flatMap(d => d.metrics)
+      .filter(metric => metric.value !== null && metric.date);
+    if (!metrics.length) continue;
+    if (model === teamDefault) return model;
+    const date = metrics.reduce((last, m) => m.date! > last ? m.date! : last, '');
+    const matched = new Set(metrics.map(abilityMetricKey)).size;
+    if (date > latest || (date === latest && matched > count)) {
+      best = model;
+      latest = date;
+      count = matched;
+    }
+  }
+  return best ?? savedProfileModel() ?? teamDefault ?? models[0];
+}
+
 export function registerAbilityModelRoutes(app: Express) {
   registerAbilityManagementRoutes(app);
   const path = '/api/athletes/:id/ability-models';
@@ -526,14 +554,36 @@ export function registerAbilityModelRoutes(app: Express) {
       ? db.prepare('SELECT model_id FROM team_ability_defaults WHERE team_id=? AND kind=?')
           .get(s.athlete.teamId, s.kind)?.model_id as string | undefined
       : undefined;
-    const teamDefaultId = models.find(m => m.id === defaultId)?.id;
+    const teamDefault = models.find(m => m.id === defaultId);
+    const teamDefaultId = teamDefault?.id;
     const personal = !!s.personal || !!s.profile;
+    const athlete = s.athlete;
+    const catalog = metricCatalog(athlete);
+    // 复用实际展示的计算结果，确保单位、试次、协议及来源过滤与雷达图完全一致。
+    const resultsByModel = new Map<string, AbilityResult>();
+    const evaluate = (model: AbilityModel) => {
+      const cached = resultsByModel.get(model.id);
+      if (cached) return cached;
+      const result = evaluateAbilityModel(db, s.athleteId, athlete, s.from, s.to, model, catalog);
+      resultsByModel.set(model.id, result);
+      return result;
+    };
+    const savedProfileModel = () => {
+      if (!s.profile) return undefined;
+      const keys = new Map(models.map(model => [scoreKey(model.id, model), model]));
+      const row = db.prepare(`SELECT model_key FROM athlete_ability_scores
+        WHERE athlete_id=? AND team_id=? AND test_date BETWEEN ? AND ?
+          AND model_key IN (SELECT value FROM json_each(?))
+        ORDER BY test_date DESC, model_key LIMIT 1`)
+        .get(s.athleteId, athlete.teamId, s.from, s.to, JSON.stringify([...keys.keys()]));
+      return row && keys.get(String(row.model_key));
+    };
     const selected = s.modelId ? models.find(model => model.id === s.modelId)
-      : models.find(model => model.id === teamDefaultId) ??
-        (s.comparison && !personal ? models[0] : preferredModel(models, s.athleteId, s.athlete, s.from, s.to));
+      : personal && s.kind ? preferredMeasuredModel(models, teamDefault, evaluate, savedProfileModel)
+      : teamDefault ?? (s.comparison && !personal ? models[0]
+        : preferredModel(models, s.athleteId, athlete, s.from, s.to));
     if (s.modelId && !selected)
       return res.status(404).json({ message: '当前队伍没有该能力模型。' });
-    const catalog = metricCatalog(s.athlete);
     const context = {
       models, teamDefaultId, gender: s.athlete.gender, event: s.athlete.event,
       project: s.athlete.project, teamId: s.athlete.teamId, canEdit: s.canEdit,
@@ -558,7 +608,8 @@ export function registerAbilityModelRoutes(app: Express) {
     }>;
     // 默认模板和首次配置预览使用相同的临时范围，不授予项目参考写入标识。
     const evaluationModel = selected ?? { ...displayed, id: 'preview' };
-    const evaluated = evaluateAbilityModel(db, s.athleteId, s.athlete, s.from, s.to, evaluationModel, catalog);
+    const evaluated = selected ? evaluate(selected)
+      : evaluateAbilityModel(db, s.athleteId, athlete, s.from, s.to, evaluationModel, catalog);
     let comparison: AbilityModelsPayload['comparison'];
     if (s.comparison && s.kind && selected && s.athlete.teamId) {
       const {project, teamId, gender, event} = s.athlete;

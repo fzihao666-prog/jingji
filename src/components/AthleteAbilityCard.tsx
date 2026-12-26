@@ -26,6 +26,7 @@ import { AbilityRadar } from './AbilityRadar';
 export { AbilityRadar, abilityRadarScale } from './AbilityRadar';
 import { AppCard, ContentState } from './PageLayout';
 import { TemplatePreviewDialog } from './TemplatePreviewDialog';
+import { readEarlierAbility } from './ability-history';
 import { AbilityResultDialog } from './AbilityResultDialog';
 import './AthleteAbilityCard.css';
 import { ERGOMETER_LEVELS } from '../../shared/champion-model';
@@ -1351,29 +1352,33 @@ export function AbilityModelWorkspace(scope: Scope & {
 }) {
   const comparison = Boolean(scope.renderTeam);
   const { athleteId, from, to, kind, profile, personal = false } = scope;
-  const editingKey = useRef<string | null>(null);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ teamId: number | null; id: string } | null>(null);
   const [version, setVersion] = useState(0);
   const [configurationKey, setConfigurationKey] = useState<string | null>(null);
   const [entryKey, setEntryKey] = useState<string | null>(null);
+  const [periodOnly, setPeriodOnly] = useState<string>();
   const [response, setResponse] = useState<{
     key: string;
     teamId: number | null;
     data: AbilityModelsPayload | null;
+    earlier?: Awaited<ReturnType<typeof readEarlierAbility>>;
+    historyFailed?: boolean;
   }>();
   const requestedTeam = scope.teamId;
   const teamId = requestedTeam ?? response?.data?.teamId ?? null;
   const selectedId = selection?.teamId === teamId ? selection.id : undefined;
-  const queryKey = `${athleteId}:${requestedTeam}:${kind}:${comparison}:${personal}:${from}:${to}:${selectedId ?? ''}:${version}:${scope.refreshKey ?? 0}`;
+  const periodKey = `${athleteId}:${requestedTeam}:${kind}:${profile}:${comparison}:${personal}:${from}:${to}:${selectedId ?? ''}`;
+  const queryKey = `${periodKey}:${version}:${scope.refreshKey ?? 0}`;
   // 其他标签页可能已保存模型或导入成绩。返回时刷新，编辑中的草稿仍由版本校验保护。
   useEffect(() => {
-    if (configurationKey === queryKey || entryKey === queryKey) return;
+    if (configurationKey === queryKey || entryKey === queryKey || editingKey === queryKey) return;
     const refresh = () => {
-      if (document.visibilityState === 'visible' && editingKey.current !== queryKey) setVersion(value => value + 1);
+      if (document.visibilityState === 'visible') setVersion(value => value + 1);
     };
     document.addEventListener('visibilitychange', refresh);
     return () => document.removeEventListener('visibilitychange', refresh);
-  }, [configurationKey, entryKey, queryKey]);
+  }, [configurationKey, entryKey, editingKey, queryKey]);
   const previewDraft = useCallback(
     (draft: AbilityModelDraft, signal: AbortSignal) =>
       teamId === null
@@ -1390,8 +1395,19 @@ export function AbilityModelWorkspace(scope: Scope & {
     const controller = new AbortController();
     api
       .abilityModels(athleteId, requestedTeam, from, to, selectedId, controller.signal, kind, profile, comparison, personal)
-      .then((data) => {
-        if (!controller.signal.aborted) setResponse({ key: queryKey, teamId: requestedTeam ?? data.teamId ?? null, data });
+      .then(async (data) => {
+        if (controller.signal.aborted) return;
+        const current = { key: queryKey, teamId: requestedTeam ?? data.teamId ?? null, data };
+        try {
+          const earlier = profile || (comparison && personal)
+            ? await readEarlierAbility(data, from, (start, end) =>
+                api.abilityModels(athleteId, current.teamId, start, end, selectedId, controller.signal,
+                  kind, profile, comparison, personal))
+            : undefined;
+          if (!controller.signal.aborted) setResponse({ ...current, earlier });
+        } catch {
+          if (!controller.signal.aborted) setResponse({ ...current, historyFailed: true });
+        }
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -1407,7 +1423,31 @@ export function AbilityModelWorkspace(scope: Scope & {
   }, [athleteId, requestedTeam, from, to, selectedId, queryKey, kind, profile, comparison, personal]);
 
   const current = response?.key === queryKey ? response : null;
-  const data = current?.data;
+  const earlier = current?.earlier;
+  const showEarlier = !!earlier && periodOnly !== periodKey;
+  const data = showEarlier ? earlier.data : current?.data;
+  const dates = earlier?.dates ?? [];
+  const historyNote = earlier ? (
+    <div className="ability-history-note" role="status">
+      {!showEarlier ? <span>所选时段暂无实测</span> : dates.length === 1 ? (
+        <span>所选时段暂无实测，最近实测 · {dates[0][0]}</span>
+      ) : (
+        <details>
+          <summary>所选时段暂无实测，各项最近实测 · {dates[0][0]} 至 {dates[dates.length - 1][0]}</summary>
+          {dates.map(([date, labels]) => <div key={date}>{date} · {[...labels].join('、')}</div>)}
+        </details>
+      )}
+      <button type="button" className="secondary-button"
+        disabled={editingKey === queryKey} onClick={() => setPeriodOnly(showEarlier ? periodKey : undefined)}>
+        {showEarlier ? '仅看所选时段' : '查看最近实测'}
+      </button>
+    </div>
+  ) : current?.historyFailed ? (
+    <div className="ability-history-note" role="status">
+      未能读取历史成绩
+      <button type="button" className="secondary-button" onClick={() => setVersion(v => v + 1)}>重试</button>
+    </div>
+  ) : null;
   const selectedModel = data?.models.find((model) => model.id === data.selectedId) ?? null;
   const modelName = selectedModel?.name ?? data?.defaultModel?.name;
   const closeDialog = () => setConfigurationKey(null);
@@ -1463,17 +1503,15 @@ export function AbilityModelWorkspace(scope: Scope & {
     {scope.renderTeam ? !current ? <ContentState kind="loading" title="正在读取队伍模型" /> :
       !data ? <ContentState kind="error" title="读取队伍模型失败" action={
         <button type="button" className="secondary-button" onClick={() => setVersion(v => v+1)}>重试</button>
-      } /> : scope.renderTeam(data, {
+      } /> : <>{historyNote}{scope.renderTeam(showEarlier ? { ...data, canEditStandards: false } : data, {
         configure: () => setConfigurationKey(queryKey),
         select: id => setSelection({teamId, id}),
         enterResults: () => {
           if (personal && data.canEdit && data.result) setEntryKey(queryKey);
         },
         saveStandards,
-        setEditing: editing => {
-          if (editing || editingKey.current === queryKey) editingKey.current = editing ? queryKey : null;
-        },
-      }) : (
+        setEditing: editing => setEditingKey(editing ? queryKey : null),
+      })}</> : (
     <AppCard
       variant="chart"
       className="professional-panel analysis-feature-panel personal-ability-card"
@@ -1509,6 +1547,7 @@ export function AbilityModelWorkspace(scope: Scope & {
         )}
       </header>
       <div className="ability-radar-body">
+        {historyNote}
         <div aria-busy={!current}>
           {!current ? (
             <ContentState kind="loading" title="正在读取能力模型" />

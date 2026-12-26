@@ -79,7 +79,7 @@ export function TeamChampionModel(props: ChampionScope & { kind: AbilityKind }) 
         />
       ) : (
         <AbilityModelWorkspace
-          key={[project, team, kind, athleteId ?? 'group', anchor.id, from, to].join(':')}
+          key={[project, team, kind, athleteId ?? 'group', anchor.id].join(':')}
           athleteId={anchor.id}
           athleteName={selected?.name}
           teamName={teamName || anchor.team}

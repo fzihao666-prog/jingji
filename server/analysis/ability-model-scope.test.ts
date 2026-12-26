@@ -457,3 +457,49 @@ it('未分类体能旧模型支持编辑和维护本队标准，保留原分类�
   expect(updated.dimensions).toEqual(model.dimensions);
   expect((await read()).comparison?.[0].standard).toBe(48);
 });
+
+it('个人和档案只读匹配含零值实测的模型，保留手选及同组默认模型', async () => {
+  db.exec(`
+    INSERT INTO project_teams(id,project,name) VALUES(9903,'ROWING','丙队');
+    INSERT INTO athletes(id,name,project,gender,birth_date,team_id)
+      VALUES(9006,'个人匹配','ROWING','男','2000-01-01',9903);
+    INSERT INTO athlete_profiles(athlete_id,event_item) VALUES(9006,'M1x');
+    INSERT INTO test_sessions(athlete_id,test_date,test_type,protocol,project_code,project_status)
+      VALUES(9006,'2026-01-12','专项测试','','ROWING','confirmed');
+    INSERT INTO test_measurements(test_session_id,metric_code,unit,value_num)
+      VALUES(last_insert_rowid(),'test_race_power','W',0);
+  `);
+  const input = draft(9903);
+  const teamModel = await checkedModel(
+    await request(9006, '', { ...input, name: '计时模型', dimensions: [input.dimensions[0]] })
+  );
+  const measured = await checkedModel(
+    await request(9006, '', { ...input, name: '功率模型', dimensions: [input.dimensions[1]] })
+  );
+  expect(
+    (await request(9006, '&kind=special&teamId=9903', { id: teamModel.id }, '/default')).status
+  ).toBe(200);
+
+  const totalChanges = () => db.prepare('SELECT total_changes() AS n').get()!.n;
+  const before = totalChanges();
+  expect(await payload(9006, '&personal=1')).toMatchObject({
+    selectedId: measured.id,
+    teamDefaultId: teamModel.id,
+    comparison: [{ average: 0, sampleCount: 1, date: '2026-01-12' }],
+  });
+  const profile = await request(9006, '&kind=special&profile=1');
+  expect(profile.status).toBe(200);
+  expect(await profile.json()).toMatchObject({
+    selectedId: measured.id,
+    result: { dimensions: [{ metrics: [{ value: 0, date: '2026-01-12' }] }] },
+  });
+  expect(await payload(9006, '&personal=1&modelId=' + teamModel.id)).toMatchObject({
+    selectedId: teamModel.id,
+    comparison: [{ average: null, sampleCount: 0 }],
+  });
+  expect(await payload(9006)).toMatchObject({
+    selectedId: teamModel.id,
+    teamDefaultId: teamModel.id,
+  });
+  expect(totalChanges()).toBe(before);
+});

@@ -6,7 +6,8 @@ import { init, use as registerCharts } from 'echarts/core';
 import { RadarChart } from 'echarts/charts';
 import { RadarComponent } from 'echarts/components';
 import { SVGRenderer } from 'echarts/renderers';
-import type { AbilityResult } from '../../shared/ability-model';
+import type { AbilityModelsPayload, AbilityResult } from '../../shared/ability-model';
+import { readEarlierAbility } from './ability-history';
 import { AbilityRadar, abilityRadarScale } from './AthleteAbilityCard';
 
 registerCharts([RadarChart, RadarComponent, SVGRenderer]);
@@ -221,3 +222,47 @@ it.each([90, 100, 115, 1100])(
     }
   }
 );
+
+function period(dimensions: Axis[]): AbilityModelsPayload {
+  return {
+    teamId: 9, project: 'ROWING', models: [], selectedId: null, catalog: [], canEdit: false,
+    result: { dimensions, beforeDimensions: [] },
+  };
+}
+
+it('当期有一项实测（含零值）或已有档案评分时，不用旧成绩补空项', async () => {
+  const read = vi.fn(async () => period(missing));
+  const scored = period([]);
+  scored.result!.scoreDates = { current: '2026-02-01' };
+  for (const data of [period(missing.slice(0, 2)), scored, { ...scored, result: null }]) {
+    expect(await readEarlierAbility(data, '2026-02-01', read)).toBeUndefined();
+  }
+  expect(read).not.toHaveBeenCalled();
+});
+
+it('只读取所选时段之前的实测，日期按原指标分组且当期内容不变', async () => {
+  const current = period([axis('握力', null, null, null)]);
+  const old = axis('深蹲', 30, null, null);
+  old.metrics[0].date = '2025-12-17';
+  const previous = period([...missing, old]);
+  const read = vi.fn(async () => previous);
+  const result = await readEarlierAbility(current, '2026-03-01', read);
+  expect(read).toHaveBeenCalledWith('0001-01-01', '2026-02-28');
+  expect(result?.dates).toEqual([
+    ['2025-12-17', new Set(['深蹲'])],
+    ['2026-01-15', new Set(['握力', '测功仪'])],
+  ]);
+  expect(result?.data).toBe(previous);
+  expect(current.result?.dimensions[0].metrics[0].value).toBeNull();
+});
+
+it('历史响应只有评分、没有实测、队伍或项目已变化、日期越界时不展示历史成绩', async () => {
+  const current = period([]);
+  const previous = period(missing);
+  const scored = period([]);
+  scored.result!.scoreDates = { current: '2025-12-01' };
+  for (const data of [scored, current, { ...previous, teamId: 3 }, { ...previous, project: 'OTHER' }]) {
+    expect(await readEarlierAbility(current, '2026-02-01', async () => data)).toBeUndefined();
+  }
+  expect(await readEarlierAbility(current, '2026-01-15', async () => previous)).toBeUndefined();
+});
