@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+} from 'lucide-react';
 import { api } from '../api';
 import { weekStart, weekDate } from '../../shared/team-plan-week';
 import { projectLabel } from '../../shared/projects';
 import type { WeeklyRow } from '../../shared/weekly-status';
+import { uniqueTeams } from './team-pagination';
 
 export function WeeklyPlans({
   today,
@@ -10,12 +18,14 @@ export function WeeklyPlans({
   team,
   project,
   version,
+  exportSlot,
 }: {
   today: string;
   coach: string;
   team: string;
   project: string;
   version: number;
+  exportSlot?: HTMLElement | null;
 }) {
   const [week, setWeek] = useState(weekStart(today));
   const [mode, setMode] = useState('按周');
@@ -78,30 +88,21 @@ export function WeeklyPlans({
       ? ((100 * count(closed, '按时填写')) / closed.length).toFixed(1) + '%'
       : '—';
   };
-  const weeks = [...new Set(scope.map((r) => r.week))].sort();
-  const pages = new Map<number, { name: string; leader: string; teams: Map<number, WeeklyRow> }>();
-  for (const row of shown) {
-    for (const person of row.coaches.length
-      ? row.coaches
-      : [{ id: 0, name: '未分配', leader: '' }]) {
-      const page = pages.get(person.id) ?? { ...person, teams: new Map<number, WeeklyRow>() };
-      page.teams.set(row.id, row);
-      pages.set(person.id, page);
-    }
-  }
-  const current = [...pages.values()][index];
-  const groups = current ? [...current.teams.values()] : [];
+  const teams = uniqueTeams(shown);
+  const currentIndex = Math.min(index, Math.max(0, teams.length - 1));
+  const active = teams[currentIndex];
+  const weeks = [...new Set(scope.filter((r) => r.id === active?.id).map((r) => r.week))].sort();
   const states = ['按时填写', '超时填写', '未填写', '待填写', '时间未知'];
   async function download() {
     const x = await import('@e965/xlsx');
     const book = x.utils.book_new();
     if (monthly) {
-      const teams = [...new Map(shown.map((r) => [r.id, r])).values()];
+      const teamRows = uniqueTeams(shown);
       x.utils.book_append_sheet(
         book,
         x.utils.aoa_to_sheet([
           ['月份', '项目', '队伍', '教练员', '区域负责人', '应写周次', ...states, '按时填写率'],
-          ...teams.map((r) => {
+          ...teamRows.map((r) => {
             const list = scope.filter((v) => v.id === r.id);
             return [
               month,
@@ -151,22 +152,32 @@ export function WeeklyPlans({
   return (
     <>
       <div className="upload-bar">
-        {['按周', '按月', '自定义'].map((value) => (
-          <button
-            key={value}
-            aria-pressed={mode === value}
-            className={mode === value ? 'primary-button' : 'secondary-button'}
-            onClick={() => setMode(value)}
-          >
-            {value}
-          </button>
-        ))}
+        <div
+          className="week-plan-switch solid-switch"
+          role="group"
+          aria-label="统计粒度"
+          data-count={3}
+          data-index={['按周', '按月', '自定义'].indexOf(mode)}
+        >
+          <span className="week-plan-switch-thumb" aria-hidden="true" />
+          {(['按周', '按月', '自定义'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={mode === value}
+              onClick={() => setMode(value)}
+            >
+              {value}
+            </button>
+          ))}
+        </div>
         {monthly ? (
           <>
             <button
               className="secondary-button"
               onClick={() => setMonth(weekDate(firstDay, -1).slice(0, 7))}
             >
+              <ChevronLeft size={16} aria-hidden />
               上月
             </button>
             <input
@@ -185,8 +196,10 @@ export function WeeklyPlans({
               onClick={() => setMonth(nextMonth)}
             >
               下月
+              <ChevronRight size={16} aria-hidden />
             </button>
             <button className="secondary-button" onClick={() => setMonth(currentMonth)}>
+              <CalendarDays size={16} aria-hidden />
               本月
             </button>
           </>
@@ -210,6 +223,7 @@ export function WeeklyPlans({
         ) : (
           <>
             <button className="secondary-button" onClick={() => setWeek(weekDate(week, -7))}>
+              <ChevronLeft size={16} aria-hidden />
               上周
             </button>
             {week} — {weekDate(week, 6)}
@@ -219,8 +233,10 @@ export function WeeklyPlans({
               onClick={() => setWeek(weekDate(week, 7))}
             >
               下周
+              <ChevronRight size={16} aria-hidden />
             </button>
             <button className="secondary-button" onClick={() => setWeek(weekStart(today))}>
+              <CalendarDays size={16} aria-hidden />
               本周
             </button>
           </>
@@ -231,13 +247,18 @@ export function WeeklyPlans({
             <option key={s}>{s}</option>
           ))}
         </select>
-        <button
-          className="secondary-button"
-          disabled={!shown.length || loading || !!error}
-          onClick={() => void download().catch(() => fail('导出失败'))}
-        >
-          导出 Excel
-        </button>
+        {exportSlot &&
+          createPortal(
+            <button
+              className="primary-button export-excel-button"
+              disabled={!shown.length || loading || !!error}
+              onClick={() => void download().catch(() => fail('导出失败'))}
+            >
+              <Download size={16} aria-hidden />
+              导出 Excel
+            </button>,
+            exportSlot
+          )}
       </div>
       {loading ? (
         <p>加载中…</p>
@@ -263,21 +284,26 @@ export function WeeklyPlans({
               按时填写率<strong>{rate(scope)}</strong>
             </div>
           </div>
-          {current && (
+          {active && (
             <div className="team-data-layout">
               <aside className="team-info-card" aria-label="队伍信息">
                 <h3>队伍信息</h3>
-                {[
-                  ['项目', [...new Set(groups.map((r) => projectLabel(r.project)))].join('、')],
-                  ['队伍', groups.map((r) => r.name).join('、')],
-                  ['教练员', current.name],
-                  ['区域负责人', current.leader || '—'],
-                ].map(([label, value]) => (
-                  <div className="team-info-item" key={label}>
-                    <span>{label}</span>
-                    <strong>{value}</strong>
-                  </div>
-                ))}
+                <div className="team-info-item">
+                  <span>项目</span>
+                  <strong>{projectLabel(active.project)}</strong>
+                </div>
+                <div className="team-info-item">
+                  <span>队伍</span>
+                  <strong>{active.name}</strong>
+                </div>
+                <div className="team-info-item">
+                  <span>教练员</span>
+                  <strong>{active.coach || '—'}</strong>
+                </div>
+                <div className="team-info-item">
+                  <span>区域负责人</span>
+                  <strong>{active.leader || '—'}</strong>
+                </div>
               </aside>
               <div className="upload-scroll">
                 {detail && !monthly && (
@@ -295,7 +321,6 @@ export function WeeklyPlans({
                 <table className="data-table" aria-label="周计划">
                   <thead>
                     <tr>
-                      {groups.length > 1 && <th>队伍</th>}
                       {history ? (
                         <>
                           {weeks.map((w) => (
@@ -315,46 +340,52 @@ export function WeeklyPlans({
                     </tr>
                   </thead>
                   <tbody>
-                    {groups.map((r) => {
-                      const list = scope.filter((v) => v.id === r.id);
-                      const cell = (v: WeeklyRow) => (
-                        <button
-                          className="secondary-button"
-                          aria-pressed={detail === v}
-                          data-status={v.status}
-                          onClick={() => open(v)}
-                        >
-                          {monthly
-                            ? v.status
-                                .replace('未填写', '未写')
-                                .replace('待填写', '待填')
-                                .replace('填写', '')
-                            : v.status}
-                        </button>
-                      );
-                      return (
-                        <tr key={r.id}>
-                          {groups.length > 1 && <td>{r.name}</td>}
-                          {history ? (
-                            <>
-                              {weeks.map((w) => {
-                                const v = list.find((item) => item.week === w);
-                                return <td key={w}>{v ? cell(v) : '—'}</td>;
-                              })}
-                              <td>{count(list, '超时填写')}</td>
-                              <td>{count(list, '未填写')}</td>
-                              <td>{rate(list)}</td>
-                            </>
-                          ) : (
-                            <>
-                              <td>{cell(r)}</td>
-                              <td>{r.first || '—'}</td>
-                              <td>{28 - r.missing.length}/28</td>
-                            </>
-                          )}
-                        </tr>
-                      );
-                    })}
+                    <tr key={active.id}>
+                      {history ? (
+                        <>
+                          {weeks.map((w) => {
+                            const v = scope.find((item) => item.id === active.id && item.week === w);
+                            return (
+                              <td key={w}>
+                                {v ? (
+                                  <button
+                                    className="secondary-button"
+                                    aria-pressed={detail === v}
+                                    data-status={v.status}
+                                    onClick={() => open(v)}
+                                  >
+                                    {v.status
+                                      .replace('未填写', '未写')
+                                      .replace('待填写', '待填')
+                                      .replace('填写', '')}
+                                  </button>
+                                ) : (
+                                  '—'
+                                )}
+                              </td>
+                            );
+                          })}
+                          <td>{count(scope.filter((v) => v.id === active.id), '超时填写')}</td>
+                          <td>{count(scope.filter((v) => v.id === active.id), '未填写')}</td>
+                          <td>{rate(scope.filter((v) => v.id === active.id))}</td>
+                        </>
+                      ) : (
+                        <>
+                          <td>
+                            <button
+                              className="secondary-button"
+                              aria-pressed={detail === active}
+                              data-status={active.status}
+                              onClick={() => open(active)}
+                            >
+                              {active.status}
+                            </button>
+                          </td>
+                          <td>{active.first || '—'}</td>
+                          <td>{28 - active.missing.length}/28</td>
+                        </>
+                      )}
+                    </tr>
                   </tbody>
                 </table>
                 {monthly && detail && (
@@ -374,32 +405,36 @@ export function WeeklyPlans({
               </div>
             </div>
           )}
-          {current && (
+          {active && (
             <footer className="upload-bar">
-              <button
-                className="secondary-button"
-                disabled={!index}
-                onClick={() => {
-                  open(undefined);
-                  setIndex(index - 1);
-                }}
-              >
-                上一页
-              </button>
-              {index + 1} / {pages.size}
-              <button
-                className="secondary-button"
-                disabled={index + 1 >= pages.size}
-                onClick={() => {
-                  open(undefined);
-                  setIndex(index + 1);
-                }}
-              >
-                下一页
-              </button>
+              <span className="upload-pager">
+                <button
+                  type="button"
+                  aria-label="上一页"
+                  disabled={!currentIndex}
+                  onClick={() => {
+                    open(undefined);
+                    setIndex(currentIndex - 1);
+                  }}
+                >
+                  ‹
+                </button>
+                <span>{currentIndex + 1} / {teams.length}</span>
+                <button
+                  type="button"
+                  aria-label="下一页"
+                  disabled={currentIndex + 1 >= teams.length}
+                  onClick={() => {
+                    open(undefined);
+                    setIndex(currentIndex + 1);
+                  }}
+                >
+                  ›
+                </button>
+              </span>
             </footer>
           )}
-          {!shown.length && <p>暂无符合条件的队伍</p>}
+          {!shown.length && <p className="upload-empty">暂无符合条件的队伍</p>}
         </>
       )}
     </>

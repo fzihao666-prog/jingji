@@ -1,40 +1,177 @@
+.uploads .field-label {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink);
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+}
+
+.uploads .upload-search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+}
+
+.uploads .upload-search svg {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.uploads .upload-search input {
+  padding-left: 30px;
+}
+
+.uploads .refresh-button svg {
+  color: #fff;
+}
+
+.uploads .upload-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.uploads .upload-tabs button svg {
+  flex: none;
+  opacity: 0.85;
+}
+
+.uploads .app-page-header-actions button svg,
+.uploads .upload-bar .secondary-button svg,
+.uploads .upload-chooser .secondary-button svg,
+.uploads .upload-values button svg {
+  flex: none;
+  color: var(--teal);
+}
+
+.uploads-export-slot {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.uploads .refresh-button {
+  --btn-bg: #194fa6;
+  --btn-ink: #fff;
+  --btn-line: #194fa6;
+  --btn-hover: #143f85;
+}
+
+.uploads .upload-bar .upload-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.uploads .upload-tabs button:not([aria-pressed='true']) {
+  color: var(--ink);
+}
+
 .uploads .upload-bar,
 .upload-bar label,
-.upload-toggle {
+.upload-bar .upload-field,
+.upload-bar .date-range {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
+
 .uploads .upload-bar {
   flex-wrap: wrap;
-  margin: 16px 0;
-  font-size: var(--text-body);
+  margin: 10px 0;
+  font-size: var(--text-caption);
 }
+
+.upload-bar label,
+.upload-bar .upload-field {
+  gap: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.upload-bar .date-range {
+  gap: 6px;
+  height: 36px;
+  padding: 0 6px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--mist);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.upload-bar .date-range :is(input, select) {
+  min-height: 34px;
+}
+
 .uploads {
   height: auto;
   min-height: calc(100vh - 76px);
   overflow: visible;
 }
+
 .uploads > .panel {
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
+
 .upload-bar :is(input, select) {
-  min-height: 38px;
+  min-height: 36px;
   max-width: 220px;
-  background: white;
+  background: var(--paper);
   color: var(--ink);
-  padding: 6px 10px;
-  border: 1px solid #bbcdd1;
-  border-radius: 7px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
   font: inherit;
 }
+
+.uploads .upload-bar .project-select {
+  flex: 0 0 auto;
+  height: 36px;
+  min-width: 120px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+}
+
+.uploads .upload-bar .project-select-menu {
+  width: max(252px, 100%);
+}
+
+.uploads .upload-bar .project-select-trigger {
+  padding: 0 26px 0 8px;
+}
+
+.uploads .upload-scroll .secondary-button,
+.uploads .weekly-detail .secondary-button,
+.uploads .upload-chooser .secondary-button {
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: var(--text-caption);
+}
+
+.uploads .app-page-header-actions .secondary-button,
+.uploads .app-page-header-actions .primary-button,
+.uploads .upload-bar .secondary-button,
+.uploads .upload-bar .primary-button {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: var(--text-caption);
+}
+
 .upload-cards {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 16px;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 .upload-cards .overview-metric {
@@ -60,34 +197,11 @@
   }
 }
 
-.upload-toggle button {
-  padding: 10px 18px;
-  border: none;
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
-  font: inherit;
-}
-
-.upload-toggle {
-  margin-left: auto;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  gap: 0;
-  overflow: hidden;
-}
-
-.upload-toggle button[aria-pressed='true'] {
-  background: var(--action-soft);
-  color: var(--action-hover);
-  box-shadow: inset 0 0 0 1px var(--action-border);
-}
-
 .upload-intro {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   padding: 0 4px;
   color: var(--muted);
   font-size: var(--text-caption);
@@ -95,7 +209,14 @@
 }
 
 .upload-intro + .upload-bar {
-  margin-top: 8px;
+  margin-top: 6px;
+}
+
+.uploads .upload-empty {
+  margin: 24px 0;
+  color: var(--muted);
+  font-size: var(--text-body);
+  text-align: center;
 }
 
 .upload-scroll {
@@ -120,7 +241,7 @@
   top: 0;
   align-self: start;
   min-height: 180px;
-  padding: 20px 18px;
+  padding: 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #f4f8f9;
@@ -128,13 +249,13 @@
   z-index: 5;
 }
 .team-info-card h3 {
-  margin: 0 0 18px;
+  margin: 0 0 12px;
   color: var(--ink);
   font-size: var(--text-subheading);
 }
 .team-info-item {
-  padding: 0 0 14px;
-  margin-bottom: 14px;
+  padding: 0 0 10px;
+  margin-bottom: 10px;
   border-bottom: 1px solid var(--line);
 }
 .team-info-item:last-child {
@@ -163,14 +284,15 @@
   text-align: center;
   border-right: 1px solid var(--line);
   white-space: nowrap;
-  padding: 12px;
+  padding: 6px 8px;
 }
 .upload-scroll .data-table th {
   position: sticky;
   top: 0;
   background: #f1f5f9;
   color: var(--ink);
-  font-size: var(--text-body);
+  font-size: var(--text-small);
+  padding: 8px;
   z-index: 1;
 }
 .upload-scroll td {
@@ -182,7 +304,7 @@
   color: #92400e;
 }
 .upload-scroll b {
-  padding: 4px 9px;
+  padding: 3px 9px;
   border-radius: 6px;
   color: var(--muted);
 }
@@ -195,19 +317,85 @@
   color: #784900;
 }
 .uploads footer.upload-bar {
-  margin-bottom: 0;
+  --action-soft: #eaf3ff;
+  --action-hover: #194fa6;
+  --action-border: #97bff6;
+  --action-fill: #2563eb;
+
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
   color: var(--muted);
 }
-.uploads footer button:first-child {
-  margin-left: auto;
+
+.uploads footer.upload-bar .upload-count {
+  position: absolute;
+  left: 0;
 }
+
+.uploads footer.upload-bar .upload-pager {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.uploads footer.upload-bar .upload-pager > span {
+  min-width: 56px;
+  text-align: center;
+  color: var(--ink);
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-bold);
+}
+
+.uploads footer.upload-bar .upload-pager button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--action-hover);
+  color: #fff;
+  font-size: 20px;
+  font-weight: var(--weight-bold);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.uploads footer.upload-bar .upload-pager button:disabled {
+  background: var(--line);
+  color: var(--paper);
+  opacity: 0.7;
+  cursor: default;
+}
+
+.uploads footer.upload-bar .upload-pager button:focus-visible {
+  outline: 2px solid var(--action-fill);
+  outline-offset: 2px;
+}
+
+@media (max-width: 850px) {
+  .uploads footer.upload-bar .upload-count {
+    position: static;
+    margin-right: auto;
+  }
+}
+
 @media (max-width: 850px) {
   .upload-cards {
     grid-template-columns: repeat(2, 1fr);
-    gap: 14px;
+    gap: 12px;
   }
-  .upload-toggle {
-    margin-left: 0;
+  .uploads .upload-bar .project-select {
+    min-width: 0;
   }
   .uploads .panel {
     padding: 12px;
@@ -239,7 +427,7 @@
   white-space: normal;
   overflow-wrap: anywhere;
   vertical-align: middle;
-  padding: 10px 8px;
+  padding: 6px 8px;
 }
 .upload-scroll .data-table [data-pin] {
   position: sticky;
@@ -280,7 +468,7 @@
   white-space: nowrap;
 }
 .upload-values > span {
-  padding: 4px 8px;
+  padding: 2px 6px;
   border-radius: 6px;
   background: #f1f5f9;
   color: var(--ink);
@@ -294,7 +482,7 @@
   font-variant-numeric: tabular-nums;
 }
 .upload-values button {
-  padding: 4px 2px;
+  padding: 2px 4px;
   border: 0;
   background: transparent;
   color: #1d4ed8;
@@ -309,8 +497,8 @@
   outline-offset: -2px;
 }
 .upload-chooser {
-  margin-bottom: 14px;
-  font-size: var(--text-body);
+  margin-bottom: 10px;
+  font-size: var(--text-caption);
 }
 .upload-chooser summary {
   cursor: pointer;
@@ -320,8 +508,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 12px;
+  gap: 8px;
+  padding: 8px 10px;
   max-height: 190px;
   overflow: auto;
 }
@@ -356,25 +544,26 @@
   overflow-wrap: anywhere;
 }
 .collection-note-display {
-  min-height: 38px;
+  min-height: 26px;
   cursor: text;
   user-select: none;
 }
 .collection-note input {
   flex: 1;
   min-width: 0;
-  min-height: 38px;
-  padding: 6px 10px;
-  border: 1px solid #bbcdd1;
-  border-radius: 7px;
-  background: white;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
   color: var(--ink);
   font: inherit;
+  font-size: var(--text-caption);
 }
 .weekly-detail {
-  margin-top: 14px;
-  padding: 16px;
-  border-radius: 9px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
   background: #fff6f6;
 }
 .weekly-detail button { float: right; }

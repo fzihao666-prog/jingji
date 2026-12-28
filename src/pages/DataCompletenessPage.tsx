@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   RefreshCw,
   Download,
@@ -7,14 +7,25 @@ import {
   Dumbbell,
   Activity,
   CalendarClock,
+  Check,
+  CheckCheck,
   ChevronDown,
   ChevronUp,
+  Eraser,
   Info,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  BarChart3,
+  IdCard,
+  ClipboardCheck,
+  type LucideIcon,
 } from 'lucide-react';
 import { api } from '../api';
 import type { Athlete } from '../types';
-import { projectLabel } from '../../shared/projects';
+import { projectEnglish, projectKey, projectLabel } from '../../shared/projects';
 import { PageContainer, PageHeader } from '../components/PageLayout';
+import { ProjectMark } from '../components/ProjectMark';
 import { completeness } from './completeness';
 import { report, tabIntro, tabs, type Tab, type Results } from './completenessReport';
 import { columnWeights, columnWidths } from './completeness-widths';
@@ -70,6 +81,15 @@ const initial = {
   page: 1,
   tab: '体能测试' as Tab,
 };
+const TAB_ICONS: Record<string, LucideIcon> = {
+  综合统计: BarChart3,
+  基础信息: IdCard,
+  体能测试: Dumbbell,
+  FMS: Activity,
+  数据异常: ShieldAlert,
+  周计划: CalendarClock,
+  实际训练: ClipboardCheck,
+};
 function CompactValues({ items }: { items: { label: string; value: string | number }[] }) {
   const [open, setOpen] = useState(false);
   const Chevron = open ? ChevronUp : ChevronDown;
@@ -88,10 +108,107 @@ function CompactValues({ items }: { items: { label: string; value: string | numb
       })}
       {items.length > 6 && (
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Chevron size={16} aria-hidden />
+          <Chevron size={14} aria-hidden />
           {open ? '收起指标' : '展开其余 ' + (items.length - 6) + ' 项'}
         </button>
       )}
+    </div>
+  );
+}
+
+type SelectOption = {
+  value: string;
+  label: string;
+  english?: string;
+  project?: string;
+};
+
+function DropdownSelect({
+  label,
+  ariaLabel,
+  value,
+  placeholder,
+  options,
+  onChange,
+  withProjectMark,
+}: {
+  label: string;
+  ariaLabel: string;
+  value: string;
+  placeholder: string;
+  options: SelectOption[];
+  onChange: (value: string) => void;
+  withProjectMark?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [open]);
+  const selected = options.find((o) => o.value === value);
+  const query = search.trim().toLocaleLowerCase();
+  const visible = options.filter(
+    (o) =>
+      !query ||
+      o.label.toLocaleLowerCase().includes(query) ||
+      (o.english ?? '').toLocaleLowerCase().includes(query)
+  );
+  return (
+    <div className="upload-field">
+      <span className="field-label">{label}</span>
+      <div className={`project-select${open ? ' open' : ''}`} ref={ref}>
+        <button
+          type="button"
+          className="project-select-trigger"
+          aria-label={ariaLabel}
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          onClick={() => {
+            setOpen(!open);
+            setSearch('');
+          }}
+        >
+          {withProjectMark && selected?.project && <ProjectMark project={selected.project} />}
+          <span>{selected?.label ?? placeholder}</span>
+          <ChevronDown size={14} aria-hidden className="project-select-chevron" />
+        </button>
+        <div className="project-select-menu" role="listbox" aria-label={ariaLabel}>
+          <input
+            className="project-select-search"
+            aria-label={`搜索${label}`}
+            placeholder={`搜索${label}${withProjectMark ? ' / English' : ''}`}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {visible.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              role="option"
+              aria-selected={o.value === value}
+              className={`project-select-option${o.value === value ? ' selected' : ''}${o.project ? ` project-select-option-${projectKey(o.project)}` : ''}`}
+              onClick={() => {
+                onChange(o.value);
+                setOpen(false);
+                setSearch('');
+              }}
+            >
+              {o.project && <ProjectMark project={o.project} />}
+              <span>
+                <strong>{o.label}</strong>
+                {o.english && <small>{o.english}</small>}
+              </span>
+              {o.value === value && <Check size={14} aria-hidden />}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -108,6 +225,7 @@ export default function DataCompletenessPage({
   onRefresh: () => void;
 }) {
   const [f, set] = useState(initial);
+  const [exportSlot, setExportSlot] = useState<HTMLElement | null>(null);
   const [period,setPeriod]=useState<'' | '周计划' | '实际训练'>('');
   const weekly=!!period;
   const [matrix, setMatrix] = useState<Partial<Record<Tab, boolean>>>({});
@@ -356,37 +474,11 @@ export default function DataCompletenessPage({
   }
   return (
     <PageContainer className="uploads">
-      <PageHeader
-        title="数据采集统计"
-        actions={
-          <>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => {
-                onRefresh();
-                reload((v) => v + 1);
-              }}
-            >
-              <RefreshCw size={16} aria-hidden />
-              刷新
-            </button>
-            {!weekly&&<button data-action="file"
-              type="button"
-              className="secondary-button info-button"
-              disabled={!rows.length || !data || invalid}
-              onClick={download}
-            >
-              <Download size={16} aria-hidden />
-              导出 Excel
-            </button>}
-          </>
-        }
-      />
+      <PageHeader title="数据采集统计" />
       <div className="upload-bar">
         {!isCoach && (
           <label>
-            教练员
+            <span className="field-label">教练员</span>
             <select
               value={coach}
               onChange={(e) =>
@@ -402,56 +494,83 @@ export default function DataCompletenessPage({
             </select>
           </label>
         )}
-        <label>
-          项目
-          <select
-            value={project}
-            onChange={(e) => update({ project: e.target.value, team: '', metric: '', status: '' })}
-          >
-            <option value="">全部项目</option>
-            {[...projects].map((p) => (
-              <option key={p} value={p}>
-                {projectLabel(p)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          队伍
-          <select
-            value={team}
-            onChange={(e) => update({ team: e.target.value, metric: '', status: '' })}
-          >
-            <option value="">全部队伍</option>
-            {[...teams].map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {!weekly&&<><label>
-          日期范围
-          <input
-            aria-label="开始日期"
-            type="date"
-            data-filled={!!from}
-            value={from}
-            onChange={(e) => update({ from: e.target.value, status: '' })}
-          />
-        </label>
-        至
-        <input
-          type="date"
-          aria-label="结束日期"
-          data-filled={!!to}
-          value={to}
-          onChange={(e) => update({ to: e.target.value, status: '' })}
+        <DropdownSelect
+          label="项目"
+          ariaLabel="选择项目"
+          value={project}
+          placeholder="全部项目"
+          options={[
+            { value: '', label: '全部项目' },
+            ...[...projects].map((p) => ({
+              value: p,
+              label: projectLabel(p),
+              english: projectEnglish(p),
+              project: p,
+            })),
+          ]}
+          onChange={(v) => update({ project: v, team: '', metric: '', status: '' })}
+          withProjectMark
         />
-        </>}
+        <DropdownSelect
+          label="队伍"
+          ariaLabel="选择队伍"
+          value={team}
+          placeholder="全部队伍"
+          options={[
+            { value: '', label: '全部队伍' },
+            ...[...teams].map(([id, name]) => ({ value: id, label: name })),
+          ]}
+          onChange={(v) => update({ team: v, metric: '', status: '' })}
+        />
+        {!weekly && (
+          <div className="date-range">
+            <span className="field-label">日期范围</span>
+            <input
+              aria-label="开始日期"
+              type="date"
+              data-filled={!!from}
+              value={from}
+              onChange={(e) => update({ from: e.target.value, status: '' })}
+            />
+            <span>至</span>
+            <input
+              type="date"
+              aria-label="结束日期"
+              data-filled={!!to}
+              value={to}
+              onChange={(e) => update({ to: e.target.value, status: '' })}
+            />
+          </div>
+        )}
         <button type="button" className="secondary-button" onClick={() => set({ ...initial, tab })}>
+          <RotateCcw size={16} aria-hidden />
           重置
         </button>
+        <div className="upload-actions">
+          <button
+            type="button"
+            className="primary-button refresh-button"
+            onClick={() => {
+              onRefresh();
+              reload((v) => v + 1);
+            }}
+          >
+            <RefreshCw size={16} aria-hidden />
+            刷新
+          </button>
+          {!weekly && (
+            <button
+              type="button"
+              className="primary-button export-excel-button"
+              disabled={!rows.length || !data || invalid}
+              onClick={download}
+            >
+              <Download size={16} aria-hidden />
+              导出 Excel
+            </button>
+          )}
+          <span ref={setExportSlot} className="uploads-export-slot" />
+        </div>
       </div>
       {exportError && <p role="alert">导出失败，请重试。</p>}
       {actionError && <p role="alert">{actionError}</p>}
@@ -479,23 +598,35 @@ export default function DataCompletenessPage({
             <div className="upload-tabs">
               {tabs
                 .filter((t) => !isCoach || t !== '综合统计')
-                .map((t) => (
-                  <button
-                    type="button"
-                    key={t}
-                    aria-pressed={!weekly&&tab === t}
-                    onClick={() => {setPeriod('');switchTab(t)}}
-                  >
+                .map((t) => {
+                  const Icon = TAB_ICONS[t];
+                  return (
+                    <button
+                      type="button"
+                      key={t}
+                      aria-pressed={!weekly&&tab === t}
+                      onClick={() => {setPeriod('');switchTab(t)}}
+                    >
+                      <Icon size={15} aria-hidden />
+                      {t}
+                    </button>
+                  );
+                })}
+              {(['周计划','实际训练'] as const).map((t) => {
+                const Icon = TAB_ICONS[t];
+                return (
+                  <button key={t} type="button" aria-pressed={period===t} onClick={()=>setPeriod(t)}>
+                    <Icon size={15} aria-hidden />
                     {t}
                   </button>
-                ))}
-              {(['周计划','实际训练'] as const).map(t=><button key={t} type="button" aria-pressed={period===t} onClick={()=>setPeriod(t)}>{t}</button>)}
+                );
+              })}
             </div>
             <p className="upload-intro" role="note">
               <Info size={14} aria-hidden />
               {tabIntro[period || tab]}
             </p>
-            {period==='实际训练'?<ActualTraining today={data.today} coach={coach} team={team} project={project} version={version}/>:weekly?<WeeklyPlans today={data.today} coach={coach} team={team} project={project} version={version}/>:<>
+            {period==='实际训练'?<ActualTraining today={data.today} coach={coach} team={team} project={project} version={version} exportSlot={exportSlot}/>:weekly?<WeeklyPlans today={data.today} coach={coach} team={team} project={project} version={version} exportSlot={exportSlot}/>:<>
             <div className="upload-bar">
               {!summary && tab !== '数据异常' && (
                 <>
@@ -545,29 +676,49 @@ export default function DataCompletenessPage({
                   )}
                 </>
               )}
-              <input
-                type="search"
-                aria-label="搜索"
-                placeholder={summary ? '搜索教练员' : '搜索运动员'}
-                value={f.query}
-                onChange={(e) => update({ query: e.target.value })}
-              />
+              <span className="upload-search">
+                <Search size={14} aria-hidden />
+                <input
+                  type="search"
+                  aria-label="搜索"
+                  placeholder={summary ? '搜索教练员' : '搜索运动员'}
+                  value={f.query}
+                  onChange={(e) => update({ query: e.target.value })}
+                />
+              </span>
               {canSwitch && !chosen && (
-                <div className="upload-toggle" role="group" aria-label="表格布局">
-                  {['精简模式', '矩阵模式'].map((label, i) => (
-                    <button
-                      key={label}
-                      type="button"
-                      aria-pressed={compact === (i === 0)}
-                      onClick={() => setMatrix({ ...matrix, [tab]: i === 1 })}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                <div className="upload-field">
+                  <span className="field-label">显示样式</span>
+                  <div
+                    className="week-plan-switch solid-switch"
+                    role="group"
+                    aria-label="显示样式"
+                    data-count={2}
+                    data-index={compact ? 0 : 1}
+                  >
+                    <span className="week-plan-switch-thumb" aria-hidden="true" />
+                    {['精简模式', '矩阵模式'].map((label, i) => (
+                      <button
+                        key={label}
+                        type="button"
+                        aria-pressed={compact === (i === 0)}
+                        onClick={() => setMatrix({ ...matrix, [tab]: i === 1 })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
               {test && !activeDay && (
-                <div className="upload-toggle">
+                <div
+                  className="week-plan-switch solid-switch"
+                  role="group"
+                  aria-label="记录范围"
+                  data-count={2}
+                  data-index={latest ? 1 : 0}
+                >
+                  <span className="week-plan-switch-thumb" aria-hidden="true" />
                   {['全部记录', '最近一次'].map((v, i) => (
                     <button
                       type="button"
@@ -592,6 +743,7 @@ export default function DataCompletenessPage({
                     className="secondary-button"
                     onClick={() => setHidden({ ...hidden, [tab]: [] })}
                   >
+                    <CheckCheck size={16} aria-hidden />
                     全选
                   </button>
                   <button
@@ -599,6 +751,7 @@ export default function DataCompletenessPage({
                     className="secondary-button"
                     onClick={() => setHidden({ ...hidden, [tab]: columns })}
                   >
+                    <Eraser size={16} aria-hidden />
                     清空
                   </button>
                   {columns.map((k) => (
@@ -705,26 +858,32 @@ export default function DataCompletenessPage({
                 </table>
               </div>
             </div>
-            {!rows.length && <p role="status">当前范围暂无符合条件的记录</p>}
+            {!rows.length && (
+              <p role="status" className="upload-empty">
+                当前范围暂无符合条件的记录
+              </p>
+            )}
             <footer className="upload-bar">
-              共 {teamGroups.length} 个队伍，{rows.length} 条记录
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={page === 1}
-                onClick={() => update({ page: page - 1 })}
-              >
-                上一页
-              </button>
-              {page} / {pages}
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={page === pages}
-                onClick={() => update({ page: page + 1 })}
-              >
-                下一页
-              </button>
+              <span className="upload-count">共 {teamGroups.length} 个队伍，{rows.length} 条记录</span>
+              <span className="upload-pager">
+                <button
+                  type="button"
+                  aria-label="上一页"
+                  disabled={page === 1}
+                  onClick={() => update({ page: page - 1 })}
+                >
+                  ‹
+                </button>
+                <span>{page} / {pages}</span>
+                <button
+                  type="button"
+                  aria-label="下一页"
+                  disabled={page === pages}
+                  onClick={() => update({ page: page + 1 })}
+                >
+                  ›
+                </button>
+              </span>
             </footer></>}
           </section>
         </>

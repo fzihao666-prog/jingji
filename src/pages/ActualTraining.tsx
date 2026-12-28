@@ -1,4 +1,11 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+} from 'lucide-react';
 import { api } from '../api';
 import { weekDate, weekStart, planWeekdays } from '../../shared/team-plan-week';
 import { projectLabel } from '../../shared/projects';
@@ -27,12 +34,14 @@ export function ActualTraining({
   coach,
   project,
   version,
+  exportSlot,
 }: {
   today: string;
   team: string;
   coach: string;
   project: string;
   version: number;
+  exportSlot?: HTMLElement | null;
 }) {
   const [mode, setMode] = useState('按周');
   const [view, setView] = useState('每日统计');
@@ -158,14 +167,24 @@ export function ActualTraining({
     );
     x.writeFile(book, '实际训练-' + from + '.xlsx');
   }
-  const views = ['每日统计', '运动员明细', '未上传清单'];
   return (
     <>
       <div className="upload-bar">
-        <div className="week-plan-switch" data-mode={mode} role="group" aria-label="统计粒度">
+        <div
+          className="week-plan-switch solid-switch"
+          role="group"
+          aria-label="统计粒度"
+          data-count={3}
+          data-index={['按周', '按月', '自定义'].indexOf(mode)}
+        >
           <span className="week-plan-switch-thumb" aria-hidden="true" />
-          {['按周', '按月', '自定义'].map((m) => (
-            <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>
+          {(['按周', '按月', '自定义'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              onClick={() => setMode(m)}
+            >
               {m}
             </button>
           ))}
@@ -173,6 +192,7 @@ export function ActualTraining({
         {mode === '按周' ? (
           <>
             <button className="secondary-button" onClick={() => setWeek(weekDate(week, -7))}>
+              <ChevronLeft size={16} aria-hidden />
               上周
             </button>
             {week} — {to}
@@ -182,8 +202,10 @@ export function ActualTraining({
               onClick={() => setWeek(weekDate(week, 7))}
             >
               下周
+              <ChevronRight size={16} aria-hidden />
             </button>
             <button className="secondary-button" onClick={() => setWeek(weekStart(today))}>
+              <CalendarDays size={16} aria-hidden />
               本周
             </button>
           </>
@@ -193,6 +215,7 @@ export function ActualTraining({
               className="secondary-button"
               onClick={() => setMonth(weekDate(first, -1).slice(0, 7))}
             >
+              <ChevronLeft size={16} aria-hidden />
               上月
             </button>
             <input
@@ -211,8 +234,10 @@ export function ActualTraining({
               onClick={() => setMonth(next)}
             >
               下月
+              <ChevronRight size={16} aria-hidden />
             </button>
             <button className="secondary-button" onClick={() => setMonth(today.slice(0, 7))}>
+              <CalendarDays size={16} aria-hidden />
               本月
             </button>
           </>
@@ -234,13 +259,18 @@ export function ActualTraining({
             />
           </>
         )}
-        <button
-          className="secondary-button"
-          disabled={loading || !all.length}
-          onClick={() => void download().catch(() => fail('导出失败'))}
-        >
-          导出 Excel
-        </button>
+        {exportSlot &&
+          createPortal(
+            <button
+              className="primary-button export-excel-button"
+              disabled={loading || !all.length}
+              onClick={() => void download().catch(() => fail('导出失败'))}
+            >
+              <Download size={16} aria-hidden />
+              导出 Excel
+            </button>,
+            exportSlot
+          )}
       </div>
       {loading ? (
         <p>加载中…</p>
@@ -268,18 +298,28 @@ export function ActualTraining({
             ))}
           </div>
           <div className="upload-bar">
-            {views.map((v) => (
-              <button
-                key={v}
-                className={view === v ? 'primary-button' : 'secondary-button'}
-                onClick={() => {
-                  setView(v);
-                  open('');
-                }}
-              >
-                {v}
-              </button>
-            ))}
+            <div
+              className="week-plan-switch solid-switch"
+              role="group"
+              aria-label="视图"
+              data-count={3}
+              data-index={['每日统计', '运动员明细', '未上传清单'].indexOf(view)}
+            >
+              <span className="week-plan-switch-thumb" aria-hidden="true" />
+              {(['每日统计', '运动员明细', '未上传清单'] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={view === v}
+                  onClick={() => {
+                    setView(v);
+                    open('');
+                  }}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
             {view === '每日统计' && <span>未报人数 / 应报人数</span>}
           </div>
           {active ? (
@@ -293,24 +333,7 @@ export function ActualTraining({
                   </div>
                   <div className="team-info-item">
                     <span>队伍</span>
-                    {teams.length === 1 ? (
-                      <strong>{active.name}</strong>
-                    ) : (
-                      <select
-                        aria-label="当前队伍"
-                        value={currentIndex}
-                        onChange={(e) => {
-                          setPage(+e.target.value);
-                          open('');
-                        }}
-                      >
-                        {teams.map((t, i) => (
-                          <option value={i} key={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    <strong>{active.name}</strong>
                   </div>
                   <div className="team-info-item">
                     <span>教练员</span>
@@ -402,7 +425,9 @@ export function ActualTraining({
                       </>
                     )}
                   </table>
-                  {view === '未上传清单' && !missing.length && <p>暂无未上传记录</p>}
+                  {view === '未上传清单' && !missing.length && (
+                    <p className="upload-empty">暂无未上传记录</p>
+                  )}
                   {detail && (
                     <div className="weekly-detail">
                       <button className="secondary-button" onClick={() => open('')}>
@@ -423,31 +448,35 @@ export function ActualTraining({
                 </div>
               </div>
               <footer className="upload-bar">
-                <button
-                  className="secondary-button"
-                  disabled={!currentIndex}
-                  onClick={() => {
-                    setPage(currentIndex - 1);
-                    open('');
-                  }}
-                >
-                  上一页
-                </button>
-                {currentIndex + 1} / {teams.length}
-                <button
-                  className="secondary-button"
-                  disabled={currentIndex + 1 >= teams.length}
-                  onClick={() => {
-                    setPage(currentIndex + 1);
-                    open('');
-                  }}
-                >
-                  下一页
-                </button>
+                <span className="upload-pager">
+                  <button
+                    type="button"
+                    aria-label="上一页"
+                    disabled={!currentIndex}
+                    onClick={() => {
+                      setPage(currentIndex - 1);
+                      open('');
+                    }}
+                  >
+                    ‹
+                  </button>
+                  <span>{currentIndex + 1} / {teams.length}</span>
+                  <button
+                    type="button"
+                    aria-label="下一页"
+                    disabled={currentIndex + 1 >= teams.length}
+                    onClick={() => {
+                      setPage(currentIndex + 1);
+                      open('');
+                    }}
+                  >
+                    ›
+                  </button>
+                </span>
               </footer>
             </>
           ) : (
-            <p>暂无符合条件的队伍</p>
+            <p className="upload-empty">暂无符合条件的队伍</p>
           )}
         </>
       )}
