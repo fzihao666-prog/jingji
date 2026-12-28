@@ -259,7 +259,7 @@ export default function DataCompletenessPage({
     }
   }
   const mergeCount = summary ? 2 : head.indexOf('运动员') + 1;
-  const canSwitch = tab === '体能测试' || tab === '基础信息';
+  const canSwitch = tab === '体能测试' || tab === 'FMS' || tab === '基础信息';
   const compact = canSwitch && !matrix[tab] && !chosen;
   const excluded = hidden[tab] ?? [];
   const metricStart = head.indexOf('运动员') + 1 + (test ? 1 : 0);

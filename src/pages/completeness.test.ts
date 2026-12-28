@@ -147,10 +147,14 @@ it('基础信息、体能测试、FMS 同名列位置统一，汇总列固定在
   const people = completeness(athletes, results);
   const basic = report(people, results, '基础信息', true, '', '', false).head;
   const fitness = report(people, results, '体能测试', true, '', '', false).head;
-  const fms = report(people, results, 'FMS', true, '', '', false).head;
-  for (const head of [basic, fitness, fms]) expect(head.slice(-2)).toEqual(['缺失项', '备注']);
+  const fmsGrid = report(people, results, 'FMS', true, '', '', false);
+  for (const head of [basic, fitness, fmsGrid.head])
+    expect(head.slice(-2)).toEqual(['缺失项', '备注']);
   expect(basic.at(-3)).toBe('完整度');
-  expect(fms.at(-3)).toBe('完整度');
+  expect(fmsGrid.head.at(-3)).toBe('完整度');
   expect(fitness.indexOf('测试日期')).toBe(3);
-  expect(fms.indexOf('测试日期')).toBe(3);
+  expect(fmsGrid.head.indexOf('测试日期')).toBe(3);
+  expect(fmsGrid.columns).toHaveLength(7);
+  const fmsStart = fmsGrid.head.indexOf('测试日期') + 1;
+  expect(fmsGrid.head.slice(fmsStart, fmsStart + 7)).toEqual(fmsGrid.columns);
 });
