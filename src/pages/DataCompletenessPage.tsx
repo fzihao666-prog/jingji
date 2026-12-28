@@ -17,9 +17,13 @@ import { PageContainer, PageHeader } from '../components/PageLayout';
 import { completeness } from './completeness';
 import { report, tabs, type Tab, type Results } from './completenessReport';
 import { uploadByDay } from './completeness-upload';
+import { CollectionNoteCell } from './CollectionNoteCell';
 import './DataCompletenessPage.css';
 
 type AnomalyStatus = '未消除' | '已消除' | '全部';
+type NoteCategory = 'basic' | 'fitness' | 'fms';
+const noteKey = (athleteId: number, category: string, day: string) =>
+  `${athleteId}\u0000${category}\u0000${day}`;
 const initial = {
   coach: '',
   project: '',
@@ -120,6 +124,13 @@ export default function DataCompletenessPage({
       ),
     [data]
   );
+  const notes = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const n of data?.notes ?? []) map.set(noteKey(n.athleteId, n.category, n.day), n.note);
+    return map;
+  }, [data]);
+  const noteCategory: NoteCategory =
+    tab === '基础信息' ? 'basic' : tab === 'FMS' ? 'fms' : 'fitness';
   const { head, columns } = grid;
   const summary = tab === '综合统计',
     test = tab === '体能测试' || tab === 'FMS';
@@ -192,6 +203,22 @@ export default function DataCompletenessPage({
       setActionError('异常操作失败，请重试。');
     }
   }
+  function saveNote(athleteId: number, category: NoteCategory, day: string, note: string) {
+    const key = noteKey(athleteId, category, day);
+    save((old) =>
+      old
+        ? {
+            ...old,
+            notes: [
+              ...(old.notes ?? []).filter(
+                (n) => noteKey(n.athleteId, n.category, n.day) !== key
+              ),
+              ...(note ? [{ athleteId, category, day, note }] : []),
+            ],
+          }
+        : old
+    );
+  }
   const cards = [
     [Users, '运动员总数', people.length, isCoach ? '体能测试' : '综合统计', '', 'blue'],
     [
@@ -214,10 +241,16 @@ export default function DataCompletenessPage({
       const cols = shown.filter((i) => head[i] !== '操作');
       const sheet = x.utils.aoa_to_sheet([
         cols.map((i) => head[i]),
-        ...rows.map((r) => cols.map((i) => r.cells[i])),
+        ...rows.map((r) =>
+          cols.map((i) =>
+            head[i] === '备注'
+              ? notes.get(noteKey(r.id, noteCategory, r.day ?? '')) ?? ''
+              : r.cells[i]
+          )
+        ),
       ]);
       sheet['!cols'] = cols.map((i) => ({
-        wch: head[i] === '缺失项' || head[i] === '疑点' ? 50 : 20,
+        wch: head[i] === '缺失项' || head[i] === '疑点' || head[i] === '备注' ? 50 : 20,
       }));
       x.utils.book_append_sheet(book, sheet, tab);
       x.writeFile(book, tab + '-' + data?.today + '.xlsx');
@@ -237,7 +270,10 @@ export default function DataCompletenessPage({
       !teamInfoColumns.includes(i) &&
       (!isMetric(i) || chosen || (!compact && !excluded.includes(head[i])))
   );
-  if (compact) display.splice(metricStart, 0, -1);
+  if (compact) {
+    const anchor = head.indexOf(test ? '测试日期' : '运动员');
+    display.splice(display.indexOf(anchor) + 1, 0, -1);
+  }
   // 管理视角固定项目、队伍、教练员，运动员及测试数据随横向滚动。
   // 教练账号隐藏教练员列后，只固定项目和队伍。
   const pinned = isCoach ? 2 : 3;
@@ -253,7 +289,9 @@ export default function DataCompletenessPage({
             ? 132
             : head[i] === '操作'
               ? 90
-              : 110
+              : head[i] === '备注'
+                ? 220
+                : 110
   );
   const teamInfo = visible[0]
     ? teamInfoColumns
@@ -613,6 +651,15 @@ export default function DataCompletenessPage({
                                     {resolvedKeys.has(`${r.id}\u0000${r.issue}`) ? '恢复' : '消除'}
                                   </button>
                                 ) : null
+                              ) : k === '备注' ? (
+                                <CollectionNoteCell
+                                  athleteId={r.id}
+                                  category={noteCategory}
+                                  day={r.day ?? ''}
+                                  note={notes.get(noteKey(r.id, noteCategory, r.day ?? '')) ?? ''}
+                                  onSave={(text) => saveNote(r.id, noteCategory, r.day ?? '', text)}
+                                  onError={setActionError}
+                                />
                               ) : k.endsWith('完整度') ? (
                                 <b data-state={r.state}>{v}</b>
                               ) : v === '' ? (

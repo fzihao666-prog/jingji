@@ -32,6 +32,7 @@ async function completeness(actor: number) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
   return (await res.json()) as {
     resolvedAnomalies: Array<{ athleteId: number; issue: string; resolvedBy?: number }>;
+    notes: Array<{ athleteId: number; category: string; day: string; note: string; updatedBy?: number }>;
   };
 }
 
@@ -62,6 +63,13 @@ beforeAll(async () => {
       FOREIGN KEY (athlete_id) REFERENCES athletes(id) ON DELETE CASCADE,
       FOREIGN KEY (resolved_by) REFERENCES users(id)
     );
+    CREATE TABLE test_collection_notes (
+      athlete_id INTEGER NOT NULL, category TEXT NOT NULL CHECK(category IN ('basic', 'fitness', 'fms')),
+      day TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', updated_by INTEGER NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (athlete_id, category, day),
+      FOREIGN KEY (athlete_id) REFERENCES athletes(id) ON DELETE CASCADE,
+      FOREIGN KEY (updated_by) REFERENCES users(id)
+    );
   `);
   const { registerAthleteRoutes } = await import('./athlete-routes.ts');
   secret = (await import('../core/auth.ts')).jwtSecret;
@@ -77,7 +85,7 @@ beforeAll(async () => {
 });
 beforeEach(() =>
   database.exec(`
-    DELETE FROM test_anomaly_resolutions; DELETE FROM audit_logs;
+    DELETE FROM test_anomaly_resolutions; DELETE FROM test_collection_notes; DELETE FROM audit_logs;
     DELETE FROM users; DELETE FROM user_area_permissions; DELETE FROM user_project_permissions;
     DELETE FROM user_team_permissions;
     DELETE FROM test_measurements; DELETE FROM test_sessions; DELETE FROM test_collection_expectations;
@@ -140,6 +148,60 @@ describe('异常消除记录', () => {
     ).toBe(400);
     expect(
       (await request('/api/data-completeness/anomalies', 1, { athleteId: 0, issue })).status
+    ).toBe(400);
+  });
+});
+
+describe('未上传原因备注', () => {
+  it('按运动员、类别与日期保存、更新和清除备注，并按权限返回与记录审计', async () => {
+    const save = (body: Record<string, unknown>, actor = 1) =>
+      request('/api/data-completeness/notes', actor, body);
+    expect(
+      (await save({ athleteId: 101, category: 'fitness', day: '2026-01-01', note: '伤病停训' })).status
+    ).toBe(200);
+    expect(
+      (await save({ athleteId: 101, category: 'fitness', day: '2026-01-02', note: '请假' })).status
+    ).toBe(200);
+    expect(
+      (await save({ athleteId: 102, category: 'basic', day: '', note: '待补录' })).status
+    ).toBe(200);
+    expect(
+      (await save({ athleteId: 101, category: 'fitness', day: '2026-01-01', note: '伤病恢复中' })).status
+    ).toBe(200);
+
+    const coach = await completeness(2);
+    expect(coach.notes).toEqual([
+      expect.objectContaining({
+        athleteId: 101, category: 'fitness', day: '2026-01-01', note: '伤病恢复中', updatedBy: 1,
+      }),
+      expect.objectContaining({ athleteId: 101, category: 'fitness', day: '2026-01-02', note: '请假' }),
+    ]);
+    expect((await completeness(1)).notes).toHaveLength(3);
+    expect(
+      database.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action='SAVE_TEST_COLLECTION_NOTE'").get()
+    ).toEqual({ n: 4 });
+
+    expect(
+      (await save({ athleteId: 101, category: 'fitness', day: '2026-01-01', note: '' })).status
+    ).toBe(200);
+    expect((await completeness(2)).notes.map((n) => n.day)).toEqual(['2026-01-02']);
+  });
+
+  it('拒绝范围外运动员与无效类别、缺失日期', async () => {
+    expect(
+      (await request('/api/data-completeness/notes', 2, {
+        athleteId: 102, category: 'basic', day: '', note: '待补录',
+      })).status
+    ).toBe(403);
+    expect(
+      (await request('/api/data-completeness/notes', 1, {
+        athleteId: 101, category: 'other', day: '2026-01-01', note: '备注',
+      })).status
+    ).toBe(400);
+    expect(
+      (await request('/api/data-completeness/notes', 1, {
+        athleteId: 101, category: 'fms', day: '', note: '备注',
+      })).status
     ).toBe(400);
   });
 });

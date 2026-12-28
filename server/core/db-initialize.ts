@@ -380,6 +380,18 @@ export function initializeDatabase(
     FOREIGN KEY (resolved_by) REFERENCES users(id)
   );
 
+  CREATE TABLE IF NOT EXISTS test_collection_notes (
+    athlete_id INTEGER NOT NULL,
+    category TEXT NOT NULL CHECK(category IN ('basic', 'fitness', 'fms')),
+    day TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    updated_by INTEGER NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (athlete_id, category, day),
+    FOREIGN KEY (athlete_id) REFERENCES athletes(id) ON DELETE CASCADE,
+    FOREIGN KEY (updated_by) REFERENCES users(id)
+  );
+
   CREATE TABLE IF NOT EXISTS specialty_catalog (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code TEXT NOT NULL UNIQUE,

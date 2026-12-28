@@ -688,7 +688,8 @@ export function registerAthleteRoutes(app: Express) {
   app.get('/api/data-completeness', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {
     const ids = accessibleAthleteIds(req.authUser!);
     const today = currentTrainingDate();
-    if (!ids.length) return res.json({ today, tests: [], plans: [], resolvedAnomalies: [] });
+    if (!ids.length)
+      return res.json({ today, tests: [], plans: [], resolvedAnomalies: [], notes: [] });
     const tests = db.prepare(`
       SELECT DISTINCT a.id AS athleteId, s.test_date AS day,
         CASE WHEN s.test_type='FMS测试' THEN 'fms' ELSE 'fitness' END AS kind,
@@ -726,8 +727,13 @@ export function registerAthleteRoutes(app: Express) {
       WHERE athlete_id IN (${ids.map(() => '?').join(',')})
       ORDER BY resolved_at DESC
     `).all(...ids);
+    const notes = db.prepare(`
+      SELECT athlete_id AS athleteId, category, day, note, updated_by AS updatedBy, updated_at AS updatedAt
+      FROM test_collection_notes
+      WHERE athlete_id IN (${ids.map(() => '?').join(',')})
+    `).all(...ids);
     res.setHeader('Cache-Control','no-store');
-    res.json({ today, tests, plans, resolvedAnomalies });
+    res.json({ today, tests, plans, resolvedAnomalies, notes });
   });
 
   app.post('/api/data-completeness/anomalies', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {
@@ -756,6 +762,41 @@ export function registerAthleteRoutes(app: Express) {
         ).run(userId, 'RESTORE_TEST_ANOMALY', 'athlete', athleteId, issue);
     }
     res.json({ message: resolved ? '异常已消除。' : '异常已恢复。' });
+  });
+
+  app.post('/api/data-completeness/notes', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {
+    const athleteId = Number(req.body?.athleteId);
+    const category = cleanString(req.body?.category);
+    const rawDay = cleanString(req.body?.day);
+    const day = category === 'basic' ? '' : rawDay;
+    const note = cleanString(req.body?.note).slice(0, 500);
+    if (
+      !Number.isInteger(athleteId) ||
+      athleteId <= 0 ||
+      !['basic', 'fitness', 'fms'].includes(category) ||
+      rawDay.length > 40 ||
+      (category !== 'basic' && !day)
+    )
+      return res.status(400).json({ message: '备注信息无效。' });
+    if (!accessibleAthleteIds(req.authUser!).includes(athleteId))
+      return res.status(403).json({ message: '无权操作该运动员的备注。' });
+    const userId = req.authUser!.id;
+    if (note) {
+      db.prepare(`
+        INSERT INTO test_collection_notes (athlete_id, category, day, note, updated_by)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(athlete_id, category, day) DO UPDATE SET
+          note = excluded.note, updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP
+      `).run(athleteId, category, day, note, userId);
+    } else {
+      db.prepare(
+        'DELETE FROM test_collection_notes WHERE athlete_id = ? AND category = ? AND day = ?'
+      ).run(athleteId, category, day);
+    }
+    db.prepare(
+      'INSERT INTO audit_logs (user_id, action, entity_type, entity_id, detail) VALUES (?, ?, ?, ?, ?)'
+    ).run(userId, 'SAVE_TEST_COLLECTION_NOTE', 'athlete', athleteId, JSON.stringify({ category, day, note }));
+    res.json({ message: '备注已保存。' });
   });
 
   app.get('/api/athletes', requireAuth, (req, res) => {

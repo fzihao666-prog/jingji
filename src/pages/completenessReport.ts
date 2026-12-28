@@ -13,6 +13,7 @@ export type Line = {
   missing: string[];
   expected: string[];
   issue?: string;
+  day?: string;
 };
 export const tabs = ['综合统计', '基础信息', '体能测试', 'FMS', '数据异常'] as const;
 export type Tab = (typeof tabs)[number];
@@ -77,7 +78,8 @@ export function report(
       missing: string[] = [],
       expected: string[] = [],
       empty = false,
-      issue?: string
+      issue?: string,
+      day = ''
     ) => {
       const state = empty
         ? '未测试'
@@ -86,7 +88,7 @@ export function report(
           : missing.length
             ? '部分缺失'
             : '完整';
-      lines.push({ id: a.id, cells: [...base, ...values], missing, expected, state, issue });
+      lines.push({ id: a.id, cells: [...base, ...values], missing, expected, state, issue, day });
     };
     if (basic) {
       const keys = Object.keys(r.fields);
@@ -95,6 +97,7 @@ export function report(
           ...fields.map((k) => String(r.fields[k] ?? '')),
           keys.length - r.missing.length + '/' + keys.length,
           r.missing.join('、'),
+          '',
         ],
         r.missing,
         keys
@@ -206,10 +209,13 @@ export function report(
             ? [expected.length ? expected.length - missing.length + '/' + expected.length : '未配置']
             : []),
           [...new Set(missing)].join('、'),
+          '',
         ],
         missing,
         expected,
-        !map
+        !map,
+        undefined,
+        day
       );
     }
   }
@@ -229,6 +235,7 @@ export function report(
               ...(fms ? ['总分'] : []),
               ...(fms || basic ? ['完整度'] : []),
               '缺失项',
+              '备注',
             ]),
       ];
   return { head, lines, columns: summary || anomaly ? [] : columns };

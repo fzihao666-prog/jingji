@@ -626,12 +626,24 @@ export const api = {
       tests: Array<{ athleteId: number; day: string; kind: string; code: string | null; label?: string; unit?: string; value?: number | null; side?: string }>;
       plans?: Array<{ athleteId: number; start: string; end: string; code: string; label: string; unit: string }>;
       resolvedAnomalies?: Array<{ athleteId: number; issue: string; resolvedBy?: number; resolvedAt?: string }>;
+      notes?: Array<{ athleteId: number; category: string; day: string; note: string; updatedBy?: number; updatedAt?: string }>;
     }>('/api/data-completeness', { signal });
   },
   async resolveAnomaly(athleteId: number, issue: string, resolved: boolean) {
     return request<{ message: string }>('/api/data-completeness/anomalies', {
       method: 'POST',
       body: JSON.stringify({ athleteId, issue, resolved }),
+    });
+  },
+  async saveCollectionNote(input: {
+    athleteId: number;
+    category: 'basic' | 'fitness' | 'fms';
+    day: string;
+    note: string;
+  }) {
+    return request<{ message: string }>('/api/data-completeness/notes', {
+      method: 'POST',
+      body: JSON.stringify(input),
     });
   },
   async athletes(options?: { signal?: AbortSignal; timeoutMs?: number }) {
