@@ -239,7 +239,6 @@ export function WeeklyPlans({
           导出 Excel
         </button>
       </div>
-      <p>北京时间周一 24:00 截止 · 28 个时段均须安排训练或休息 · 按当前授权在训队伍统计</p>
       {loading ? (
         <p>加载中…</p>
       ) : error ? (

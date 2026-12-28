@@ -16,12 +16,14 @@ export type Line = {
 };
 export const tabs = ['综合统计', '基础信息', '体能测试', 'FMS', '数据异常'] as const;
 export type Tab = (typeof tabs)[number];
-export const tabIntro: Record<Tab, string> = {
+export const tabIntro: Record<Tab | '周计划' | '实际训练', string> = {
   综合统计: '按队伍与教练员汇总队员数、档案缺项、体测/FMS 未测、周期与日期疑点人数。',
   基础信息: '逐人核对运动员档案字段、完整度与缺失项。',
   体能测试: '按测试日期查看体测指标成绩、周期缺项与未测试行。',
   FMS: '按测试日期查看 7 项 FMS 成绩、总分与缺失项。',
   数据异常: '列出未来日期、早于出生/与生日相同、连续日期的测试成绩明细。',
+  周计划: '统计授权范围内各队伍周计划按时/超时/未填写与按时填写率（周一 24:00 截止，28 个时段均须安排）。',
+  实际训练: '按人天统计实际训练数据已报、未报、待上传与未关联情况，展示上传率与未上传清单。',
 };
 const fmsNames = FMS_TEMPLATE_METRICS.map(([label]) => String(label));
 const title = (m: { label?: string; unit?: string; code: string | null }) =>

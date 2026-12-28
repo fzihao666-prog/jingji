@@ -108,7 +108,7 @@ export default function DataCompletenessPage({
   onRefresh: () => void;
 }) {
   const [f, set] = useState(initial);
-  const [period,setPeriod]=useState('');
+  const [period,setPeriod]=useState<'' | '周计划' | '实际训练'>('');
   const weekly=!!period;
   const [matrix, setMatrix] = useState<Partial<Record<Tab, boolean>>>({});
   const [hidden, setHidden] = useState<Partial<Record<Tab, string[]>>>({});
@@ -489,13 +489,13 @@ export default function DataCompletenessPage({
                     {t}
                   </button>
                 ))}
-              {['周计划','实际训练'].map(t=><button key={t} type="button" aria-pressed={period===t} onClick={()=>setPeriod(t)}>{t}</button>)}
+              {(['周计划','实际训练'] as const).map(t=><button key={t} type="button" aria-pressed={period===t} onClick={()=>setPeriod(t)}>{t}</button>)}
             </div>
-            {period==='实际训练'?<ActualTraining today={data.today} coach={coach} team={team} project={project} version={version}/>:weekly?<WeeklyPlans today={data.today} coach={coach} team={team} project={project} version={version}/>:<>
             <p className="upload-intro" role="note">
               <Info size={14} aria-hidden />
-              {tabIntro[tab]}
+              {tabIntro[period || tab]}
             </p>
+            {period==='实际训练'?<ActualTraining today={data.today} coach={coach} team={team} project={project} version={version}/>:weekly?<WeeklyPlans today={data.today} coach={coach} team={team} project={project} version={version}/>:<>
             <div className="upload-bar">
               {!summary && tab !== '数据异常' && (
                 <>
