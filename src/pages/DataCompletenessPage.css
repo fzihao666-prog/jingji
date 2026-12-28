@@ -82,6 +82,22 @@
   color: var(--action-hover);
   box-shadow: inset 0 0 0 1px var(--action-border);
 }
+
+.upload-intro {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+}
+
+.upload-intro + .upload-bar {
+  margin-top: 8px;
+}
+
 .upload-scroll {
   overflow: auto;
   max-height: 60vh;

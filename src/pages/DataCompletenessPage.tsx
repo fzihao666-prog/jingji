@@ -9,13 +9,14 @@ import {
   CalendarClock,
   ChevronDown,
   ChevronUp,
+  Info,
 } from 'lucide-react';
 import { api } from '../api';
 import type { Athlete } from '../types';
 import { projectLabel } from '../../shared/projects';
 import { PageContainer, PageHeader } from '../components/PageLayout';
 import { completeness } from './completeness';
-import { report, tabs, type Tab, type Results } from './completenessReport';
+import { report, tabIntro, tabs, type Tab, type Results } from './completenessReport';
 import { columnWeights, columnWidths } from './completeness-widths';
 import { teamTestDays } from './completeness-test-days';
 import { CollectionNoteCell } from './CollectionNoteCell';
@@ -478,6 +479,10 @@ export default function DataCompletenessPage({
                   </button>
                 ))}
             </div>
+            <p className="upload-intro" role="note">
+              <Info size={14} aria-hidden />
+              {tabIntro[tab]}
+            </p>
             <div className="upload-bar">
               {!summary && tab !== '数据异常' && (
                 <>
