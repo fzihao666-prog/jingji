@@ -339,7 +339,7 @@
 }
 
 .strength-calendar-months {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(12, minmax(44px, 1fr));
 }
 
 .strength-calendar :is(.strength-calendar-week, .strength-calendar-months) button {
@@ -361,12 +361,6 @@
   border-color: var(--action-fill);
   background: var(--action-soft);
   color: var(--action-hover);
-}
-
-.strength-calendar-month-grid {
-  margin-top: 6px;
-  text-align: center;
-  font-size: var(--text-caption);
 }
 
 .strength-calendar-legend {

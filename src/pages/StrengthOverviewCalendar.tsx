@@ -10,6 +10,7 @@ const periods = [
   ['month', '月'],
 ] as const;
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const months = Array.from({ length: 12 }, (_, index) => index + 1);
 export type StrengthOverviewPeriod = (typeof periods)[number][0] | 'custom' | 'last6';
 export const strengthOverviewPeriodLabel = {
   day: '当日',
@@ -20,10 +21,6 @@ export const strengthOverviewPeriodLabel = {
 } as const;
 const beijingDateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' });
 
-function weekOffset(date: string) {
-  return (new Date(`${date}T12:00:00`).getDay() + 6) % 7;
-}
-
 export function useStrengthOverviewCalendar(options?: {
   initialDate?: string;
   allowDate?: (next: string) => boolean;
@@ -32,14 +29,11 @@ export function useStrengthOverviewCalendar(options?: {
   const today = beijingDateFormat.format(new Date());
   const [date, setDate] = useState(options?.initialDate ?? today);
   const [period, setPeriod] = useState<StrengthOverviewPeriod>('day');
-  const [monthPage, setMonthPage] = useState<number | null>(null);
-  const [showMonth, setShowMonth] = useState(false);
   const year = Number(date.slice(0, 4));
   const month = Number(date.slice(5, 7));
   const monthStart = `${date.slice(0, 7)}-01`;
   const monthEnd = toIsoDate(new Date(year, month, 0, 12));
   const monday = startOfWeek(date);
-  const half = monthPage ?? (month <= 6 ? 0 : 1);
   // 全局日期只保留日/周/月；体能测试的自定义与最近六次是卡片局部模式，见 PhysicalTestModule。
   const from = period === 'month' ? monthStart : period === 'week' ? monday : date;
   const to = period === 'month' ? monthEnd : period === 'week' ? addDays(monday, 6) : date;
@@ -47,8 +41,6 @@ export function useStrengthOverviewCalendar(options?: {
   function chooseDate(next: string) {
     if (!next || options?.allowDate?.(next) === false) return;
     if (next !== date) setDate(next);
-    setMonthPage(null);
-    setShowMonth(true);
   }
 
   function dayButton(
@@ -87,10 +79,7 @@ export function useStrengthOverviewCalendar(options?: {
         aria-description={hint ?? undefined}
         title={hint ?? undefined}
         aria-pressed={date === day}
-        onClick={() => {
-          chooseDate(day);
-          if (period === 'month') setPeriod('day');
-        }}
+        onClick={() => chooseDate(day)}
       >
         {weekday && <span>{weekday}</span>}
         <strong>{label}</strong>
@@ -129,10 +118,7 @@ export function useStrengthOverviewCalendar(options?: {
             type="button"
             aria-pressed={period === value}
             className={period === value ? 'active' : undefined}
-            onClick={() => {
-              setPeriod(value);
-              setMonthPage(null);
-            }}
+            onClick={() => setPeriod(value)}
           >
             {label}
           </button>
@@ -141,22 +127,22 @@ export function useStrengthOverviewCalendar(options?: {
     </div>
   );
 
-  const months = Array.from({ length: 6 }, (_, index) => half * 6 + index + 1);
   function renderCalendar(days: StrengthDayStatus[] | null, special?: SpecialDates) {
     const statuses = days && new Map(days.map((day) => [day.date, day]));
     return (
       <section className="strength-calendar" aria-label={options?.label ?? '体能训练日历'}>
         <div className="strength-calendar-scroll">
           <div className="strength-calendar-strip">
-            <button
-              type="button"
-              className="secondary-button"
-              aria-label={period === 'month' ? '上一屏月份' : '上一周'}
-              onClick={() => (period === 'month' ? setMonthPage(0) : chooseDate(addDays(date, -7)))}
-              disabled={period === 'month' && half === 0}
-            >
-              <ChevronLeft size={16} aria-hidden="true" />
-            </button>
+            {period !== 'month' && (
+              <button
+                type="button"
+                className="secondary-button"
+                aria-label="上一周"
+                onClick={() => chooseDate(addDays(date, -7))}
+              >
+                <ChevronLeft size={16} aria-hidden="true" />
+              </button>
+            )}
             {period === 'month' ? (
               <div className="strength-calendar-months" aria-label={`${year}年`}>
                 {months.map((value) => (
@@ -167,7 +153,6 @@ export function useStrengthOverviewCalendar(options?: {
                     onClick={() => {
                       if (value !== month)
                         chooseDate(`${year}-${String(value).padStart(2, '0')}-01`);
-                      setShowMonth(true);
                     }}
                   >
                     {value}月
@@ -182,35 +167,19 @@ export function useStrengthOverviewCalendar(options?: {
                 })}
               </div>
             )}
-            <button
-              type="button"
-              className="secondary-button"
-              aria-label={period === 'month' ? '下一屏月份' : '下一周'}
-              onClick={() => (period === 'month' ? setMonthPage(1) : chooseDate(addDays(date, 7)))}
-              disabled={period === 'month' && half === 1}
-            >
-              <ChevronRight size={16} aria-hidden="true" />
-            </button>
+            {period !== 'month' && (
+              <button
+                type="button"
+                className="secondary-button"
+                aria-label="下一周"
+                onClick={() => chooseDate(addDays(date, 7))}
+              >
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            )}
           </div>
-          {period === 'month' && showMonth && months.includes(month) && (
-            <div
-              className="strength-calendar-week strength-calendar-month-grid"
-              role="group"
-              aria-label={`${year}年${month}月日期`}
-            >
-              {weekdays.map((weekday) => (
-                <span key={weekday}>{weekday}</span>
-              ))}
-              {Array.from({ length: weekOffset(monthStart) }, (_, index) => (
-                <span key={index} aria-hidden="true" />
-              ))}
-              {Array.from({ length: Number(monthEnd.slice(8)) }, (_, index) =>
-                dayButton(addDays(monthStart, index), String(index + 1), statuses, special)
-              )}
-            </div>
-          )}
         </div>
-        {special && (
+        {period !== 'month' && special && (
           <ul className="strength-calendar-legend" aria-label="专项训练日历图例">
             <li>
               <span className="planned" />
@@ -222,7 +191,7 @@ export function useStrengthOverviewCalendar(options?: {
             </li>
           </ul>
         )}
-        {days && (
+        {period !== 'month' && days && (
           <ul className="strength-calendar-legend" aria-label="训练状态图例">
             <li>
               <span className="planned" />
