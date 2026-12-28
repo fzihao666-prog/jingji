@@ -56,6 +56,8 @@ function uniqueById<T extends { id: number }>(items: T[]) {
   return [...new Map(items.map((item) => [item.id, item])).values()];
 }
 
+import {IdentityFields,Organization} from './CoachOrganization';
+import {identity,supervisorName,type CoachOrganization,type CoachIdentity} from '../../shared/coach-organization';
 export function CoachManagementPage({
   user,
   onChanged,
@@ -80,6 +82,17 @@ export function CoachManagementPage({
   const [workStatusFeedback, setWorkStatusFeedback] = useState('');
   const [detailOpen, setDetailOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [org,setOrg]=useState<CoachOrganization>({entries:[],revision:0});
+  const [structure,showStructure]=useState(false);
+  const [draft,setDraft]=useState<CoachIdentity>();
+  const [draftOriginal,setDraftOriginal]=useState('');
+  const [newIdentity,setNewIdentity]=useState(identity([],''));
+  const names=[...new Set([...coaches.map(c=>c.displayName),...org.entries.map(c=>c.name)])];
+  function edit(name:string,leader=false,parent=''){
+    setDraftOriginal(name);
+    const item=identity(org.entries,name);
+    setDraft({...item,leader:item.leader||leader,supervisor:parent||item.supervisor,members:org.entries.filter(c=>c.supervisor===name&&name).map(c=>c.name)});
+  }
   const [coachForm, setCoachForm] = useState(emptyCoachForm);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -98,6 +111,7 @@ export function CoachManagementPage({
         api.teams(),
       ]);
       setAthletes(assignmentResult.athletes);
+      setOrg(assignmentResult.organization);
       setCurrentAccount(accessResult.current);
       setTeamDirectory(teamResult.teams);
       setManageableCoachIds(accessResult.accounts.filter((account) => account.role === 'SCC').map(({ id }) => id));
@@ -266,6 +280,7 @@ export function CoachManagementPage({
         projects: [coachForm.project],
         teams: [{ project: coachForm.project, team: coachForm.team }],
         coachCategory: coachForm.category,
+        organization:{revision:org.revision,entry:{...newIdentity,name:coachForm.displayName.trim()}},
       });
       await load();
       onChanged();
@@ -338,6 +353,11 @@ export function CoachManagementPage({
         </div>
       )}
 
+      <div style={{display:'flex',gap:8,marginBottom:12}}>
+        <button className={structure?'secondary-button':'primary-button'} onClick={()=>showStructure(false)}>教练名册</button>
+        <button className={structure?'primary-button':'secondary-button'} onClick={()=>showStructure(true)}>教练组织架构</button>
+      </div>
+      {structure?<Organization org={org} coaches={coaches} edit={edit} manage={canManage}/>:<>
       <FilterBar className="coach-directory-toolbar" label="教练筛选与操作">
         <label className="coach-directory-search">
           <Search size={17} />
@@ -413,6 +433,7 @@ export function CoachManagementPage({
             className="coach-create-button"
             onClick={() => {
               setCoachForm(emptyCoachForm);
+              setNewIdentity(identity([],''));
               setCreateOpen(true);
             }}
           >
@@ -438,6 +459,7 @@ export function CoachManagementPage({
                 <th>教练类别</th>
                 <th>执教项目</th>
                 <th>关联队伍</th>
+                <th>区域负责人</th>
                 <th>负责运动员（当前权限内）</th>
                 <th>工作状态</th>
                 <th>操作</th>
@@ -470,6 +492,7 @@ export function CoachManagementPage({
                     </div>
                   </td>
                   <td>{coach.responsibilityTeams.length} 支</td>
+                  <td>{supervisorName(org.entries,coach.displayName)||'—'}</td>
                   <td>
                     <div className="coach-athlete-count">
                       <div>
@@ -515,6 +538,22 @@ export function CoachManagementPage({
         </footer>
       </section>
 
+      </>}
+      {draft&&<div className="modal-backdrop"><section className="coach-create-modal" role="dialog" aria-label="教练身份">
+        <form onSubmit={async e=>{
+          e.preventDefault();
+          setSaving(true);
+          try{setOrg(await api.saveOrganization({revision:org.revision,entry:draft}));setDraft(undefined);}
+          catch(error){setMessageTone('error');setMessage(error instanceof Error?error.message:'保存失败');}
+          finally{setSaving(false);}
+        }}>
+          <div className="coach-create-fields">
+            <label>姓名<input required readOnly={!!draftOriginal} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
+            <IdentityFields entry={draft} set={setDraft} org={org} names={names}/>
+          </div>
+          <footer><button type="button" className="secondary-button" disabled={saving} onClick={()=>setDraft(undefined)}>取消</button><button className="primary-button" disabled={saving}>保存</button></footer>
+        </form>
+      </section></div>}
       {detailOpen && selectedCoach && (
         <div
           className="coach-detail-backdrop"
@@ -574,6 +613,7 @@ export function CoachManagementPage({
                 </button>
               </div>
             )}
+            {canManageSelected&&<button className="secondary-button" onClick={()=>{setDetailOpen(false);edit(selectedCoach.displayName)}}>编辑身份</button>}
             <section className="coach-work-status-editor" aria-label="教练工作状态">
               {selectedCoach.workStatus && (
                 <p>
@@ -804,6 +844,7 @@ export function CoachManagementPage({
                   </select>
                 </label>
               </div>
+              <div className="coach-create-fields"><IdentityFields entry={{...newIdentity,name:coachForm.displayName}} set={setNewIdentity} org={org} names={names}/></div>
               <div className="coach-create-note">
                 <LockKeyhole size={17} />
                 <p>

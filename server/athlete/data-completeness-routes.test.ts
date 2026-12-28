@@ -40,6 +40,7 @@ beforeAll(async () => {
   database = new DatabaseSync(':memory:');
   fixture.db = database;
   database.exec(`
+    CREATE TABLE app_metadata(key TEXT PRIMARY KEY,value TEXT,updated_at TEXT);
     CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, display_name TEXT, role TEXT,
       athlete_id INTEGER, active INTEGER DEFAULT 1, session_version INTEGER DEFAULT 0);
     CREATE TABLE user_area_permissions (user_id INTEGER, area_level TEXT, province TEXT, city TEXT, county TEXT, granted_by INTEGER);

@@ -728,6 +728,7 @@ export function registerAuthRoutes(
 
     db.exec('BEGIN');
     try {
+      if(target.role==='SCC') renameIdentity(target.displayName,name);
       db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(name, target.id);
       if (target.role === 'ATL' && target.athleteId) {
         db.prepare('UPDATE athletes SET name = ? WHERE id = ?').run(name, target.athleteId);
@@ -753,3 +754,4 @@ export function registerAuthRoutes(
     }
   });
 }
+import {renameIdentity} from './coach-organization.ts';

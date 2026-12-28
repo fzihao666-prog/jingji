@@ -325,6 +325,12 @@ export default function DataCompletenessPage({
         .filter((i) => head[i])
         .map((i) => ({ label: head[i], value: visible[0].cells[i] }))
     : [];
+  if(visible[0]){
+    const names=people.filter(({a})=>projectLabel(a.project)===visible[0].cells[0]&&a.team===visible[0].cells[1])
+      .flatMap(({a})=>a.coachUsers??[]).filter(c=>!coach||String(c.id)===coach)
+      .map(c=>data?.supervisors?.[c.displayName.trim()]).filter(Boolean);
+    teamInfo.push({label:'区域负责人',value:[...new Set(names)].join('、')});
+  }
   const pin = (i: number) =>
     i >= 0 && i < pinned
       ? {

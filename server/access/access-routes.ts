@@ -165,7 +165,22 @@ export function resolveParent(
   return { error: '', parent };
 }
 
+import {readOrganization,organizationInput,updateOrganization,renameIdentity} from './coach-organization.ts';
 export function registerAccessRoutes(app: Express) {
+  app.put('/api/admin/coach-organization',requireAuth,requireRole('REG','TD','DMD'),(req,res)=>{
+    const input=organizationInput.safeParse(req.body);
+    if(!input.success) return res.status(400).json({message:'请核对教练身份和姓名'});
+    const actor=req.authUser!;
+    const allowed=actor.role==='DMD'?undefined:new Set((db.prepare("SELECT * FROM users WHERE role='SCC' AND username NOT LIKE ?").all(removedAccountUsernamePattern) as (AuthUser & {display_name:string})[]).filter(user=>canManageAccount(actor,user)).map(user=>user.display_name));
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const error=updateOrganization(input.data,allowed);
+      if(error){db.exec('ROLLBACK');return res.status(409).json({message:error});}
+      const result=readOrganization();
+      db.exec('COMMIT');
+      res.json(result);
+    }catch(error){db.exec('ROLLBACK');throw error;}
+  });
   registerResetPasswordRoutes(app);
   app.get(
     '/api/admin/registrations/approval',
@@ -307,6 +322,7 @@ export function registerAccessRoutes(app: Express) {
               }
             | undefined;
           if (linkedUser) {
+            if(registration.requestedRole==='SCC') renameIdentity(registration.displayName,name);
             db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(name, linkedUser.id);
             if (registration.requestedRole === 'ATL' && linkedUser.athleteId) {
               db.prepare('UPDATE athletes SET name = ? WHERE id = ?').run(
@@ -522,7 +538,10 @@ export function registerAccessRoutes(app: Express) {
           const workStatus = (readWorkStatus.get(id) as CoachWorkStatusRecord | undefined) ?? null;
           return { id, displayName, categories: roles, category: roles[0] ?? null, workStatus };
         });
-      res.json({ athletes, coaches });
+      const org=readOrganization();
+      const names=new Set(coaches.map(c=>c.displayName));
+      const entries=req.authUser!.role==='DMD'?org.entries:org.entries.filter(item=>names.has(item.name)||org.entries.some(c=>names.has(c.name)&&c.supervisor===item.name));
+      res.json({ athletes, coaches, organization:{...org,entries} });
     }
   );
 
@@ -850,6 +869,11 @@ export function registerAccessRoutes(app: Express) {
           userId,
           JSON.stringify({ username, role, parentUserId, permissions })
         );
+        if(role==='SCC' && req.body.organization){
+          const input=organizationInput.safeParse(req.body.organization);
+          const error=!input.success||input.data.entry.name!==displayNameResult.name?'请核对教练身份':updateOrganization(input.data, currentUser.role==='DMD'?undefined:new Set([displayNameResult.name]));
+          if(error){db.exec('ROLLBACK');return res.status(409).json({message:error});}
+        }
         db.exec('COMMIT');
         res.status(201).json({ message: '账号已创建并完成权限绑定。', id: userId });
       } catch (error) {

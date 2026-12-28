@@ -66,6 +66,8 @@ import {
   readTeamCoaches,
 } from '../core/coach-team-responsibility.ts';
 
+import {readOrganization} from '../access/coach-organization.ts';
+import {supervisorName} from '../../shared/coach-organization.ts';
 export function registerAthleteRoutes(app: Express) {
   registerFmsEditRoutes(app);
   registerAthleteBiochemistryRoutes(app);
@@ -727,7 +729,10 @@ export function registerAthleteRoutes(app: Express) {
       WHERE athlete_id IN (${ids.map(() => '?').join(',')})
     `).all(...ids);
     res.setHeader('Cache-Control','no-store');
-    res.json({ today, tests, plans, notes });
+    const entries=readOrganization().entries;
+    const names=new Set(readCoachAthleteRelations(db,ids).map(c=>c.displayName.trim()));
+    const supervisors=Object.fromEntries([...names].map(name=>[name,supervisorName(entries,name)]));
+    res.json({ today, tests, plans, notes, supervisors });
   });
 
   app.post('/api/data-completeness/notes', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {

@@ -622,6 +622,7 @@ export const api = {
   },
   completenessTests(signal: AbortSignal) {
     return request<{
+      supervisors?:Record<string,string>;
       today: string;
       tests: Array<{ athleteId: number; day: string; kind: string; code: string | null; label?: string; unit?: string; value?: number | null; side?: string }>;
       plans?: Array<{ athleteId: number; start: string; end: string; code: string; label: string; unit: string }>;
@@ -1881,8 +1882,12 @@ return request<import('../shared/erg-tests').ErgResult[]>('/api/special-tests/er
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
   },
+  saveOrganization(input:{revision:number;entry:import('../shared/coach-organization').CoachIdentity}){
+    return request<import('../shared/coach-organization').CoachOrganization>('/api/admin/coach-organization',{method:'PUT',body:JSON.stringify(input)});
+  },
   async assignments() {
     return request<{
+      organization:import('../shared/coach-organization').CoachOrganization;
       athletes: Array<Athlete & { coachIds: string }>;
       coaches: Array<{
         id: number;
@@ -1942,6 +1947,7 @@ return request<import('../shared/erg-tests').ErgResult[]>('/api/special-tests/er
     return request<AccessPayload>('/api/access/accounts');
   },
   async createAccessAccount(input: {
+    organization?:{revision:number;entry:import('../shared/coach-organization').CoachIdentity};
     username: string;
     password: string;
     displayName: string;
