@@ -288,7 +288,7 @@ sequenceDiagram
 | 偏好       | `/api/preferences`                                           | 当前项目等应用上下文偏好             |
 | 运动员     | `/api/athletes`、`/api/admin/athletes`                       | 档案、身体成分、照片、伤病、批量管理，以及教练代填训练课次与恢复日报（`:id/training-sessions`、`:id/wellness`） |
 | 队伍与人员 | `/api/teams`、`/api/admin/assignments`、`/api/admin/coaches` | 队伍目录、教练分类、按队伍派生的教练关系与行政归属编辑         |
-| 专项训练   | `/api/special-training`、`/api/special-tests`                | 训练场次、专项测试和模板导入         |
+| 专项训练   | `/api/special-training`、`/api/special-tests`、`/api/teams/:teamId/special-models`（按授权队伍维护专项模型，复用原模型存储）及 `/api/ability-models/batch/:date/:attempt`（按运动员校验版本与权限，整批事务保存）                | 训练场次、专项测试和模板导入         |
 | 体能训练   | `/api/training-plans`、`/api/strength-training`              | 历史计划读取、结果导入和分析        |
 | 测试与模型 | `/api/strength-tests`、`/api/analysis`、冠军模型接口         | 测试、建议、项目模型和个人分析       |
 | 总览与记录 | `/api/overview`、`/api/records`                              | 权限范围内的聚合和场次查询           |

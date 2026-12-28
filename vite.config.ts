@@ -6,7 +6,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://127.0.0.1:8787',
+      // 保留浏览器访问的 Host，供记住密码与快捷登录核对 Origin。
+      '/api': { target: 'http://127.0.0.1:8787', changeOrigin: false },
     },
   },
   test: {

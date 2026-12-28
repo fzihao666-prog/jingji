@@ -43,7 +43,7 @@ export type SpecialPageKey =
   | 'special-power'
   | 'special-records';
 export type DataCollectionPageKey =
-  'bluetooth' | 'data-completeness' | 'data-import' | 'data-management' | 'reports';
+  'bluetooth' | 'data-completeness' | 'data-management' | 'reports';
 export type PageKey =
   | 'overview'
   | SpecialPageKey
@@ -62,7 +62,6 @@ export type PageKey =
 
 const dataCollectionGroups: Array<{ key: DataCollectionPageKey; label: string; roles?: Role[] }> = [
   { key: 'bluetooth', label: '设备管理' },
-  { key: 'data-import', label: '数据导入', roles: ['SCC', 'REG', 'TD', 'DMD'] },
   { key: 'data-completeness', label: '数据采集统计', roles: ['SCC', 'REG', 'TD', 'DMD'] },
   { key: 'reports', label: '报告', roles: ['SCC', 'REG', 'TD', 'DMD'] },
   { key: 'data-management', label: '指标与标准', roles: ['SCC', 'REG', 'TD', 'DMD'] },
@@ -501,7 +500,6 @@ function isDataCollectionPage(page: PageKey) {
   return (
     page === 'bluetooth' ||
     page === 'data-completeness' ||
-    page === 'data-import' ||
     page === 'data-management' ||
     page === 'reports'
   );

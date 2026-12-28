@@ -77,7 +77,6 @@ type StrengthProps = {
   canEditDailyStatus?: boolean;
   canEditTests?: boolean;
   onRosterChanged?: () => void;
-  onOpenDataImport?: () => void;
   onOpenTestProjectManagement?: () => void;
 };
 
@@ -424,7 +423,6 @@ export function StrengthTrainingDashboard({
   canEditDailyStatus = false,
   canEditTests,
   onRosterChanged,
-  onOpenDataImport,
   onOpenTestProjectManagement,
 }: StrengthProps) {
   const {
@@ -624,7 +622,7 @@ export function StrengthTrainingDashboard({
           teamId={teamId}
           teamName={teamName}
           athletes={athletes}
-          onOpenDataImport={onOpenDataImport}
+          canUpload={canEditTests ?? canEditDailyStatus}
           onOpenTestProjectManagement={onOpenTestProjectManagement}
         />
       );

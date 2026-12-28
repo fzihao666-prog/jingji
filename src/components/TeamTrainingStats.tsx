@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { RotateCcw, Upload } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import type { EChartsOption } from 'echarts';
 import { api } from '../api';
 import { EChart } from './EChart';
@@ -428,13 +428,11 @@ export function TeamTrainingStats({
   teamId,
   initialDate,
   focusOnOpen,
-  onImport,
 }: {
   project: Project;
   teamId: number | null;
   initialDate?: string;
   focusOnOpen: boolean;
-  onImport?: (id:number|null) => void;
 }) {
   const [teams, setTeams] = useState<ProjectTeam[]>();
   const [teamsError, setTeamsError] = useState('');
@@ -521,14 +519,6 @@ export function TeamTrainingStats({
           data
             ? `${teams?.find((team) => team.id === selectedId)?.name ?? ''} · ${data.start} 至 ${data.end} · ${periodLabels[period]}统计`
             : '统计教练填报的队级分项，与上方课次数据分别计算。'
-        }
-        actions={
-          onImport && (
-            <button data-action="file" type="button" className="secondary-button" onClick={()=>onImport(selectedId)}>
-              <Upload size={16} aria-hidden="true" />
-              导入 Excel
-            </button>
-          )
         }
       />
       <div className="team-training-controls">

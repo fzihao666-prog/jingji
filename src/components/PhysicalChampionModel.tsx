@@ -19,7 +19,7 @@ type Props = {
   teamName?: string;
   athletes: Athlete[];
   athleteId?: number | null;
-  onOpenDataImport?: () => void;
+  canUpload?: boolean;
   onOpenTestProjectManagement?: () => void;
 };
 
@@ -31,7 +31,7 @@ export function PhysicalChampionModel({
   teamName,
   athletes,
   athleteId,
-  onOpenDataImport,
+  canUpload,
   onOpenTestProjectManagement,
 }: Props) {
   const [payload, setPayload] = useState<PhysicalChampionPayload | null>(null);
@@ -111,7 +111,7 @@ export function PhysicalChampionModel({
       )}
       {teamView && teamId != null && athletes.length ? (
         <TeamChampionModel key={project + ':' + teamId} project={project} teamId={teamId} athletes={athletes}
-          from={from} to={to} kind="fitness" athleteId={athleteId} onOpenDataImport={onOpenDataImport} />
+          from={from} to={to} kind="fitness" athleteId={athleteId} />
       ) : showLoading ? (
         <ContentState kind="loading" title="正在加载冠军模型" />
       ) : error ? (
@@ -162,7 +162,7 @@ export function PhysicalChampionModel({
                     </select>
                   </label>
                 )}
-                {onOpenDataImport && (
+                {canUpload && (
                   <button className="primary-button" type="button" onClick={() => setUploadOpen(true)}>
                     <Upload size={16} aria-hidden="true" />
                     批量上传体能测试

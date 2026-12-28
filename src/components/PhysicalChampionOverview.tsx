@@ -22,6 +22,8 @@ type Props = {
   };
   editValue?: (key:string) => void;
   editableKeys?: string[];
+  personal?: {name:string;points:{value:number|null;percent:number|null}[]};
+  showPercent?: boolean;
   canEdit: boolean;
   onSave?: (values: PhysicalChampionValuesInput['values']) => Promise<void>;
   availableMetrics?: Array<{
@@ -49,7 +51,7 @@ const unitLabels: Record<string, string> = {
 };
 
 export function PhysicalChampionOverview({
-  group, editValue, editableKeys,
+  group, editValue, editableKeys, showPercent, personal,
   canEdit,
   onSave,
   availableMetrics = [],
@@ -81,14 +83,16 @@ export function PhysicalChampionOverview({
     reference: { ...reference, unitLabel: unitLabels[reference.unit] || reference.unit },
     team: group.team.find((item) => item.key === reference.key),
   }));
-  const radar = rows.map((row) => ({
+  const radar = rows.map((row,i) => ({
+    individual: personal?.points[i]?.percent ?? null,
     label: row.reference.label,
     champion: row.reference.value == null ? null : 100,
     team: row.team?.achievedPercent ?? null,
   }));
   const fullReference = radar.every(point => point.champion !== null);
   const fullTeam = radar.every(point => point.team !== null);
-  const radarMax = Math.max(100, ...radar.map((point) => point.team ?? 0));
+  const fullIndividual = radar.every(point => point.individual !== null);
+  const radarMax = Math.max(100, ...radar.map(point => Math.max(point.team ?? 0,point.individual ?? 0)));
   const estimated = columns.some((reference) => reference.estimated);
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -245,6 +249,18 @@ export function PhysicalChampionOverview({
                   <td key={reference.key}>{format(team?.value)}</td>
                 ))}
               </tr>
+              {showPercent && <tr>
+                <th scope="row">团队达标率</th>
+                {rows.map(({reference,team}) => <td key={reference.key}>
+                  {team?.achievedPercent == null ? '—' : format(team.achievedPercent) + '%'}
+                </td>)}
+              </tr>}
+              {personal && <tr>
+                <th scope="row">{personal.name}</th>
+                {personal.points.map((point,i) => <td key={rows[i].reference.key}>
+                  {format(point.value)}{point.percent != null && <small> · {format(point.percent)}%</small>}
+                </td>)}
+              </tr>}
             </tbody>
           </table>
         </div>
@@ -389,6 +405,11 @@ export function PhysicalChampionOverview({
               strokeWidth={3}
               isAnimationActive={false}
             />
+            {personal && <Radar name={personal.name} dataKey="individual"
+              stroke={fullIndividual ? '#087e72' : 'none'} fill="none" strokeWidth={2}
+              dot={({cx,cy,index,payload}) => payload.individual == null ? <g key={index}/> :
+                <circle key={index} cx={cx} cy={cy} r={3} fill="#087e72"/>}
+              isAnimationActive={false} />}
           </RadarChart>
         </ResponsiveContainer>
       </div>}

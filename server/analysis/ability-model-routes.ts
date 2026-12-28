@@ -131,8 +131,8 @@ const syncSchema = z
       new Set(targets.map(({ teamId }) => teamId)).size === targets.length
   );
 
-function scope(req: Request, res: Response) {
-  const id = idSchema.safeParse(req.params.id);
+function scope(req: Request, res: Response, athleteId = req.params.id) {
+  const id = idSchema.safeParse(athleteId);
   const query = querySchema.safeParse(req.query);
   if (!id.success || !query.success) {
     res.status(400).json({ message: '请选择有效运动员、日期范围和能力模型。' });
@@ -385,8 +385,53 @@ function registerAbilityManagementRoutes(app: Express) {
       res.status(403).json({ message: '无权管理所选队伍。' });
       return;
     }
-    return { teamId: team.id, project: team.project };
+    return { teamId: team.id, project: team.project, teamName: team.name };
   }
+
+  // 小队模型属于队伍。未录入运动员时也能配置，不创建占位运动员或虚构成绩。
+  const specialPath = '/api/teams/:teamId/special-models';
+  app.get(specialPath, requireAuth, requireRole(...editors), (req,res) => {
+    const team = teamScope(req,res);
+    if (!team) return;
+    return res.json({
+      models: teamModels(team.teamId).filter(m => m.kind === 'special'),
+      catalog: [...metricCatalog(team).values()].filter(m => m.measurement.testType === '专项测试'),
+    });
+  });
+  app.put(specialPath, requireAuth, requireRole(...editors), (req,res) => {
+    const team = teamScope(req,res);
+    if (!team) return;
+    const parsed = athleteSaveSchema.safeParse(req.body);
+    if (!parsed.success || parsed.data.teamId !== team.teamId || parsed.data.kind !== 'special' ||
+        parsed.data.additions?.some(item => item.standard !== undefined))
+      return res.status(400).json({message:'请核对专项模型及小队目标。'});
+    const {id,revision,additions} = parsed.data;
+    const user = req.authUser!;
+    const access = dataImportScope(user,team.project);
+    if (!access.allowed || !access.allowedTeams.has(team.teamName))
+      return res.status(403).json({message:'无权配置该队专项模型。'});
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const current = id ? teamModels(team.teamId).find(m=>m.id===id && m.kind==='special') : undefined;
+      if (id && (!current || current.revision !== revision)) return revisionConflict(res);
+      const catalog = additions ? attachMetrics(team,parsed.data,additions).catalog : metricCatalog(team);
+      const draft = resolveModel(parsed.data,catalog,current);
+      if (!draft) return res.status(400).json({message:invalidDraft});
+      const saved = storeModel(team.teamId,draft,current);
+      if (!saved) return revisionConflict(res);
+      db.prepare('INSERT INTO audit_logs(user_id,action,entity_type,detail) VALUES(?,?,?,?)')
+        .run(user.id,'SAVE_SPECIAL_MODEL','athlete_ability_models',JSON.stringify({teamId:team.teamId,modelId:saved.id}));
+      db.exec('COMMIT');
+      return res.json(saved);
+    } catch (error) {
+      if (error instanceof ImportRequestError || error instanceof MetricDefinitionError)
+        return res.status(error.status).json({message:error.message});
+      logger.error('special team model write failed');
+      return res.status(500).json({message:'专项模型保存失败，请重试。'});
+    } finally {
+      if (db.isTransaction) db.exec('ROLLBACK');
+    }
+  });
 
   app.get(`${path}/:teamId`, ...admin, (req, res) => {
     const team = teamScope(req, res);
@@ -529,11 +574,14 @@ export function registerAbilityModelRoutes(app: Express) {
       comparison = evaluated.dimensions.flatMap((axis, dimension) => axis.metrics.map((item,metric) => {
         const definition = selected.dimensions[dimension].metrics[metric];
         const direction = definition.measurement?.direction ?? catalog.get(testTemplateFieldKey(definition))?.measurement.direction;
-        const unit = item.standard?.unit ?? item.unit;
+        const teamTarget = s.kind === 'special' && definition.basisMode === 'team';
+        const unit = teamTarget ? item.unit : item.standard?.unit ?? item.unit;
         const samples = results.map(row => row.dimensions[dimension].metrics[metric]);
-        const mixed = samples.some(sample => sample.standard?.value !== item.standard?.value ||
+        const mixed = !teamTarget && samples.some(sample => sample.standard?.value !== item.standard?.value ||
           sample.standard?.scope !== item.standard?.scope || sample.standard?.unit !== item.standard?.unit);
-        const standard = mixed ? null : item.standard?.value ?? null;
+        // 专项小队目标保存在模型内，不写入跨队共享的项目参考标准。
+        const standard = teamTarget
+          ? definition.target : mixed ? null : item.standard?.value ?? null;
         const values = samples.flatMap(sample => {
           const value = unit === sample.unit ? sample.value :
             sample.referenceUnit === unit ? sample.evaluatedValue : null;
@@ -625,6 +673,70 @@ export function registerAbilityModelRoutes(app: Express) {
     changes: z.array(z.strictObject({key:z.string().min(1),value:z.number().finite()})).min(1).max(600)
       .refine(rows => new Set(rows.map(row => row.key)).size === rows.length),
   });
+  const batchPath = '/api/ability-models/batch/:date/:attempt';
+  const batchSchema = z.strictObject({
+    revision: numericId,
+    rows: z.array(entrySchema.extend({athleteId:numericId})).min(1)
+      .refine(rows=>new Set(rows.map(r=>r.athleteId)).size===rows.length),
+  });
+  const readBatch = z.strictObject({
+    revision: numericId,
+    athleteIds: z.array(numericId).min(1).refine(ids=>new Set(ids).size===ids.length),
+  });
+  function batchResults(req:Request,res:Response) {
+    const date=String(req.params.date);
+    const attempt=idSchema.safeParse(req.params.attempt);
+    const query=querySchema.safeParse(req.query);
+    const write=req.method==='PUT';
+    const input=write ? batchSchema.safeParse(req.body) : readBatch.safeParse(req.body);
+    if(!input.success || !query.success || !attempt.success || attempt.data>10000 ||
+      !isValidIsoDate(date) || date<query.data.from || date>query.data.to ||
+      !query.data.teamId || !query.data.kind || !query.data.modelId)
+      return res.status(400).json({message:'请核对队伍、模型、运动员和测试日期。'});
+    const {teamId,kind,modelId}=query.data;
+    const body=input.data;
+    const ids='rows' in body ? body.rows.map(r=>r.athleteId) : body.athleteIds;
+    res.setHeader('Cache-Control','no-store');
+    db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
+    try {
+      const first=scope(req,res,String(ids[0]));
+      if(!first)return;
+      if(!first.canEdit || !first.athlete)return res.status(403).json({message:'无权录入该队成绩。'});
+      const model=visibleModels(teamId,query.data).find(m=>m.id===modelId);
+      if(!model || model.revision!==body.revision)return revisionConflict(res);
+      const catalog=metricCatalog(first.athlete);
+      const key=scoreKey(model.id,model);
+      const entries=[];
+      for(const [i,id] of ids.entries()){
+        const s=i===0 ? first : scope(req,res,String(id));
+        if(!s)return;
+        if(!s.canEdit || !s.athlete || s.athlete.project!==first.athlete.project)
+          return res.status(403).json({message:'无权录入所选运动员成绩。'});
+        const prepared=prepareAbilityEntry(id,s.athlete,model,catalog,date,attempt.data,key,req.authUser!.id);
+        if(!('rows' in body)){
+          entries.push({athleteId:id,...prepared.entry});
+          continue;
+        }
+        const row=body.rows[i];
+        if(row.token!==prepared.entry.token)return revisionConflict(res,'已有成绩发生变化，请重新打开批量录入核对。');
+        const issue=prepared.save(row.changes);
+        if(issue)return res.status(400).json({message:issue});
+        db.prepare(`INSERT INTO audit_logs(user_id,action,entity_type,entity_id,detail)
+          VALUES(?,'SAVE_ABILITY_RESULTS','athlete',?,?)`).run(req.authUser!.id,id,
+          JSON.stringify({date,attempt:attempt.data,teamId,modelId,kind,count:row.changes.length}));
+      }
+      db.exec('COMMIT');
+      return res.json(write ? {count:ids.length} : {entries});
+    } catch {
+      logger.error('batch ability results failed');
+      return res.status(500).json({message:'本批次未保存，请重试。'});
+    } finally {
+      if(db.isTransaction)db.exec('ROLLBACK');
+    }
+  }
+  app.post(batchPath,requireAuth,requireRole(...editors),batchResults);
+  app.put(batchPath,requireAuth,requireRole(...editors),batchResults);
+
   function results(req: Request, res: Response) {
     const write = req.method === 'PUT';
     const date = String(req.params.date);

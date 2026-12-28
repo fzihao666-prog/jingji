@@ -225,6 +225,11 @@ export type AbilityEntryQuery = {
   athleteId: number; teamId: number; modelId: string | null; kind: AbilityKind;
   from: string; to: string; date: string; attempt: number;
 };
+export type BatchEntryQuery = Omit<AbilityEntryQuery,'athleteId'|'modelId'> & {modelId:string;revision:number};
+function batchEntryPath({teamId,modelId,kind,date,attempt,from,to}:BatchEntryQuery){
+  const params=new URLSearchParams({teamId:String(teamId),modelId,kind,from,to});
+  return `/api/ability-models/batch/${encodeURIComponent(date)}/${attempt}?${params}`;
+}
 function abilityEntryPath({ athleteId, teamId, modelId, kind, from, to, date, attempt }: AbilityEntryQuery) {
   const params = new URLSearchParams({ from, to, kind, teamId: String(teamId), profile: '1' });
   if (modelId) params.set('modelId', modelId);
@@ -1196,6 +1201,14 @@ export const api = {
   abilityManagementTeams(signal?: AbortSignal) {
     return request<AbilityTeamSummary[]>('/api/admin/ability-models', { signal });
   },
+  specialTeamModels(teamId: number, signal?: AbortSignal) {
+    return request<AbilityTeamEditorData>(`/api/teams/${teamId}/special-models`, {signal});
+  },
+  saveSpecialTeamModel(teamId: number, draft: AbilityModelDraft) {
+    return request<AbilityModel>(`/api/teams/${teamId}/special-models`, {
+      method:'PUT', body:JSON.stringify({...draft,teamId}),
+    });
+  },
   teamAbilityModels(teamId: number, signal?: AbortSignal) {
     return request<AbilityTeamEditorData>(`/api/admin/ability-models/${teamId}`, { signal });
   },
@@ -1265,6 +1278,16 @@ export const api = {
       `/api/athletes/${athleteId}/ability-models/standard?${new URLSearchParams({ from, to, modelId })}`,
       { method: 'PUT', body: JSON.stringify(input) }
     );
+  },
+  batchEntries(input:BatchEntryQuery, athleteIds:number[], signal:AbortSignal){
+    return request<{entries:(AbilityEntry & {athleteId:number})[]}>(batchEntryPath(input),{
+      method:'POST',signal,body:JSON.stringify({revision:input.revision,athleteIds})
+    });
+  },
+  saveBatchEntries(input:BatchEntryQuery,rows:{athleteId:number;token:string;changes:{key:string;value:number}[]}[]){
+    return request<{count:number}>(batchEntryPath(input),{
+      method:'PUT',body:JSON.stringify({revision:input.revision,rows})
+    });
   },
   abilityEntry(input: AbilityEntryQuery, signal: AbortSignal) {
     return request<AbilityEntry>(abilityEntryPath(input), { signal });

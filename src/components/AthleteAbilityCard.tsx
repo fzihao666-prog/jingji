@@ -1534,6 +1534,8 @@ export function AthleteAbilityCard(scope: Scope) {
 
 export function AbilityModelWorkspace(scope: Scope & {
   renderTeam?: (data: AbilityModelsPayload, actions: {
+    saved: (model: AbilityModel) => void;
+    refresh: () => void;
     configure: () => void;
     select: (id: string) => void;
     edit: (item: StandardEdit) => void;
@@ -1568,7 +1570,7 @@ export function AbilityModelWorkspace(scope: Scope & {
   useEffect(() => {
     if (configurationKey === queryKey || entryKey === queryKey || edit?.key === queryKey) return;
     const refresh = () => {
-      if (document.visibilityState === 'visible') setVersion(value => value + 1);
+      if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]')) setVersion(value => value + 1);
     };
     document.addEventListener('visibilitychange', refresh);
     return () => document.removeEventListener('visibilitychange', refresh);
@@ -1698,6 +1700,8 @@ export function AbilityModelWorkspace(scope: Scope & {
       !data ? <ContentState kind="error" title="读取队伍模型失败" action={
         <button type="button" className="secondary-button" onClick={() => setVersion(v => v+1)}>重试</button>
       } /> : scope.renderTeam(data, {
+        saved: onSaved,
+        refresh: () => setVersion(v => v + 1),
         configure: () => setConfigurationKey(queryKey),
         select: id => setSelection({teamId, id}),
         edit: item => { setStandardError(''); setEdit({...item,key:queryKey}); },

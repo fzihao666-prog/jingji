@@ -1,0 +1,50 @@
+.special-model-fields {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+.special-model-fields label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+}
+.special-model-fields :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.special-model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(125px, 1fr) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  border-top: 1px solid var(--border, #dce5eb);
+  padding-top: 12px;
+}
+.special-model-row > div,
+.special-model-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.special-model-row button.secondary-button {
+  padding-inline: 9px;
+}
+.special-model-row small {
+  grid-column: 1/-1;
+}
+.special-model-add select {
+  max-width: min(100%, 360px);
+}
+@media (max-width: 860px) {
+  .special-model-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .special-model-row > div {
+    grid-column: 1/-1;
+    justify-content: flex-end;
+  }
+}

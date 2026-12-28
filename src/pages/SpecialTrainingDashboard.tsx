@@ -22,7 +22,7 @@ import { legacyCatalog } from '../components/strength-test-samples';
 import type { StrengthCatalogMetric } from '../../shared/strength-model';
 import { projectCapability } from '../../shared/projects';
 import { contentOption } from '../components/special-chart-options';
-import type { Athlete, Project } from '../types';
+import type { Athlete, Project, ProjectTeam } from '../types';
 import { formatNumber, startOfWeek } from '../utils';
 
 const TeamTrainingStats = lazy(() =>
@@ -34,10 +34,12 @@ const TeamTrainingStats = lazy(() =>
 type Props = {
   renderFilters: (controls: ReactNode) => ReactNode;
   athletes: Athlete[];
-  onOpenDataImport?: () => void;
-  teamTraining?: { teamId: number | null; date?: string; focus: boolean; openPlan?:boolean; onImport?: (id:number|null) => void };
+  initialChampion?: boolean;
+  teamTraining?: { teamId: number | null; date?: string; focus: boolean; openPlan?:boolean };
   teamId?: number | null;
   teamName?: string;
+  teams?: ProjectTeam[];
+  teamError?: string;
   canEditEntry?: boolean;
   onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
   project: Project;
@@ -53,14 +55,16 @@ export function SpecialTrainingDashboard({
   project,
   teamId = null,
   teamName,
+  teams,
+  teamError,
   canEditEntry = false,
   onNavigationGuardChange,
   renderFilters,
   athletes: roster,
-  onOpenDataImport,
+  initialChampion,
   teamTraining: teamTrainingStats,
 }: Props) {
-  const [tab, setTab] = useState<TrainingTab>(teamTrainingStats?.openPlan?'plan':'analysis');
+  const [tab, setTab] = useState<TrainingTab>(initialChampion ? 'champion' : teamTrainingStats?.openPlan ? 'plan' : 'analysis');
   const guard = useRef<(() => boolean) | null>(null);
   const registerGuard = useCallback(
     (next: (() => boolean) | null) => {
@@ -250,6 +254,9 @@ export function SpecialTrainingDashboard({
       return (
         <>
           <TeamChampionModel
+            teams={teams}
+            teamError={teamError}
+            canEditEntry={canEditEntry}
             key={project + ':' + teamId}
             project={project}
             teamId={teamId}
@@ -258,7 +265,6 @@ export function SpecialTrainingDashboard({
             kind="special"
             athleteId={selectedAthleteId}
             athletes={roster}
-            onOpenDataImport={onOpenDataImport}
           />
           {hasProjectReference && <SpecialChampionModel key={project} project={project} />}
         </>
@@ -433,7 +439,6 @@ export function SpecialTrainingDashboard({
               teamId={teamTrainingStats.teamId}
               initialDate={date}
               focusOnOpen={teamTrainingStats.focus && Boolean(current)}
-              onImport={teamTrainingStats.onImport}
             />
           </Suspense>
         )}
