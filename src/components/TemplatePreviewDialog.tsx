@@ -25,7 +25,8 @@ function wrapDialogFocus(event: KeyboardEvent<HTMLDialogElement>) {
   }
 }
 
-export function TemplatePreviewDialog({ title, busy, onClose, preview, children, className, subtitle, footer, closeLabel = '关闭预览' }: {
+export function TemplatePreviewDialog({ title, busy, onClose, preview, children, className, subtitle, footer, closeLabel = '关闭预览',footerClose=false }: {
+  footerClose?:boolean;
   title: string;
   busy: boolean;
   onClose: () => void;
@@ -61,7 +62,7 @@ export function TemplatePreviewDialog({ title, busy, onClose, preview, children,
           <h2 ref={heading} tabIndex={-1} id={titleId}>{title}</h2>
           {subtitle && <p className="template-preview-subtitle">{subtitle}</p>}
         </div>
-        <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>{closeLabel}</button>
+        {!footerClose&&<button type="button" className="secondary-button" disabled={busy} onClick={onClose}>{closeLabel}</button>}
       </header>
       {preview && <div className="template-preview-pinned">{preview}</div>}
       <div className="template-preview-body test-template-panel">{children}</div>

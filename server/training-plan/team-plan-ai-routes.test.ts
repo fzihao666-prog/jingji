@@ -69,6 +69,8 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   registerTeamPlanAiRoutes(app);
+  const { registerWeekActual } = await import('./week-actual.ts');
+  registerWeekActual(app);
   server = await new Promise((resolve) => {
     const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
   });
@@ -338,4 +340,41 @@ it('AI生成期间人工修改草稿时拒绝覆盖', async () => {
     .db!.prepare('SELECT plan_data FROM training_plans WHERE id=?')
     .get(generated.plan.id) as { plan_data: string };
   expect(JSON.parse(row.plan_data).sessions[0].durationMin).toBe(75);
+});
+
+it('周计划批量代填校验权限、失败回滚、允许重试并防重复', async () => {
+  const db = fixture.db!;
+  const { initializeTrainingPlanLinks } = await import('../core/training-plan-links.ts');
+  initializeTrainingPlanLinks(db);
+  for (const column of ['start_time','average_heart_rate','max_heart_rate','average_power_w',
+    'stroke_rate_spm','created_by','project_code','project_status','project_source','activity_code',
+    'training_category','rules_version','intensity_system']) {
+    db.exec('ALTER TABLE training_sessions ADD COLUMN ' + column);
+  }
+  db.exec(`CREATE TABLE training_session_metrics(training_session_id INTEGER, metric_code TEXT);
+    UPDATE athletes SET project='ROWING';
+    UPDATE project_teams SET project='ROWING'`);
+  const session = {id:'row',date:'2025-01-06',category:'special',content:'水上划',activityCode:'on_water'};
+  db.prepare(`INSERT INTO training_plans(id,athlete_id,model,team_id,root_id,status,published_at,plan_data)
+    VALUES(900,1,'team',1,900,'published','2025-01-05',?)`)
+    .run(JSON.stringify({sessions:[session],overrides:[]}));
+  const path = '/api/team-plans/900/actual';
+  const row = {athleteId:1,duration:45,distance:null,rpe:0};
+  const save = (second: typeof row) => call(path,{kind:'save',sessionId:'row',rows:[row,second]});
+  fixture.ids = [1];
+  expect((await call(path,undefined,'GET')).status).toBe(403);
+  fixture.ids = [1,2];
+  expect((await save({...row,athleteId:3})).status).toBe(403);
+  expect((await save({...row,athleteId:2,duration:-1})).status).toBe(400);
+  expect((await call(path,{kind:'check',items:[{sessionId:'row',revision:0}],status:'executed'})).status).toBe(200);
+  const second = {...row,athleteId:2};
+  expect(await save(second)).toMatchObject({status:200,records:[
+    expect.objectContaining({distance:null,rpe:0}),expect.objectContaining({distance:null,rpe:0})
+  ]});
+  expect((await save(second)).status).toBe(409);
+  expect(db.prepare('SELECT COUNT(*) AS n FROM training_plan_execution_links').get()).toMatchObject({n:2});
+  db.prepare('UPDATE training_plans SET plan_data=? WHERE id=900').run(JSON.stringify({sessions:[session,{...session,id:'other'}],overrides:[]}))
+  const absence=await call(path,{kind:'save',sessionId:'other',rows:[{athleteId:1,status:'未参加',note:'请假',duration:null,distance:null,rpe:null}]})
+  expect(absence).toMatchObject({status:200,records:expect.arrayContaining([expect.objectContaining({status:'未参加',note:'请假'})])})
+  expect(db.prepare('SELECT COUNT(*) AS n FROM training_plan_execution_links').get()).toMatchObject({n:2});
 });

@@ -1744,6 +1744,10 @@ return request<import('../shared/erg-tests').ErgResult[]>('/api/special-tests/er
   savePlanForms(project:string,teamId:number,library:PlanLibrary){
     return request<PlanLibrary>('/api/team-plans/forms',{method:'PUT',body:JSON.stringify({project,teamId,...library})})
   },
+  weekActual(id: number, change?: import('../shared/week-actual').ActualAction) {
+    return request<import('../shared/week-actual').WeekActual>(`/api/team-plans/${id}/actual`,
+      change ? { method: 'POST', body: JSON.stringify(change) } : {});
+  },
   teamPlanWeek(query: TeamPlanWeekQuery, signal?: AbortSignal) {
     return request<{ plans: TeamPlan[]; library?:PlanLibrary; canEdit: boolean; coachNames: string[] }>(
       `/api/team-plans?${teamPlanWeekQuery(query)}`,

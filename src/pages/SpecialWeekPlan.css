@@ -1,3 +1,16 @@
+.team-week-filters,.team-week-dates,.week-range,.week-title{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.team-week-filters{background:var(--paper,#fff);border:1px solid var(--line);padding:10px 12px;border-radius:14px;width:100%}
+.team-week-filters .date-toolbar{flex:0 1 auto;width:auto;margin:0;background:none;box-shadow:none;border:0;padding:0}
+.week-range{position:relative;border:1px solid var(--line);border-radius:8px;padding:0 12px;min-height:40px;font-size:14px;white-space:nowrap}
+.week-range input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.week-range input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.week-range:focus-within{outline:2px solid #165aa3}
+.team-week-dates small{color:#56677d}
+.team-week-page .week-plan-scroll th[aria-current=date]{background:#edf5ff;color:#175abc}
+.team-week-page .week-plan-meta:empty{display:none}
+.team-week-page .week-plan-actions .plan-mode{order:0}
+.week-title{overflow-wrap:anywhere}
+@media(max-width:650px){.team-week-dates{justify-content:flex-start}.week-range{order:-1;width:100%;justify-content:center}.team-week-dates button{padding-inline:8px}}
 .special-week-plan {
   display: grid;
   min-width: 0;

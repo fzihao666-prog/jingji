@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { weekDate, weekStart } from '../../shared/team-plan-week';
+import { weekDate, weekStart, naturalWeek } from '../../shared/team-plan-week';
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { toIsoDate } from '../utils';
-import { PageHeader } from '../components/PageLayout';
+import { PageHeader, PageContainer } from '../components/PageLayout';
 import { SpecialWeekPlan } from './SpecialWeekPlan';
 
 export function TeamWeekPage({
@@ -26,39 +27,48 @@ export function TeamWeekPage({
     }
   }
   return (
-    <>
+    <PageContainer className="team-week-page">
       <PageHeader
         title="训练计划"
-        filters={filters}
-        actions={
-          <div className="week-plan-actions">
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => choose(weekDate(week, -7))}
-            >
-              上一周
-            </button>
-            <input
-              type="date"
-              aria-label="训练周"
-              value={week}
-              onChange={(e) => choose(e.target.value)}
-            />
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => choose(toIsoDate(new Date()))}
-            >
-              本周
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => choose(weekDate(week, 7))}
-            >
-              下一周
-            </button>
+        filters={
+          <div className="team-week-filters">
+            {filters}
+            <div className="team-week-dates">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => choose(weekDate(week, -7))}
+              >
+                <ChevronLeft size={16} aria-hidden />
+                上一周
+              </button>
+              <label className="week-range">
+                <CalendarDays size={16} aria-hidden />
+                {week.replaceAll('-', '/')} — {weekDate(week, 6).replaceAll('-', '/')}
+                <input
+                  type="date"
+                  aria-label="训练周"
+                  value={week}
+                  onChange={(e) => choose(e.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => choose(weekDate(week, 7))}
+              >
+                下一周
+                <ChevronRight size={16} aria-hidden />
+              </button>
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => choose(toIsoDate(new Date()))}
+              >
+                本周
+              </button>
+              <small>第 {naturalWeek(week)} 周</small>
+            </div>
           </div>
         }
       />
@@ -70,6 +80,6 @@ export function TeamWeekPage({
         setWeek={setWeek}
         onNavigationGuardChange={register}
       />
-    </>
+    </PageContainer>
   );
 }

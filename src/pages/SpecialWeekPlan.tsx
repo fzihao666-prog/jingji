@@ -38,6 +38,7 @@ import {
   prepareWeekPlanImport,
   weekPlanHasChanges,
 } from './special-week-plan-editing';
+import { WeekActualPanel } from './WeekActualPanel';
 import './SpecialWeekPlan.css';
 
 type WeekResult = Awaited<ReturnType<typeof api.teamPlanWeek>>;
@@ -48,7 +49,11 @@ type CurrentEdit = {
   imported?: boolean;
 };
 type Cell = { date: string; label: string; period: PlanWeekPeriod };
+const showWeekPlanImport = false;
+
 type Props = {
+  athleteId?:number|null;
+  onActualSaved?: () => void;
   view?:PlanView;
   project: Project;
   teamId: number | null;
@@ -63,6 +68,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : '�
 
 import { activePlan, planSessions, type PlanView } from './plan-session-text';
 import { PlanSession, PlanMode } from './PlanSession';
+import {PlanDuration} from './PlanDuration';
+import {toIsoDate} from '../utils';
 
 export function SpecialWeekPlan(props: Props) {
   if (props.teamId !== null) {
@@ -83,7 +90,10 @@ function WeekPlanCard({
   teamName, week, setWeek, view='special',
   onNavigationGuardChange,
   onPlanSaved,
+  athleteId,onActualSaved,
 }: Props & { teamId: number }) {
+  const [progress,setProgress]=useState<import("../../shared/week-actual").WeekActual>();
+  const [actualId, setActualId] = useState('');
   const [result, setResult] = useState<(WeekResult & { week: string }) | null>(null);
   const [loadError, setLoadError] = useState('');
   const [reload, setReload] = useState(0);
@@ -160,6 +170,7 @@ function WeekPlanCard({
   const unassigned = sessions.filter((session) => !planWeekPeriod(session.period));
 
   const editing = Boolean(edit);
+  const canRecord = !editing && view === 'special' && canEdit && planned?.status === 'published' && sessions.length > 0;
   useEffect(() => {
     if (editing) focusPoint.current?.focus();
   }, [editing]);
@@ -314,12 +325,7 @@ function WeekPlanCard({
         )
         .map((item) => item.id)
     );
-    const replacements = new Map(next.map((item) => [item.id, item]));
-    const updated = sessions.flatMap((item) => {
-      const replacement = replacements.get(item.id);
-      replacements.delete(item.id);
-      return removed.has(item.id) ? [] : [replacement ?? item];
-    });
+    const updated = sessions.filter(item=>item.date!==cell.date||planWeekPeriod(item.period)!==cell.period);
     const byId = new Map(next.map((item) => [item.id, item]));
     const previousById = new Map(sessions.map((item) => [item.id, item]));
     const overrides = edit.input.data.overrides.flatMap((item) => {
@@ -355,7 +361,7 @@ function WeekPlanCard({
         data: {
           ...edit.input.data,
           week: { ...weekInfo, slots },
-          sessions: [...updated, ...replacements.values()],
+          sessions: [...updated, ...next],
           overrides,
         },
       },
@@ -415,7 +421,7 @@ function WeekPlanCard({
       )}
       {canEdit && <>
       {!editable && <button type="button" className="secondary-button" disabled={busy} onClick={()=>void copyPrevious()}>复制上周</button>}
-      <button
+      {showWeekPlanImport && <button
         ref={templateButton}
         type="button"
         className="secondary-button"
@@ -428,7 +434,7 @@ function WeekPlanCard({
       >
         <FileSpreadsheet size={16} aria-hidden />
         模板
-      </button>
+      </button>}
       <button type="button" className="primary-button" data-action="edit" disabled={busy} onClick={begin}>
         {planned ? <Pencil size={16} aria-hidden /> : <Plus size={16} aria-hidden />}
         {planned ? '编辑计划' : '新建计划'}
@@ -438,7 +444,7 @@ function WeekPlanCard({
   ) : null;
 
   return (
-    <ChartCard title={view==='all'?'队伍周计划':edit?'编辑整队周计划':'训练计划'} className="special-week-plan" actions={actions}>
+    <ChartCard title={view==='all'&&!edit?<span className="week-title" tabIndex={-1} ref={heading}>{planned?.title||'队伍周计划'}{planned&&<span className="week-plan-status" data-published>已生效</span>}</span>:view==='all'?'队伍周计划':edit?'编辑整队周计划':'训练计划'} className="special-week-plan" actions={view==='all'&&!edit?<div className="week-plan-actions"><PlanMode compact={compact} onChange={setCompact}/>{actions}</div>:actions}>
       {!loaded && !loadError && <p role="status">正在读取周计划…</p>}
       {loadError && (
         <div className="week-plan-actions">
@@ -471,7 +477,7 @@ function WeekPlanCard({
       <div role="status">{busy ? '正在处理周计划…' : ''}</div>
       {hasConflict && <p role="alert">本周有多份队伍计划，请先在队伍训练计划中处理冲突。</p>}
 
-      <div className="week-plan-heading">
+      {(view!=='all'||edit)&&<div className="week-plan-heading">
         <PlanMode compact={compact} onChange={setCompact} />
         <h3 ref={heading} tabIndex={-1}>
           {edit
@@ -488,16 +494,16 @@ function WeekPlanCard({
             {edit && dirty ? '未保存' : '已生效'}
           </span>
         )}
-      </div>
+      </div>}
       <div className="week-plan-meta">
-        <span>
+        {view!=='all'&&<><span>
           {week} 至 {end}
         </span>
         <span>自然周 第{naturalWeek(week)}周</span>
         <span>
           {projectLabel(project)}
           {teamName && ` · ${teamName}`}
-        </span>
+        </span></>}
         {!edit && (
           <>
             {(weekInfo.phase || phaseWeekText) && (
@@ -654,6 +660,8 @@ function WeekPlanCard({
           )}
         </div>
       )}
+      {canRecord && planned && <WeekActualPanel athleteId={athleteId} progress={setProgress} key={planned.id+":" +athleteId} plan={planned} sessions={sessions}
+        active={actualId} select={setActualId} onSaved={onActualSaved} />}
       {(loaded || edit) && (
         <div className="week-plan-scroll" role="region" aria-label="周训练安排表" tabIndex={0}>
           <table>
@@ -661,7 +669,7 @@ function WeekPlanCard({
               <tr>
                 <th scope="col">时段</th>
                 {days.map(({ label, date }) => (
-                  <th scope="col" key={date}>
+                  <th scope="col" key={date} aria-current={date===toIsoDate(new Date())?'date':undefined}>
                     {label}
                     <small>{date.slice(5).replace('-', '/')}</small>
                   </th>
@@ -744,6 +752,9 @@ function WeekPlanCard({
                         ) : (
                           <span className="week-plan-empty-cell">{text}</span>
                         )}
+                        {canRecord && summary && <div className="week-plan-actions">
+                          <button type="button" className="secondary-button" onClick={() => { closeHover(); setActualId(arranged[0].id); }}>实际完成 {progress && arranged.map(s=>new Set(progress.records.filter(r=>r.date===s.date&&r.sessionId===s.id).map(r=>r.athleteId)).size+"/"+progress.athletes.length).join(" · ")}</button>
+                        </div>}
                       </td>
                     );
                   })}
@@ -754,6 +765,7 @@ function WeekPlanCard({
         </div>
       )}
 
+      {view==='all' && loaded && !hasConflict && <PlanDuration sessions={sessions} week={week} slots={weekInfo.slots}/>}
       {!!unassigned.length && (
         <details>
           <summary>未分配到四时段的既有训练（{unassigned.length}）</summary>
@@ -783,7 +795,7 @@ function WeekPlanCard({
           </div>
         </TemplatePreviewDialog>
       )}
-      {templateOpen && (
+      {showWeekPlanImport && templateOpen && (
         <TemplatePreviewDialog
           title="训练计划模板"
           busy={false}
@@ -834,7 +846,7 @@ function WeekPlanCard({
         <SpecialWeekPlanSlotDialog
           project={project} teamId={teamId} library={loaded?.library}
           onLibrary={library=>setResult(old=>old?{...old,library}:old)}
-          title={cell.label}
+          title={cell.label} teamName={teamName}
           date={cell.date}
           period={cell.period}
           sessions={sessions.filter(
