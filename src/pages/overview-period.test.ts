@@ -62,7 +62,7 @@ describe('统计周期与日期范围', () => {
     expect(formatRangeLabel('2025-12-29', '2026-01-04')).toBe('2025年12月29日 — 2026年1月4日');
   });
 
-  it('日为自然日，支持跨年切换与上一日对比', () => {
+  it('日为自然日，支持跨年切换与上一日对比；单日范围归为自选', () => {
     expect(rangeForPeriod('day', '2027-01-01')).toEqual({ from: '2027-01-01', to: '2027-01-01' });
     expect(shiftPeriodRange('day', { from: '2027-01-01', to: '2027-01-01' }, -1)).toEqual({
       from: '2026-12-31',
@@ -72,7 +72,7 @@ describe('统计周期与日期范围', () => {
       from: '2026-12-31',
       to: '2026-12-31',
     });
-    expect(detectOverviewPeriod('2026-12-31', '2026-12-31')).toBe('day');
+    expect(detectOverviewPeriod('2026-12-31', '2026-12-31')).toBe('custom');
   });
 
   it('月为自然月，上一周期与上一年按自然历法计算', () => {
@@ -279,9 +279,8 @@ describe('总览周期筛选栏', () => {
     periodSelector: true,
   };
 
-  it('提供日/周/月/年/自选，日期控件固定为起止两个日期框', () => {
+  it('提供周/月/年/自选滑块周期，日期控件固定为起止两个日期框', () => {
     const cases = [
-      { period: 'day', from: '2027-01-01', to: '2027-01-01' },
       { period: 'week', from: '2026-12-21', to: '2026-12-27' },
       { period: 'month', from: '2026-12-01', to: '2026-12-31' },
       { period: 'year', from: '2026-01-01', to: '2026-12-31' },
@@ -292,8 +291,15 @@ describe('总览周期筛选栏', () => {
         createElement(DateToolbar, { ...toolbarProps, ...item })
       );
       expect(html).toContain('统计周期：');
-      expect(html).toContain('>日<');
+      expect(html).toContain(`data-period="${item.period}"`);
+      expect(html).toContain('week-plan-switch-thumb');
+      expect(html).toContain('>周<');
+      expect(html).toContain('>月<');
+      expect(html).toContain('>年<');
       expect(html).toContain('>自选<');
+      expect(html).toContain('overview-period-current');
+      expect(html).toContain('>回到当前<');
+      expect(html).not.toContain('>日<');
       expect(html.match(/type="date"/g)).toHaveLength(2);
       expect(html).toContain('aria-label="开始日期"');
       expect(html).toContain('aria-label="结束日期"');

@@ -672,6 +672,107 @@
   box-shadow: 0 4px 12px rgb(180 65 45 / 12%);
 }
 
+/* 与数据采集统计页共用的滑块周期选择器。 */
+.week-plan-switch {
+  --action-soft: #eaf3ff;
+  --action-hover: #194fa6;
+  --action-border: #97bff6;
+  --action-fill: #2563eb;
+
+  position: relative;
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--mist);
+}
+
+.week-plan-switch-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 3);
+  border: 1px solid var(--action-border);
+  border-radius: 6px;
+  background: var(--action-soft);
+  transition: transform 0.18s ease;
+}
+
+.week-plan-switch[data-mode='按月'] .week-plan-switch-thumb {
+  transform: translateX(100%);
+}
+
+.week-plan-switch[data-mode='自定义'] .week-plan-switch-thumb {
+  transform: translateX(200%);
+}
+
+.week-plan-switch button {
+  position: relative;
+  z-index: 1;
+  min-width: 66px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.week-plan-switch button[aria-pressed='true'] {
+  color: var(--action-hover);
+}
+
+.week-plan-switch :where(button:focus-visible) {
+  outline: 2px solid var(--action-fill);
+  outline-offset: -2px;
+}
+
+.overview-period-switch .week-plan-switch-thumb {
+  width: calc((100% - 6px) / 4);
+}
+
+.overview-period-switch button {
+  min-width: 44px;
+  padding: 0 10px;
+}
+
+.overview-period-switch[data-period='month'] .week-plan-switch-thumb {
+  transform: translateX(100%);
+}
+
+.overview-period-switch[data-period='year'] .week-plan-switch-thumb {
+  transform: translateX(200%);
+}
+
+.overview-period-switch[data-period='custom'] .week-plan-switch-thumb {
+  transform: translateX(300%);
+}
+
+.overview-period-current {
+  --btn-bg: #eaf3ff;
+  --btn-ink: #194fa6;
+  --btn-line: #97bff6;
+  --btn-hover: #dcecff;
+
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 9px;
+  gap: 6px;
+  font-size: var(--text-caption);
+}
+
+.overview-period-current:enabled:hover {
+  border-color: var(--btn-line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .week-plan-switch-thumb {
+    transition: none;
+  }
+}
+
 @media (width <= 820px) {
   .overview-period-controls {
     width: 100%;

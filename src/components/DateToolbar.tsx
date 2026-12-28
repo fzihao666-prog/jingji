@@ -1,4 +1,4 @@
-import { CalendarRange, Check, ChevronDown } from 'lucide-react';
+import { CalendarRange, Check, ChevronDown, RotateCcw } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Project, ProjectTeam } from '../types';
 import { addDays, toIsoDate } from '../utils';
@@ -28,7 +28,6 @@ type Props = {
 };
 
 const OVERVIEW_PERIODS: Array<[OverviewPeriod, string]> = [
-  ['day', '日'],
   ['week', '周'],
   ['month', '月'],
   ['year', '年'],
@@ -159,6 +158,12 @@ export function DateToolbar({
     onPeriodChange?.(next);
     onRangeChange(range.from, range.to);
   };
+  const backToCurrent = () => {
+    const next: OverviewPeriod = period === 'custom' ? 'week' : period;
+    const range = rangeForPeriod(next, today);
+    onPeriodChange?.(next);
+    onRangeChange(range.from, range.to);
+  };
   const customInvalid = customDraft.from > customDraft.to;
   const handleCustomDate = (field: 'from' | 'to', value: string) => {
     const next = { ...customDraft, [field]: value };
@@ -170,13 +175,18 @@ export function DateToolbar({
   };
   const periodControls = (
     <div className="overview-period-controls">
-      <div className="range-presets" aria-label="统计周期">
-        <span className="overview-period-label">统计周期：</span>
+      <span className="overview-period-label">统计周期：</span>
+      <div
+        className="week-plan-switch overview-period-switch"
+        data-period={period}
+        role="group"
+        aria-label="统计周期"
+      >
+        <span className="week-plan-switch-thumb" aria-hidden="true" />
         {OVERVIEW_PERIODS.map(([key, label]) => (
           <button
             key={key}
             type="button"
-            className={period === key ? 'active' : ''}
             aria-pressed={period === key}
             onClick={() => changePeriod(key)}
           >
@@ -205,6 +215,15 @@ export function DateToolbar({
           <small className="overview-period-error" role="alert">开始日期不能晚于结束日期</small>
         )}
       </label>
+      <button
+        type="button"
+        className="secondary-button overview-period-current"
+        title="回到当前周期"
+        onClick={backToCurrent}
+      >
+        <RotateCcw size={16} aria-hidden="true" />
+        回到当前
+      </button>
     </div>
   );
   return (

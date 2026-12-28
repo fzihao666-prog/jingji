@@ -99,7 +99,6 @@ export function rangeForPeriod(period: OverviewPeriod, anchor: string): DateRang
 }
 
 export function detectOverviewPeriod(from: string, to: string): OverviewPeriod {
-  if (from === to) return 'day';
   if (from === startOfWeekUtc(to) && to === addDaysUtc(from, 6)) return 'week';
   if (from === monthStartUtc(to) && to === monthEndUtc(to)) return 'month';
   if (from === `${to.slice(0, 4)}-01-01` && to === `${to.slice(0, 4)}-12-31`) return 'year';

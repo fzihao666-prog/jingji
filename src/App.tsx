@@ -13,8 +13,8 @@ import { DateToolbar } from './components/DateToolbar';
 import { ContentState } from './components/PageLayout';
 import { LoginPage } from './pages/LoginPage';
 import type { Athlete, Project, ProjectTeam, TrainingRecord, User } from './types';
-import { addDays, toIsoDate } from './utils';
-import { detectOverviewPeriod, type OverviewPeriod } from './pages/overview-period';
+import { toIsoDate } from './utils';
+import { rangeForPeriod, type OverviewPeriod } from './pages/overview-period';
 import { TeamWeekPage } from './pages/TeamWeekPage';
 import { SYSTEM_MANAGEMENT_ROLES } from '../shared/access';
 import { isProject, PROJECTS } from '../shared/projects';
@@ -166,11 +166,10 @@ export default function App() {
   const [routeHash, setRouteHash] = useState(() => window.location.hash);
   const [athletes, setAthletes] = useState<Athlete[]>([]);
   const [records, setRecords] = useState<TrainingRecord[]>([]);
-  const [from, setFrom] = useState(addDays(today, -29));
-  const [to, setTo] = useState(today);
-  const [overviewPeriod, setOverviewPeriod] = useState<OverviewPeriod>(() =>
-    detectOverviewPeriod(addDays(today, -29), today)
-  );
+  const [initialRange] = useState(() => rangeForPeriod('week', today));
+  const [from, setFrom] = useState(initialRange.from);
+  const [to, setTo] = useState(initialRange.to);
+  const [overviewPeriod, setOverviewPeriod] = useState<OverviewPeriod>('week');
   const [teamSelection, setTeamSelection] = useState<{ project: Project; id: number } | null>(null);
   const [teamOptions, setTeamOptions] = useState<{ project: Project; teams: ProjectTeam[] } | null>(null);
   const [teamError, setTeamError] = useState('');
