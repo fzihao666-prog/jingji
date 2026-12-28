@@ -1,6 +1,6 @@
+import { ErgTests } from './ErgTests';
 import { SpecialWeekPlan } from './SpecialWeekPlan';
 import { WeekPlanAnalyticsPanel } from './WeekPlanAnalytics';
-import { specialWeeklyOption } from '../components/special-weekly-option';
 import './SpecialTrainingPage.css';
 import { Activity, CalendarDays, Clock3, Plus, Route, Target } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -14,14 +14,12 @@ import {
   PageContainer,
   PageHeader,
 } from '../components/PageLayout';
-import { EChart } from '../components/EChart';
 import { SpecialChampionModel } from '../components/SpecialChampionModel';
 import { TeamChampionModel } from '../components/TeamChampionModel';
 import { PhysicalTestEntryDialog } from '../components/PhysicalTestEntryDialog';
 import { legacyCatalog } from '../components/strength-test-samples';
 import type { StrengthCatalogMetric } from '../../shared/strength-model';
 import { projectCapability } from '../../shared/projects';
-import { contentOption } from '../components/special-chart-options';
 import type { Athlete, Project } from '../types';
 import { formatNumber, startOfWeek } from '../utils';
 
@@ -34,8 +32,7 @@ const TeamTrainingStats = lazy(() =>
 type Props = {
   renderFilters: (controls: ReactNode) => ReactNode;
   athletes: Athlete[];
-  onOpenDataImport?: () => void;
-  teamTraining?: { teamId: number | null; date?: string; focus: boolean; openPlan?:boolean; onImport?: (id:number|null) => void };
+  teamTraining?: { teamId: number | null; date?: string; focus: boolean; openPlan?: boolean };
   teamId?: number | null;
   teamName?: string;
   canEditEntry?: boolean;
@@ -57,10 +54,9 @@ export function SpecialTrainingDashboard({
   onNavigationGuardChange,
   renderFilters,
   athletes: roster,
-  onOpenDataImport,
   teamTraining: teamTrainingStats,
 }: Props) {
-  const [tab, setTab] = useState<TrainingTab>(teamTrainingStats?.openPlan?'plan':'analysis');
+  const [tab, setTab] = useState<TrainingTab>(teamTrainingStats?.openPlan ? 'plan' : 'analysis');
   const guard = useRef<(() => boolean) | null>(null);
   const registerGuard = useCallback(
     (next: (() => boolean) | null) => {
@@ -95,6 +91,7 @@ export function SpecialTrainingDashboard({
   useEffect(() => {
     let ignored = false;
     setEntryMetrics(legacyCatalog(project));
+    if (project === 'ROWING') return;
     api
       .strengthTestMetrics(project)
       .then((data) => {
@@ -214,10 +211,30 @@ export function SpecialTrainingDashboard({
           unit: 'h',
         },
         ...(hasRecordedDistance
-          ? [{ label: '专项训练距离', tone: 'green', icon: Route, amount: value(training.summary.distanceKm), unit: 'km' }]
+          ? [
+              {
+                label: '专项训练距离',
+                tone: 'green',
+                icon: Route,
+                amount: value(training.summary.distanceKm),
+                unit: 'km',
+              },
+            ]
           : []),
-        { label: '专项训练课次', tone: 'amber', icon: CalendarDays, amount: String(training.summary.sessionCount), unit: '课次' },
-        { label: '专项训练负荷', tone: 'red', icon: Target, amount: value(training.summary.load), unit: 'AU' },
+        {
+          label: '专项训练课次',
+          tone: 'amber',
+          icon: CalendarDays,
+          amount: String(training.summary.sessionCount),
+          unit: '课次',
+        },
+        {
+          label: '专项训练负荷',
+          tone: 'red',
+          icon: Target,
+          amount: value(training.summary.load),
+          unit: 'AU',
+        },
       ]
     : [];
   function renderAnalysis(active: TrainingTab) {
@@ -225,6 +242,8 @@ export function SpecialTrainingDashboard({
       return (
         <>
           <SpecialWeekPlan
+            athleteId={selectedAthleteId}
+            onActualSaved={() => setRetry((n) => n + 1)}
             key={weekRevision}
             week={startOfWeek(date)}
             setWeek={calendar.setDate}
@@ -235,14 +254,6 @@ export function SpecialTrainingDashboard({
             onPlanSaved={() => {
               setPlanRefresh((value) => value + 1);
             }}
-          />
-          <WeekPlanAnalyticsPanel
-            project={project}
-            teamId={teamId}
-            teamName={teamName}
-            from={from}
-            to={to}
-            refresh={planRefresh}
           />
         </>
       );
@@ -258,10 +269,17 @@ export function SpecialTrainingDashboard({
             kind="special"
             athleteId={selectedAthleteId}
             athletes={roster}
-            onOpenDataImport={onOpenDataImport}
           />
           {hasProjectReference && <SpecialChampionModel key={project} project={project} />}
         </>
+      );
+    if (active === 'ability' && project === 'ROWING')
+      return (
+        <ErgTests
+          key={[teamId, date, from, to].join(':')}
+          {...{ teamId, date, from, to, roster, selectedAthleteId, canEditEntry }}
+          select={setSelectedAthleteId}
+        />
       );
     if (active === 'ability')
       return (
@@ -271,7 +289,8 @@ export function SpecialTrainingDashboard({
               title="专项测试成绩录入"
               description="按当前日期回填同类型历史值，保存逐指标覆盖原记录；无原记录的指标填写后新增"
               actions={
-                <button data-action="edit"
+                <button
+                  data-action="edit"
                   type="button"
                   className="secondary-button physical-test-entry-button"
                   disabled={!roster.length}
@@ -333,109 +352,83 @@ export function SpecialTrainingDashboard({
       );
     return (
       <>
-        {training && (
-          <section className="special-analysis-grid" aria-label="实际专项训练分析">
-            <ChartCard title="专项训练课占比" description="按统一训练内容字典统计专项课次">
-              <>
-                <EChart
-                  option={contentOption(training, !training.content.length)}
-                  label="专项训练内容课次分布"
-                  isPlaceholder={!training.content.length}
-                />
-                {!!training.content.length && (
-                  <div className="table-scroll">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>训练内容</th>
-                          <th>课次数</th>
-                          <th>占比</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {training.content.map((row) => (
-                          <tr key={row.name}>
-                            <td>{row.name}</td>
-                            <td>{row.count}</td>
-                            <td>{value(row.percentage)}%</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
-            </ChartCard>
-            <ChartCard
-              title="实际周训练量变化"
-              description="自然周按周一归组；边界周仅含所选周期，缺失不补零，部分缺失按已记录值合计"
-            >
-              <EChart
-                option={specialWeeklyOption(training.days, from, to)}
-                label="每周实际专项训练量"
-                isPlaceholder={
-                  !training.days.some((day) => day.durationMin !== null || day.distanceKm !== null)
-                }
-              />
-            </ChartCard>
-            {selectedAthlete && teamTraining && (
-              <ChartCard
-                title="个人与队伍平均对照"
-                description="同周期内各运动员有效累计值的均值；缺失者不计入分母"
-              >
-                <div className="table-scroll">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>指标</th>
-                        <th>个人</th>
-                        <th>队伍均值</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <th>时长（h）</th>
-                        <td>
-                          {value(
-                            training.summary.durationMin === null
-                              ? null
-                              : training.summary.durationMin / 60
-                          )}
-                        </td>
-                        <td>
-                          {value(mean('durationMin') === null ? null : mean('durationMin')! / 60)}
-                        </td>
-                      </tr>
-                      {hasRecordedDistance && (
-                        <tr>
-                          <th>距离（km）</th>
-                          <td>{value(training.summary.distanceKm)}</td>
-                          <td>{value(mean('distanceKm'))}</td>
-                        </tr>
+        {training && selectedAthlete && teamTraining && (
+          <ChartCard
+            title="个人与队伍平均对照"
+            description="同周期内各运动员有效累计值的均值；缺失者不计入分母"
+          >
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>指标</th>
+                    <th>个人</th>
+                    <th>队伍均值</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th>时长（h）</th>
+                    <td>
+                      {value(
+                        training.summary.durationMin === null
+                          ? null
+                          : training.summary.durationMin / 60
                       )}
-                      <tr>
-                        <th>SRPE负荷（AU）</th>
-                        <td>{value(training.summary.load)}</td>
-                        <td>{value(mean('load'))}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </ChartCard>
-            )}
-          </section>
+                    </td>
+                    <td>
+                      {value(mean('durationMin') === null ? null : mean('durationMin')! / 60)}
+                    </td>
+                  </tr>
+                  {hasRecordedDistance && (
+                    <tr>
+                      <th>距离（km）</th>
+                      <td>{value(training.summary.distanceKm)}</td>
+                      <td>{value(mean('distanceKm'))}</td>
+                    </tr>
+                  )}
+                  <tr>
+                    <th>课次</th>
+                    <td>{training.summary.sessionCount}</td>
+                    <td>
+                      {athletes.length
+                        ? value(
+                            athletes.reduce((sum, a) => sum + a.summary.sessionCount, 0) /
+                              athletes.length
+                          )
+                        : '—'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>SRPE负荷（AU）</th>
+                    <td>{value(training.summary.load)}</td>
+                    <td>{value(mean('load'))}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </ChartCard>
         )}
-        {teamTrainingStats && (
+        {teamTrainingStats && !selectedAthleteId && (
           <Suspense fallback={<ContentState kind="loading" title="正在打开队伍训练统计" />}>
             <TeamTrainingStats
-              key={`${project}:${teamTrainingStats.teamId}:${date}`}
               project={project}
-              teamId={teamTrainingStats.teamId}
-              initialDate={date}
+              teamId={teamId}
+              date={date}
+              period={calendar.period === 'month' ? 'month' : dayView ? 'day' : 'week'}
               focusOnOpen={teamTrainingStats.focus && Boolean(current)}
-              onImport={teamTrainingStats.onImport}
             />
           </Suspense>
+        )}
+        {!selectedAthleteId && (
+          <WeekPlanAnalyticsPanel
+            project={project}
+            teamId={teamId}
+            teamName={teamName}
+            from={from}
+            to={to}
+            refresh={planRefresh}
+          />
         )}
       </>
     );
@@ -476,18 +469,25 @@ export function SpecialTrainingDashboard({
           }
         />
       ) : (
-        training && (
+        training &&
+        !selectedAthlete &&
+        tab === 'analysis' && (
           <section className="training-dashboard-metrics" aria-label="专项重要数据">
             {metricItems.map((item) => (
-              <AppCard key={item.label} variant="compact" className="training-dashboard-metric" data-tone={item.tone}>
-                <span><item.icon size={16} aria-hidden="true" />{item.label}</span>
+              <AppCard
+                key={item.label}
+                variant="compact"
+                className="training-dashboard-metric"
+                data-tone={item.tone}
+              >
+                <span>
+                  <item.icon size={16} aria-hidden="true" />
+                  {item.label}
+                </span>
                 <strong>
                   {item.amount}
                   <small>{item.unit}</small>
                 </strong>
-                {selectedAthlete && teamTraining && (
-                  <em>{`团队口径 ${item.label === '专项训练时长' ? value(teamTraining.summary.durationMin === null ? null : teamTraining.summary.durationMin / 60) : item.label === '专项训练距离' ? value(teamTraining.summary.distanceKm) : item.label === '专项训练课次' ? teamTraining.summary.sessionCount : value(teamTraining.summary.load)}${item.unit ? ` ${item.unit}` : ''}`}</em>
-                )}
               </AppCard>
             ))}
           </section>
