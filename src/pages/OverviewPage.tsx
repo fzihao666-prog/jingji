@@ -96,7 +96,6 @@ export function OverviewPage(props: Props) {
     let active = true;
     setOverviewLoading(true);
     setOverviewError('');
-    setOverview(null);
     api
       .overview(props.from, props.to, overviewAthleteId, props.project, props.teamId ?? null)
       .then((current) => {
@@ -350,7 +349,7 @@ export function OverviewPage(props: Props) {
         </div>
         {overviewError ? (
           <ContentState kind="error" title="训练量数据读取失败" description={overviewError} />
-        ) : overviewLoading ? (
+        ) : overviewLoading && !overview ? (
           <ContentState
             kind="loading"
             className="professional-chart-empty"
