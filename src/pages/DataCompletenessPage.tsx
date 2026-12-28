@@ -17,6 +17,7 @@ import { PageContainer, PageHeader } from '../components/PageLayout';
 import { completeness } from './completeness';
 import { report, tabs, type Tab, type Results } from './completenessReport';
 import { uploadByDay } from './completeness-upload';
+import { columnWeights, columnWidths } from './completeness-widths';
 import { CollectionNoteCell } from './CollectionNoteCell';
 import './DataCompletenessPage.css';
 
@@ -278,21 +279,8 @@ export default function DataCompletenessPage({
   // 教练账号隐藏教练员列后，只固定项目和队伍。
   const pinned = isCoach ? 2 : 3;
   const fixedWidths = isCoach ? [90, 150] : [90, 150, 110];
-  const widths = display.map((i) =>
-    i === -1
-      ? 340
-      : i < pinned
-        ? fixedWidths[i]
-        : head[i] === '缺失项'
-          ? 165
-          : head[i] === '测试日期'
-            ? 132
-            : head[i] === '操作'
-              ? 90
-              : head[i] === '备注'
-                ? 220
-                : 110
-  );
+  const weights = columnWeights(head, display, visible, metricStart, columns.length, test);
+  const { widths, minWidth } = columnWidths(weights, compact);
   const teamInfo = visible[0]
     ? teamInfoColumns
         .filter((i) => head[i])
@@ -582,22 +570,18 @@ export default function DataCompletenessPage({
                   </div>
                 ))}
               </aside>
-              <div className="upload-scroll" key={tab + compact + chosen + page}>
+              <div
+                className={`upload-scroll${compact ? ' is-compact' : ''}`}
+                key={tab + compact + chosen + page}
+              >
                 <table
                   className="data-table"
                   aria-label={tab}
-                  style={{ minWidth: widths.reduce((a, b) => a + b, 0) }}
+                  style={minWidth ? { minWidth } : undefined}
                 >
                   <colgroup>
                     {display.map((i, index) => (
-                      <col
-                        key={i}
-                        style={{
-                          width: (compact ? i === -1 : index === display.length - 1)
-                            ? undefined
-                            : widths[index],
-                        }}
-                      />
+                      <col key={i} style={{ width: widths[index] }} />
                     ))}
                   </colgroup>
                   <thead>
