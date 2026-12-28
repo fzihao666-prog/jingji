@@ -34,6 +34,15 @@
   font-size: var(--text-small);
 }
 
+.special-week-plan :is(.week-plan-actions, .week-plan-heading) .plan-mode.week-plan-switch {
+  min-height: 32px;
+}
+
+.special-week-plan :is(.week-plan-actions, .week-plan-heading) .plan-mode.week-plan-switch button {
+  min-height: 24px;
+  font-size: var(--text-small);
+}
+
 .week-plan-heading h3,
 .special-week-plan p {
   margin: 0;

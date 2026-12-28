@@ -413,7 +413,7 @@ function WeekPlanCard({
   ) : planned || canEdit ? (
     <div className="week-plan-actions week-plan-header-actions">
       {planned && (
-        <button type="button" className="secondary-button" disabled={busy} aria-haspopup="dialog"
+        <button type="button" className="primary-button export-excel-button" disabled={busy} aria-haspopup="dialog"
           onClick={() => { closeHover(); setExportOpen(true); }}>
           <FileDown size={16} aria-hidden />
           导出

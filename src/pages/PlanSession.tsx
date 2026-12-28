@@ -10,12 +10,18 @@ export function PlanMode({
   onChange: (value: boolean) => void;
 }) {
   return (
-    <div className="plan-mode" role="group" aria-label="训练计划显示模式">
+    <div
+      className="plan-mode week-plan-switch solid-switch"
+      role="group"
+      aria-label="训练计划显示模式"
+      data-count={2}
+      data-index={compact ? 1 : 0}
+    >
+      <span className="week-plan-switch-thumb" aria-hidden="true" />
       {['详细模式', '简洁模式'].map((title, i) => (
         <button
           key={title}
           type="button"
-          className="secondary-button"
           aria-pressed={compact === Boolean(i)}
           onClick={() => onChange(Boolean(i))}
         >

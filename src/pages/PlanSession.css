@@ -12,6 +12,11 @@
   margin-left: auto;
   order: 1;
 }
+.plan-mode.week-plan-switch {
+  display: inline-grid;
+  flex-wrap: nowrap;
+  gap: 0;
+}
 .plan-mode .secondary-button[aria-pressed='true'] {
   color: #154e96;
   border-color: #86ade1;

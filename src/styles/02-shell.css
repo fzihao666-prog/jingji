@@ -729,6 +729,61 @@
   outline-offset: -2px;
 }
 
+/* 数据采集统计与训练计划共用的蓝色实心滑块。 */
+.week-plan-switch.solid-switch {
+  --switch-count: 3;
+  --switch-index: 0;
+
+  display: inline-grid;
+  grid-template-columns: repeat(var(--switch-count), minmax(0, 1fr));
+  min-height: 36px;
+  vertical-align: middle;
+}
+
+.week-plan-switch.solid-switch[data-count='2'] {
+  --switch-count: 2;
+}
+
+.week-plan-switch.solid-switch[data-index='1'] {
+  --switch-index: 1;
+}
+
+.week-plan-switch.solid-switch[data-index='2'] {
+  --switch-index: 2;
+}
+
+.week-plan-switch.solid-switch .week-plan-switch-thumb {
+  border-color: var(--action-hover);
+  background: var(--action-hover);
+  width: calc((100% - 6px) / var(--switch-count));
+  transform: translateX(calc(var(--switch-index) * 100%));
+}
+
+.week-plan-switch.solid-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.week-plan-switch.solid-switch button[aria-pressed='true'] {
+  color: #fff;
+}
+
+.export-excel-button {
+  --btn-bg: #e5f6ef;
+  --btn-ink: #087654;
+  --btn-line: #b7e2d4;
+  --btn-hover: #d2efe5;
+}
+
+.export-excel-button svg {
+  color: var(--btn-ink);
+}
+
 .overview-period-switch .week-plan-switch-thumb {
   width: calc((100% - 6px) / 4);
 }
