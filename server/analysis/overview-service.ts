@@ -309,6 +309,8 @@ function emptyTrainingAnalytics() {
       specialLoad: number | null;
       specialDurationMin: number | null;
       specialDistanceKm: number | null;
+      recoveryDurationMin?: number | null;
+      totalDurationMin?: number | null;
       averageRpe: number | null;
       stdRpe: number | null;
       lowerRpe: number | null;
@@ -337,6 +339,10 @@ function aggregateTrainingAnalytics(sessions: SessionRow[], individual: boolean)
       specialDurationCount: number;
       specialDistanceKm: number;
       specialDistanceCount: number;
+      recoveryDurationMin: number;
+      recoveryDurationCount: number;
+      totalDurationMin: number;
+      totalDurationCount: number;
       rpe: Array<{ athleteId: number; rpe: number }>;
       morningPulse: number[];
       averageHeartRate: number[];
@@ -375,6 +381,10 @@ function aggregateTrainingAnalytics(sessions: SessionRow[], individual: boolean)
       specialDurationCount: 0,
       specialDistanceKm: 0,
       specialDistanceCount: 0,
+      recoveryDurationMin: 0,
+      recoveryDurationCount: 0,
+      totalDurationMin: 0,
+      totalDurationCount: 0,
       rpe: [],
       morningPulse: [],
       averageHeartRate: [],
@@ -436,12 +446,18 @@ function aggregateTrainingAnalytics(sessions: SessionRow[], individual: boolean)
       specialDurationCount: 0,
       specialDistanceKm: 0,
       specialDistanceCount: 0,
+      recoveryDurationMin: 0,
+      recoveryDurationCount: 0,
+      totalDurationMin: 0,
+      totalDurationCount: 0,
       rpe: [],
       morningPulse: [],
       averageHeartRate: [],
       wellnessKeys: new Set<string>(),
     };
     if (row.durationReported) {
+      day.totalDurationMin += row.durationMin;
+      day.totalDurationCount += 1;
       totals.totalDurationMin += row.durationMin;
       totals.totalDurationCount += 1;
     }
@@ -461,6 +477,8 @@ function aggregateTrainingAnalytics(sessions: SessionRow[], individual: boolean)
     }
     if (category === 'special') totals.specialSessionCount += 1;
     if (category === 'recovery' && row.durationReported) {
+      day.recoveryDurationMin += row.durationMin;
+      day.recoveryDurationCount += 1;
       totals.recoveryDurationMin += row.durationMin;
       totals.recoveryDurationCount += 1;
     }
@@ -490,6 +508,8 @@ function aggregateTrainingAnalytics(sessions: SessionRow[], individual: boolean)
       specialLoad: value(day.specialLoad, day.specialLoadCount),
       specialDurationMin: value(day.specialDurationMin, day.specialDurationCount),
       specialDistanceKm: value(day.specialDistanceKm, day.specialDistanceCount),
+      recoveryDurationMin: value(day.recoveryDurationMin, day.recoveryDurationCount),
+      totalDurationMin: value(day.totalDurationMin, day.totalDurationCount),
       ...summarizeDailyRpe(day.rpe),
       morningPulse: average(day.morningPulse) === null ? null : round(average(day.morningPulse), 1),
       averageHeartRate:

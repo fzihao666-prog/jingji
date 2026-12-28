@@ -629,6 +629,55 @@
   color: #8b9aa0;
 }
 
+.overview-period-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.overview-period-label {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px 0 2px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.overview-custom-dates {
+  position: relative;
+  border-left: 0;
+  border-right: 0;
+  padding: 0 4px;
+}
+
+.overview-custom-dates.invalid input {
+  border-bottom: 1px solid #d3543f;
+}
+
+.overview-period-error {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 24px;
+  z-index: 2;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #fff2ef;
+  color: #b4412d;
+  font-size: 11px;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgb(180 65 45 / 12%);
+}
+
+@media (width <= 820px) {
+  .overview-period-controls {
+    width: 100%;
+  }
+}
+
 .project-select {
   position: relative;
   height: 34px;

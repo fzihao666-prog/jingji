@@ -14,6 +14,7 @@ import { ContentState } from './components/PageLayout';
 import { LoginPage } from './pages/LoginPage';
 import type { Athlete, Project, ProjectTeam, TrainingRecord, User } from './types';
 import { addDays, toIsoDate } from './utils';
+import { detectOverviewPeriod, type OverviewPeriod } from './pages/overview-period';
 import { TeamWeekPage } from './pages/TeamWeekPage';
 import { SYSTEM_MANAGEMENT_ROLES } from '../shared/access';
 import { isProject, PROJECTS } from '../shared/projects';
@@ -167,6 +168,9 @@ export default function App() {
   const [records, setRecords] = useState<TrainingRecord[]>([]);
   const [from, setFrom] = useState(addDays(today, -29));
   const [to, setTo] = useState(today);
+  const [overviewPeriod, setOverviewPeriod] = useState<OverviewPeriod>(() =>
+    detectOverviewPeriod(addDays(today, -29), today)
+  );
   const [teamSelection, setTeamSelection] = useState<{ project: Project; id: number } | null>(null);
   const [teamOptions, setTeamOptions] = useState<{ project: Project; teams: ProjectTeam[] } | null>(null);
   const [teamError, setTeamError] = useState('');
@@ -444,7 +448,7 @@ export default function App() {
       page.startsWith('special-') ||
       page.startsWith('strength-');
 
-    const renderTrainingFilters = (scopeFilters?: ReactNode, showDates = true) => (
+    const renderTrainingFilters = (scopeFilters?: ReactNode, showDates = true, periodControls = false) => (
       <DateToolbar
         {...shared}
         presetMode="period"
@@ -453,6 +457,9 @@ export default function App() {
         teamError={teamError}
         scopeFilters={scopeFilters}
         showDates={showDates}
+        periodSelector={periodControls}
+        period={overviewPeriod}
+        onPeriodChange={setOverviewPeriod}
         onTeamChange={(id) => {
           if (id !== teamId && navigationGuard.current && !navigationGuard.current()) return;
           if (page === 'special-overview' && focusTrainingStats) changePage(page);
@@ -462,11 +469,15 @@ export default function App() {
         }}
       />
     );
-    const trainingFilters = usesGlobalTrainingFilter ? renderTrainingFilters() : null;
+    const trainingFilters = usesGlobalTrainingFilter
+      ? renderTrainingFilters(undefined, true, page === 'overview')
+      : null;
 
     return (
       <>
-        {page === 'overview' && <OverviewPage {...shared} user={user} filters={trainingFilters} />}
+        {page === 'overview' && (
+          <OverviewPage {...shared} period={overviewPeriod} user={user} filters={trainingFilters} />
+        )}
         {page === 'week-plans' && <TeamWeekPage project={project} teamId={teamId} teamName={teams.find(t=>t.id===teamId)?.name}
           filters={renderTrainingFilters(undefined,false)} onNavigationGuardChange={setNavigationGuard} />}
         {page === 'special-overview' && (

@@ -15,11 +15,13 @@ import type {
 import { formatNumber } from '../utils';
 import { ROLE_META } from '../../shared/access';
 import { projectLabel } from '../../shared/projects';
+import { previousPeriodRange, type OverviewPeriod } from './overview-period';
 import {
   FmsTeamChart,
   InjuryAssessmentChart,
   TrainingVolumeDashboard,
 } from '../components/TrainingAnalysisCharts';
+import { TrainingVolumeTrend } from '../components/TrainingVolumeTrend';
 import { AthleteProfileOverview } from '../components/AthleteProfileCharts';
 import {
   AppCard,
@@ -44,6 +46,7 @@ type Props = {
   projects: Project[];
   onProjectChange: (project: Project) => void;
   user: User;
+  period?: OverviewPeriod;
 };
 
 type CardSize = 'metric' | 'third' | 'half' | 'wide' | 'full';
@@ -59,6 +62,7 @@ const defaultOrder = [
   'fms-analysis',
   'injury-analysis',
   'training-load-analysis',
+  'training-volume-trend',
   'recovery',
 ];
 
@@ -73,6 +77,7 @@ const cardMeta: Record<string, { title: string; size: CardSize }> = {
   'fms-analysis': { title: '功能动作筛查(FMS)', size: 'half' },
   'injury-analysis': { title: '运动损伤评估', size: 'half' },
   'training-load-analysis': { title: '训练量统计', size: 'full' },
+  'training-volume-trend': { title: '训练量趋势分析', size: 'full' },
 };
 
 export function OverviewPage(props: Props) {
@@ -110,6 +115,48 @@ export function OverviewPage(props: Props) {
       active = false;
     };
   }, [props.from, props.to, overviewAthleteId, props.project, props.teamId]);
+
+  const period = props.period ?? 'custom';
+  const previousRange = useMemo(
+    () => previousPeriodRange(period, { from: props.from, to: props.to }),
+    [period, props.from, props.to]
+  );
+  const [previousOverview, setPreviousOverview] = useState<OverviewPayload | null>(null);
+  const [previousLoading, setPreviousLoading] = useState(false);
+  useEffect(() => {
+    if (!previousRange) {
+      setPreviousOverview(null);
+      setPreviousLoading(false);
+      return;
+    }
+    let active = true;
+    setPreviousLoading(true);
+    api
+      .overview(
+        previousRange.from,
+        previousRange.to,
+        overviewAthleteId,
+        props.project,
+        props.teamId ?? null
+      )
+      .then((result) => {
+        if (active) setPreviousOverview(result.overview);
+      })
+      .catch(() => {
+        if (active) setPreviousOverview(null);
+      })
+      .finally(() => {
+        if (active) setPreviousLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    previousRange,
+    overviewAthleteId,
+    props.project,
+    props.teamId,
+  ]);
 
   const analysisRecords = overview?.records ?? props.records;
   const trainingOverview = overview;
@@ -315,6 +362,7 @@ export function OverviewPage(props: Props) {
             individual={isIndividualOverview}
             from={props.from}
             to={props.to}
+            period={period}
             data={
               trainingOverview?.trainingAnalytics || {
                 summary: {
@@ -339,6 +387,18 @@ export function OverviewPage(props: Props) {
         )}
       </AppCard>
     ),
+    'training-volume-trend': (
+      <AppCard variant="chart" className="professional-panel analysis-feature-panel">
+        <TrainingVolumeTrend
+          current={overview?.trainingAnalytics ?? null}
+          previous={previousOverview?.trainingAnalytics ?? null}
+          from={props.from}
+          to={props.to}
+          period={period}
+          loading={overviewLoading || previousLoading}
+        />
+      </AppCard>
+    ),
   };
 
   // 观察员不展示损伤模块（服务端会整体剔除这些字段），
@@ -355,7 +415,6 @@ export function OverviewPage(props: Props) {
       <PageHeader
         variant="dashboard"
         className="overview-page-heading"
-        filters={props.filters}
         title={
           isSelfOverview ? '我的训练总览' : isIndividualOverview ? '运动员训练总览' : '训练总览'
         }
@@ -385,6 +444,7 @@ export function OverviewPage(props: Props) {
           </div>
         }
       />
+      {props.filters && <div className="overview-sticky-filters">{props.filters}</div>}
       {props.loading || (overviewLoading && !overview) ? (
         <PageSkeleton />
       ) : overviewError ? (

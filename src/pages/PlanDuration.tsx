@@ -1,5 +1,6 @@
 import { useState, type MouseEvent, type FocusEvent } from 'react';
-import { dailyDuration, planDuration, rangeDuration, stackOrder } from './plan-duration';
+import { bucketDuration, dailyDuration, planDuration, stackOrder } from './plan-duration';
+import { granularityFor, type OverviewPeriod, type TrendGranularity } from './overview-period';
 import type { TeamPlanSession } from '../../shared/team-plan';
 import type { TeamPlanWeek } from '../../shared/team-plan-week';
 import './PlanDuration.css';
@@ -20,6 +21,13 @@ type Row = {
   dailyTotal?: number;
 };
 
+const GRANULARITY_LABEL: Record<TrendGranularity, string> = {
+  day: '按天',
+  week: '按周',
+  month: '按月',
+  year: '按年',
+};
+
 export function PlanDuration({
   sessions = [],
   totals,
@@ -28,6 +36,7 @@ export function PlanDuration({
   slots,
   from,
   to,
+  period = 'custom',
 }: {
   sessions?: readonly TeamPlanSession[];
   week?: string;
@@ -36,15 +45,31 @@ export function PlanDuration({
   physicalOnly?: boolean;
   from?: string;
   to?: string;
+  period?: OverviewPeriod;
 }) {
   const [selected, select] = useState('');
   const [byItem, setByItem] = useState(false);
   const [wholeWeek, setWholeWeek] = useState(false);
   const hasDays = Boolean(week || (from && to));
-  const days = week
-    ? dailyDuration(sessions, week, slots)
+  const granularity: TrendGranularity = week
+    ? 'day'
     : from && to
-      ? rangeDuration(sessions, from, to)
+      ? granularityFor(period, from, to)
+      : 'day';
+  const buckets = week
+    ? dailyDuration(sessions, week, slots).map((day) => ({
+        key: day.date,
+        label: day.date.slice(5).replace('-', '/'),
+        fullLabel: `${day.date} ${day.weekday}`,
+        date: `${day.date} ${day.weekday}`,
+        start: day.date,
+        end: day.date,
+        weekday: day.weekday,
+        groups: day.groups,
+        rest: day.rest,
+      }))
+    : from && to
+      ? bucketDuration(sessions, from, to, granularity, slots)
       : [];
   const [tip, setTip] = useState<{ row: Row; x: number; y: number } | null>(null);
   const { types, projects } = planDuration(sessions, totals);
@@ -65,13 +90,20 @@ export function PlanDuration({
         items: [...stack, ...parts.filter((p) => !p.value)],
       };
     });
-  const periods = wholeWeek ? [{ date: '', weekday: '', rest: false, groups }] : days;
+  const detailGroup =
+    groups.find((g) => g.name === selected) ?? groups.find((g) => g.value !== null) ?? groups[0]!;
+  const wholeLabel = week ? '全周' : '全周期';
+  const periods = wholeWeek
+    ? [{ key: 'all', label: wholeLabel, fullLabel: wholeLabel, date: wholeLabel, start: '', end: '', weekday: '', groups, rest: false }]
+    : buckets;
   const maximum = Math.max(
     0,
-    ...periods.flatMap((period) =>
-      period.groups.flatMap((group) =>
-        byItem ? group.items.map((item) => item.value) : [group.value ?? 0]
-      )
+    ...periods.flatMap((bucket) =>
+      byItem
+        ? bucket.groups
+            .filter((group) => group.name === detailGroup.name)
+            .flatMap((group) => group.items.map((item) => item.value))
+        : bucket.groups.flatMap((group) => [group.value ?? 0])
     )
   );
   const dailyStep = Math.max(1, Math.ceil(maximum / 5));
@@ -83,13 +115,14 @@ export function PlanDuration({
   const sum = current ? (current.value ?? 0) : total;
   const filled = current ? current.value !== null : groups.some((g) => g.value !== null);
   const active = tip?.row;
+  const bucketUnit = granularity === 'day' ? '当天' : '该时段';
   function description(r: Row) {
     if (r.day)
       return [
         r.day + ' · ' + r.kind,
         r.name + ' ' + minutes(r.value),
-        '占当天' + r.kind + ' ' + share(r.value, r.dailyTotal ?? 0),
-        '当天' + r.kind + ' ' + minutes(r.dailyTotal ?? null),
+        '占' + bucketUnit + r.kind + ' ' + share(r.value, r.dailyTotal ?? 0),
+        bucketUnit + r.kind + ' ' + minutes(r.dailyTotal ?? null),
       ];
     const category = groups.find((g) => g.name === r.kind);
     return [
@@ -210,16 +243,35 @@ export function PlanDuration({
           <div className="duration-bars">
             <div className="daily-duration-head">
               <b>
-                {wholeWeek ? (week ? '全周' : '全周期') : '每日'}
-                {byItem ? '小项' : '分类'}时长
+                {wholeWeek ? wholeLabel : GRANULARITY_LABEL[granularity]}
+                {byItem ? `${detailGroup.name}小项` : '分类'}时长
               </b>
               <small>分钟</small>
+              {buckets.length > 7 && !byItem && !wholeWeek && (
+                <span className="duration-color-key" aria-label="大项颜色">
+                  {groups.map((g) => (
+                    <span key={g.name}>
+                      <i style={{ background: g.color }} />
+                      {g.name}
+                    </span>
+                  ))}
+                </span>
+              )}
               <div className="duration-controls">
                 {[
-                  { name: '统计维度', labels: ['分类', '小项'], value: byItem, set: setByItem },
+                  {
+                    name: '统计维度',
+                    labels: ['分类', '小项'],
+                    value: byItem,
+                    set: (next: boolean) => {
+                      setByItem(next);
+                      if (next && !selected && detailGroup) select(detailGroup.name);
+                      setTip(null);
+                    },
+                  },
                   {
                     name: '统计周期',
-                    labels: ['按天', week ? '全周' : '全周期'],
+                    labels: [GRANULARITY_LABEL[granularity], wholeLabel],
                     value: wholeWeek,
                     set: setWholeWeek,
                   },
@@ -248,87 +300,68 @@ export function PlanDuration({
               </div>
             </div>
             <div
-              key={String(wholeWeek) + String(byItem)}
-              className="daily-scroll"
+              key={String(wholeWeek) + String(byItem) + granularity}
+              className="duration-plot"
+              data-period={wholeWeek ? 'week' : 'day'}
+              data-bucket={granularity}
+              data-view={byItem ? 'items' : 'categories'}
+              data-dense={periods.length > 7 ? 'true' : 'false'}
               role="region"
               aria-label="计划时长柱状图"
               tabIndex={0}
             >
-              <div
-                className="duration-plot"
-                data-period={wholeWeek ? 'week' : 'day'}
-                data-view={byItem ? 'items' : 'categories'}
-              >
-                {Array.from({ length: 6 }, (_, i) => (
-                  <div className="duration-tick" key={i} style={{ bottom: i * 20 + '%' }}>
-                    <span>{number.format(i * dailyStep)}</span>
-                  </div>
-                ))}
-                {periods.map((day) => (
-                  <div className="daily-cluster" key={day.date}>
-                    {day.rest && <small className="daily-rest">休息</small>}
+              {Array.from({ length: 6 }, (_, i) => (
+                <div className="duration-tick" key={i} style={{ bottom: i * 20 + '%' }}>
+                  <span>{number.format(i * dailyStep)}</span>
+                </div>
+              ))}
+              {periods.map((bucket) => {
+                const itemGroups = byItem
+                  ? bucket.groups.filter((group) => group.name === detailGroup.name)
+                  : bucket.groups;
+                return (
+                  <div className="daily-cluster" key={bucket.key}>
+                    {bucket.rest && <small className="daily-rest">休息</small>}
                     {byItem
-                      ? day.groups.map((group) => {
-                          if (!group.items.length) return null;
+                      ? itemGroups.map((group) => {
                           const items = [...group.items].sort((a, b) => b.value - a.value);
                           return (
-                            <div
-                              className="duration-band"
-                              key={group.name}
-                              style={{
-                                backgroundColor: group.color + '19',
-                                flexGrow: items.length,
-                              }}
-                            >
-                              <strong>{group.name}</strong>
+                            <div className="duration-column duration-detail-column" key={group.name}>
                               {items.map((item) => {
                                 const row = {
                                   ...item,
                                   kind: group.name,
                                   detail: true,
-                                  day: day.date,
+                                  day: bucket.fullLabel,
                                   dailyTotal: group.value ?? 0,
                                 };
                                 return (
-                                  <div key={item.name} className="duration-column">
-                                    <button
-                                      type="button"
-                                      className="duration-axis"
-                                      aria-label={description(row).join('，')}
-                                      {...interact(row)}
-                                    >
-                                      {item.name}
-                                    </button>
-                                    {item.value > 0 && (
-                                      <button
-                                        type="button"
-                                        className="duration-block"
-                                        tabIndex={-1}
-                                        aria-label={description(row).join('，')}
-                                        style={{
-                                          height: (item.value / (dailyStep * 5)) * 100 + '%',
-                                          backgroundColor: item.color,
-                                        }}
-                                        {...interact(row)}
-                                      />
-                                    )}
-                                    <b>{number.format(item.value)}</b>
-                                  </div>
+                                  <button
+                                    key={item.name}
+                                    type="button"
+                                    className="duration-block"
+                                    tabIndex={-1}
+                                    aria-label={description(row).join('，')}
+                                    style={{
+                                      height: (item.value / (dailyStep * 5)) * 100 + '%',
+                                      backgroundColor: item.color,
+                                    }}
+                                    {...interact(row)}
+                                  />
                                 );
                               })}
+                              {group.value !== null && <b>{number.format(group.value)}</b>}
                             </div>
                           );
                         })
-                      : day.groups.map((group) => {
+                      : itemGroups.map((group) => {
                           const amount = group.value;
                           return (
                             <div className="duration-column" key={group.name}>
                               <button
                                 type="button"
                                 className="duration-axis"
-                                aria-label={
-                                  day.date + ' ' + group.name + ' ' + minutes(amount)
-                                }
+                                aria-label={bucket.fullLabel + ' ' + group.name + ' ' + minutes(amount)}
                                 aria-pressed={current?.kind === group.name}
                                 onClick={() => select(group.name)}
                               >
@@ -339,7 +372,7 @@ export function PlanDuration({
                                   ...item,
                                   kind: group.name,
                                   detail: true,
-                                  day: day.date,
+                                  day: bucket.fullLabel,
                                   dailyTotal: amount ?? 0,
                                 };
                                 const height = item.value / (dailyStep * 5);
@@ -366,18 +399,24 @@ export function PlanDuration({
                           );
                         })}
                     {!wholeWeek && (
-                      <div className="daily-date">
-                        {day.date.slice(5).replace('-', '/')} <small>{day.weekday}</small>
+                      <div className="daily-date" title={bucket.fullLabel}>
+                        {bucket.label}
+                        {bucket.weekday && <small>{bucket.weekday}</small>}
+                        {!bucket.weekday && granularity === 'week' && periods.length <= 6 && (
+                          <small>
+                            {bucket.start.slice(5).replace('-', '/')}–{bucket.end.slice(5).replace('-', '/')}
+                          </small>
+                        )}
                       </div>
                     )}
                   </div>
-                ))}
-              </div>
+                );
+              })}
             </div>
           </div>
         ) : (
           <div className="duration-bars">
-            <b>各大项时长</b>　<small>分钟</small>
+            <b>各大项时长</b> <small>分钟</small>
             <div className="duration-plot">
               {Array.from({ length: 6 }, (_, i) => (
                 <div className="duration-tick" key={i} style={{ bottom: i * 20 + '%' }}>
@@ -399,7 +438,6 @@ export function PlanDuration({
                     return (
                       <button
                         key={item.name}
-                        type="button"
                         className="duration-block"
                         style={{ height: height * 100 + '%', backgroundColor: item.color }}
                         aria-label={description(item).join('，')}

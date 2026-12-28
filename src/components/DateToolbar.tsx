@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Project, ProjectTeam } from '../types';
 import { addDays, toIsoDate } from '../utils';
 import { projectEnglish, projectKey, projectLabel } from '../../shared/projects';
+import { rangeForPeriod, type OverviewPeriod } from '../pages/overview-period';
 import { ProjectMark } from './ProjectMark';
 
 type Props = {
@@ -21,7 +22,18 @@ type Props = {
   projectControl?: 'select' | 'segments';
   scopeFilters?: ReactNode;
   showDates?: boolean;
+  periodSelector?: boolean;
+  period?: OverviewPeriod;
+  onPeriodChange?: (period: OverviewPeriod) => void;
 };
+
+const OVERVIEW_PERIODS: Array<[OverviewPeriod, string]> = [
+  ['day', '日'],
+  ['week', '周'],
+  ['month', '月'],
+  ['year', '年'],
+  ['custom', '自选'],
+];
 
 export function DateToolbar({
   teams = [], teamId = null, teamError, onTeamChange,
@@ -36,6 +48,9 @@ export function DateToolbar({
   projectControl = 'select',
   scopeFilters,
   showDates = true,
+  periodSelector = false,
+  period = 'custom',
+  onPeriodChange,
 }: Props) {
   const [teamOpen, setTeamOpen] = useState(false);
   const [teamSearch, setTeamSearch] = useState('');
@@ -43,6 +58,8 @@ export function DateToolbar({
   const [projectOpen, setProjectOpen] = useState(false);
   const [projectSearch, setProjectSearch] = useState('');
   const projectRef = useRef<HTMLDivElement>(null);
+  const [customDraft, setCustomDraft] = useState({ from, to });
+  useEffect(() => setCustomDraft({ from, to }), [from, to]);
 
   useEffect(() => {
     setTeamOpen(false);
@@ -137,9 +154,63 @@ export function DateToolbar({
       />
     </label>
   );
+  const changePeriod = (next: OverviewPeriod) => {
+    const range = next === 'custom' ? { from, to } : rangeForPeriod(next, to >= from ? to : from);
+    onPeriodChange?.(next);
+    onRangeChange(range.from, range.to);
+  };
+  const customInvalid = customDraft.from > customDraft.to;
+  const handleCustomDate = (field: 'from' | 'to', value: string) => {
+    const next = { ...customDraft, [field]: value };
+    setCustomDraft(next);
+    if (next.from && next.to && next.from <= next.to) {
+      onPeriodChange?.('custom');
+      onRangeChange(next.from, next.to);
+    }
+  };
+  const periodControls = (
+    <div className="overview-period-controls">
+      <div className="range-presets" aria-label="统计周期">
+        <span className="overview-period-label">统计周期：</span>
+        {OVERVIEW_PERIODS.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={period === key ? 'active' : ''}
+            aria-pressed={period === key}
+            onClick={() => changePeriod(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <label className={`date-input overview-custom-dates${customInvalid ? ' invalid' : ''}`}>
+        <CalendarRange size={16} aria-hidden="true" />
+        <input
+          aria-label="开始日期"
+          type="date"
+          value={customDraft.from}
+          aria-invalid={customInvalid}
+          onChange={(event) => handleCustomDate('from', event.target.value)}
+        />
+        <span>至</span>
+        <input
+          aria-label="结束日期"
+          type="date"
+          value={customDraft.to}
+          aria-invalid={customInvalid}
+          onChange={(event) => handleCustomDate('to', event.target.value)}
+        />
+        {customInvalid && (
+          <small className="overview-period-error" role="alert">开始日期不能晚于结束日期</small>
+        )}
+      </label>
+    </div>
+  );
   return (
     <div className={scopeFirst ? 'date-toolbar date-toolbar-scope-first' : 'date-toolbar'}>
-      {showDates && !scopeFirst && <>{quickPeriods}{dateInputs}</>}
+      {showDates && periodSelector && periodControls}
+      {showDates && !scopeFirst && !periodSelector && <>{quickPeriods}{dateInputs}</>}
       {projectControl === 'segments' ? (
         <div className="toolbar-project-segments" aria-label="选择运动种类">
           {projects.map((item) => (
@@ -223,7 +294,7 @@ export function DateToolbar({
         {teamError && <span role="alert">{teamError}</span>}
       </div>}
       {scopeFilters}
-      {showDates && scopeFirst && <>{dateInputs}{quickPeriods}</>}
+      {showDates && scopeFirst && !periodSelector && <>{dateInputs}{quickPeriods}</>}
     </div>
   );
 }

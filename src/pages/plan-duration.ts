@@ -8,6 +8,7 @@ import {
 } from '../../shared/team-plan-week';
 import type { TeamPlanSession } from '../../shared/team-plan';
 import { addDays } from '../utils';
+import { buildBuckets, weekdayLabel, type TrendGranularity } from './overview-period';
 
 const palette: Record<string, string> = {
   最大力量: '#7358c5',
@@ -58,6 +59,36 @@ export function rangeDuration(
     days.push({ date, weekday, groups: dayGroups(entries), rest: false });
   }
   return days;
+}
+
+/** 按统计周期的最小粒度聚合成桶，桶内沿用 planDuration 同一口径，分桶求和等于全周期求和。 */
+export function bucketDuration(
+  sessions: readonly TeamPlanSession[],
+  from: string,
+  to: string,
+  granularity: TrendGranularity,
+  slots: TeamPlanWeek['slots'] = {}
+) {
+  return buildBuckets(from, to, granularity).map((bucket) => {
+    const entries = sessions.filter((s) => s.date >= bucket.start && s.date <= bucket.end);
+    const rest =
+      granularity === 'day' &&
+      !entries.length &&
+      planWeekPeriods.some(
+        (p) => slots[planWeekSlotKey(bucket.start, p.code)] === 'rest'
+      );
+    return {
+      key: `${bucket.start}:${bucket.end}`,
+      label: bucket.label,
+      fullLabel: bucket.fullLabel,
+      date: bucket.fullLabel,
+      start: bucket.start,
+      end: bucket.end,
+      weekday: granularity === 'day' ? weekdayLabel(bucket.start) : '',
+      groups: dayGroups(entries),
+      rest,
+    };
+  });
 }
 export const typeColors = {
   体能: '#008669',

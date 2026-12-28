@@ -1096,6 +1096,8 @@ export type OverviewPayload = {
       specialLoad: number | null;
       specialDurationMin: number | null;
       specialDistanceKm: number | null;
+      recoveryDurationMin?: number | null;
+      totalDurationMin?: number | null;
       averageRpe: number | null;
       stdRpe: number | null;
       lowerRpe: number | null;

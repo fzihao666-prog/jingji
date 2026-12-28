@@ -1,4 +1,5 @@
 import { PlanDuration } from '../pages/PlanDuration';
+import type { OverviewPeriod } from '../pages/overview-period';
 import { useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import {
@@ -528,12 +529,14 @@ export function TrainingVolumeDashboard({
   individual = false,
   from,
   to,
+  period = 'custom',
 }: {
   data: TrainingAnalytics;
   plan?: OverviewPayload['plan'];
   individual?: boolean;
   from: string;
   to: string;
+  period?: OverviewPeriod;
 }) {
   const { summary } = data;
   const planned = plan?.summary;
@@ -621,6 +624,7 @@ export function TrainingVolumeDashboard({
             totals={plan?.durationRows}
             from={from}
             to={to}
+            period={period}
           />
         </article>
         <article className="training-analytics-chart training-analytics-load-trend">

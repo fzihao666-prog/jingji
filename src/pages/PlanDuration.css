@@ -31,19 +31,33 @@
   box-shadow: 0 1px 3px #18396322;
   font-weight: 600;
 }
-.daily-scroll {
-  overflow-x: auto;
+.duration-color-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #56677d;
+}
+.duration-color-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.duration-color-key i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
 }
 .plan-duration-week .duration-plot {
-  min-width: 660px;
-  margin: 36px 4px 88px 44px;
-  gap: 9px;
+  min-width: 0;
+  margin: 36px 4px 66px 44px;
+  gap: 6px;
 }
 .daily-cluster {
   position: relative;
-  flex: 1;
+  flex: 1 1 0;
   height: 100%;
-  min-width: 96px;
+  min-width: 0;
 }
 .daily-cluster .duration-column {
   height: 100%;
@@ -54,7 +68,7 @@
 }
 .plan-duration-week .daily-cluster .duration-axis:not(.secondary-button) {
   font-size: 12px;
-  top: calc(100% + 7px);
+  top: calc(100% + 6px);
   white-space: nowrap;
 }
 .plan-duration-week .duration-block:not(.secondary-button) {
@@ -70,16 +84,24 @@
   white-space: nowrap;
 }
 .daily-date {
-  top: calc(100% + 32px);
+  top: calc(100% + 30px);
   border-top: 1px solid var(--line);
   padding-top: 6px;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.35;
 }
 .daily-date small {
   display: block;
 }
 .daily-rest {
   bottom: 10px;
+}
+.duration-plot[data-dense='true'] .duration-axis {
+  display: none;
+}
+.duration-plot[data-dense='true'] .daily-date,
+.duration-plot[data-view='items'] .daily-date {
+  top: calc(100% + 8px);
 }
 .plan-duration-week .duration-legend button:not(.secondary-button) {
   display: grid;
@@ -301,69 +323,11 @@
   width: 60%;
 }
 .duration-plot[data-view='items'] {
-  margin-top: 56px;
-  margin-bottom: 132px;
+  margin-top: 36px;
+  margin-bottom: 56px;
 }
-.duration-plot[data-view='items'] .daily-cluster {
-  gap: 3px;
-  min-width: 76px;
-  flex: 1 0 auto;
-}
-.duration-plot[data-view='items'] .daily-date {
-  top: calc(100% + 80px);
-}
-.duration-band {
-  display: flex;
-  position: relative;
-  height: 100%;
-  min-width: 32px;
-  flex-basis: auto;
-}
-.duration-band::before,
-.duration-band::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  background: inherit;
-  pointer-events: none;
-}
-.duration-band::before {
-  bottom: 100%;
-  height: 46px;
-}
-.duration-band::after {
-  top: 100%;
-  height: 76px;
-}
-.duration-band .duration-axis {
-  z-index: 1;
-}
-.duration-band > strong {
-  position: absolute;
-  top: -42px;
-  width: 100%;
-  text-align: center;
-  font-size: 12px;
-}
-.duration-band .duration-column {
-  min-width: 32px;
-}
-.plan-duration-week .duration-band .duration-axis:not(.secondary-button) {
-  writing-mode: vertical-rl;
-  max-height: 68px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.duration-plot[data-view='items'][data-period='week'] {
-  margin-bottom: 88px;
-}
-.duration-plot[data-period='week'] .duration-band .duration-column {
-  min-width: 78px;
-}
-.plan-duration-week [data-period='week'] .duration-band .duration-axis:not(.secondary-button) {
-  writing-mode: horizontal-tb;
-  max-width: 96%;
+.duration-plot[data-view='items'] .duration-column b {
+  padding-top: 4px;
 }
 .duration-legend small {
   display: block;
