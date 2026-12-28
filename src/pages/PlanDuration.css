@@ -43,7 +43,7 @@
   position: relative;
   flex: 1;
   height: 100%;
-  min-width: 0;
+  min-width: 96px;
 }
 .daily-cluster .duration-column {
   height: 100%;
@@ -93,6 +93,15 @@
 @container (min-width:1260px) {
   .plan-duration-week .duration-layout {
     grid-template-columns: 28fr minmax(740px, 54fr) minmax(234px, 18fr);
+  }
+  .plan-duration .duration-pie {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    overflow: clip;
+  }
+  .plan-duration :is(.duration-pie, .duration-legend) {
+    contain: size;
   }
 }
 @container (min-width:821px) and (max-width:1259px) {
@@ -168,6 +177,8 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 5px;
+  order: -1;
+  margin: 0;
 }
 .plan-duration button:not(.secondary-button) {
   font: inherit;
@@ -425,48 +436,27 @@
   }
 }
 
-.professional-overview .duration-pie {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
-}
-.professional-overview .duration-ring {
-  width: min(176px, 95%);
-  margin: 12px auto;
-}
-.professional-overview :is(.duration-stats, .duration-legend) {
+/* 明细过多时容器内滚动，卡片高度由柱状图决定（训练计划与训练总览共用） */
+.plan-duration :is(.duration-stats, .duration-legend) {
+  min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #bac9dc transparent;
 }
-.professional-overview .duration-legend > b {
+.plan-duration .duration-legend > b {
   display: block;
   position: sticky;
   top: 0;
+  z-index: 1;
   background: white;
   padding-bottom: 6px;
 }
-@container (width > 820px) {
-  .professional-overview :is(.duration-pie, .duration-legend) {
-    contain: size;
-  }
-  .professional-overview .duration-stats {
-    min-height: 0;
-  }
-}
-@container (width <= 820px) {
-  .professional-overview .duration-stats {
-    max-height: 160px;
-  }
-  .professional-overview .duration-legend {
+@container (max-width:1259px) {
+  .plan-duration :is(.duration-stats, .duration-legend) {
     max-height: 380px;
   }
 }
-.professional-overview .duration-pie .plan-mode {
-  order: -1;
-  margin: 0;
-  align-self: stretch;
-}
-.professional-overview .duration-pie {
-  overflow: clip;
+.professional-overview .duration-ring {
+  width: min(176px, 95%);
+  margin: 12px auto;
 }

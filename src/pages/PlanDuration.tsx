@@ -1,8 +1,7 @@
 import { useState, type MouseEvent, type FocusEvent } from 'react';
-import { dailyDuration, planDuration, stackOrder } from './plan-duration';
+import { dailyDuration, planDuration, rangeDuration, stackOrder } from './plan-duration';
 import type { TeamPlanSession } from '../../shared/team-plan';
 import type { TeamPlanWeek } from '../../shared/team-plan-week';
-import { isStretch } from '../../shared/plan-duration';
 import './PlanDuration.css';
 import './PlanSession.css';
 
@@ -21,39 +20,39 @@ type Row = {
   dailyTotal?: number;
 };
 
-const overviewColors = [
-  '#3567B8', '#25958E', '#7970BE', '#CB754F', '#367FA3', '#B65D7A',
-  '#5366A1', '#44876F', '#9770A5', '#BC873B', '#488AC5', '#287283',
-];
-
 export function PlanDuration({
   sessions = [],
   totals,
   physicalOnly = false,
   week,
   slots,
+  from,
+  to,
 }: {
   sessions?: readonly TeamPlanSession[];
   week?: string;
   slots?: TeamPlanWeek['slots'];
   totals?: Parameters<typeof planDuration>[1];
   physicalOnly?: boolean;
+  from?: string;
+  to?: string;
 }) {
   const [selected, select] = useState('');
   const [byItem, setByItem] = useState(false);
   const [wholeWeek, setWholeWeek] = useState(false);
-  const onlyStretch =
-    week && sessions.every((s) => s.category !== 'recovery' || isStretch(s.content));
-  const label = (name: string) => (onlyStretch && name === '恢复' ? '拉伸' : name);
-  const days = week ? dailyDuration(sessions, week, slots) : [];
+  const hasDays = Boolean(week || (from && to));
+  const days = week
+    ? dailyDuration(sessions, week, slots)
+    : from && to
+      ? rangeDuration(sessions, from, to)
+      : [];
   const [tip, setTip] = useState<{ row: Row; x: number; y: number } | null>(null);
   const { types, projects } = planDuration(sessions, totals);
   const groups = types
     .filter((t) => !physicalOnly || t.name === '体能' || t.name === '恢复')
     .map((t) => {
-      const parts = projects(t.name).map((p, index) => ({
+      const parts = projects(t.name).map((p) => ({
         ...p,
-        color: totals ? overviewColors[index % overviewColors.length] : p.color,
         kind: t.name,
         detail: true,
       }));
@@ -87,10 +86,10 @@ export function PlanDuration({
   function description(r: Row) {
     if (r.day)
       return [
-        r.day + ' · ' + label(r.kind),
+        r.day + ' · ' + r.kind,
         r.name + ' ' + minutes(r.value),
-        '占当天' + label(r.kind) + ' ' + share(r.value, r.dailyTotal ?? 0),
-        '当天' + label(r.kind) + ' ' + minutes(r.dailyTotal ?? null),
+        '占当天' + r.kind + ' ' + share(r.value, r.dailyTotal ?? 0),
+        '当天' + r.kind + ' ' + minutes(r.dailyTotal ?? null),
       ];
     const category = groups.find((g) => g.name === r.kind);
     return [
@@ -131,7 +130,7 @@ export function PlanDuration({
   let offset = 0;
   return (
     <section
-      className={week ? 'plan-duration plan-duration-week' : 'plan-duration'}
+      className={hasDays ? 'plan-duration plan-duration-week' : 'plan-duration'}
       aria-label="计划时长分布"
       onKeyDown={(e) => {
         if (e.key === 'Escape') setTip(null);
@@ -157,7 +156,7 @@ export function PlanDuration({
                   setTip(null);
                 }}
               >
-                {label(name) || '大项对比'}
+                {name || '大项对比'}
               </button>
             ))}
           </div>
@@ -186,7 +185,7 @@ export function PlanDuration({
                 })}
             </svg>
             <div aria-live="polite">
-              {label(current?.name ?? '') || '全部大项'}
+              {current?.name || '全部大项'}
               <strong>{filled ? number.format(sum) : '—'}</strong>
               {filled ? '分钟' : '暂无时长'}
             </div>
@@ -200,18 +199,18 @@ export function PlanDuration({
                 {...interact(row)}
               >
                 <i style={{ background: row.color }} />
-                <span>{row.detail ? row.name : label(row.name)}</span>
+                <span>{row.name}</span>
                 <span>{minutes(row.value)}</span>
                 <span>{share(row.value, sum)}</span>
               </button>
             ))}
           </div>
         </div>
-        {week ? (
+        {hasDays ? (
           <div className="duration-bars">
             <div className="daily-duration-head">
               <b>
-                {wholeWeek ? '全周' : '每日'}
+                {wholeWeek ? (week ? '全周' : '全周期') : '每日'}
                 {byItem ? '小项' : '分类'}时长
               </b>
               <small>分钟</small>
@@ -220,7 +219,7 @@ export function PlanDuration({
                   { name: '统计维度', labels: ['分类', '小项'], value: byItem, set: setByItem },
                   {
                     name: '统计周期',
-                    labels: ['按天', '全周'],
+                    labels: ['按天', week ? '全周' : '全周期'],
                     value: wholeWeek,
                     set: setWholeWeek,
                   },
@@ -281,7 +280,7 @@ export function PlanDuration({
                                 flexGrow: items.length,
                               }}
                             >
-                              <strong>{label(group.name)}</strong>
+                              <strong>{group.name}</strong>
                               {items.map((item) => {
                                 const row = {
                                   ...item,
@@ -328,12 +327,12 @@ export function PlanDuration({
                                 type="button"
                                 className="duration-axis"
                                 aria-label={
-                                  day.date + ' ' + label(group.name) + ' ' + minutes(amount)
+                                  day.date + ' ' + group.name + ' ' + minutes(amount)
                                 }
                                 aria-pressed={current?.kind === group.name}
                                 onClick={() => select(group.name)}
                               >
-                                {label(group.name)}
+                                {group.name}
                               </button>
                               {group.stack.map((item) => {
                                 const row = {
@@ -420,7 +419,7 @@ export function PlanDuration({
           <b>训练小项</b>
           {groups.map((g) => (
             <div key={g.name}>
-              <small>{label(g.name)}</small>
+              <small>{g.name}</small>
               {g.items.length
                 ? g.items.map((item) => (
                     <button

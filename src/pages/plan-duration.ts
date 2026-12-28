@@ -7,6 +7,7 @@ import {
   type TeamPlanWeek,
 } from '../../shared/team-plan-week';
 import type { TeamPlanSession } from '../../shared/team-plan';
+import { addDays } from '../utils';
 
 const palette: Record<string, string> = {
   最大力量: '#7358c5',
@@ -21,6 +22,15 @@ const palette: Record<string, string> = {
   拉伸放松: '#b8558f',
   拉伸: '#b8558f',
 };
+function dayGroups(entries: readonly TeamPlanSession[]) {
+  const summary = planDuration(entries);
+  return summary.types.map((type) => ({
+    ...type,
+    items: summary.projects(type.name),
+    stack: stackOrder(summary.projects(type.name)),
+  }));
+}
+
 export function dailyDuration(
   sessions: readonly TeamPlanSession[],
   week: string,
@@ -29,17 +39,25 @@ export function dailyDuration(
   return planWeekdays.map((weekday, index) => {
     const date = weekDate(week, index);
     const entries = sessions.filter((s) => s.date === date);
-    const summary = planDuration(entries);
-    const groups = summary.types.map((type) => ({
-      ...type,
-      items: summary.projects(type.name),
-      stack: stackOrder(summary.projects(type.name)),
-    }));
     const rest =
       !entries.length &&
       planWeekPeriods.some((p) => slots[planWeekSlotKey(date, p.code)] === 'rest');
-    return { date, weekday, groups, rest };
+    return { date, weekday, groups: dayGroups(entries), rest };
   });
+}
+
+export function rangeDuration(
+  sessions: readonly TeamPlanSession[],
+  from: string,
+  to: string
+) {
+  const days: ReturnType<typeof dailyDuration> = [];
+  for (let date = from; date <= to; date = addDays(date, 1)) {
+    const entries = sessions.filter((s) => s.date === date);
+    const weekday = planWeekdays[(new Date(`${date}T00:00:00`).getDay() + 6) % 7];
+    days.push({ date, weekday, groups: dayGroups(entries), rest: false });
+  }
+  return days;
 }
 export const typeColors = {
   体能: '#008669',

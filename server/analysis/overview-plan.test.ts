@@ -213,6 +213,7 @@ it('空授权范围返回空统计', () => {
   strength(db, 1, '2026-12-07', 60, 10, 10);
   expect(readOverviewPlan(db, { ...scope, teamIds: [], athleteIds: [] })).toEqual({
     durationRows: [],
+    sessions: [],
     days: [],
     summary: {
       specialDurationMin: null,

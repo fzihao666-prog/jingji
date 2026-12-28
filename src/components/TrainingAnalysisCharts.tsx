@@ -568,14 +568,6 @@ export function TrainingVolumeDashboard({
           <em>专项与体能计划</em>
         </article>
         <article>
-          <span>测试</span>
-          <strong>
-            {value(summary.testDurationMin === null ? null : summary.testDurationMin / 60)}
-            <small>{summary.testDurationMin === null ? '' : ' h'}</small>
-          </strong>
-          <em>{summary.testDurationMin === null ? '未录入测试时长' : '按队伍测试日去重累计'}</em>
-        </article>
-        <article>
           <span>恢复时长</span>
           <strong>
             {value(summary.recoveryDurationMin === null ? null : summary.recoveryDurationMin / 60)}
@@ -623,8 +615,13 @@ export function TrainingVolumeDashboard({
         </article>
       </section>
       <section className="training-analytics-grid" aria-label="训练量统计分析图表">
-        <article className="training-analytics-chart">
-          <PlanDuration totals={plan?.durationRows ?? []} />
+        <article className="training-analytics-chart training-analytics-plan-duration">
+          <PlanDuration
+            sessions={plan?.sessions ?? []}
+            totals={plan?.durationRows}
+            from={from}
+            to={to}
+          />
         </article>
         <article className="training-analytics-chart training-analytics-load-trend">
           <header>

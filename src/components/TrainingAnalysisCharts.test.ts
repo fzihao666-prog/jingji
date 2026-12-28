@@ -418,3 +418,36 @@ it('训练内容占比总时长超过60分钟换算成小时显示', () => {
   expect(html).not.toContain('总课次');
   expect(html).not.toContain('90课');
 });
+
+it('训练总览使用完整计划时长分析布局并移除独立测试时长卡片', () => {
+  const session = (id: string, date: string, category: 'special' | 'recovery', content: string, durationMin: number) => ({
+    id, date, category, period: 'morning', content, durationMin, distanceKm: null,
+    intensity: '', sets: null, reps: null, load: null, notes: '',
+  });
+  const html = renderToStaticMarkup(createElement(TrainingVolumeDashboard, {
+    data: { summary: { ...summary, testDurationMin: 120, recoveryDurationMin: 60 }, days: [] },
+    plan: {
+      summary: { totalDurationMin: 80, specialDurationMin: 60, physicalDurationMin: null, specialLoadAu: null, physicalLoadKg: null },
+      days: [],
+      sessions: [
+        session('a', '2026-01-02', 'special', '水上训练', 60),
+        session('b', '2026-01-02', 'recovery', '静态拉伸', 20),
+      ],
+    },
+    from: '2026-01-01',
+    to: '2026-01-03',
+  }));
+  expect(html).toContain('大项对比');
+  expect(html).toContain('>恢复</button>');
+  expect(html).toContain('按天');
+  expect(html).toContain('全周期');
+  expect(html).toContain('分类');
+  expect(html).toContain('小项');
+  expect(html).toContain('训练小项');
+  expect(html).toContain('静态拉伸');
+  expect(html.match(/class="daily-cluster"/g)).toHaveLength(3);
+  const summarySection = html.match(/<section class="training-analytics-summary"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? '';
+  expect(summarySection.match(/<article>/g)).toHaveLength(4);
+  expect(html).not.toContain('未录入测试时长');
+  expect(html).not.toContain('按队伍测试日去重累计');
+});

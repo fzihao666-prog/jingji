@@ -98,3 +98,21 @@ it('小项跨周保持颜色，堆叠按不同色系交错排列', () => {
   const ordered = stackOrder(rows(['核心', '专项速度', '最大力量']));
   expect(ordered[1].name).toBe('最大力量');
 });
+it('仅有拉伸时大项统一显示为恢复，拉伸保留为恢复下的训练小项', () => {
+  const week = '2026-12-21';
+  const sample = newWeekSession('s', week, 'morning');
+  const html = renderToStaticMarkup(
+    createElement(PlanDuration, {
+      week,
+      sessions: [
+        { ...sample, category: 'physical', content: '静态拉伸', durationMin: 10 },
+        { ...sample, category: 'recovery', content: '泡沫轴放松', durationMin: 15 },
+      ],
+    })
+  );
+  expect(html).toContain('>恢复</button>');
+  expect(html).not.toContain('>拉伸</button>');
+  expect(html).toContain('训练小项');
+  expect(html).toContain('静态拉伸');
+  expect(html).toContain('泡沫轴放松');
+});

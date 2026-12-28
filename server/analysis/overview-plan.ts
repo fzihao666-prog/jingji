@@ -95,6 +95,7 @@ export function readOverviewPlan(
   return {
     days,
     durationRows: durationTotals(scopedSessions),
+    sessions: scopedSessions,
     summary: { ...totals, totalDurationMin },
   };
 }
