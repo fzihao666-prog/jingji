@@ -1,6 +1,6 @@
 import { Activity, ArrowRight, Clock3, Dumbbell, HeartPulse, Target, Users, type LucideIcon } from 'lucide-react';
 import { currentTrainingDate } from '../../shared/training-years';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { api } from '../api';
 import type {
@@ -12,17 +12,13 @@ import type {
   TrainingRecord,
   User,
 } from '../types';
-import { average, formatNumber, percentage } from '../utils';
+import { formatNumber } from '../utils';
 import { ROLE_META } from '../../shared/access';
 import { projectLabel } from '../../shared/projects';
-import { PerformanceRadarChart } from '../components/LoadCharts';
 import {
   FmsTeamChart,
   InjuryAssessmentChart,
-  TrainingContentChart,
-  TrainingIntensityChart,
   TrainingVolumeDashboard,
-  TrainingLoadEnergyChart,
 } from '../components/TrainingAnalysisCharts';
 import { AthleteProfileOverview } from '../components/AthleteProfileCharts';
 import {
@@ -32,46 +28,6 @@ import {
   PageHeader,
   SectionHeader,
 } from '../components/PageLayout';
-import {
-  buildDailyPerformance,
-  buildPerformanceRadar,
-  calculateLoadDiagnostics,
-} from '../overview-analytics';
-
-const BirthplaceMapOverview = lazy(() =>
-  import('../components/BirthplaceMapOverview').then((module) => ({ default: module.BirthplaceMapOverview }))
-);
-
-function DeferredBirthplaceMap(props: ComponentProps<typeof BirthplaceMapOverview>) {
-  const container = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const element = container.current;
-    if (visible || !element) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setVisible(true);
-    }, { rootMargin: '320px' });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [visible]);
-
-  const loading = <div className="professional-chart-empty" role="status">正在加载地图…</div>;
-  return (
-    <div ref={container}>
-      {visible ? (
-        <Suspense fallback={loading}>
-          <BirthplaceMapOverview {...props} />
-        </Suspense>
-      ) : (
-        <div className="professional-chart-empty">地图在接近可见区域时加载</div>
-      )}
-    </div>
-  );
-}
 
 type Props = {
   filters?: ReactNode;
@@ -100,14 +56,9 @@ const defaultOrder = [
   'acute-load',
   'recovery-time',
   'athlete-profile',
-  'birthplace-map',
   'fms-analysis',
-  'performance-radar',
   'injury-analysis',
   'training-load-analysis',
-  'training-intensity',
-  'training-content',
-  'water-land-load',
   'recovery',
 ];
 
@@ -119,14 +70,9 @@ const cardMeta: Record<string, { title: string; size: CardSize }> = {
   'acute-load': { title: '体能计划负荷', size: 'metric' },
   'recovery-time': { title: '损伤情况', size: 'metric' },
   'athlete-profile': { title: '身体与年龄画像', size: 'full' },
-  'birthplace-map': { title: '输送单位', size: 'full' },
   'fms-analysis': { title: '功能动作筛查(FMS)', size: 'half' },
-  'performance-radar': { title: '六维运动表现画像', size: 'half' },
   'injury-analysis': { title: '运动损伤评估', size: 'half' },
   'training-load-analysis': { title: '训练量统计', size: 'full' },
-  'training-intensity': { title: '训练强度占比', size: 'half' },
-  'training-content': { title: '训练时长占比', size: 'half' },
-  'water-land-load': { title: '训练负荷占比', size: 'half' },
 };
 
 export function OverviewPage(props: Props) {
@@ -168,8 +114,6 @@ export function OverviewPage(props: Props) {
   const analysisRecords = overview?.records ?? props.records;
   const trainingOverview = overview;
   const athleteProfiles = overview?.profiles ?? [];
-  const strengthTests = overview?.strengthTests ?? [];
-  const strengthLoading = overviewLoading;
   const measurementMap = useMemo(
     () => new Map((overview?.measurements || []).map((item) => [item.code, item])),
     [overview]
@@ -208,30 +152,9 @@ export function OverviewPage(props: Props) {
     const limited = counts.restricted + counts.rehab + counts.suspended;
     return { ...counts, active, limited };
   }, [overview?.injuries, scopeAthleteCount]);
-  const daily = useMemo(
-    () =>
-      buildDailyPerformance(
-        analysisRecords,
-        props.from,
-        props.to,
-        isIndividualOverview ? 'individual' : 'team',
-        scopeAthleteCount
-      ),
-    [analysisRecords, props.from, props.to, isIndividualOverview, scopeAthleteCount]
-  );
-  const diagnostics = useMemo(
-    () => calculateLoadDiagnostics(analysisRecords, daily),
-    [analysisRecords, daily]
-  );
-
-  const latestStrength = strengthTests[0];
   const measurementSampleCount = Math.max(
     0,
     ...(overview?.measurements || []).map((item) => item.sampleCount)
-  );
-  const radar = useMemo(
-    () => buildPerformanceRadar(latestStrength, diagnostics),
-    [latestStrength, diagnostics]
   );
   const selectedAthlete = props.athletes.find((athlete) => athlete.id === overviewAthleteId);
 
@@ -242,7 +165,7 @@ export function OverviewPage(props: Props) {
   const renderShell = (id: string, content: ReactNode) => {
     const meta = cardMeta[id];
     if (!meta) return null;
-    const size = id === 'athlete-profile' && isIndividualOverview ? 'half' : meta.size;
+    const size = id === 'fms-analysis' && props.user.role === 'OBS' ? 'full' : meta.size;
     return (
       <div key={id} className={`overview-card-shell card-size-${size}`}>
         {content}
@@ -343,18 +266,6 @@ export function OverviewPage(props: Props) {
         />
       </AppCard>
     ),
-    'birthplace-map': (
-      <AppCard variant="chart" className="professional-panel birthplace-map-panel">
-        <PanelHeading
-          title="输送单位"
-          subtitle={`${scopeLabel} · 省份分布 · 运动员成绩与竞技状态`}
-        />
-        <DeferredBirthplaceMap profiles={athleteProfiles} individual={isIndividualOverview} />
-        <p className="analysis-method-note">
-          生源地读取运动员籍贯档案，用于档案和统计；地图仅展示当前账号有权访问的运动员。
-        </p>
-      </AppCard>
-    ),
     'fms-analysis': (
       <AppCard
         variant="chart"
@@ -367,23 +278,6 @@ export function OverviewPage(props: Props) {
         <FmsTeamChart measurements={overview?.measurements || []} />
         <p className="analysis-method-note">
           每个动作按0–3分计，团队柱为最近一次测试的单项平均分；2分表示动作模式基本达标，低于2分列入纠正训练。七项齐全时汇总为21分制队均，14分仅作复查参考，不单独用于判断损伤风险。
-        </p>
-      </AppCard>
-    ),
-    'performance-radar': (
-      <AppCard variant="chart" className="professional-panel">
-        <PanelHeading title="制胜要素分析" subtitle={`${scopeLabel} · 目标达成制`} />
-        {strengthLoading ? (
-          <ContentState
-            kind="loading"
-            className="professional-chart-empty"
-            title="正在读取力量测试…"
-          />
-        ) : (
-          <PerformanceRadarChart data={radar} />
-        )}
-        <p className="analysis-method-note">
-          评分只反映教练目标达成、双侧差异和本周期恢复记录，不用于选材或伤病诊断；待采集项不计0分。
         </p>
       </AppCard>
     ),
@@ -404,7 +298,7 @@ export function OverviewPage(props: Props) {
         <div className="training-analytics-heading-row">
           <PanelHeading
             title="训练量统计"
-            subtitle="整体投入 · 专项 · 体能 · 生理生化 · RPE"
+            subtitle="整体投入 · 专项 · 体能"
           />
         </div>
         {overviewError ? (
@@ -441,46 +335,15 @@ export function OverviewPage(props: Props) {
                 days: [],
               }
             }
-            physiology={trainingOverview?.physiologyHeatmap || { metrics: [] }}
           />
         )}
       </AppCard>
     ),
-    'training-intensity': (
-      <AppCard variant="chart" className="professional-panel analysis-feature-panel">
-        <PanelHeading title="训练强度占比" subtitle="按原始强度区间统计训练时长" />
-        <TrainingIntensityChart data={overview?.intensityDistribution || []} />
-      </AppCard>
-    ),
-    'training-content': (
-      <AppCard variant="chart" className="professional-panel analysis-feature-panel">
-        <PanelHeading title="训练时长占比" subtitle="按内容类别统计已记录时长（当前页面时间范围）" />
-        <TrainingContentChart project={props.project} records={analysisRecords} />
-      </AppCard>
-    ),
-    'water-land-load': (
-      <AppCard variant="chart" className="professional-panel analysis-feature-panel">
-        <PanelHeading title="实际训练负荷占比" subtitle="专项 · 体能 · 恢复（SRPE 训练负荷）" />
-        <TrainingLoadEnergyChart
-          data={
-            overview?.trainingLoadRatio || {
-              specialLoad: 0,
-              physicalLoad: 0,
-              recoveryLoad: 0,
-              totalLoad: 0,
-              specialPercentage: 0,
-              physicalPercentage: 0,
-              recoveryPercentage: 0,
-            }
-          }
-        />
-      </AppCard>
-    ),
   };
 
-  // 观察员不展示损伤与输送单位模块（服务端会整体剔除这些字段），
+  // 观察员不展示损伤模块（服务端会整体剔除这些字段），
   // 指标卡片单独成行，按实际数量均分，避免固定 6 列时留空位。
-  const hiddenForObserver = new Set(['recovery-time', 'injury-analysis', 'birthplace-map']);
+  const hiddenForObserver = new Set(['recovery-time', 'injury-analysis']);
   const visibleCardIds = defaultOrder.filter(
     (id) => cardMeta[id] && (props.user.role !== 'OBS' || !hiddenForObserver.has(id))
   );
