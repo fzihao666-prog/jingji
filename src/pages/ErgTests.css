@@ -1,0 +1,85 @@
+.template-preview-dialog.erg-entry {
+  width: min(980px, 96vw);
+}
+.erg-table :is(td, th) {
+  white-space: nowrap;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.erg-table input,
+.special-dashboard-page select[aria-label='测试距离'] {
+  width: 104px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: inherit;
+  background: var(--paper);
+  font: inherit;
+}
+.erg-summary,
+.erg-splits {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px;
+  background: var(--mist);
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+.erg-summary strong {
+  font-size: 20px;
+}
+.erg-splits div {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.erg-diff i {
+  display: inline-block;
+  width: 112px;
+  background: linear-gradient(to right, transparent 49%, var(--line) 49% 51%, transparent 51%);
+  height: 16px;
+  vertical-align: middle;
+  position: relative;
+  margin-right: 6px;
+}
+.erg-diff b {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  height: 8px;
+  border-radius: 3px;
+  background: #ca6126;
+}
+.erg-diff[data-fast='true'] {
+  color: #087255;
+}
+.erg-diff[data-fast='true'] b {
+  left: auto;
+  right: 50%;
+  background: #13936f;
+}
+
+.special-dashboard-page .strength-overview-fixed {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-height: max-content;
+  height: auto;
+}
+.special-dashboard-page
+  .strength-overview-fixed
+  > :is(.strength-calendar, .strength-overview-filters) {
+  flex: none;
+  min-height: max-content;
+  height: auto;
+  width: 100%;
+}
+
+.special-dashboard-page .strength-overview-fixed .strength-overview-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

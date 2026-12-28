@@ -1703,6 +1703,12 @@ export const api = {
       specialTestComparison: SpecialTestComparison | null;
     }>(`/api/special-training/overview?${params}`);
   },
+  ergTests(query:import('../shared/erg-tests').ErgQuery,entry?:{date:string;rows:import('../shared/erg-tests').ErgScore[]}){
+const {from,to,distance,teamId}=query
+const params=new URLSearchParams({from,to,distance:String(distance)})
+if(teamId) params.set('teamId',String(teamId))
+return request<import('../shared/erg-tests').ErgResult[]>('/api/special-tests/erg?'+params,entry?{method:'POST',body:JSON.stringify({...query,...entry})}:{})
+},
   async specialTests(
     from: string,
     to: string,
