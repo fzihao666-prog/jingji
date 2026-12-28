@@ -68,7 +68,39 @@ import {
 
 import {readOrganization} from '../access/coach-organization.ts';
 import {supervisorName} from '../../shared/coach-organization.ts';
+import {teamPlanScope} from '../training-plan/team-plan-scope.ts';
+import {readTeamPlans} from '../training-plan/team-plan-service.ts';
+import {weeklyStatus} from '../../shared/weekly-status.ts';
+import {weekDate,weekStart} from '../../shared/team-plan-week.ts';
 export function registerAthleteRoutes(app: Express) {
+  app.get('/api/data-completeness/weekly-plans',requireAuth,requireRole('SCC','REG','TD','DMD'),(req,res)=>{
+    const now=Date.now();
+    const today=beijingDate(new Date(now));
+    const from=String(req.query.from||today),to=String(req.query.to||today);
+    if(from>today||to>today)return res.status(400).json({message:'不能选择未来日期'});
+    if(!isValidIsoDate(from)||!isValidIsoDate(to)||from>to||Date.parse(to)-Date.parse(from)>366*86400000)
+      return res.status(400).json({message:'请选择一年以内的日期范围'});
+    const entries=readOrganization().entries;
+    const teams=teamPlanScope(db,req.authUser!).teams;
+    const rows=teams.flatMap(team=>{
+      const coaches=readTeamCoaches(db,team.project,team.name);
+      if(req.query.coach&&!coaches.some(c=>String(c.id)===req.query.coach))return [];
+      const created=String(db.prepare("SELECT date(created_at,'+8 hours') AS day FROM project_teams WHERE id=?").get(team.id)?.day||'');
+      const plans=readTeamPlans(db,team.id).filter(p=>p.startDate>=weekStart(from)&&p.startDate<=to&&p.endDate===weekDate(p.startDate,6));
+      const result=[];
+      for(let week=weekStart(from);week<=to;week=weekDate(week,7)){
+        const versions=plans.filter(p=>p.startDate===week);
+        if(weekDate(week,6)<created&&!versions.length)continue;
+        const assigned=coaches.filter(c=>!req.query.coach||String(c.id)===req.query.coach)
+          .map(c=>({id:c.id,name:c.displayName,leader:supervisorName(entries,c.displayName)}));
+        result.push({...team,...weeklyStatus(week,versions,now),coaches:assigned,
+          coach:assigned.map(c=>c.name).join('、'),leader:[...new Set(assigned.map(c=>c.leader).filter(Boolean))].join('、')});
+      }
+      return result;
+    });
+    res.setHeader('Cache-Control','no-store');
+    res.json(rows);
+  });
   registerFmsEditRoutes(app);
   registerAthleteBiochemistryRoutes(app);
   app.get('/api/admin/athletes/inactive', requireAuth, requireRole('REG', 'TD', 'DMD'), (req, res) => {

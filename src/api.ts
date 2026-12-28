@@ -620,6 +620,9 @@ export const api = {
       body: JSON.stringify({ name }),
     });
   },
+  weeklyPlans(params:URLSearchParams,signal:AbortSignal){
+    return request<import('../shared/weekly-status').WeeklyRow[]>('/api/data-completeness/weekly-plans?'+params,{signal});
+  },
   completenessTests(signal: AbortSignal) {
     return request<{
       supervisors?:Record<string,string>;

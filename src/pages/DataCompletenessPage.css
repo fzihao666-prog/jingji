@@ -371,3 +371,18 @@
   color: var(--ink);
   font: inherit;
 }
+.weekly-detail {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 9px;
+  background: #fff6f6;
+}
+.weekly-detail button { float: right; }
+.uploads button[data-status="按时填写"] { background: #e5f6ef; color: #087654; }
+.uploads button[data-status="超时填写"] { background: #fff0dc; color: #974d00; }
+.uploads button[data-status="未填写"] { background: #ffe6e9; color: #bb1934; }
+.uploads button[data-status="待填写"] { background: #e8f1ff; color: #245fb3; }
+.uploads button[data-status][aria-pressed="true"] { outline: 2px solid currentColor; }
+@media (min-width: 1200px) {
+  .upload-cards.weekly-cards { grid-template-columns: repeat(auto-fit,minmax(120px,1fr)); }
+}

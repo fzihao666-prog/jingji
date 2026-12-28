@@ -96,6 +96,7 @@ function CompactValues({ items }: { items: { label: string; value: string | numb
   );
 }
 
+import {WeeklyPlans} from './WeeklyPlans';
 export default function DataCompletenessPage({
   athletes,
   isCoach,
@@ -106,6 +107,7 @@ export default function DataCompletenessPage({
   onRefresh: () => void;
 }) {
   const [f, set] = useState(initial);
+  const [weekly,setWeekly]=useState(false);
   const [matrix, setMatrix] = useState<Partial<Record<Tab, boolean>>>({});
   const [hidden, setHidden] = useState<Partial<Record<Tab, string[]>>>({});
   const update = (v: Partial<typeof initial>) => set((old) => ({ ...old, page: 1, ...v }));
@@ -367,7 +369,7 @@ export default function DataCompletenessPage({
               <RefreshCw size={16} aria-hidden />
               刷新
             </button>
-            <button data-action="file"
+            {!weekly&&<button data-action="file"
               type="button"
               className="secondary-button info-button"
               disabled={!rows.length || !data || invalid}
@@ -375,7 +377,7 @@ export default function DataCompletenessPage({
             >
               <Download size={16} aria-hidden />
               导出 Excel
-            </button>
+            </button>}
           </>
         }
       />
@@ -456,7 +458,7 @@ export default function DataCompletenessPage({
         <p role="status">正在加载统计…</p>
       ) : (
         <>
-          <div className="upload-cards">
+          {!weekly&&<div className="upload-cards">
             {cards.map(([Icon, name, num, target, state, tone]) => (
               <button
                 type="button"
@@ -469,7 +471,7 @@ export default function DataCompletenessPage({
                 <strong>{num}</strong>
               </button>
             ))}
-          </div>
+          </div>}
           <section className="panel">
             <div className="upload-tabs">
               {tabs
@@ -478,13 +480,15 @@ export default function DataCompletenessPage({
                   <button
                     type="button"
                     key={t}
-                    aria-pressed={tab === t}
-                    onClick={() => switchTab(t)}
+                    aria-pressed={!weekly&&tab === t}
+                    onClick={() => {setWeekly(false);switchTab(t)}}
                   >
                     {t}
                   </button>
                 ))}
+              <button type="button" aria-pressed={weekly} onClick={()=>setWeekly(true)}>周计划</button>
             </div>
+            {weekly?<WeeklyPlans today={data.today} coach={coach} team={team} project={project} version={version}/>:<>
             <p className="upload-intro" role="note">
               <Info size={14} aria-hidden />
               {tabIntro[tab]}
@@ -718,7 +722,7 @@ export default function DataCompletenessPage({
               >
                 下一页
               </button>
-            </footer>
+            </footer></>}
           </section>
         </>
       )}
