@@ -4,9 +4,12 @@ import { resolveTeamPlanSessions, type TeamPlanSession } from '../../shared/team
 import { api } from '../api';
 import { activePlan } from './plan-session-text';
 import { PlanSession } from './PlanSession';
+import {PlanDuration} from './PlanDuration';
+import {isStretch} from '../../shared/plan-duration';
 
 type Props = {
   athleteId?: number | null;
+  gender?:string;
   project: string;
   teamId: number;
   from: string;
@@ -14,7 +17,7 @@ type Props = {
   compact: boolean;
 };
 
-export function TeamPhysicalDays({ athleteId, project, teamId, from, to, compact }: Props) {
+export function TeamPhysicalDays({ gender,athleteId, project, teamId, from, to, compact }: Props) {
   const [sessions, setSessions] = useState<TeamPlanSession[]>();
   const [format, setFormat] = useState<'pdf' | 'xlsx' | 'docx' | 'md'>('xlsx');
   const [exportError, setExportError] = useState('');
@@ -69,12 +72,12 @@ export function TeamPhysicalDays({ athleteId, project, teamId, from, to, compact
         return (
           (plan
             ? athleteId
-              ? resolveTeamPlanSessions(plan, athleteId)
+              ? resolveTeamPlanSessions(plan, athleteId,gender)
               : plan.data.sessions
             : []
           ).filter(
             (s) =>
-              s.category === 'physical' &&
+              (s.category === 'physical' || isStretch(s.content)) &&
               s.date >= from &&
               s.date <= to &&
               weekStart(s.date) === week
@@ -90,7 +93,7 @@ export function TeamPhysicalDays({ athleteId, project, teamId, from, to, compact
           setError(reason instanceof Error ? reason.message : '队伍体能计划读取失败');
       });
     return () => controller.abort();
-  }, [athleteId, project, teamId, from, to, revision]);
+  }, [gender,athleteId, project, teamId, from, to, revision]);
   if (error)
     return (
       <div role="alert">
@@ -123,6 +126,7 @@ export function TeamPhysicalDays({ athleteId, project, teamId, from, to, compact
         </button>
       </div>
       {exportError && <p role="alert">{exportError}</p>}
+      <PlanDuration sessions={sessions} physicalOnly/>
       {[...new Set(sessions.map((s) => s.date))].sort().map((date) => (
         <div className="team-physical-day" key={date}>
           <time dateTime={date}>{date}</time>

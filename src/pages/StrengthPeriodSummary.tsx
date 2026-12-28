@@ -42,7 +42,7 @@ export function useStrengthPeriodSummary({ project, teamId, athleteId, from, to,
 }
 
 type PeriodProps = {
-  athletes: ReadonlyArray<{ id: number; name: string }>;
+  athletes: ReadonlyArray<{ id: number; name: string;gender?:string }>;
   period: StrengthOverviewPeriod;
   summary: ReturnType<typeof useStrengthPeriodSummary>;
 };
@@ -100,7 +100,7 @@ export function StrengthPeriodPlan({ project, teamId, athleteId, athletes, from,
         {children}
         {teamId !== null && <>
           <PlanMode compact={compact} onChange={setCompact} />
-          <TeamPhysicalDays athleteId={athleteId} key={JSON.stringify([project,teamId,athleteId,from,to])}
+          <TeamPhysicalDays athleteId={athleteId} gender={athletes.find(a=>a.id===athleteId)?.gender} key={JSON.stringify([project,teamId,athleteId,from,to])}
             project={project} teamId={teamId} from={from} to={to} compact={compact} />
         </>}
         {teamId !== null && (error ? <div role="alert"><p>{error}</p><button type="button" className="secondary-button"
