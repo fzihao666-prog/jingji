@@ -689,7 +689,7 @@ export function registerAthleteRoutes(app: Express) {
     const ids = accessibleAthleteIds(req.authUser!);
     const today = currentTrainingDate();
     if (!ids.length)
-      return res.json({ today, tests: [], plans: [], resolvedAnomalies: [], notes: [] });
+      return res.json({ today, tests: [], plans: [], notes: [] });
     const tests = db.prepare(`
       SELECT DISTINCT a.id AS athleteId, s.test_date AS day,
         CASE WHEN s.test_type='FMS测试' THEN 'fms' ELSE 'fitness' END AS kind,
@@ -721,47 +721,13 @@ export function registerAthleteRoutes(app: Express) {
       return catalog.filter(m => selected.has(m.code) && ['体能测试','力量素质测试'].includes(m.testType))
         .map(({ code, label, unit }) => ({ athleteId, start, end, code, label, unit }));
     });
-    const resolvedAnomalies = db.prepare(`
-      SELECT athlete_id AS athleteId, issue, resolved_by AS resolvedBy, resolved_at AS resolvedAt
-      FROM test_anomaly_resolutions
-      WHERE athlete_id IN (${ids.map(() => '?').join(',')})
-      ORDER BY resolved_at DESC
-    `).all(...ids);
     const notes = db.prepare(`
       SELECT athlete_id AS athleteId, category, day, note, updated_by AS updatedBy, updated_at AS updatedAt
       FROM test_collection_notes
       WHERE athlete_id IN (${ids.map(() => '?').join(',')})
     `).all(...ids);
     res.setHeader('Cache-Control','no-store');
-    res.json({ today, tests, plans, resolvedAnomalies, notes });
-  });
-
-  app.post('/api/data-completeness/anomalies', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {
-    const athleteId = Number(req.body?.athleteId);
-    const issue = cleanString(req.body?.issue);
-    const resolved = req.body?.resolved !== false;
-    if (!Number.isInteger(athleteId) || athleteId <= 0 || !issue || issue.length > 100)
-      return res.status(400).json({ message: '异常信息无效。' });
-    if (!accessibleAthleteIds(req.authUser!).includes(athleteId))
-      return res.status(403).json({ message: '无权操作该运动员的异常。' });
-    const userId = req.authUser!.id;
-    if (resolved) {
-      db.prepare(
-        'INSERT OR IGNORE INTO test_anomaly_resolutions (athlete_id, issue, resolved_by) VALUES (?, ?, ?)'
-      ).run(athleteId, issue, userId);
-      db.prepare(
-        'INSERT INTO audit_logs (user_id, action, entity_type, entity_id, detail) VALUES (?, ?, ?, ?, ?)'
-      ).run(userId, 'RESOLVE_TEST_ANOMALY', 'athlete', athleteId, issue);
-    } else {
-      const result = db.prepare(
-        'DELETE FROM test_anomaly_resolutions WHERE athlete_id = ? AND issue = ?'
-      ).run(athleteId, issue);
-      if (result.changes)
-        db.prepare(
-          'INSERT INTO audit_logs (user_id, action, entity_type, entity_id, detail) VALUES (?, ?, ?, ?, ?)'
-        ).run(userId, 'RESTORE_TEST_ANOMALY', 'athlete', athleteId, issue);
-    }
-    res.json({ message: resolved ? '异常已消除。' : '异常已恢复。' });
+    res.json({ today, tests, plans, notes });
   });
 
   app.post('/api/data-completeness/notes', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {

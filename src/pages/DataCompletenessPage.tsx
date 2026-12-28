@@ -17,13 +17,44 @@ import { PageContainer, PageHeader } from '../components/PageLayout';
 import { completeness } from './completeness';
 import { report, tabs, type Tab, type Results } from './completenessReport';
 import { columnWeights, columnWidths } from './completeness-widths';
+import { teamTestDays } from './completeness-test-days';
 import { CollectionNoteCell } from './CollectionNoteCell';
 import './DataCompletenessPage.css';
 
-type AnomalyStatus = '未消除' | '已消除' | '全部';
 type NoteCategory = 'basic' | 'fitness' | 'fms';
+type Line = ReturnType<typeof report>['lines'][number];
 const noteKey = (athleteId: number, category: string, day: string) =>
   `${athleteId}\u0000${category}\u0000${day}`;
+function filterLines(
+  lines: Line[],
+  o: {
+    head: string[];
+    nameColumn: string;
+    query: string;
+    chosen: string;
+    status: string;
+  }
+) {
+  return lines.filter((r) => {
+    if (!String(r.cells[o.head.indexOf(o.nameColumn)]).includes(o.query.trim())) return false;
+    if (o.chosen) {
+      const value = r.cells[o.head.indexOf(o.chosen)];
+      if (o.status === '未测该项') return value === '';
+      if (o.status === '已测该项') return value !== '';
+    }
+    return !o.status || r.state === o.status || (!o.chosen && o.status.endsWith('该项'));
+  });
+}
+function groupLines(lines: Line[]) {
+  const groups = new Map<string, Line[]>();
+  for (const row of lines) {
+    const key = `${row.cells[0] ?? ''}\u0000${row.cells[1] ?? ''}`;
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
 const initial = {
   coach: '',
   project: '',
@@ -33,8 +64,8 @@ const initial = {
   query: '',
   metric: '',
   status: '',
-  anomalyStatus: '未消除' as AnomalyStatus,
   latest: false,
+  testDay: '',
   page: 1,
   tab: '体能测试' as Tab,
 };
@@ -96,8 +127,10 @@ export default function DataCompletenessPage({
       });
     return () => c.abort();
   }, [version]);
-  const { coach, project, team, from, to, tab, metric, status, latest } = f;
+  const { coach, project, team, from, to, tab, metric, status, latest, testDay } = f;
   const invalid = !!from && !!to && from > to;
+  const summary = tab === '综合统计',
+    test = tab === '体能测试' || tab === 'FMS';
   const { people, scope } = useMemo(() => {
     const roster = athletes.filter(
       (a) =>
@@ -112,17 +145,55 @@ export default function DataCompletenessPage({
     };
     return { scope, people: completeness(roster, scope) };
   }, [athletes, data, coach, project, team, from, to]);
-  const grid = useMemo(
+  // 先按全量记录确定当前分页对应的队伍，使测试日期下拉只列出该队真实有上传的日期。
+  const fullGrid = useMemo(
     () => report(people, scope, tab, isCoach, from, to, latest, coach),
     [people, scope, tab, isCoach, from, to, latest, coach]
   );
-  const resolvedKeys = useMemo(
+  const fullRows = useMemo(
     () =>
-      new Set(
-        (data?.resolvedAnomalies ?? []).map((r) => `${r.athleteId}\u0000${r.issue}`)
-      ),
-    [data]
+      filterLines(fullGrid.lines, {
+        head: fullGrid.head,
+        nameColumn: summary ? '教练员' : '运动员',
+        query: f.query,
+        chosen: fullGrid.columns.includes(metric) ? metric : '',
+        status,
+      }),
+    [fullGrid, summary, f.query, metric, status]
   );
+  const currentTeamIds = useMemo(() => {
+    const groups = groupLines(fullRows);
+    const current = groups[Math.min(f.page, Math.max(1, groups.length)) - 1] ?? [];
+    return new Set(current.map((r) => r.id));
+  }, [fullRows, f.page]);
+  const testDates = useMemo(
+    () => teamTestDays(scope.tests, currentTeamIds, tab === 'FMS' ? 'fms' : 'fitness'),
+    [scope.tests, currentTeamIds, tab]
+  );
+  // testDay 为空或超出当前队伍范围时自动跟随该队最新测试日期，'all' 表示查看全部日期。
+  const activeDay =
+    test && testDay !== 'all'
+      ? testDates.includes(testDay)
+        ? testDay
+        : testDates[0] || ''
+      : '';
+  const grid = useMemo(
+    () =>
+      activeDay
+        ? report(
+            people,
+            { ...scope, tests: scope.tests.filter((t) => t.day === activeDay) },
+            tab,
+            isCoach,
+            from,
+            to,
+            latest,
+            coach
+          )
+        : fullGrid,
+    [people, scope, tab, isCoach, from, to, latest, coach, activeDay, fullGrid]
+  );
+  const rowNoteDay = (r: { day?: string }) => r.day || activeDay;
   const notes = useMemo(() => {
     const map = new Map<string, string>();
     for (const n of data?.notes ?? []) map.set(noteKey(n.athleteId, n.category, n.day), n.note);
@@ -131,40 +202,22 @@ export default function DataCompletenessPage({
   const noteCategory: NoteCategory =
     tab === '基础信息' ? 'basic' : tab === 'FMS' ? 'fms' : 'fitness';
   const { head, columns } = grid;
-  const summary = tab === '综合统计',
-    test = tab === '体能测试' || tab === 'FMS';
   const chosen = columns.includes(metric) ? metric : '';
   const shown = head
     .map((_, i) => i)
     .filter((i) => !chosen || !columns.includes(head[i]) || head[i] === chosen);
-  const rows = grid.lines.filter((r) => {
-    if (!String(r.cells[head.indexOf(summary ? '教练员' : '运动员')]).includes(f.query.trim()))
-      return false;
-    if (tab === '数据异常') {
-      const resolved = resolvedKeys.has(`${r.id}\u0000${r.issue ?? ''}`);
-      if (
-        (f.anomalyStatus === '未消除' && resolved) ||
-        (f.anomalyStatus === '已消除' && !resolved)
-      )
-        return false;
-    }
-    if (chosen) {
-      const value = r.cells[head.indexOf(chosen)];
-      if (status === '未测该项') return value === '';
-      if (status === '已测该项') return value !== '';
-    }
-    return !status || r.state === status || (!chosen && status.endsWith('该项'));
-  });
-  const teamGroups = useMemo(() => {
-    const groups = new Map<string, typeof rows>();
-    for (const row of rows) {
-      const key = `${row.cells[0] ?? ''}\u0000${row.cells[1] ?? ''}`;
-      const group = groups.get(key) ?? [];
-      group.push(row);
-      groups.set(key, group);
-    }
-    return [...groups.values()];
-  }, [rows]);
+  const rows = useMemo(
+    () =>
+      filterLines(grid.lines, {
+        head,
+        nameColumn: summary ? '教练员' : '运动员',
+        query: f.query,
+        chosen,
+        status,
+      }),
+    [grid, head, summary, f.query, chosen, status]
+  );
+  const teamGroups = useMemo(() => groupLines(rows), [rows]);
   const pages = Math.max(1, teamGroups.length),
     page = Math.min(f.page, pages);
   const visible = teamGroups[page - 1] ?? [];
@@ -181,27 +234,14 @@ export default function DataCompletenessPage({
       .map((a) => [String(a.teamId), a.team])
   );
   const switchTab = (tab: Tab, status = '') =>
-    update({ tab, status, metric: '', query: '', latest: false, anomalyStatus: '未消除' });
-  async function toggleAnomaly(athleteId: number, issue: string, resolved: boolean) {
-    try {
-      setActionError('');
-      await api.resolveAnomaly(athleteId, issue, resolved);
-      save((old) =>
-        old
-          ? {
-              ...old,
-              resolvedAnomalies: resolved
-                ? [...(old.resolvedAnomalies ?? []), { athleteId, issue }]
-                : (old.resolvedAnomalies ?? []).filter(
-                    (r) => !(r.athleteId === athleteId && r.issue === issue)
-                  ),
-            }
-          : old
-      );
-    } catch {
-      setActionError('异常操作失败，请重试。');
-    }
-  }
+    update({
+      tab,
+      status,
+      metric: '',
+      query: '',
+      latest: false,
+      testDay: '',
+    });
   function saveNote(athleteId: number, category: NoteCategory, day: string, note: string) {
     const key = noteKey(athleteId, category, day);
     save((old) =>
@@ -237,13 +277,13 @@ export default function DataCompletenessPage({
       setExportError(false);
       const x = await import('@e965/xlsx');
       const book = x.utils.book_new();
-      const cols = shown.filter((i) => head[i] !== '操作');
+      const cols = shown;
       const sheet = x.utils.aoa_to_sheet([
         cols.map((i) => head[i]),
         ...rows.map((r) =>
           cols.map((i) =>
             head[i] === '备注'
-              ? notes.get(noteKey(r.id, noteCategory, r.day ?? '')) ?? ''
+              ? notes.get(noteKey(r.id, noteCategory, rowNoteDay(r))) ?? ''
               : r.cells[i]
           )
         ),
@@ -469,18 +509,23 @@ export default function DataCompletenessPage({
                       <option key={k}>{k}</option>
                     ))}
                   </select>
+                  {test && (
+                    <select
+                      aria-label="测试日期"
+                      value={activeDay || 'all'}
+                      onChange={(e) =>
+                        update({ testDay: e.target.value === 'all' ? 'all' : e.target.value })
+                      }
+                    >
+                      <option value="all">全部日期</option>
+                      {testDates.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </>
-              )}
-              {tab === '数据异常' && (
-                <select
-                  aria-label="消除状态"
-                  value={f.anomalyStatus}
-                  onChange={(e) => update({ anomalyStatus: e.target.value as AnomalyStatus })}
-                >
-                  {(['未消除', '已消除', '全部'] as const).map((v) => (
-                    <option key={v}>{v}</option>
-                  ))}
-                </select>
               )}
               <input
                 type="search"
@@ -503,7 +548,7 @@ export default function DataCompletenessPage({
                   ))}
                 </div>
               )}
-              {test && (
+              {test && !activeDay && (
                 <div className="upload-toggle">
                   {['全部记录', '最近一次'].map((v, i) => (
                     <button
@@ -617,29 +662,13 @@ export default function DataCompletenessPage({
                               {...pin(j)}
                               className={v === '' && r.missing.includes(k) ? 'upload-missing' : ''}
                             >
-                              {k === '操作' ? (
-                                r.issue ? (
-                                  <button
-                                    type="button"
-                                    className="secondary-button"
-                                    onClick={() =>
-                                      toggleAnomaly(
-                                        r.id,
-                                        r.issue!,
-                                        !resolvedKeys.has(`${r.id}\u0000${r.issue}`)
-                                      )
-                                    }
-                                  >
-                                    {resolvedKeys.has(`${r.id}\u0000${r.issue}`) ? '恢复' : '消除'}
-                                  </button>
-                                ) : null
-                              ) : k === '备注' ? (
+                              {k === '备注' ? (
                                 <CollectionNoteCell
                                   athleteId={r.id}
                                   category={noteCategory}
-                                  day={r.day ?? ''}
-                                  note={notes.get(noteKey(r.id, noteCategory, r.day ?? '')) ?? ''}
-                                  onSave={(text) => saveNote(r.id, noteCategory, r.day ?? '', text)}
+                                  day={rowNoteDay(r)}
+                                  note={notes.get(noteKey(r.id, noteCategory, rowNoteDay(r))) ?? ''}
+                                  onSave={(text) => saveNote(r.id, noteCategory, rowNoteDay(r), text)}
                                   onError={setActionError}
                                 />
                               ) : k.endsWith('完整度') ? (

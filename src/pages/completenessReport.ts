@@ -12,7 +12,6 @@ export type Line = {
   id: number;
   missing: string[];
   expected: string[];
-  issue?: string;
   day?: string;
 };
 export const tabs = ['综合统计', '基础信息', '体能测试', 'FMS', '数据异常'] as const;
@@ -78,7 +77,6 @@ export function report(
       missing: string[] = [],
       expected: string[] = [],
       empty = false,
-      issue?: string,
       day = ''
     ) => {
       const state = empty
@@ -88,7 +86,7 @@ export function report(
           : missing.length
             ? '部分缺失'
             : '完整';
-      lines.push({ id: a.id, cells: [...base, ...values], missing, expected, state, issue, day });
+      lines.push({ id: a.id, cells: [...base, ...values], missing, expected, state, day });
     };
     if (basic) {
       const keys = Object.keys(r.fields);
@@ -110,18 +108,11 @@ export function report(
         const day = issue.slice(0, 10);
         for (const t of records.filter((t) => t.day === day))
           add(
-            [
-              day,
-              t.kind === 'fitness' ? '体测' : 'FMS',
-              title(t),
-              t.value ?? '',
-              issue.slice(11),
-              '',
-            ],
+            [day, t.kind === 'fitness' ? '体测' : 'FMS', title(t), t.value ?? '', issue.slice(11)],
             [],
             [],
             false,
-            issue
+            day
           );
       }
       continue;
@@ -214,7 +205,6 @@ export function report(
         missing,
         expected,
         !map,
-        undefined,
         day
       );
     }
@@ -228,7 +218,7 @@ export function report(
         ...prefix,
         '运动员',
         ...(anomaly
-          ? ['日期', '类别', '指标', '成绩', '疑点', '操作']
+          ? ['日期', '类别', '指标', '成绩', '疑点']
           : [
               ...(basic ? [] : ['测试日期']),
               ...columns,

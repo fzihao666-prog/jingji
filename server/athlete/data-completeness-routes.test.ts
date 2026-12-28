@@ -31,7 +31,6 @@ async function completeness(actor: number) {
   const res = await request('/api/data-completeness', actor);
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
   return (await res.json()) as {
-    resolvedAnomalies: Array<{ athleteId: number; issue: string; resolvedBy?: number }>;
     notes: Array<{ athleteId: number; category: string; day: string; note: string; updatedBy?: number }>;
   };
 }
@@ -57,12 +56,6 @@ beforeAll(async () => {
     CREATE TABLE metric_definitions (code TEXT PRIMARY KEY, label TEXT);
     CREATE TABLE test_collection_expectations (team_id INTEGER, from_date TEXT, to_date TEXT,
       athlete_ids_json TEXT, metric_codes_json TEXT, confirmed_by INTEGER);
-    CREATE TABLE test_anomaly_resolutions (
-      athlete_id INTEGER NOT NULL, issue TEXT NOT NULL, resolved_by INTEGER NOT NULL,
-      resolved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (athlete_id, issue),
-      FOREIGN KEY (athlete_id) REFERENCES athletes(id) ON DELETE CASCADE,
-      FOREIGN KEY (resolved_by) REFERENCES users(id)
-    );
     CREATE TABLE test_collection_notes (
       athlete_id INTEGER NOT NULL, category TEXT NOT NULL CHECK(category IN ('basic', 'fitness', 'fms')),
       day TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', updated_by INTEGER NOT NULL,
@@ -85,7 +78,7 @@ beforeAll(async () => {
 });
 beforeEach(() =>
   database.exec(`
-    DELETE FROM test_anomaly_resolutions; DELETE FROM test_collection_notes; DELETE FROM audit_logs;
+    DELETE FROM test_collection_notes; DELETE FROM audit_logs;
     DELETE FROM users; DELETE FROM user_area_permissions; DELETE FROM user_project_permissions;
     DELETE FROM user_team_permissions;
     DELETE FROM test_measurements; DELETE FROM test_sessions; DELETE FROM test_collection_expectations;
@@ -103,53 +96,6 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   database.close();
   vi.unstubAllEnvs();
-});
-
-describe('异常消除记录', () => {
-  const issue = '2026-01-05 未来日期';
-  it('消除与恢复写入消除表与审计日志，并按数据权限返回已消除记录', async () => {
-    const resolve = await request('/api/data-completeness/anomalies', 1, {
-      athleteId: 101,
-      issue,
-      resolved: true,
-    });
-    expect(resolve.status).toBe(200);
-    await request('/api/data-completeness/anomalies', 1, { athleteId: 102, issue, resolved: true });
-
-    const admin = await completeness(1);
-    expect(admin.resolvedAnomalies).toHaveLength(2);
-    const coach = await completeness(2);
-    expect(coach.resolvedAnomalies).toEqual([
-      expect.objectContaining({ athleteId: 101, issue, resolvedBy: 1 }),
-    ]);
-    expect(
-      database.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action='RESOLVE_TEST_ANOMALY'").get()
-    ).toEqual({ n: 2 });
-
-    const restore = await request('/api/data-completeness/anomalies', 1, {
-      athleteId: 101,
-      issue,
-      resolved: false,
-    });
-    expect(restore.status).toBe(200);
-    const after = await completeness(2);
-    expect(after.resolvedAnomalies).toEqual([]);
-    expect(
-      database.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action='RESTORE_TEST_ANOMALY'").get()
-    ).toEqual({ n: 1 });
-  });
-
-  it('拒绝范围外运动员与无效异常参数', async () => {
-    expect(
-      (await request('/api/data-completeness/anomalies', 2, { athleteId: 102, issue })).status
-    ).toBe(403);
-    expect(
-      (await request('/api/data-completeness/anomalies', 1, { athleteId: 101, issue: '' })).status
-    ).toBe(400);
-    expect(
-      (await request('/api/data-completeness/anomalies', 1, { athleteId: 0, issue })).status
-    ).toBe(400);
-  });
 });
 
 describe('未上传原因备注', () => {

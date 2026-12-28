@@ -370,16 +370,6 @@ export function initializeDatabase(
     FOREIGN KEY (user_id) REFERENCES users(id)
   );
 
-  CREATE TABLE IF NOT EXISTS test_anomaly_resolutions (
-    athlete_id INTEGER NOT NULL,
-    issue TEXT NOT NULL,
-    resolved_by INTEGER NOT NULL,
-    resolved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (athlete_id, issue),
-    FOREIGN KEY (athlete_id) REFERENCES athletes(id) ON DELETE CASCADE,
-    FOREIGN KEY (resolved_by) REFERENCES users(id)
-  );
-
   CREATE TABLE IF NOT EXISTS test_collection_notes (
     athlete_id INTEGER NOT NULL,
     category TEXT NOT NULL CHECK(category IN ('basic', 'fitness', 'fms')),
