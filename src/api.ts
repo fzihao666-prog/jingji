@@ -625,7 +625,14 @@ export const api = {
       today: string;
       tests: Array<{ athleteId: number; day: string; kind: string; code: string | null; label?: string; unit?: string; value?: number | null; side?: string }>;
       plans?: Array<{ athleteId: number; start: string; end: string; code: string; label: string; unit: string }>;
+      resolvedAnomalies?: Array<{ athleteId: number; issue: string; resolvedBy?: number; resolvedAt?: string }>;
     }>('/api/data-completeness', { signal });
+  },
+  async resolveAnomaly(athleteId: number, issue: string, resolved: boolean) {
+    return request<{ message: string }>('/api/data-completeness/anomalies', {
+      method: 'POST',
+      body: JSON.stringify({ athleteId, issue, resolved }),
+    });
   },
   async athletes(options?: { signal?: AbortSignal; timeoutMs?: number }) {
     return request<{ athletes: Athlete[] }>('/api/athletes', options);

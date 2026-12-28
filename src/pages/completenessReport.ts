@@ -12,6 +12,7 @@ export type Line = {
   id: number;
   missing: string[];
   expected: string[];
+  issue?: string;
 };
 export const tabs = ['综合统计', '基础信息', '体能测试', 'FMS', '数据异常'] as const;
 export type Tab = (typeof tabs)[number];
@@ -75,7 +76,8 @@ export function report(
       values: Cell[],
       missing: string[] = [],
       expected: string[] = [],
-      empty = false
+      empty = false,
+      issue?: string
     ) => {
       const state = empty
         ? '未测试'
@@ -84,7 +86,7 @@ export function report(
           : missing.length
             ? '部分缺失'
             : '完整';
-      lines.push({ id: a.id, cells: [...base, ...values], missing, expected, state });
+      lines.push({ id: a.id, cells: [...base, ...values], missing, expected, state, issue });
     };
     if (basic) {
       const keys = Object.keys(r.fields);
@@ -104,13 +106,20 @@ export function report(
       for (const issue of r.issues) {
         const day = issue.slice(0, 10);
         for (const t of records.filter((t) => t.day === day))
-          add([
-            day,
-            t.kind === 'fitness' ? '体测' : 'FMS',
-            title(t),
-            t.value ?? '',
-            issue.slice(11),
-          ]);
+          add(
+            [
+              day,
+              t.kind === 'fitness' ? '体测' : 'FMS',
+              title(t),
+              t.value ?? '',
+              issue.slice(11),
+              '',
+            ],
+            [],
+            [],
+            false,
+            issue
+          );
       }
       continue;
     }
@@ -193,7 +202,9 @@ export function report(
           day || '未测试',
           ...values,
           ...(fms ? [total] : []),
-          expected.length ? expected.length - missing.length + '/' + expected.length : '未配置',
+          ...(fms || basic
+            ? [expected.length ? expected.length - missing.length + '/' + expected.length : '未配置']
+            : []),
           [...new Set(missing)].join('、'),
         ],
         missing,
@@ -211,12 +222,12 @@ export function report(
         ...prefix,
         '运动员',
         ...(anomaly
-          ? ['日期', '类别', '指标', '成绩', '疑点']
+          ? ['日期', '类别', '指标', '成绩', '疑点', '操作']
           : [
               ...(basic ? [] : ['测试日期']),
               ...columns,
               ...(fms ? ['总分'] : []),
-              fms || basic ? '完整度' : '周期完整度',
+              ...(fms || basic ? ['完整度'] : []),
               '缺失项',
             ]),
       ];

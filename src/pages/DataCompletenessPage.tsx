@@ -16,8 +16,10 @@ import { projectLabel } from '../../shared/projects';
 import { PageContainer, PageHeader } from '../components/PageLayout';
 import { completeness } from './completeness';
 import { report, tabs, type Tab, type Results } from './completenessReport';
+import { uploadByDay } from './completeness-upload';
 import './DataCompletenessPage.css';
 
+type AnomalyStatus = '未消除' | '已消除' | '全部';
 const initial = {
   coach: '',
   project: '',
@@ -27,6 +29,7 @@ const initial = {
   query: '',
   metric: '',
   status: '',
+  anomalyStatus: '未消除' as AnomalyStatus,
   latest: false,
   page: 1,
   tab: '体能测试' as Tab,
@@ -72,6 +75,7 @@ export default function DataCompletenessPage({
   const update = (v: Partial<typeof initial>) => set((old) => ({ ...old, page: 1, ...v }));
   const [data, save] = useState<Results>();
   const [error, fail] = useState('');
+  const [actionError, setActionError] = useState('');
   const [version, reload] = useState(0);
   const [exportError, setExportError] = useState(false);
   useEffect(() => {
@@ -108,6 +112,14 @@ export default function DataCompletenessPage({
     () => report(people, scope, tab, isCoach, from, to, latest, coach),
     [people, scope, tab, isCoach, from, to, latest, coach]
   );
+  const uploadRows = useMemo(() => uploadByDay(people, scope.tests), [people, scope.tests]);
+  const resolvedKeys = useMemo(
+    () =>
+      new Set(
+        (data?.resolvedAnomalies ?? []).map((r) => `${r.athleteId}\u0000${r.issue}`)
+      ),
+    [data]
+  );
   const { head, columns } = grid;
   const summary = tab === '综合统计',
     test = tab === '体能测试' || tab === 'FMS';
@@ -118,6 +130,14 @@ export default function DataCompletenessPage({
   const rows = grid.lines.filter((r) => {
     if (!String(r.cells[head.indexOf(summary ? '教练员' : '运动员')]).includes(f.query.trim()))
       return false;
+    if (tab === '数据异常') {
+      const resolved = resolvedKeys.has(`${r.id}\u0000${r.issue ?? ''}`);
+      if (
+        (f.anomalyStatus === '未消除' && resolved) ||
+        (f.anomalyStatus === '已消除' && !resolved)
+      )
+        return false;
+    }
     if (chosen) {
       const value = r.cells[head.indexOf(chosen)];
       if (status === '未测该项') return value === '';
@@ -151,7 +171,27 @@ export default function DataCompletenessPage({
       .map((a) => [String(a.teamId), a.team])
   );
   const switchTab = (tab: Tab, status = '') =>
-    update({ tab, status, metric: '', query: '', latest: false });
+    update({ tab, status, metric: '', query: '', latest: false, anomalyStatus: '未消除' });
+  async function toggleAnomaly(athleteId: number, issue: string, resolved: boolean) {
+    try {
+      setActionError('');
+      await api.resolveAnomaly(athleteId, issue, resolved);
+      save((old) =>
+        old
+          ? {
+              ...old,
+              resolvedAnomalies: resolved
+                ? [...(old.resolvedAnomalies ?? []), { athleteId, issue }]
+                : (old.resolvedAnomalies ?? []).filter(
+                    (r) => !(r.athleteId === athleteId && r.issue === issue)
+                  ),
+            }
+          : old
+      );
+    } catch {
+      setActionError('异常操作失败，请重试。');
+    }
+  }
   const cards = [
     [Users, '运动员总数', people.length, isCoach ? '体能测试' : '综合统计', '', 'blue'],
     [
@@ -171,11 +211,14 @@ export default function DataCompletenessPage({
       setExportError(false);
       const x = await import('@e965/xlsx');
       const book = x.utils.book_new();
+      const cols = shown.filter((i) => head[i] !== '操作');
       const sheet = x.utils.aoa_to_sheet([
-        shown.map((i) => head[i]),
-        ...rows.map((r) => shown.map((i) => r.cells[i])),
+        cols.map((i) => head[i]),
+        ...rows.map((r) => cols.map((i) => r.cells[i])),
       ]);
-      sheet['!cols'] = shown.map((i) => ({ wch: head[i] === '缺失项' ? 50 : 20 }));
+      sheet['!cols'] = cols.map((i) => ({
+        wch: head[i] === '缺失项' || head[i] === '疑点' ? 50 : 20,
+      }));
       x.utils.book_append_sheet(book, sheet, tab);
       x.writeFile(book, tab + '-' + data?.today + '.xlsx');
     } catch {
@@ -208,7 +251,9 @@ export default function DataCompletenessPage({
           ? 165
           : head[i] === '测试日期'
             ? 132
-            : 110
+            : head[i] === '操作'
+              ? 90
+              : 110
   );
   const teamInfo = visible[0]
     ? teamInfoColumns
@@ -333,6 +378,7 @@ export default function DataCompletenessPage({
         </button>
       </div>
       {exportError && <p role="alert">导出失败，请重试。</p>}
+      {actionError && <p role="alert">{actionError}</p>}
       {invalid || error ? (
         <p role="alert">{invalid ? '开始日期不能晚于结束日期' : error}</p>
       ) : !data ? (
@@ -400,6 +446,17 @@ export default function DataCompletenessPage({
                     ))}
                   </select>
                 </>
+              )}
+              {tab === '数据异常' && (
+                <select
+                  aria-label="消除状态"
+                  value={f.anomalyStatus}
+                  onChange={(e) => update({ anomalyStatus: e.target.value as AnomalyStatus })}
+                >
+                  {(['未消除', '已消除', '全部'] as const).map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
               )}
               <input
                 type="search"
@@ -540,7 +597,23 @@ export default function DataCompletenessPage({
                               {...pin(j)}
                               className={v === '' && r.missing.includes(k) ? 'upload-missing' : ''}
                             >
-                              {k.endsWith('完整度') ? (
+                              {k === '操作' ? (
+                                r.issue ? (
+                                  <button
+                                    type="button"
+                                    className="secondary-button"
+                                    onClick={() =>
+                                      toggleAnomaly(
+                                        r.id,
+                                        r.issue!,
+                                        !resolvedKeys.has(`${r.id}\u0000${r.issue}`)
+                                      )
+                                    }
+                                  >
+                                    {resolvedKeys.has(`${r.id}\u0000${r.issue}`) ? '恢复' : '消除'}
+                                  </button>
+                                ) : null
+                              ) : k.endsWith('完整度') ? (
                                 <b data-state={r.state}>{v}</b>
                               ) : v === '' ? (
                                 '—'
@@ -577,6 +650,34 @@ export default function DataCompletenessPage({
                 下一页
               </button>
             </footer>
+          </section>
+          <section className="panel upload-by-day">
+            <h3>按测试日期上传完整度</h3>
+            <div className="upload-scroll">
+              <table className="data-table" aria-label="按测试日期上传完整度">
+                <thead>
+                  <tr>
+                    <th>项目</th>
+                    <th>队伍</th>
+                    <th>测试日期</th>
+                    <th>体能测试</th>
+                    <th>FMS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {uploadRows.map((r) => (
+                    <tr key={`${r.project}\u0000${r.teamId ?? ''}\u0000${r.day}`}>
+                      <td>{projectLabel(r.project)}</td>
+                      <td>{r.team}</td>
+                      <td>{r.day}</td>
+                      <td>{`${r.fitness}/${r.total} (${Math.round((r.fitness / r.total) * 100)}%)`}</td>
+                      <td>{`${r.fms}/${r.total} (${Math.round((r.fms / r.total) * 100)}%)`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {!uploadRows.length && <p role="status">当前范围暂无测试日期记录</p>}
           </section>
         </>
       )}

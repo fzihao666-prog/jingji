@@ -70,9 +70,9 @@ it('体测按日保留不同成绩和零，按指定对象和周期判断缺项'
   const people = completeness(athletes, results);
   const grid = report(people, results, '体能测试', true, '', '', false);
   expect(grid.head).not.toContain('教练员');
+  expect(grid.head).not.toContain('周期完整度');
   expect(grid.lines[0].cells).toContain('0 / 32');
   expect(grid.lines[0].missing).toEqual(['卧推 (kg)']);
-  expect(grid.lines[1].cells).toContain('1/2');
   expect(grid.lines[2].state).toBe('未测试');
   expect(report(people, results, '体能测试', true, '', '', true).lines).toHaveLength(4);
   expect(report(people, results, '体能测试', true, today, '', true).lines[0].state).toBe('未配置');
@@ -110,4 +110,17 @@ it('七项含零可合计，跨日期不拼分，共同带队按教练筛选', (
   expect(
     report(people, results, 'FMS', false, '', '', false).lines.map((l) => l.missing.length)
   ).toEqual([1, 6]);
+});
+it('数据异常保留单条异常标识并提供操作列', () => {
+  const results: Results = {
+    today,
+    tests: [
+      { athleteId: 1, kind: 'fitness', day: '2026-01-05', code: 'jump', label: '纵跳', value: 10 },
+    ],
+  };
+  const grid = report(completeness(athletes, results), results, '数据异常', true, '', '', false);
+  expect(grid.head.at(-1)).toBe('操作');
+  expect(grid.lines).toHaveLength(1);
+  expect(grid.lines[0].issue).toBe('2026-01-05 未来日期');
+  expect(grid.lines[0].cells.at(-1)).toBe('');
 });

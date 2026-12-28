@@ -370,6 +370,16 @@ export function initializeDatabase(
     FOREIGN KEY (user_id) REFERENCES users(id)
   );
 
+  CREATE TABLE IF NOT EXISTS test_anomaly_resolutions (
+    athlete_id INTEGER NOT NULL,
+    issue TEXT NOT NULL,
+    resolved_by INTEGER NOT NULL,
+    resolved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (athlete_id, issue),
+    FOREIGN KEY (athlete_id) REFERENCES athletes(id) ON DELETE CASCADE,
+    FOREIGN KEY (resolved_by) REFERENCES users(id)
+  );
+
   CREATE TABLE IF NOT EXISTS specialty_catalog (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code TEXT NOT NULL UNIQUE,

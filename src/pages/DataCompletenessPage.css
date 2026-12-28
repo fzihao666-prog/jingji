@@ -201,6 +201,9 @@
   }
 }
 
+.upload-by-day .upload-scroll {
+  max-height: 320px;
+}
 .upload-scroll {
   container-type: inline-size;
   isolation: isolate;
