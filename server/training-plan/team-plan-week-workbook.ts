@@ -104,6 +104,7 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
     ['训练内容', `在 B11:E17 的每个单元格内，一行写一项训练，每项最多 ${planWeekTextLimits.content} 字。`],
     ['时长与 RPE', '选填，在对应训练下另起一行写「时长：30」或「RPE：5」。时长用分钟，RPE 为 1–10 分。'],
     ['休息与留空', '整格填「休息」表示休息，留空表示未安排。'],
+    ['训练子项','先写专项：测功仪或体能：力量，换行填子项：名称|分钟|公里|组数|单组米数|指标=值=单位。空值保留分隔符。'],
   ];
   for (const [index, [label, rule]] of guide.entries()) {
     const row = sheet.getRow(index + 2);
@@ -115,6 +116,7 @@ export function buildWeekPlanWorkbook(week: string, team: PlanTeam, coach = '') 
   }
   sheet.mergeCells(12, exampleContentColumn, 13, exampleContentColumn);
   const examples = [
+    {row:13,label:'含子项',content:'专项：测功仪\n子项：间歇|30||8|500|桨频=24=次/分'},
     { row: 11, label: '一项训练', content: '专项技术练习\n时长：30\nRPE：5' },
     { row: 12, label: '两项训练', content: '技术练习\n时长：30\n基础力量\nRPE：6' },
     { row: 14, label: '休息', content: '休息' },
@@ -144,12 +146,25 @@ function readTrainingLines(raw: string, date: string, period: PlanWeekPeriod, re
     const attribute =
       /^((?:计划)?时长(?:[（(]分钟[）)])?|(?:计划\s*)?(?:RPE|PRE)|强度)[：:]\s*(.*)$/iu.exec(line);
     const session = sessions.at(-1);
+    if(session && /^子项[：:]/.test(line)){
+      const [title,minutes,km,groups,metres,...params]=line.slice(3).split('|').map(s=>s.trim())
+      const number=(v:string|undefined)=>v?Number(v):null
+      const items=session.items??=[]
+      const fields=params.filter(Boolean).map(p=>{
+        const [name,value,unit='']=p.split('=').map(s=>s.trim())
+        if(!name||!value)throw Error('请按 指标=数值=单位 填写子项参数')
+        return {name,value,unit,target:true,actual:name!=='组间歇'}
+      })
+      items.push({id:key+'-'+sessions.length+'-'+items.length,title,description:'',durationMin:number(minutes),distanceKm:number(km),groups:number(groups),metres:number(metres),fields})
+      continue
+    }
     if (!attribute) {
       if (sessions.length === remaining)
         throw new Error(`整周训练项目不能超过 ${MAX_TEAM_PLAN_SESSIONS} 项。`);
       sessions.push({
         ...newWeekSession(sessions.length ? `${key}:${sessions.length + 1}` : key, date, period),
-        content: leadingText ? `${leadingText}\n${line}` : line,
+        category:/^体能[：:]/.test(line)?'physical':/^(恢复|拉伸)[：:]/.test(line)?'recovery':'special',
+        content: leadingText ? `${leadingText}\n${line}` : line.replace(/^(体能|专项|恢复)[：:]\s*/,''),
       });
       leadingText = '';
       continue;

@@ -6,6 +6,7 @@ export type OverviewPlanValues = {
 };
 
 export type OverviewPlan = {
+  durationRows?: import('./plan-duration.js').DurationRow[];
   days: Array<OverviewPlanValues & { date: string }>;
   summary: OverviewPlanValues & { totalDurationMin: number | null };
 };

@@ -9,6 +9,8 @@ import { StrengthLoadCard } from './StrengthLoadCard';
 import { strengthOverviewPeriodLabel, type StrengthOverviewPeriod } from './StrengthOverviewCalendar';
 import { StrengthPersonalAttendanceCard } from './StrengthPersonalAttendanceCard';
 import { StrengthTeamAttendanceCard } from './StrengthTeamAttendanceCard';
+import { TeamPhysicalDays } from './TeamPhysicalDays';
+import { PlanMode } from './PlanSession';
 
 type Summary = Awaited<ReturnType<typeof api.strengthDaySummary>>;
 
@@ -40,7 +42,7 @@ export function useStrengthPeriodSummary({ project, teamId, athleteId, from, to,
 }
 
 type PeriodProps = {
-  athletes: ReadonlyArray<{ id: number; name: string }>;
+  athletes: ReadonlyArray<{ id: number; name: string;gender?:string }>;
   period: StrengthOverviewPeriod;
   summary: ReturnType<typeof useStrengthPeriodSummary>;
 };
@@ -69,12 +71,13 @@ export function StrengthPeriodSummary({ project, teamId, teamName, athleteId, at
   );
 }
 
-export function StrengthPeriodPlan({ teamId, athleteId, athletes, from, to, period, summary, onSelect, children }:
-  Omit<SummaryScope, 'project' | 'revision'> & PeriodProps & {
+export function StrengthPeriodPlan({ project, teamId, athleteId, athletes, from, to, period, summary, onSelect, children }:
+  Omit<SummaryScope, 'revision'> & PeriodProps & {
   onSelect: (date: string, athleteId?: number) => void;
   children: ReactNode;
 }) {
   const { result, error, retry } = summary;
+  const [compact,setCompact] = useState(false);
   const dates = [];
   for (let day = from; day <= to; day = addDays(day, 1)) dates.push(day);
   const detailIndex = new Map((result?.entries ?? []).map(entry => [`${entry.date}:${entry.athleteId}`, entry]));
@@ -95,10 +98,15 @@ export function StrengthPeriodPlan({ teamId, athleteId, athletes, from, to, peri
   return (
     <section className="strength-plan-section" aria-label="训练计划区">
         {children}
+        {teamId !== null && <>
+          <PlanMode compact={compact} onChange={setCompact} />
+          <TeamPhysicalDays athleteId={athleteId} gender={athletes.find(a=>a.id===athleteId)?.gender} key={JSON.stringify([project,teamId,athleteId,from,to])}
+            project={project} teamId={teamId} from={from} to={to} compact={compact} />
+        </>}
         {teamId !== null && (error ? <div role="alert"><p>{error}</p><button type="button" className="secondary-button"
           onClick={retry}>重试</button></div>
           : !result ? <p role="status">正在读取训练计划…</p>
-          : entries.length > 0 && <StrengthDayPlanTable entries={entries} showDate={period !== 'day'}
+          : entries.length > 0 && <StrengthDayPlanTable compact={compact} entries={entries} showDate={period !== 'day'}
             team={athleteId === null} athleteIds={athletes.map(athlete => athlete.id)} onSelect={onSelect} />)}
     </section>
   );

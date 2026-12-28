@@ -23,6 +23,8 @@ export function prepareWeekPlanImport(input: TeamPlanInput, previous: TeamPlanIn
     const match = candidates.findIndex(
       (old) =>
         old.content.trim() === item.content.trim() &&
+        (!item.items || JSON.stringify(item.items)===JSON.stringify(old.items)) &&
+        (!item.items || item.category===old.category) &&
         old.durationMin === item.durationMin &&
         (item.distanceKm == null || old.distanceKm === item.distanceKm) &&
         old.intensity === item.intensity

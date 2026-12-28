@@ -30,7 +30,7 @@ beforeAll(async () => {
   vi.stubEnv('JWT_SECRET', 'synthetic-data-import-http-test-only');
   initializeStartupDatabase(db, { databasePath: ':memory:', databaseExistedBeforeStartup: false });
   for (const id of [701, 702]) {
-    db.prepare("INSERT INTO users (id, username, password_hash, display_name, role) VALUES (?, ?, 'test', '虚构教练', 'SCC')").run(id, `import-http-${id}`);
+    db.prepare("INSERT INTO users (id, username, password_hash, display_name, role) VALUES (?, ?, 'test', '虚构管理员', 'REG')").run(id, `import-http-${id}`);
     db.prepare("INSERT INTO user_area_permissions (user_id, area_level, granted_by) VALUES (?, 'national', ?)").run(id, id);
     db.prepare("INSERT INTO user_project_permissions (user_id, project, granted_by) VALUES (?, 'ROWING', ?)").run(id, id);
     db.prepare("INSERT INTO user_team_permissions (user_id, project, team, granted_by) VALUES (?, 'ROWING', 'HTTP甲队', ?)").run(id, id);
@@ -188,6 +188,15 @@ async function upload(rows: unknown[][], sheet = '身体测量', team?: string) 
   return response.body.batch!;
 }
 
+async function asCoach(id: 701 | 702, action: () => Promise<void>) {
+  db.prepare("UPDATE users SET role='SCC' WHERE id=?").run(id);
+  try {
+    await action();
+  } finally {
+    db.prepare("UPDATE users SET role='REG' WHERE id=?").run(id);
+  }
+}
+
 it.each(['REG', 'TD', 'DMD'])('%s 可按队伍查看其他账号已入库批次，不能查看草稿、越权或执行写操作', async role => {
   const id = 76001 + ['REG', 'TD', 'DMD'].indexOf(role);
   db.prepare("INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,'test','合成管理者',?)").run(id, `batch-reader-${role}`, role);
@@ -207,13 +216,15 @@ it.each(['REG', 'TD', 'DMD'])('%s 可按队伍查看其他账号已入库批次�
   expect(ids).toContain(committed.id);
   expect(ids).not.toContain(draft.id);
   const listedBatch = (listed.body as { batches: Array<{ id: string; importerName: string }> }).batches.find(batch => batch.id === committed.id);
-  expect(listedBatch?.importerName).toBe('虚构教练');
+  expect(listedBatch?.importerName).toBe('虚构管理员');
   const detail = await request(`/batches/${committed.id}`, 'GET', undefined, manager);
   expect(detail.status).toBe(200);
   expect(detail.body.batch).toMatchObject({ id: committed.id, status: 'committed', itemCount: 1 });
   expect(detail.body.batch!.items[0].committedEntityId).not.toBeNull();
   expect((await request(`/batches/${draft.id}`, 'GET', undefined, manager)).status).toBe(404);
-  expect((await request(`/batches/${committed.id}`, 'GET', undefined, otherToken)).status).toBe(404);
+  await asCoach(702, async () => {
+    expect((await request(`/batches/${committed.id}`, 'GET', undefined, otherToken)).status).toBe(403);
+  });
   for (const [suffix, method, body] of [
     ['/commit', 'POST', {}], ['/items', 'PUT', { corrections: [] }], ['/athletes', 'PUT', { corrections: [] }],
   ] as const) expect((await request(`/batches/${committed.id}${suffix}`, method, body, manager)).status).toBe(404);
@@ -253,7 +264,9 @@ it('收回部分队伍权限后，历史列表只返回仍有权限的批次', a
       return (result.body as { batches?: Array<{ id: string }> }).batches?.map(batch => batch.id);
     };
     expect(await list()).toEqual(expect.arrayContaining([visible.id, hidden.id]));
-    expect((await request(path, 'GET', undefined, otherToken)).body).toEqual({ batches: [] });
+    await asCoach(702, async () => {
+      expect((await request(path, 'GET', undefined, otherToken)).status).toBe(403);
+    });
     revoke();
     expect((await request(`/batches/${hidden.id}`)).status).toBe(403);
     const remaining = await list();
@@ -582,14 +595,16 @@ it('P0 HTTP：事务中的授权变化使正式写入整体回滚', async () => 
   } finally { db.exec('DROP TRIGGER p0_revoke_in_transaction'); }
 });
 
-it('P0 HTTP：运动员停用后已提交历史批次也不能向普通教练泄露档案', async () => {
+it('P0 HTTP：运动员停用后已提交历史批次也不能向教练泄露档案', async () => {
   const batch = await upload([['姓名', '日期', '睡眠小时'], ['虚构队员', '2026-11-15', 8]], '每日恢复');
   expect((await request(`/batches/${batch.id}/commit`, 'POST', {})).status).toBe(200);
   db.prepare('UPDATE athletes SET active=0 WHERE id=701').run();
   try {
-    const response = await request(`/batches/${batch.id}`);
-    expect(response.status).toBe(403);
-    expect(JSON.stringify(response.body)).not.toContain('虚构队员');
+    await asCoach(701, async () => {
+      const response = await request(`/batches/${batch.id}`);
+      expect(response.status).toBe(403);
+      expect(JSON.stringify(response.body)).not.toContain('虚构队员');
+    });
   } finally { db.prepare('UPDATE athletes SET active=1 WHERE id=701').run(); }
 });
 
@@ -1316,11 +1331,11 @@ it('获全项目队伍授权的管理员可维护项目默认，已自定义队�
     expect((await request(config, 'PUT', { action: 'inherit' }, otherToken)).status).toBe(200);
     expect(await get('HTTP甲队')).toMatchObject({ source: 'project', codes: ['erg_2k_sec'] });
   } finally {
-    db.exec("UPDATE users SET role='SCC' WHERE id=702; DELETE FROM user_team_permissions WHERE user_id=702 AND team='*';");
+    db.exec("UPDATE users SET role='REG' WHERE id=702; DELETE FROM user_team_permissions WHERE user_id=702 AND team='*';");
   }
 });
 
-it('教练自建测试项目可重复选用，FMS 七项与自定义字段均从宽表写入正式指标', async () => {
+it('管理员自建测试项目可重复选用，FMS 七项与自定义字段均从宽表写入正式指标', async () => {
   const scope = '?project=ROWING&team=HTTP甲队';
   const path = '/test-template';
   const projectInput = {
@@ -1729,11 +1744,11 @@ it('停用档案阻止重复建档，授权管理者重新打开草稿后自动�
   const athleteId = Number(athlete.lastInsertRowid);
   const batch = await upload([['姓名', '日期', '时长分钟'], [name, '2026-11-24', 40]], '训练课次', 'HTTP甲队');
   const path = `/batches/${batch.id}`;
-  const rejected = await request(`${path}/commit`, 'POST', {});
-  expect(rejected.status).toBe(400);
-  expect(rejected.body.message).toContain('联系有权限的人员');
-  const coach = await request(`${path}/athletes`, 'PUT', { autoMatch: true });
-  expect(coach.body.batch?.athleteCandidates[0].suggested).toEqual([]);
+  await asCoach(701, async () => {
+    expect((await request(path + '/commit', 'POST', {})).status).toBe(403);
+    expect((await request(path + '/athletes', 'PUT', { autoMatch: true })).status).toBe(403);
+    expect(db.prepare('SELECT active FROM athletes WHERE id=?').get(athleteId)).toEqual({ active: 0 });
+  });
 
   db.exec("UPDATE users SET role='TD' WHERE id=701");
   try {
@@ -1747,7 +1762,7 @@ it('停用档案阻止重复建档，授权管理者重新打开草稿后自动�
     expect(committed.body).toMatchObject({ createdAthletes: 0, linkedAthletes: 1 });
     expect(db.prepare('SELECT active FROM athletes WHERE id=?').get(athleteId)).toEqual({ active: 1 });
   } finally {
-    db.exec("UPDATE users SET role='SCC' WHERE id=701");
+    db.exec("UPDATE users SET role='REG' WHERE id=701");
   }
 });
 
@@ -2182,7 +2197,7 @@ it('项目改名保存映射，历史训练和测试按标准名展示并保留�
       expect.objectContaining({ projectName: '目录训练修订' }), expect.objectContaining({ projectName: '目录训练' }),
     ] });
   } finally {
-    db.exec("UPDATE users SET role='SCC' WHERE id=701");
+    db.exec("UPDATE users SET role='REG' WHERE id=701");
   }
 });
 
@@ -2221,7 +2236,7 @@ it('项目编辑保存指标单位、协议和版本，新导入使用新定义�
       { unit: 'ms', protocol: '光电门', version: '2', value: 4300 },
     ]);
   } finally {
-    db.exec("UPDATE users SET role='SCC' WHERE id=701");
+    db.exec("UPDATE users SET role='REG' WHERE id=701");
   }
 });
 
@@ -2256,7 +2271,7 @@ it('每日训练项目设置提供强度单位并保留每次导入使用的协�
     ]);
     expect(rows[1].fields).toBeUndefined();
   } finally {
-    db.exec("UPDATE users SET role='SCC' WHERE id=701");
+    db.exec("UPDATE users SET role='REG' WHERE id=701");
   }
 });
 
@@ -2274,7 +2289,7 @@ it('动作维护限制角色，停用和更名保留原始编码', async () => {
     expect(db.prepare("SELECT exercise_name,active FROM exercise_definitions WHERE exercise_code='P0_HTTP_TEST'").get())
       .toEqual({exercise_name:'更名动作',active:0});
     expect(db.prepare("SELECT name FROM exercise_name_history WHERE exercise_code='P0_HTTP_TEST'").get()?.name).toBe('接口测试动作');
-  } finally { db.exec("UPDATE users SET role='SCC' WHERE id=702"); }
+  } finally { db.exec("UPDATE users SET role='REG' WHERE id=702"); }
 });
 
 it('指标字典沿用管理权限，支持新增定义并保护已引用的标准单位', async () => {
@@ -2540,7 +2555,7 @@ it('评价标准可在有数据的授权项目继续读取，空项目保持空�
   ]) });
 });
 
-it('教练在本队一次创建单项、左右侧及多指标测试，模板使用新配置并保留下载历史', async () => {
+it('管理员在本队一次创建单项、左右侧及多指标测试，模板使用新配置并保留下载历史', async () => {
   const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
   const path = `${base}/current/api/data-import/test-template`;
   const call = (suffix: string, team = 'HTTP甲队', method = 'GET', input?: unknown) =>
@@ -3211,7 +3226,7 @@ it('Excel 测试字典统一共享，重复上传保留编辑并接入测试模�
   } finally {
     db.prepare("DELETE FROM user_team_permissions WHERE user_id=701 AND project='*' AND team='*'").run();
     db.prepare("DELETE FROM user_project_permissions WHERE user_id=701 AND project='*'").run();
-    db.prepare("UPDATE users SET role='SCC' WHERE id=701").run();
+    db.prepare("UPDATE users SET role='REG' WHERE id=701").run();
   }
 });
 
@@ -3307,7 +3322,7 @@ it('共享测试项目按运动项目读取和维护，已有队伍配置继续�
     expect((await request(endpoint + libraryScope, 'POST', { ...input, name: '已有队伍专用配置' })).status).toBe(409);
   } finally {
     db.prepare("DELETE FROM user_team_permissions WHERE user_id=701 AND team='*'").run();
-    db.prepare("UPDATE users SET role='SCC' WHERE id=701").run();
+    db.prepare("UPDATE users SET role='REG' WHERE id=701").run();
   }
 });
 
@@ -3466,4 +3481,23 @@ it('识别体能计划模板并通过每日计划接口写入与读取，冲突�
   expect(ambiguous.status).toBe(400);
   expect(await ambiguous.json()).toMatchObject({ message: expect.stringContaining('无法在当前队伍中唯一匹配') });
   expect((await read(url.replace(date, ambiguousDate))).actions).toEqual([]);
+});
+
+it('教练无法使用统一导入模板、分析、批次和草稿接口', async () => {
+  db.exec("UPDATE users SET role='SCC' WHERE id=701");
+  try {
+    for (const [method, path] of [
+      ['GET', 'template'], ['POST', 'analyze'], ['GET', 'batches'], ['GET', 'batches/1'],
+      ['DELETE', 'batches/1'], ['GET', 'batches/1/errors'], ['PUT', 'batches/1/items'],
+      ['PUT', 'batches/1/athletes'], ['POST', 'batches/1/commit'],
+      ['GET', 'draft-cleanup'], ['POST', 'draft-cleanup']
+    ]) {
+      const result = await fetch(base + '/api/data-import/' + path, {
+        method, headers: { authorization: 'Bearer ' + token }
+      });
+      expect(result.status, method + ' ' + path).toBe(403);
+    }
+  } finally {
+    db.exec("UPDATE users SET role='REG' WHERE id=701");
+  }
 });

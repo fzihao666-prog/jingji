@@ -1,19 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { RotateCcw, Upload } from 'lucide-react';
 import type { EChartsOption } from 'echarts';
 import { api } from '../api';
 import { EChart } from './EChart';
 import { ChartCard, ContentState, SectionHeader } from './PageLayout';
 import {
-  TEAM_TRAINING_PERIODS,
   type TeamTrainingBoard,
   type TeamTrainingBoardGroup,
   type TeamTrainingPeriod,
 } from '../../shared/team-training-stats';
-import type { Project, ProjectTeam } from '../types';
+import type { Project } from '../types';
 import './TeamTrainingStats.css';
 
-const periodLabels = { week: '周', month: '月', year: '年' };
 const numberFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 });
 const show = (value: number | null | undefined) =>
   value == null ? '—' : numberFormat.format(value);
@@ -70,14 +67,11 @@ function VolumeChart({
   };
   return (
     <section className="team-training-volume-chart" aria-label={title}>
-      <h4>
-        {title} · {show(stats.totals[metric])} {unit}
-      </h4>
-      {stats.totals[metric] === null ? (
-        <p>此周期未填报{title}。</p>
-      ) : (
-        <EChart option={option} label={`${title}，分项数值见具体训练统计`} />
-      )}
+      <EChart
+        option={option}
+        isPlaceholder={stats.totals[metric] === null}
+        label={title + '，分项数值见具体训练统计'}
+      />
     </section>
   );
 }
@@ -128,7 +122,7 @@ function Donut({
           </div>
         </div>
       ) : (
-        <p>{groups.length ? '时长均为 0，暂无占比。' : '此周期暂无训练时长。'}</p>
+        <div className="board-empty-ring">{total === 0 ? '0 min' : '—'}</div>
       )}
       {showLegend && groups.length > 0 && (
         <ul className="team-training-ratio-legend" aria-label={`${title}图例`}>
@@ -234,7 +228,7 @@ function TrainingDetails({
 }) {
   const totals = stats.details.filter(({ total }) => total !== null);
   const raw = stats.details.filter(({ total }) => total === null);
-  const [showRaw, setShowRaw] = useState(totals.length === 0);
+  const [showRaw, setShowRaw] = useState(totals.length === 0 && raw.length > 0);
   const [page, setPage] = useState(0);
   const rows = showRaw ? raw : totals;
   const dates = showRaw
@@ -286,6 +280,19 @@ function TrainingDetails({
               {!showRaw && <th scope="col">周期合计</th>}
             </tr>
           </thead>
+          {!rows.length && (
+            <tbody>
+              {['时长 · min', '距离 · km'].map((label) => (
+                <tr key={label}>
+                  <th>{label}</th>
+                  {visible.map((d) => (
+                    <td key={d}>—</td>
+                  ))}
+                  <td>—</td>
+                </tr>
+              ))}
+            </tbody>
+          )}
           {rowGroups.map((group) => (
             <tbody key={group.name}>
               {group.name && (
@@ -346,8 +353,6 @@ function TrainingBoard({
   const [metric, setMetric] = useState<'minutes' | 'distance'>(
     stats.totals.minutes === null && stats.totals.distance !== null ? 'distance' : 'minutes'
   );
-  if (!stats.details.length)
-    return <ContentState kind="empty" title="此周期暂无已导入的队伍训练数据" />;
   const summary = [
     { name: '总训练时长', value: stats.totals.minutes, unit: 'min' },
     ...(stats.waterProject
@@ -415,9 +420,12 @@ function TrainingBoard({
           <RatioChart title="水陆训练比例" groups={stats.waterRatio} total={stats.totals.minutes} />
         )}
       </div>
-      {stats.timeAnalysis.map((group, index) => (
-        <TimeAnalysis key={group.title} group={group} index={index} water={stats.waterProject} />
-      ))}
+      <details>
+        <summary>训练时间分项</summary>
+        {stats.timeAnalysis.map((group, index) => (
+          <TimeAnalysis key={group.title} group={group} index={index} water={stats.waterProject} />
+        ))}
+      </details>
       <TrainingDetails stats={stats} period={period} />
     </>
   );
@@ -425,23 +433,17 @@ function TrainingBoard({
 
 export function TeamTrainingStats({
   project,
-  teamId,
-  initialDate,
+  teamId: selectedId,
+  date,
+  period,
   focusOnOpen,
-  onImport,
 }: {
   project: Project;
   teamId: number | null;
-  initialDate?: string;
+  date: string;
+  period: TeamTrainingPeriod;
   focusOnOpen: boolean;
-  onImport?: (id:number|null) => void;
 }) {
-  const [teams, setTeams] = useState<ProjectTeam[]>();
-  const [teamsError, setTeamsError] = useState('');
-  const [selected, setSelected] = useState<number | null>(teamId);
-  const [date, setDate] = useState(initialDate ?? '');
-  const [period, setPeriod] = useState<TeamTrainingPeriod>('week');
-  const [yearDraft, setYearDraft] = useState<string>();
   const section = useRef<HTMLElement>(null);
   const positioned = useRef(false);
   useEffect(() => {
@@ -456,31 +458,8 @@ export function TeamTrainingStats({
     error?: string;
   }>({ key: '' });
   const [reload, setReload] = useState(0);
-  const selectedId = teams?.some((team) => team.id === selected)
-    ? selected
-    : teams?.length === 1
-      ? teams[0].id
-      : null;
-  const key = `${selectedId}:${period}:${date}:${reload}`;
+  const key = [project, selectedId, period, date, reload].join(':');
   const data = state.key === key ? state.data : undefined;
-  const error = state.key === key ? state.error : undefined;
-
-  useEffect(() => {
-    let live = true;
-    // 使用权限范围内的队伍列表（而非仅管理员可用的 /api/admin/teams），
-    // 观察员等只读角色同样能加载看板。
-    api
-      .teams()
-      .then((result) => {
-        if (live) setTeams(result.teams.filter((team) => team.project === project));
-      })
-      .catch((failure) => {
-        if (live) setTeamsError(failure instanceof Error ? failure.message : '队伍列表读取失败。');
-      });
-    return () => {
-      live = false;
-    };
-  }, [project]);
   useEffect(() => {
     if (selectedId === null) return;
     const controller = new AbortController();
@@ -496,155 +475,34 @@ export function TeamTrainingStats({
     return () => controller.abort();
   }, [project, selectedId, period, date, key]);
 
-  const anchor = date || data?.anchorDate || '';
-  const moveWeek = (step: number) => {
-    const next = new Date(`${anchor}T00:00:00Z`);
-    next.setUTCDate(next.getUTCDate() + step * 7);
-    const value = next.toISOString().slice(0, 10);
-    if (value >= '0002-01-01' && value <= '9998-12-31') setDate(value);
-  };
   return (
     <section
       id="team-training-statistics"
       className="team-training-module"
       ref={section}
       tabIndex={-1}
-      aria-labelledby="team-training-heading"
     >
-      <SectionHeader
-        title={
-          <span id="team-training-heading">
-            周训练数据看板
-          </span>
-        }
-        description={
-          data
-            ? `${teams?.find((team) => team.id === selectedId)?.name ?? ''} · ${data.start} 至 ${data.end} · ${periodLabels[period]}统计`
-            : '统计教练填报的队级分项，与上方课次数据分别计算。'
-        }
-        actions={
-          onImport && (
-            <button data-action="file" type="button" className="secondary-button" onClick={()=>onImport(selectedId)}>
-              <Upload size={16} aria-hidden="true" />
-              导入 Excel
-            </button>
-          )
-        }
-      />
-      <div className="team-training-controls">
-        <label>
-          <span>队伍</span>
-          <select
-            value={selectedId ?? ''}
-            onChange={(event) => {
-              setSelected(Number(event.target.value) || null);
-              setDate('');
-              setYearDraft(undefined);
-            }}
-          >
-            <option value="">请选择队伍</option>
-            {teams?.map((team) => (
-              <option key={team.id} value={team.id}>
-                {team.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <fieldset className="team-training-periods">
-          <legend>统计周期</legend>
-          {TEAM_TRAINING_PERIODS.map((option) => (
-            <label key={option}>
-              <input
-                type="radio"
-                name="team-training-period"
-                checked={period === option}
-                onChange={() => {
-                  setDate(anchor);
-                  setYearDraft(undefined);
-                  setPeriod(option);
-                }}
-              />
-              <span>{periodLabels[option]}</span>
-            </label>
-          ))}
-        </fieldset>
-        <label>
-          <span>{period === 'week' ? '周内日期' : period === 'month' ? '月份' : '年份'}</span>
-          {period === 'year' ? (
-            <input
-              type="number"
-              min={2}
-              max={9998}
-              step={1}
-              value={yearDraft ?? anchor.slice(0, 4)}
-              disabled={selectedId === null}
-              onChange={(event) => {
-                const value = event.target.value;
-                setYearDraft(value);
-                if (event.target.validity.valid && /^\d{4}$/.test(value)) {
-                  setDate(`${value.padStart(4, '0')}-01-01`);
-                }
-              }}
-              onBlur={() => setYearDraft(undefined)}
-            />
-          ) : (
-            <input
-              type={period === 'week' ? 'date' : 'month'}
-              min={period === 'week' ? '0002-01-01' : '0002-01'}
-              max={period === 'week' ? '9998-12-31' : '9998-12'}
-              value={period === 'week' ? anchor : anchor.slice(0, 7)}
-              disabled={selectedId === null}
-              onChange={(event) => {
-                if (!event.target.validity.valid) return;
-                const value = event.target.value;
-                setDate(period === 'month' && value ? `${value}-01` : value);
-              }}
-            />
-          )}
-        </label>
-        {period === 'week' && (
-          <div className="team-training-week-navigation">
+      <SectionHeader title="周训练数据看板" />
+      {selectedId === null ? (
+        <ContentState kind="empty" title="请选择队伍" />
+      ) : state.key === key && state.error ? (
+        <ContentState
+          kind="error"
+          title={state.error}
+          action={
             <button
-              type="button"
               className="secondary-button"
-              disabled={!anchor || selectedId === null}
-              onClick={() => moveWeek(-1)}
-            >
-              上一周
-            </button>
-            <button
               type="button"
-              className="secondary-button"
-              disabled={!anchor || selectedId === null}
-              onClick={() => moveWeek(1)}
+              onClick={() => setReload((n) => n + 1)}
             >
-              下一周
+              重试
             </button>
-          </div>
-        )}
-      </div>
-      {teamsError ? (
-        <ContentState kind="error" title={teamsError} />
-      ) : !teams ? (
-        <ContentState kind="loading" title="正在读取队伍" />
-      ) : selectedId === null ? (
-        <ContentState kind="empty" title={teams.length ? '请选择队伍' : '当前项目暂无授权队伍'} />
-      ) : error ? (
-        <>
-          <ContentState kind="error" title={error} />
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => setReload((value) => value + 1)}
-          >
-            <RotateCcw size={16} aria-hidden="true" />
-            重试
-          </button>
-        </>
-      ) : !data ? (
-        <ContentState kind="loading" title="正在读取周训练数据看板" />
-      ) : (
+          }
+        />
+      ) : data ? (
         <TrainingBoard key={key} stats={data} period={period} />
+      ) : (
+        <ContentState kind="loading" title="正在读取队伍统计" />
       )}
     </section>
   );

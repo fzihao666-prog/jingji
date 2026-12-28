@@ -85,6 +85,16 @@ const data = {
   ],
 };
 
+it('小队表单按整队权限、项目和版本隔离', async()=>{
+ const body={teamId:1,project:'赛艇',revision:0,forms:[{name:'核心',isDefault:true,session:{...data.sessions[0],category:'physical',items:[{id:'a',title:'平板支撑',fields:[{name:'时长',value:'60',unit:'秒',target:true,actual:true}]}]}}]}
+ const save=(v=body)=>call('/forms',v,'PUT')
+ expect((await save({...body,project:'排球'})).status).toBe(403)
+ expect((await save({...body,forms:body.forms.concat(body.forms)})).status).toBe(400)
+ expect((await save()).status).toBe(200)
+ expect((await save()).status).toBe(409)
+ expect(await call('?teamId=1&project=赛艇&week=2026-10-12',undefined,'GET')).toMatchObject({library:{revision:1,forms:[{name:'核心'}]}})
+ expect((await save({...body,revision:1,forms:[]})).status).toBe(200)
+})
 it('下载模板并导入多个队伍计划草稿，按整队和项目授权校验，重传不重复写入', async () => {
   fixture.ids = [1, 2];
   fixture.role = 'SCC';
@@ -226,6 +236,15 @@ it('计划接口按队伍项目拒绝不适用活动，合法上下文保留且�
   }
 });
 
+it('周模板导入测功仪及力量子项并计算公里',async()=>{
+ const team={project:'ROWING',name:'示例队'}
+ const book=buildWeekPlanWorkbook('2026-12-07',team)
+ const sheet=book.getWorksheet(1)!
+ sheet.getCell('B1').value='周计划'
+ sheet.getCell('C11').value='专项：测功仪\n子项：间歇|30||8|500|桨频=24=次/分\n体能：力量\n子项：深蹲|20||4||重量=50=kg'
+ const result=readWeekPlanWorkbook(Buffer.from(await book.xlsx.writeBuffer()),team)
+ expect(result.data.sessions).toMatchObject([{category:'special',distanceKm:4,durationMin:30,items:[{fields:[{name:'桨频',value:'24'}]}]},{category:'physical',durationMin:20}])
+})
 it.each(['激流', '激流回旋'])('整周计划将「%s」识别为激流项目', async (projectName) => {
   const team = { project: 'CANOE_SLALOM', name: '合成激流队' };
   const book = buildWeekPlanWorkbook('2026-12-07', team);

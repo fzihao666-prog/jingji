@@ -1,7 +1,7 @@
 const { request, downloadFile } = require('../utils/request');
 const { importMultipart } = require('../utils/import-multipart');
 
-const IMPORT_ROLES = ['SCC', 'REG', 'TD', 'DMD'];
+const IMPORT_ROLES = ['REG', 'TD', 'DMD'];
 const BATCH_PATH = '/api/data-import/batches';
 const TIMEOUT = 120000;
 

@@ -2,6 +2,7 @@ import type { PageKey } from './components/AppShell';
 
 const pageKeys: PageKey[] = [
   'overview',
+  'week-plans',
   'special-overview',
   'special-volume',
   'special-time',

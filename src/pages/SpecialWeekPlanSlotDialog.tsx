@@ -1,40 +1,55 @@
-import { Plus, Trash2 } from 'lucide-react';
-import { useId, useState } from 'react';
-import type { TeamPlanSession } from '../../shared/team-plan';
+import { Check, Coffee, Copy, History, Plus, Star } from 'lucide-react';
+import { useState } from 'react';
+import { api } from '../api';
+import { PlanFormPicker, applyForm } from './PlanFormPicker';
+import { rollup } from '../../shared/plan-detail';
+import { PlanPartInputs } from './PlanPartInputs';
+import { weightMode, setWeightMode } from './plan-presets';
+import type { PlanLibrary, TeamPlanSession as Session } from '../../shared/team-plan';
 import {
   newWeekSession,
   planWeekRpeOptions,
   planWeekSlotLabel,
+  planWeekPeriod,
+  weekDate,
+  weekStart,
+  planWeekSlotKey,
   type PlanWeekPeriod,
   type PlanWeekSlot,
 } from '../../shared/team-plan-week';
 import { TemplatePreviewDialog } from '../components/TemplatePreviewDialog';
+import { PlanSession } from './PlanSession';
+import { activePlan } from './plan-session-text';
+import { categories, choices, withErgPart, makePart, presetOf, summarize } from './plan-presets';
+import './SlotEditor.css';
 
 type Props = {
+  library?: PlanLibrary;
+  teamId?: number;
+  teamName?: string;
+  project?: string;
+  onLibrary?: (v: PlanLibrary) => void;
   title: string;
   date: string;
   period: PlanWeekPeriod;
-  sessions: TeamPlanSession[];
+  sessions: Session[];
   status?: PlanWeekSlot;
   onClose: () => void;
-  onSave?: (sessions: TeamPlanSession[], status?: 'rest') => void;
+  onSave?: (sessions: Session[], status?: 'rest') => void;
 };
-
-export function WeekPlanSessionDetails({ session }: { session: TeamPlanSession }) {
-  const details = [
-    typeof session.distanceKm === 'number' && session.distanceKm+' km',
-    typeof session.durationMin === 'number' && `计划 ${session.durationMin} 分钟`,
-    session.intensity && `计划强度 ${session.intensity}`,
-  ].filter(Boolean);
+export function WeekPlanSessionDetails({ session }: { session: Session }) {
   return (
     <article className="week-plan-lesson">
-      <p className="week-plan-text">{session.content}</p>
-      {!!details.length && <p className="week-plan-muted">{details.join(' · ')}</p>}
+      <PlanSession session={session} />
     </article>
   );
 }
-
 export function SpecialWeekPlanSlotDialog({
+  library,
+  teamId,
+  teamName,
+  project = '',
+  onLibrary,
   title,
   date,
   period,
@@ -43,191 +58,589 @@ export function SpecialWeekPlanSlotDialog({
   onClose,
   onSave,
 }: Props) {
-  const intensityHelpId = useId();
-  const initialMode = status === 'rest' ? 'rest' : 'training';
-  const [initial] = useState(() =>
-    onSave && initialMode === 'training' && !sessions.length
-      ? [newWeekSession(crypto.randomUUID(), date, period)]
-      : sessions
-  );
-  const [draft, setDraft] = useState(initial);
-  const [mode, setMode] = useState<'training' | 'blank' | 'rest'>(initialMode);
-
-  function add() {
-    setDraft((items) => [...items, newWeekSession(crypto.randomUUID(), date, period)]);
+  const [customIds, setCustomIds] = useState<string[]>([]);
+  const [initial] = useState(() => sessions.map(withErgPart));
+  const [draft, set] = useState(initial),
+    [rest, setRest] = useState(status === 'rest'),
+    [pick, choose] = useState(!sessions.length && status !== 'rest');
+  const [active, open] = useState(sessions[0]?.id ?? ''),
+    [query, search] = useState(''),
+    [tab, filter] = useState('');
+  const [error, warn] = useState(''),
+    [busy, wait] = useState(false);
+  const forms = library?.forms ?? [];
+  const lower = query.trim().toLowerCase();
+  const matches = (s: string) => s.toLowerCase().includes(lower);
+  function fresh() {
+    return newWeekSession(crypto.randomUUID(), date, period);
   }
-
-  function update(id: string, patch: Partial<TeamPlanSession>) {
-    setDraft((items) => items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  function copy(s: Session) {
+    const { statsSource, ...source } = s;
+    return {
+      ...structuredClone(source),
+      id: crypto.randomUUID(),
+      date,
+      period,
+      items: s.items?.map((p) => ({ ...structuredClone(p), id: crypto.randomUUID() })),
+    };
   }
-
-  return (
-    <TemplatePreviewDialog
-      title={title}
-      busy={false}
-      closeLabel={onSave ? '取消' : '关闭'}
-      onClose={() => {
-        if (
-          !onSave ||
-          (mode === initialMode && draft === initial) ||
-          window.confirm('放弃本时段的修改吗？')
-        )
-          onClose();
-      }}
-    >
-      {!onSave ? (
-        sessions.length ? (
-          sessions.map((session) => <WeekPlanSessionDetails key={session.id} session={session} />)
+  function append(...add: Session[]) {
+    set([...draft, ...add.map(withErgPart)]);
+    open(add[0].id);
+    choose(false);
+    setRest(false);
+    warn('');
+    requestAnimationFrame(() =>
+      document
+        .getElementById('slot-' + add[0].id)
+        ?.querySelector<HTMLInputElement>('.slot-grid input')
+        ?.focus()
+    );
+  }
+  function change(s: Session, patch: Partial<Session>) {
+    set((old) => old.map((row) => (row === s ? rollup(withErgPart({ ...s, ...patch }), s) : row)));
+    warn('');
+  }
+  function move(i: number, j: number) {
+    const next = [...draft];
+    next.splice(j, 0, ...next.splice(i, 1));
+    set(next);
+  }
+  async function previous() {
+    if (!teamId) return;
+    wait(true);
+    warn('');
+    try {
+      const day = weekDate(date, -7);
+      const plan = activePlan(
+        (await api.teamPlanWeek({ project, teamId, week: weekStart(day) })).plans
+      );
+      if (plan?.status !== 'published') throw Error('上周没有可复制的已生效计划。');
+      const lessons = plan.data.sessions.filter(
+        (s) => s.date === day && planWeekPeriod(s.period) === period
+      );
+      if (lessons.length) append(...lessons.map(copy));
+      else if (!draft.length && plan.data.week?.slots[planWeekSlotKey(day, period)] === 'rest') {
+        setRest(true);
+        choose(false);
+      } else throw Error('上周该时段没有训练项目。');
+    } catch (e) {
+      warn(e instanceof Error ? e.message : '无法读取上周计划');
+    } finally {
+      wait(false);
+    }
+  }
+  function save() {
+    if (rest) {
+      onSave?.([], 'rest');
+      return;
+    }
+    for (const s of draft) {
+      const bad = s.items?.find(
+        (p) =>
+          !p.title.trim() ||
+          (p.minutesPerGroup != null && !p.groups) ||
+          p.fields?.some((f) => !f.name.trim()) ||
+          p.setChanges?.some((v) => v.order > (p.groups ?? 0))
+      );
+      if (
+        !s.content.trim() ||
+        bad ||
+        (s.durationMin ?? 0) > 100000 ||
+        (s.distanceKm ?? 0) > 100000
+      ) {
+        open(s.id);
+        choose(false);
+        warn(
+          !s.content.trim()
+            ? '请填写训练项目名称'
+            : bad
+              ? '请检查子项名称、组数和指标名称'
+              : '时长或距离超过可填范围'
+        );
+        return;
+      }
+    }
+    onSave?.(draft);
+  }
+  const minutes = draft.flatMap((s) => (s.durationMin == null ? [] : [s.durationMin]));
+  const summary = rest
+    ? '休息'
+    : !draft.length
+      ? '未安排'
+      : draft.length +
+        ' 项训练' +
+        (minutes.length
+          ? ' · ' + Number(minutes.reduce((a, b) => a + b, 0).toFixed(6)) + ' 分钟'
+          : '') +
+        (minutes.length && minutes.length < draft.length ? '（部分未填）' : '');
+  function cancel() {
+    if (
+      !onSave ||
+      (draft === initial && rest === (status === 'rest')) ||
+      confirm('放弃本时段的修改吗？')
+    )
+      onClose();
+  }
+  if (!onSave)
+    return (
+      <TemplatePreviewDialog title={title} busy={false} closeLabel="关闭" onClose={onClose}>
+        {sessions.length ? (
+          sessions.map((s) => <WeekPlanSessionDetails key={s.id} session={s} />)
         ) : (
           <p>{planWeekSlotLabel(status)}</p>
-        )
-      ) : (
-        <form
-          className="week-plan-slot-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (mode === 'training' && !draft.length) return;
-            if (mode === 'training' && draft.some((item) => !item.content.trim())) {
-              const invalid = [...event.currentTarget.querySelectorAll('textarea[required]')].find(
-                (field) => field instanceof HTMLTextAreaElement && !field.value.trim()
-              );
-              if (invalid instanceof HTMLTextAreaElement) {
-                invalid.setCustomValidity('请填写训练内容。');
-                invalid.reportValidity();
-              }
-              return;
-            }
-            onSave(mode === 'training' ? draft : [], mode === 'rest' ? mode : undefined);
-          }}
-        >
-          <label>
-            时段安排
-            <select
-              value={mode}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === 'training' && !draft.length) add();
-                if (value === 'training' || value === 'blank' || value === 'rest') setMode(value);
+        )}
+      </TemplatePreviewDialog>
+    );
+  return (
+    <TemplatePreviewDialog
+      className="slot-editor"
+      title={title}
+      subtitle={teamName && teamName + ' · 全队计划'}
+      busy={busy}
+      footerClose
+      onClose={cancel}
+      footer={
+        <>
+          <strong aria-live="polite">{summary}</strong>
+          {error && <span role="alert">{error}</span>}
+          {pick && draft.length > 0 ? (
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={busy}
+              onClick={() => choose(false)}
+            >
+              返回已选项目
+            </button>
+          ) : (
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setRest(!rest);
+                choose(rest && !draft.length);
+                warn('');
               }}
             >
-              <option value="blank">未安排</option>
-              <option value="training">有训练</option>
-              <option value="rest">休息</option>
-            </select>
-          </label>
-          {mode === 'training' && (
-            <p id={intensityHelpId} className="week-plan-muted">
-              RPE 是预计的主观用力程度。想象运动员做完这项训练会觉得多吃力：1 很轻松，5–6 中等，10
-              最大用力。
-            </p>
+              <Coffee size={16} aria-hidden />
+              {rest ? '取消休息' : '安排休息'}
+            </button>
           )}
-          {mode === 'training' &&
-            draft.map((item, index) => {
-              const hasLegacyIntensity =
-                item.intensity &&
-                !planWeekRpeOptions.some((option) => option.value === item.intensity);
-              return (
-                <fieldset key={item.id} className="week-plan-lesson">
-                  {draft.length > 1 && <legend>训练项目 {index + 1}</legend>}
-                  <label>
-                    训练内容
-                    <textarea
-                      required
-                      rows={3}
-                      maxLength={4000}
-                      value={item.content}
-                      onChange={(event) => {
-                        event.currentTarget.setCustomValidity('');
-                        update(item.id, { content: event.target.value });
+          <button type="button" className="secondary-button" disabled={busy} onClick={cancel}>
+            取消
+          </button>
+          {!pick && (
+            <button type="submit" form="slot-edit" className="primary-button" disabled={busy}>
+              <Check size={16} aria-hidden />
+              应用到周表
+            </button>
+          )}
+        </>
+      }
+    >
+      <form
+        id="slot-edit"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy && !pick) save();
+        }}
+      >
+        {pick ? (
+          <fieldset disabled={busy} className="slot-picker">
+            <div className="slot-actions">
+              <h3>选择训练项目</h3>
+              <input
+                type="search"
+                aria-label="搜索项目或动作"
+                placeholder="搜索项目或动作"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+            </div>
+            <div className="slot-actions">
+              {Object.entries({ '': '全部', ...categories }).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  className="secondary-button"
+                  aria-pressed={tab === v}
+                  onClick={() => filter(v)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="slot-cards">
+              {choices(project)
+                .filter(
+                  (c) =>
+                    c.name === '自定义项目' ||
+                    ((!tab || c.category === tab) &&
+                      matches([categories[c.category], c.name, c.tags, c.hint].join(' ')))
+                )
+                .map((c) => {
+                  const custom = c.name === '自定义项目';
+                  const category = custom && tab ? (tab as Session['category']) : c.category;
+                  const preferred = forms.find(
+                    (f) =>
+                      f.isDefault && f.session.category === category && f.session.content === c.name
+                  );
+                  return (
+                    <button
+                      type="button"
+                      key={c.name}
+                      className="secondary-button"
+                      data-kind={category}
+                      onClick={() => {
+                        const s = { ...fresh(), category, content: custom ? query.trim() : c.name };
+                        if (custom) setCustomIds((ids) => [...ids, s.id]);
+                        const part = makePart(s);
+                        if (query.trim() && c.tags.split(' ').includes(query.trim()))
+                          part.title = query.trim();
+                        append(
+                          preferred
+                            ? applyForm(s, preferred)
+                            : { ...s, items: custom ? [] : [part] }
+                        );
                       }}
+                    >
+                      <c.icon size={16} aria-hidden />
+                      <span>
+                        {c.name}
+                        <small>{preferred ? '★ ' + preferred.name : c.hint}</small>
+                      </span>
+                    </button>
+                  );
+                })}
+            </div>
+            <h3>快捷套用</h3>
+            <div className="slot-cards quick">
+              {teamId && (
+                <button type="button" className="secondary-button" onClick={() => void previous()}>
+                  <History size={16} aria-hidden />
+                  复制上周同时段
+                </button>
+              )}
+              {forms
+                .filter(
+                  (f) =>
+                    (!tab || tab === f.session.category) &&
+                    matches(
+                      [
+                        f.name,
+                        categories[f.session.category],
+                        f.session.content,
+                        ...(f.session.items?.map((p) => p.title) ?? []),
+                      ].join(' ')
+                    )
+                )
+                .map((f) => (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    key={f.name}
+                    onClick={() => append(applyForm(fresh(), f))}
+                  >
+                    <Star size={16} aria-hidden />
+                    <span>
+                      {f.name}
+                      <small>
+                        {f.isDefault ? '小队默认 · ' : ''}
+                        {f.session.content}
+                      </small>
+                    </span>
+                  </button>
+                ))}
+            </div>
+          </fieldset>
+        ) : rest ? (
+          <p>本时段休息{draft.length ? '，应用后将移除本时段训练。' : ''}</p>
+        ) : (
+          <div className="slot-work">
+            <aside className="slot-rail" aria-label="本时段训练">
+              <h3>本时段训练</h3>
+              {draft.map((row) => {
+                const Icon = presetOf(row).icon;
+                return (
+                  <button
+                    type="button"
+                    className="secondary-button slot-link"
+                    aria-pressed={row.id === active}
+                    data-kind={row.category}
+                    key={row.id}
+                    onClick={() => {
+                      open(row.id);
+                      warn('');
+                    }}
+                  >
+                    <Icon size={16} aria-hidden />
+                    <span>
+                      {row.content || '新项目'}
+                      <small>{summarize(row) || '待填写'}</small>
+                    </span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="secondary-button slot-add"
+                onClick={() => {
+                  choose(true);
+                  search('');
+                  filter('');
+                  warn('');
+                }}
+              >
+                <Plus size={16} aria-hidden />
+                添加训练项目
+              </button>
+            </aside>
+            {draft.map((s, i) => {
+              if (active !== s.id) return null;
+              const parts = s.items ?? [],
+                preset = presetOf(s),
+                erg = preset.name === '测功仪';
+              const { weight, split } = weightMode(s);
+              const hasDuration = parts.some((p) => p.durationMin != null);
+              const showDistance =
+                !parts.some((p) => p.distanceKm != null) &&
+                (s.distanceKm != null || (!parts.length && s.category === 'special'));
+              function insert(index: number, duplicate = false) {
+                const part = duplicate
+                  ? { ...structuredClone(parts[index]), id: crypto.randomUUID() }
+                  : makePart(s);
+                const next = parts.slice();
+                next.splice(index + 1, 0, part);
+                change(s, { items: next });
+                requestAnimationFrame(() =>
+                  document
+                    .getElementById('part-' + part.id)
+                    ?.querySelector('input')
+                    ?.focus()
+                );
+              }
+              return (
+                <article
+                  key={s.id}
+                  className="slot-entry"
+                  id={'slot-' + s.id}
+                  data-kind={s.category}
+                >
+                  <div className="slot-actions slot-title">
+                    <span>{categories[s.category]}</span>
+                    {customIds.includes(s.id) || !s.content.trim() ? (
+                      <input
+                        className="slot-custom-title"
+                        aria-label="训练项目名称"
+                        placeholder="填写项目名称"
+                        maxLength={4000}
+                        value={s.content}
+                        onChange={(e) => change(s, { content: e.target.value })}
+                      />
+                    ) : (
+                      <h3>{s.content}</h3>
+                    )}
+                    <div className="slot-actions slot-inline-actions">
+                      <button
+                        type="button"
+                        className="secondary-button slot-text"
+                        onClick={() => append(copy(s))}
+                      >
+                        复制项目
+                      </button>
+                      {i > 0 && (
+                        <button
+                          type="button"
+                          className="secondary-button slot-text"
+                          onClick={() => move(i, i - 1)}
+                        >
+                          ↑ 上移
+                        </button>
+                      )}
+                      {i < draft.length - 1 && (
+                        <button
+                          type="button"
+                          className="secondary-button slot-text"
+                          onClick={() => move(i, i + 1)}
+                        >
+                          ↓ 下移
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="secondary-button slot-text danger-button"
+                        onClick={() => {
+                          set(draft.filter((row) => row !== s));
+                          open(draft[i + 1]?.id ?? draft[i - 1]?.id ?? '');
+                          if (draft.length === 1) choose(true);
+                        }}
+                      >
+                        移除
+                      </button>
+                    </div>
+                  </div>
+                  {library && teamId && onLibrary && (
+                    <PlanFormPicker
+                      key={s.id}
+                      item={s}
+                      library={library}
+                      teamId={teamId}
+                      project={project}
+                      onLibrary={onLibrary}
+                      onApply={(form) => append(applyForm(fresh(), form))}
                     />
-                  </label>
-                  <div className="week-plan-fields">
+                  )}
+                  <div className={erg ? 'slot-erg' : 'slot-table'}>
+                    {!erg && parts.length > 0 && (
+                      <div className="slot-actions slot-caption">
+                        <strong>{s.category === 'physical' ? '训练动作' : '训练子项'}</strong>
+                        <small>共 {parts.length} 项</small>
+                        {weight && (
+                          <div
+                            className="slot-weight-mode"
+                            role="group"
+                            aria-label={weight + '设置'}
+                          >
+                            <span>{weight}</span>
+                            {[false, true].map((separate) => (
+                              <button
+                                type="button"
+                                className="secondary-button"
+                                key={String(separate)}
+                                aria-pressed={split === separate}
+                                onClick={() => {
+                                  if (
+                                    !separate &&
+                                    parts.some((p) =>
+                                      p.fields?.some(
+                                        (f) =>
+                                          f.name === weight &&
+                                          f.byGender &&
+                                          f.byGender.male !== f.byGender.female
+                                      )
+                                    ) &&
+                                    !window.confirm(
+                                      '切换为全队统一将替换已填写的男女差异，继续吗？'
+                                    )
+                                  )
+                                    return;
+                                  change(s, {
+                                    items: parts.map((p) => setWeightMode(s, p, separate)),
+                                  });
+                                }}
+                              >
+                                {separate ? '男女分别设置' : '全队统一'}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {parts.map((p, j) => (
+                      <PlanPartInputs
+                        key={p.id}
+                        index={j}
+                        session={s}
+                        part={p}
+                        duplicate={() => insert(j, true)}
+                        remove={() => change(s, { items: parts.filter((x) => x !== p) })}
+                        change={(next) =>
+                          change(s, { items: parts.map((x) => (x === p ? next : x)) })
+                        }
+                      />
+                    ))}
+                  </div>
+                  <div className="slot-actions slot-bottom">
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={parts.length >= 50}
+                      onClick={() => insert(parts.length - 1)}
+                    >
+                      <Plus size={16} aria-hidden />
+                      {erg ? '添加下一子项' : s.category === 'physical' ? '添加动作' : '添加子项'}
+                    </button>
+                  </div>
+                  <div className="slot-plan-fields">
                     <label>
-                      计划距离（公里，选填）
+                      {hasDuration ? '合计用时（分钟）' : '计划用时（分钟）'}
                       <input
                         type="number"
-                        min={0}
-                        max={100000}
+                        min="0"
+                        max="100000"
                         step="any"
-                        value={item.distanceKm ?? ''}
+                        placeholder="选填"
+                        readOnly={hasDuration}
+                        value={s.durationMin ?? ''}
                         onChange={(e) =>
-                          update(item.id, {
-                            distanceKm: e.target.value === '' ? null : e.target.valueAsNumber,
+                          change(s, {
+                            durationMin: e.target.value === '' ? null : e.target.valueAsNumber,
                           })
                         }
                       />
                     </label>
+                    {showDistance && (
+                      <label>
+                        计划距离（公里）
+                        <input
+                          type="number"
+                          min="0"
+                          max="100000"
+                          step="any"
+                          placeholder="选填"
+                          value={s.distanceKm ?? ''}
+                          onChange={(e) =>
+                            change(s, {
+                              distanceKm: e.target.value === '' ? null : e.target.valueAsNumber,
+                            })
+                          }
+                        />
+                      </label>
+                    )}
                     <label>
-                      计划时长（分钟，选填）
-                      <input
-                        type="number"
-                        min={0}
-                        max={100000}
-                        step="any"
-                        value={item.durationMin ?? ''}
-                        onChange={(event) =>
-                          update(item.id, {
-                            durationMin:
-                              event.target.value === '' ? null : event.target.valueAsNumber,
-                          })
-                        }
-                      />
-                    </label>
-                    <label>
-                      计划强度（RPE 1–10，选填）
+                      计划强度 RPE
                       <select
-                        aria-describedby={intensityHelpId}
-                        value={item.intensity}
-                        onChange={(event) =>
-                          update(item.id, {
-                            intensity: event.target.value,
-                            intensitySystem: undefined,
-                          })
+                        value={s.intensity}
+                        onChange={(e) =>
+                          change(s, { intensity: e.target.value, intensitySystem: undefined })
                         }
                       >
-                        <option value="">请选择强度</option>
-                        {hasLegacyIntensity && (
-                          <option value={item.intensity} disabled>
-                            原记录 · {item.intensity}
-                          </option>
-                        )}
-                        {planWeekRpeOptions.map(({ value, label }) => (
-                          <option key={value} value={value}>
-                            {label}
+                        <option value="">选填</option>
+                        {s.intensity &&
+                          !planWeekRpeOptions.some((o) => o.value === s.intensity) && (
+                            <option>{s.intensity}</option>
+                          )}
+                        {planWeekRpeOptions.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
                           </option>
                         ))}
                       </select>
                     </label>
+                    <label className="slot-notes">
+                      训练备注
+                      <textarea
+                        rows={1}
+                        maxLength={4000}
+                        placeholder="选填"
+                        value={s.notes}
+                        onChange={(e) => change(s, { notes: e.target.value })}
+                      />
+                    </label>
                   </div>
-                  <button data-action="danger"
-                    type="button"
-                    className="secondary-button"
-                    aria-label={`删除训练项目 ${index + 1}`}
-                    onClick={() => {
-                      setDraft((items) => items.filter((other) => other.id !== item.id));
-                      if (draft.length === 1) setMode('blank');
-                    }}
-                  >
-                    <Trash2 size={16} aria-hidden />
-                    删除
-                  </button>
-                </fieldset>
+                  <div className="slot-actions slot-total">
+                    <span>本项目合计</span>
+                    <strong>{summarize(s) || '—'}</strong>
+                  </div>
+                </article>
               );
             })}
-          <div className="week-plan-actions">
-            {mode === 'training' && (
-              <button data-action="edit" type="button" className="secondary-button" onClick={add}>
-                <Plus size={16} aria-hidden />
-                添加训练项目
-              </button>
-            )}
-            <button type="submit" className="primary-button">
-              完成
-            </button>
+            {!draft.length && <p>未安排训练</p>}
           </div>
-        </form>
-      )}
+        )}
+      </form>
     </TemplatePreviewDialog>
   );
 }

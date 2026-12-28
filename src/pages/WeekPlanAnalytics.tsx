@@ -224,7 +224,7 @@ export function WeekPlanAnalytics({
           </dd>
         </div>
       </dl>
-      {hasValues ? (
+      <details><summary>计划趋势</summary>{hasValues ? (
         <div className="plan-summary-trend">
           <EChart
             option={planSummaryChartOption(trend)}
@@ -242,7 +242,7 @@ export function WeekPlanAnalytics({
           }
         />
       )}
-      <details>
+      </details><details>
         <summary>查看分项图表</summary>
         <div className="week-plan-chart-grid">
           {charts.map((chart) => (

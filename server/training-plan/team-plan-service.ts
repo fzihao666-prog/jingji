@@ -30,15 +30,24 @@ const fields = {
   cadenceRpm: metric.unwrap().optional(),
   strokeRateSpm: metric.unwrap().optional(),
 };
+import {rollup} from '../../shared/plan-detail.ts'
 const item = z
   .object({
+    durationMin:metric.optional(), distanceKm:metric.optional(),minutesPerGroup:metric.optional(),
+    metres:z.number().positive().max(100000).nullable().optional(),
+    groups:z.number().int().positive().max(100000).nullable().optional(),
+    setChanges:z.array(z.object({order:z.number().int().positive(),reps:z.number().int().nonnegative().optional(),kg:z.number().nonnegative().optional()}).strict()).optional(),
     id: z.string().trim().min(1).max(100),
     title: z.string().trim().min(1).max(200),
     exerciseCode: z.string().trim().min(1).max(80).optional(),
+    fields:z.array(z.object({name:z.string().trim().min(1).max(80),unit:z.string().trim().max(40),value:z.string().trim().max(100),target:z.boolean(),actual:z.boolean(),
+      byGender:z.object({male:z.string().trim().max(100),female:z.string().trim().max(100)}).strict().optional()
+    }).strict()).optional(),
     description: z.string().max(2000).default(''),
   })
-  .strict();
-const session = z
+  .strict().refine(p=>p.minutesPerGroup==null||p.groups!=null,'填写每组时长后请填写组数')
+  .refine(p=>!p.setChanges||(p.setChanges.every(s=>s.order<=(p.groups??0))&&new Set(p.setChanges.map(s=>s.order)).size===p.setChanges.length),'逐组调整的组号无效');
+export const session = z
   .object({
     id: z.string().trim().min(1).max(100),
     date,
@@ -47,7 +56,7 @@ const session = z
     ...fields,
     items: z.array(item).max(50).optional(),
   })
-  .strict();
+  .strict().transform(s=>rollup(s)).refine(s=>(s.distanceKm??0)<=100000&&(s.durationMin??0)<=100000,'子项合计超出计划范围');
 const changes = z
   .object({
     activityCode: fields.activityCode,
@@ -187,6 +196,10 @@ export function readTeamPlans(
     }
     return { ...row, data, aiMetadata };
   });
+}
+export function athleteGender(db:DatabaseSync,id:number){
+ if(!db.prepare("SELECT 1 FROM pragma_table_info('athletes') WHERE name='gender'").get())return undefined
+ return String(db.prepare('SELECT gender FROM athletes WHERE id=?').get(id)?.gender??'')
 }
 export function readTeamPlansForAthlete(
   db: DatabaseSync,

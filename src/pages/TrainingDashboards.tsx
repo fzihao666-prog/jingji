@@ -43,7 +43,6 @@ import {
   useStrengthOverviewCalendar,
 } from './StrengthOverviewCalendar';
 import { StrengthPeriodPlan, StrengthPeriodSummary, useStrengthPeriodSummary } from './StrengthPeriodSummary';
-import { StrengthDayPlanImport } from './StrengthDayPlanImport';
 import { StrengthPlanTrend } from './StrengthPlanTrend';
 import { StrengthWorkbench } from './StrengthWorkbench';
 
@@ -76,8 +75,6 @@ type StrengthProps = {
   project: Project;
   canEditDailyStatus?: boolean;
   canEditTests?: boolean;
-  onRosterChanged?: () => void;
-  onOpenDataImport?: () => void;
   onOpenTestProjectManagement?: () => void;
 };
 
@@ -423,8 +420,6 @@ export function StrengthTrainingDashboard({
   project,
   canEditDailyStatus = false,
   canEditTests,
-  onRosterChanged,
-  onOpenDataImport,
   onOpenTestProjectManagement,
 }: StrengthProps) {
   const {
@@ -624,8 +619,8 @@ export function StrengthTrainingDashboard({
           teamId={teamId}
           teamName={teamName}
           athletes={athletes}
-          onOpenDataImport={onOpenDataImport}
           onOpenTestProjectManagement={onOpenTestProjectManagement}
+          canEnterTests={canEditTests}
         />
       );
     }
@@ -666,7 +661,7 @@ export function StrengthTrainingDashboard({
   }
 
   const planPanel = (
-    <StrengthPeriodPlan teamId={teamId ?? null} athleteId={athleteId} athletes={athletes}
+    <StrengthPeriodPlan project={project} teamId={teamId ?? null} athleteId={athleteId} athletes={athletes}
       from={from} to={to} period={period} summary={periodSummary}
       onSelect={(day, memberId) => {
         chooseDate(day);
@@ -731,12 +726,6 @@ export function StrengthTrainingDashboard({
         to={to}
         period={period}
         summary={periodSummary}
-        actions={canEditDailyStatus && <StrengthDayPlanImport project={project} teamId={teamId ?? null} teamName={teamName}
-          onImported={(createdAthletes) => {
-            if (createdAthletes) onRosterChanged?.();
-            dailyStatus.refresh();
-            setFactsRevision((value) => value + 1);
-          }} />}
         overview={(attendanceCard, loadCard) =>
           loading ? (
             <ContentState

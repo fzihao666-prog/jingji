@@ -6,7 +6,7 @@ import multer from 'multer';
 import { db } from '../core/db.ts';
 import { requireAuth, requireRole } from '../core/auth.ts';
 import { accessibleTeams } from '../core/permissions.ts';
-import { readTeamPlans, validateTeamPlanContext } from './team-plan-service.ts';
+import { session as sessionSchema, readTeamPlans, validateTeamPlanContext } from './team-plan-service.ts';
 import { readTeamCoaches } from '../core/coach-team-responsibility.ts';
 import { isValidIsoDate } from '../core/date-utils.ts';
 import { weekStart } from '../../shared/team-plan-week.ts';
@@ -143,6 +143,7 @@ export function registerTeamPlanRoutes(app: Express) {
     res.json({
       plans,
       ...(week?.success ? {
+        ...(canEdit ? {library:readLibrary(week.data.teamId,week.data.project)}:{}),
         canEdit,
         coachNames: canEdit && team ? [...new Set(readTeamCoaches(db, team.project, team.name).map(coach => coach.displayName))] : [],
       } : {}),
@@ -230,6 +231,25 @@ export function registerTeamPlanRoutes(app: Express) {
     }
   }
   const roles = requireRole(...editorRoles);
+  function readLibrary(teamId:number,project:string){
+    const row=db.prepare('SELECT revision,forms FROM team_plan_forms WHERE team_id=? AND project=?').get(teamId,project)
+    return row?{revision:Number(row.revision),forms:JSON.parse(String(row.forms))}:{revision:0,forms:[]}
+  }
+  app.put('/api/team-plans/forms',requireAuth,roles,(req,res)=>{
+    const parsed=weekScope.omit({week:true}).extend({
+      revision:z.number().int().nonnegative(),
+      forms:z.array(z.object({name:z.string().trim().min(1).max(120),session:sessionSchema.refine(s=>s.statsSource===undefined),isDefault:z.boolean()}).strict())
+    }).strict().safeParse(req.body)
+    if(!parsed.success)return res.status(400).json({message:'请检查表单名称、训练项目和子项参数。'})
+    const {teamId,project,revision,forms}=parsed.data
+    if(!scope(req).teams.some(t=>t.id===teamId&&t.project===project))return res.status(403).json({message:'无权维护该队伍表单。'})
+    const defaults=forms.filter(f=>f.isDefault).map(f=>f.session.category)
+    if(new Set(defaults).size!==defaults.length||new Set(forms.map(f=>f.name)).size!==forms.length)return res.status(400).json({message:'表单名称或同类默认表单重复。'})
+    const result=revision===0?db.prepare('INSERT OR IGNORE INTO team_plan_forms(team_id,project,revision,forms) VALUES(?,?,1,?)').run(teamId,project,JSON.stringify(forms)):
+       db.prepare('UPDATE team_plan_forms SET forms=?,revision=revision+1 WHERE team_id=? AND project=? AND revision=?').run(JSON.stringify(forms),teamId,project,revision)
+    if(!result.changes)return res.status(409).json({message:'表单已被更新，请保存当前计划后刷新。'})
+    res.json({revision:revision+1,forms})
+  })
   app.get('/api/team-plans/template', requireAuth, roles, async (req, res) => {
     let workbook;
     if (req.query.week !== undefined) {

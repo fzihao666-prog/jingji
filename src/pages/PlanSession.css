@@ -1,0 +1,50 @@
+.plan-part-inputs {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:10px;align-items:end;margin:12px 0}
+.plan-library { display:grid; gap:8px; }
+.plan-library :is(input,select) {max-width:100%; flex:1 1 160px;}
+.plan-parameter {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-block:8px;}
+.plan-parameter > input {flex:1 1 86px;min-width:0;}
+.plan-parameter label {display:flex;align-items:center;gap:4px;}
+.plan-parameter input[type=checkbox] {width:16px;height:16px;}
+.plan-mode {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-left: auto;
+  order: 1;
+}
+.plan-mode .secondary-button[aria-pressed='true'] {
+  color: #154e96;
+  border-color: #86ade1;
+  background: #eaf3ff;
+  font-weight: 700;
+}
+.plan-session {
+  display: grid;
+  gap: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  min-width: 0;
+  text-align: left;
+}
+.plan-session + .plan-session {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.plan-session strong {
+  font-weight: 700;
+}
+.plan-session[data-kind='special'] strong {
+  color: #165aa3;
+}
+.plan-session[data-kind='physical'] strong {
+  color: #006a51;
+}
+.team-physical-day {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+  gap: 12px;
+}
