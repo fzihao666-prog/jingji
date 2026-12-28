@@ -21,6 +21,11 @@ type Row = {
   dailyTotal?: number;
 };
 
+const overviewColors = [
+  '#3567B8', '#25958E', '#7970BE', '#CB754F', '#367FA3', '#B65D7A',
+  '#5366A1', '#44876F', '#9770A5', '#BC873B', '#488AC5', '#287283',
+];
+
 export function PlanDuration({
   sessions = [],
   totals,
@@ -46,7 +51,12 @@ export function PlanDuration({
   const groups = types
     .filter((t) => !physicalOnly || t.name === '体能' || t.name === '恢复')
     .map((t) => {
-      const parts = projects(t.name).map((p) => ({ ...p, kind: t.name, detail: true }));
+      const parts = projects(t.name).map((p, index) => ({
+        ...p,
+        color: totals ? overviewColors[index % overviewColors.length] : p.color,
+        kind: t.name,
+        detail: true,
+      }));
       const stack = stackOrder(parts);
       return {
         ...t,
@@ -181,19 +191,21 @@ export function PlanDuration({
               {filled ? '分钟' : '暂无时长'}
             </div>
           </div>
-          {rows.map((row) => (
-            <button
-              type="button"
-              key={row.kind + row.name}
-              className="duration-stat"
-              {...interact(row)}
-            >
-              <i style={{ background: row.color }} />
-              <span>{row.detail ? row.name : label(row.name)}</span>
-              <span>{minutes(row.value)}</span>
-              <span>{share(row.value, sum)}</span>
-            </button>
-          ))}
+          <div className="duration-stats" key={selected}>
+            {rows.map((row) => (
+              <button
+                type="button"
+                key={row.kind + row.name}
+                className="duration-stat"
+                {...interact(row)}
+              >
+                <i style={{ background: row.color }} />
+                <span>{row.detail ? row.name : label(row.name)}</span>
+                <span>{minutes(row.value)}</span>
+                <span>{share(row.value, sum)}</span>
+              </button>
+            ))}
+          </div>
         </div>
         {week ? (
           <div className="duration-bars">
