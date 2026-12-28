@@ -620,6 +620,9 @@ export const api = {
       body: JSON.stringify({ name }),
     });
   },
+  actualTraining(params:URLSearchParams,signal:AbortSignal){
+    return request<import('../shared/actual-training').ActualTeam[]>('/api/data-completeness/actual-training?'+params,{signal});
+  },
   weeklyPlans(params:URLSearchParams,signal:AbortSignal){
     return request<import('../shared/weekly-status').WeeklyRow[]>('/api/data-completeness/weekly-plans?'+params,{signal});
   },

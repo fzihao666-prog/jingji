@@ -72,7 +72,16 @@ import {teamPlanScope} from '../training-plan/team-plan-scope.ts';
 import {readTeamPlans} from '../training-plan/team-plan-service.ts';
 import {weeklyStatus} from '../../shared/weekly-status.ts';
 import {weekDate,weekStart} from '../../shared/team-plan-week.ts';
+import {actualTraining} from './actual-training.ts';
 export function registerAthleteRoutes(app: Express) {
+  app.get('/api/data-completeness/actual-training',requireAuth,requireRole('SCC','REG','TD','DMD'),(req,res)=>{
+    const today=beijingDate(new Date());
+    const from=String(req.query.from),to=String(req.query.to);
+    if(!isValidIsoDate(from)||!isValidIsoDate(to)||from>to||to>today||Date.parse(to)-Date.parse(from)>366*86400000)
+      return res.status(400).json({message:'请检查日期范围，最长一年'});
+    res.setHeader('Cache-Control','no-store');
+    res.json(actualTraining(req.authUser!,from,to,today,String(req.query.coach||'')));
+  });
   app.get('/api/data-completeness/weekly-plans',requireAuth,requireRole('SCC','REG','TD','DMD'),(req,res)=>{
     const now=Date.now();
     const today=beijingDate(new Date(now));

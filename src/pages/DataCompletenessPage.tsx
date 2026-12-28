@@ -96,6 +96,7 @@ function CompactValues({ items }: { items: { label: string; value: string | numb
   );
 }
 
+import {ActualTraining} from './ActualTraining';
 import {WeeklyPlans} from './WeeklyPlans';
 export default function DataCompletenessPage({
   athletes,
@@ -107,7 +108,8 @@ export default function DataCompletenessPage({
   onRefresh: () => void;
 }) {
   const [f, set] = useState(initial);
-  const [weekly,setWeekly]=useState(false);
+  const [period,setPeriod]=useState('');
+  const weekly=!!period;
   const [matrix, setMatrix] = useState<Partial<Record<Tab, boolean>>>({});
   const [hidden, setHidden] = useState<Partial<Record<Tab, string[]>>>({});
   const update = (v: Partial<typeof initial>) => set((old) => ({ ...old, page: 1, ...v }));
@@ -428,7 +430,7 @@ export default function DataCompletenessPage({
             ))}
           </select>
         </label>
-        <label>
+        {!weekly&&<><label>
           日期范围
           <input
             aria-label="开始日期"
@@ -446,13 +448,14 @@ export default function DataCompletenessPage({
           value={to}
           onChange={(e) => update({ to: e.target.value, status: '' })}
         />
+        </>}
         <button type="button" className="secondary-button" onClick={() => set({ ...initial, tab })}>
           重置
         </button>
       </div>
       {exportError && <p role="alert">导出失败，请重试。</p>}
       {actionError && <p role="alert">{actionError}</p>}
-      {invalid || error ? (
+      {(!weekly&&invalid) || error ? (
         <p role="alert">{invalid ? '开始日期不能晚于结束日期' : error}</p>
       ) : !data ? (
         <p role="status">正在加载统计…</p>
@@ -481,14 +484,14 @@ export default function DataCompletenessPage({
                     type="button"
                     key={t}
                     aria-pressed={!weekly&&tab === t}
-                    onClick={() => {setWeekly(false);switchTab(t)}}
+                    onClick={() => {setPeriod('');switchTab(t)}}
                   >
                     {t}
                   </button>
                 ))}
-              <button type="button" aria-pressed={weekly} onClick={()=>setWeekly(true)}>周计划</button>
+              {['周计划','实际训练'].map(t=><button key={t} type="button" aria-pressed={period===t} onClick={()=>setPeriod(t)}>{t}</button>)}
             </div>
-            {weekly?<WeeklyPlans today={data.today} coach={coach} team={team} project={project} version={version}/>:<>
+            {period==='实际训练'?<ActualTraining today={data.today} coach={coach} team={team} project={project} version={version}/>:weekly?<WeeklyPlans today={data.today} coach={coach} team={team} project={project} version={version}/>:<>
             <p className="upload-intro" role="note">
               <Info size={14} aria-hidden />
               {tabIntro[tab]}
