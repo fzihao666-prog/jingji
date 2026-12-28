@@ -261,7 +261,7 @@ sequenceDiagram
 | `server/training-plan/` | 队伍计划版本、审核发布、历史计划解析与 Excel 导出 |
 | `server/strength/` | 体能训练导入与 AI 识别、力量测试与建议、体能指标编码 |
 | `server/analysis/` | 分析与雷达模型路由、训练总览、个人档案服务、RPE 统计 |
-| `server/data-import/` | 统一数据导入预览/提交路由与解析引擎 |
+| `server/data-import/` | 统一导入模板、文件分析、批次及草稿清理仅允许 REG、TD、DMD，继续校验项目和队伍范围。独立专项导入、表单配置与导出沿用各自权限。 |
 | `server/special/` | 专项训练与专项测试路由、Excel 解析 |
 | `server/__tests__/` | 服务端单元测试 |
 

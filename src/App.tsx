@@ -156,6 +156,7 @@ export default function App() {
   const [requestedPage, setPage] = useState<PageKey>(() => pageFromLocation(window.location));
   const canOpenSystemPages = Boolean(user && SYSTEM_MANAGEMENT_ROLES.includes(user.role));
   const restrictedPage =
+    (requestedPage === 'data-import' && user?.role !== 'TD') ||
     (requestedPage === 'data-completeness' && user && !['SCC', 'REG', 'TD', 'DMD'].includes(user.role)) ||
     (requestedPage === 'ai-management' && user?.role !== 'DMD') ||
     (!canOpenSystemPages && (requestedPage === 'regions' || requestedPage === 'accounts')) ||
@@ -472,7 +473,6 @@ export default function App() {
           <SpecialTrainingDashboard
             renderFilters={(controls) => renderTrainingFilters(controls, false)}
             athletes={projectAthletes}
-            onOpenDataImport={['SCC', 'REG', 'TD', 'DMD'].includes(user.role) ? () => changePage('data-import') : undefined}
             project={project}
             teamId={teamId}
             teamName={teams.find(team => team.id === teamId)?.name}
@@ -484,8 +484,6 @@ export default function App() {
                 ? importedDate : undefined,
               focus: focusTrainingStats && !trainingQuery.has('openPlan'),
               openPlan: trainingQuery.has('openPlan'),
-              onImport: user.role === 'OBS' ? undefined : (id) =>
-                changePage('data-import', '?trainingImport=1' + (id ? '&teamId=' + id : '')),
             } : undefined}
           />
         )}
@@ -506,12 +504,6 @@ export default function App() {
             teamName={teams.find((team) => team.id === teamId)?.name}
             canEditDailyStatus={['SCC', 'REG', 'TD', 'DMD'].includes(user.role)}
             canEditTests={['SCC', 'REG', 'TD', 'DMD'].includes(user.role)}
-            onRosterChanged={() => setRefreshKey(key => key + 1)}
-            onOpenDataImport={
-              ['SCC', 'REG', 'TD', 'DMD'].includes(user.role)
-                ? () => changePage('data-import')
-                : undefined
-            }
             onOpenTestProjectManagement={
               ['SCC', 'REG', 'TD', 'DMD'].includes(user.role)
                 ? () => changePage('data-management')
@@ -541,7 +533,7 @@ export default function App() {
             user={user}
           />
         )}
-        {page === 'data-import' && user.role !== 'ATL' && (
+        {page === 'data-import' && user.role === 'TD' && (
           <DataImportPage
             projects={shared.projects}
             onProjectChange={shared.onProjectChange}
