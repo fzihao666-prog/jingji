@@ -328,9 +328,6 @@
     left: 0 !important;
   }
 }
-.upload-by-day .upload-scroll {
-  max-height: 320px;
-}
 .collection-note {
   display: inline-flex;
   align-items: center;

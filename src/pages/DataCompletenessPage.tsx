@@ -16,7 +16,6 @@ import { projectLabel } from '../../shared/projects';
 import { PageContainer, PageHeader } from '../components/PageLayout';
 import { completeness } from './completeness';
 import { report, tabs, type Tab, type Results } from './completenessReport';
-import { uploadByDay } from './completeness-upload';
 import { columnWeights, columnWidths } from './completeness-widths';
 import { CollectionNoteCell } from './CollectionNoteCell';
 import './DataCompletenessPage.css';
@@ -117,7 +116,6 @@ export default function DataCompletenessPage({
     () => report(people, scope, tab, isCoach, from, to, latest, coach),
     [people, scope, tab, isCoach, from, to, latest, coach]
   );
-  const uploadRows = useMemo(() => uploadByDay(people, scope.tests), [people, scope.tests]);
   const resolvedKeys = useMemo(
     () =>
       new Set(
@@ -681,34 +679,6 @@ export default function DataCompletenessPage({
                 下一页
               </button>
             </footer>
-          </section>
-          <section className="panel upload-by-day">
-            <h3>按测试日期上传完整度</h3>
-            <div className="upload-scroll">
-              <table className="data-table" aria-label="按测试日期上传完整度">
-                <thead>
-                  <tr>
-                    <th>项目</th>
-                    <th>队伍</th>
-                    <th>测试日期</th>
-                    <th>体能测试</th>
-                    <th>FMS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {uploadRows.map((r) => (
-                    <tr key={`${r.project}\u0000${r.teamId ?? ''}\u0000${r.day}`}>
-                      <td>{projectLabel(r.project)}</td>
-                      <td>{r.team}</td>
-                      <td>{r.day}</td>
-                      <td>{`${r.fitness}/${r.total} (${Math.round((r.fitness / r.total) * 100)}%)`}</td>
-                      <td>{`${r.fms}/${r.total} (${Math.round((r.fms / r.total) * 100)}%)`}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {!uploadRows.length && <p role="status">当前范围暂无测试日期记录</p>}
           </section>
         </>
       )}
