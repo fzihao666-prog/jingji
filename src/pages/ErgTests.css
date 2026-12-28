@@ -6,8 +6,7 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.erg-table input,
-.special-dashboard-page select[aria-label='测试距离'] {
+.erg-table input {
   width: 104px;
   padding: 7px;
   border: 1px solid var(--line);
@@ -16,6 +15,160 @@
   background: var(--paper);
   font: inherit;
 }
+
+.erg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.erg-toolbar-left,
+.erg-toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.erg-toolbar-right {
+  margin-left: auto;
+}
+
+.erg-field-label {
+  font-size: var(--text-body);
+  font-weight: var(--weight-bold);
+  color: var(--ink);
+}
+
+.erg-crumb {
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.erg-crumb strong {
+  font-weight: var(--weight-bold);
+  color: var(--ink);
+}
+
+.erg-empty {
+  padding: 26px 20px 16px;
+  text-align: center;
+}
+
+.erg-empty-icon {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 10px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: #eaf3ff;
+  color: #194fa6;
+}
+
+.erg-empty h3 {
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-bold);
+  color: var(--ink);
+}
+
+.erg-empty > p {
+  margin-top: 6px;
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.erg-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.erg-empty-roster {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+
+.erg-empty-roster-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.erg-empty-roster-head strong {
+  color: var(--ink);
+  font-weight: var(--weight-bold);
+}
+
+.erg-roster-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--mist);
+  color: var(--muted);
+}
+
+.erg-roster-search input {
+  width: 130px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.erg-empty-roster-head .secondary-button {
+  margin-left: auto;
+  min-height: 28px;
+  padding: 0 12px;
+  font-size: var(--text-caption);
+}
+
+.erg-roster-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.erg-roster-chips button {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--muted);
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+
+.erg-roster-chips button:hover {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.erg-roster-none {
+  margin-top: 10px;
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
 .erg-summary,
 .erg-splits {
   display: flex;

@@ -1,5 +1,5 @@
 import { useState, useEffect, Fragment } from 'react';
-import { Plus } from 'lucide-react';
+import { ChevronLeft, Plus, Search, Timer } from 'lucide-react';
 import { api } from '../api';
 import { ChartCard } from '../components/PageLayout';
 import { TemplatePreviewDialog } from '../components/TemplatePreviewDialog';
@@ -40,6 +40,168 @@ function diff(a?: number | null, b?: number | null, scale?: number) {
     </span>
   );
 }
+export function ErgToolbar({
+  distance,
+  setDistance,
+  athleteName,
+  canEditEntry,
+  onEntry,
+  onBack,
+  entryDisabled,
+}: {
+  distance: number;
+  setDistance: (n: number) => void;
+  athleteName?: string;
+  canEditEntry: boolean;
+  onEntry: () => void;
+  onBack: () => void;
+  entryDisabled?: boolean;
+}) {
+  return (
+    <div className="erg-toolbar">
+      <div className="erg-toolbar-left">
+        <span className="erg-field-label">测试距离</span>
+        <div
+          className="week-plan-switch solid-switch"
+          data-count={ergDistances.length}
+          data-index={ergDistances.findIndex((d) => d === distance)}
+          role="group"
+          aria-label="测试距离"
+        >
+          <span className="week-plan-switch-thumb" aria-hidden="true" />
+          {ergDistances.map((d) => (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={distance === d}
+              onClick={() => setDistance(d)}
+            >
+              {d} m
+            </button>
+          ))}
+        </div>
+        <span className="erg-crumb">
+          全组{athleteName ? <> › <strong>{athleteName}</strong></> : ''}
+        </span>
+      </div>
+      <div className="erg-toolbar-right">
+        {athleteName && (
+          <button type="button" className="secondary-button" onClick={onBack}>
+            <ChevronLeft size={16} aria-hidden="true" />
+            返回全组
+          </button>
+        )}
+        {canEditEntry && (
+          <button
+            type="button"
+            className="primary-button"
+            disabled={entryDisabled}
+            onClick={onEntry}
+          >
+            <Plus size={16} aria-hidden="true" />
+            录入成绩
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ErgEmptyState({
+  distance,
+  athleteName,
+  participatedCount,
+  athletes,
+  canEditEntry,
+  entryDisabled,
+  onEntry,
+  onBack,
+  onSelectAthlete,
+}: {
+  distance: number;
+  athleteName?: string;
+  participatedCount?: number;
+  athletes: Athlete[];
+  canEditEntry: boolean;
+  entryDisabled?: boolean;
+  onEntry: () => void;
+  onBack: () => void;
+  onSelectAthlete: (id: number) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded || query.trim()
+    ? athletes.filter((a) => (a.name + (a.athleteNumber ?? '')).includes(query.trim()))
+    : [];
+  return (
+    <div className="erg-empty">
+      <div className="erg-empty-icon">
+        <Timer size={22} aria-hidden="true" />
+      </div>
+      <h3>
+        {athleteName
+          ? `${athleteName} 本期暂无 ${distance} m 测功仪成绩`
+          : `本期暂无 ${distance} m 测功仪成绩`}
+      </h3>
+      <p>
+        {athleteName
+          ? `当前周期已有 ${participatedCount ?? 0} 人参测；可核对后录入该运动员成绩。`
+          : '可批量录入本期成绩；保存后自动刷新参测率、组均、排名与分段明细。'}
+      </p>
+      <div className="erg-empty-actions">
+        {canEditEntry && (
+          <button type="button" className="primary-button" disabled={entryDisabled} onClick={onEntry}>
+            <Plus size={16} aria-hidden="true" />
+            录入本期成绩
+          </button>
+        )}
+        {athleteName && (
+          <button type="button" className="secondary-button" onClick={onBack}>
+            <ChevronLeft size={16} aria-hidden="true" />
+            返回全组
+          </button>
+        )}
+      </div>
+      {!athleteName && (
+        <div className="erg-empty-roster">
+          <div className="erg-empty-roster-head">
+            <strong>未参测名单（{athletes.length} 人）</strong>
+            <span className="erg-roster-search">
+              <Search size={14} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="搜索未参测运动员"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="姓名、编号"
+              />
+            </span>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => setExpanded((open) => !open)}
+            >
+              {expanded ? '收起' : '展开'}
+            </button>
+          </div>
+          {shown.length > 0 && (
+            <div className="erg-roster-chips">
+              {shown.map((a) => (
+                <button key={a.id} type="button" onClick={() => onSelectAthlete(a.id)}>
+                  {a.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {(expanded || query.trim()) && !shown.length && (
+            <p className="erg-roster-none">没有匹配的运动员</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ErgTests(p: Props) {
   const [distance, setDistance] = useState<number>(2000);
   return <Results {...p} distance={distance} key={distance} setDistance={setDistance} />;
@@ -76,7 +238,7 @@ function Results({
     };
   }, [teamId, from, to, distance, retry]);
   const scores = data ?? [];
-  const focus = scores.find((s) => s.date >= from && (!chosen || chosen === s.athleteId));
+  const focus = scores.find((s) => s.date >= from);
   const group = roster
     .map((a) => {
       const now = scores.find(
@@ -101,153 +263,154 @@ function Results({
   const person = group.find((r) => r.a.id === chosen);
   const current = person?.now,
     prior = person?.prev;
+  const athleteName = person?.a.name;
   return (
-    <ChartCard
-      title="测功仪"
-      actions={
-        <div className="week-plan-actions">
-          <select
-            aria-label="测试距离"
-            value={distance}
-            onChange={(e) => setDistance(+e.target.value)}
-          >
-            {ergDistances.map((d) => (
-              <option key={d} value={d}>
-                {d} m
-              </option>
-            ))}
-          </select>
-          {chosen && (
-            <button type="button" className="secondary-button" onClick={() => select(null)}>
-              返回全组
-            </button>
-          )}
-          {canEditEntry && (
+    <>
+      <ErgToolbar
+        distance={distance}
+        setDistance={setDistance}
+        athleteName={athleteName}
+        canEditEntry={canEditEntry}
+        entryDisabled={!data || !roster.length}
+        onEntry={() => toggle(true)}
+        onBack={() => select(null)}
+      />
+      <ChartCard title="测功仪">
+        {notice && <span role="status">{notice}</span>}
+        {error ? (
+          <p role="alert">
+            {error}
             <button
               type="button"
-              className="primary-button"
-              disabled={!data || !roster.length}
-              onClick={() => toggle(true)}
+              className="secondary-button"
+              onClick={() => {
+                fail('');
+                reload((n) => n + 1);
+              }}
             >
-              <Plus size={16} aria-hidden />
-              录入成绩
+              重试
             </button>
-          )}
-        </div>
-      }
-    >
-      {notice && <span role="status">{notice}</span>}
-      {error ? (
-        <p role="alert">
-          {error}
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => {
-              fail('');
-              reload((n) => n + 1);
-            }}
-          >
-            重试
-          </button>
-        </p>
-      ) : !data ? (
-        <p>正在读取成绩…</p>
-      ) : (
-        <>
-          <div className="erg-summary">
-            {focus?.date ?? '本期暂无成绩'}
-            {person ? (
-              <>
-                <strong>
-                  {person.a.name}　{clock(current?.time)}
-                </strong>
-                较上次 {diff(current?.time, prior?.time)}　较组均 {diff(current?.time, mean)}{' '}
-                {current && '第 ' + rank(current) + ' / ' + times.length + ' 名'}
-                {halves(current) != null && halves(prior) != null && (
-                  <span>后半程较上次 {diff(halves(current), halves(prior))}</span>
-                )}
-              </>
-            ) : (
-              <>
-                组均 <strong>{clock(mean)}</strong> 参测 {times.length} / {group.length} 人　
-                {group.filter((r) => r.prev && r.now && r.now.time < r.prev.time).length} 人进步
-              </>
-            )}
-          </div>
-          <div className="table-scroll">
-            <table className="data-table erg-table">
+          </p>
+        ) : !data ? (
+          <p>正在读取成绩…</p>
+        ) : !times.length ? (
+          <ErgEmptyState
+            distance={distance}
+            athletes={group.map((r) => r.a)}
+            canEditEntry={canEditEntry}
+            entryDisabled={!roster.length}
+            onEntry={() => toggle(true)}
+            onBack={() => select(null)}
+            onSelectAthlete={select}
+          />
+        ) : athleteName && !current ? (
+          <ErgEmptyState
+            distance={distance}
+            athleteName={athleteName}
+            participatedCount={times.length}
+            athletes={[]}
+            canEditEntry={canEditEntry}
+            entryDisabled={!roster.length}
+            onEntry={() => toggle(true)}
+            onBack={() => select(null)}
+            onSelectAthlete={select}
+          />
+        ) : (
+          <>
+            <div className="erg-summary">
+              {focus?.date}
               {person ? (
                 <>
-                  <thead>
-                    <tr>
-                      {['分段', '本次', '上次 ' + (prior?.date ?? ''), '变化', '桨频 / spm'].map(
-                        (l) => (
-                          <th key={l}>{l}</th>
-                        )
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Array.from({ length: distance / 500 }, (_, i) => (
-                      <tr key={i}>
-                        <td>{(i + 1) * 500} m</td>
-                        <td>{clock(current?.splits[i])}</td>
-                        <td>{clock(prior?.splits[i])}</td>
-                        <td>{diff(current?.splits[i], prior?.splits[i])}</td>
-                        <td>{current?.rates[i] ?? '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
+                  <strong>
+                    {person.a.name}　{clock(current?.time)}
+                  </strong>
+                  较上次 {diff(current?.time, prior?.time)}　较组均 {diff(current?.time, mean)}{' '}
+                  {current && '第 ' + rank(current) + ' / ' + times.length + ' 名'}
+                  {halves(current) != null && halves(prior) != null && (
+                    <span>后半程较上次 {diff(halves(current), halves(prior))}</span>
+                  )}
                 </>
               ) : (
                 <>
-                  <thead>
-                    <tr>
-                      {[
-                        '排名',
-                        '运动员',
-                        '总用时',
-                        '配速 / 500 m',
-                        '桨频 / spm',
-                        '功率 / W',
-                        '快 ← 组均 → 慢',
-                        '较上次',
-                      ].map((l) => (
-                        <th key={l}>{l}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {group.map(({ a, now, prev }) => (
-                      <tr key={a.id}>
-                        <td>{now ? rank(now) : '—'}</td>
-                        <td>
-                          <button
-                            type="button"
-                            className="secondary-button"
-                            onClick={() => select(a.id)}
-                          >
-                            {a.name} ›
-                          </button>
-                        </td>
-                        <td>
-                          <b>{now ? clock(now.time) : '未测'}</b>
-                        </td>
-                        <td>{now ? clock((now.time * 500) / distance) : '—'}</td>
-                        <td>{now?.rate ?? '—'}</td>
-                        <td>{now?.power ?? '—'}</td>
-                        <td>{diff(now?.time, mean, scale)}</td>
-                        <td title={prev?.date}>{diff(now?.time, prev?.time)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
+                  组均 <strong>{clock(mean)}</strong> 参测 {times.length} / {group.length} 人　
+                  {group.filter((r) => r.prev && r.now && r.now.time < r.prev.time).length} 人进步
                 </>
               )}
-            </table>
-          </div>
-        </>
-      )}
+            </div>
+            <div className="table-scroll">
+              <table className="data-table erg-table">
+                {person ? (
+                  <>
+                    <thead>
+                      <tr>
+                        {['分段', '本次', '上次 ' + (prior?.date ?? ''), '变化', '桨频 / spm'].map(
+                          (l) => (
+                            <th key={l}>{l}</th>
+                          )
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Array.from({ length: distance / 500 }, (_, i) => (
+                        <tr key={i}>
+                          <td>{(i + 1) * 500} m</td>
+                          <td>{clock(current?.splits[i])}</td>
+                          <td>{clock(prior?.splits[i])}</td>
+                          <td>{diff(current?.splits[i], prior?.splits[i])}</td>
+                          <td>{current?.rates[i] ?? '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </>
+                ) : (
+                  <>
+                    <thead>
+                      <tr>
+                        {[
+                          '排名',
+                          '运动员',
+                          '总用时',
+                          '配速 / 500 m',
+                          '桨频 / spm',
+                          '功率 / W',
+                          '快 ← 组均 → 慢',
+                          '较上次',
+                        ].map((l) => (
+                          <th key={l}>{l}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.map(({ a, now, prev }) => (
+                        <tr key={a.id}>
+                          <td>{now ? rank(now) : '—'}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="secondary-button"
+                              onClick={() => select(a.id)}
+                            >
+                              {a.name} ›
+                            </button>
+                          </td>
+                          <td>
+                            <b>{now ? clock(now.time) : '未测'}</b>
+                          </td>
+                          <td>{now ? clock((now.time * 500) / distance) : '—'}</td>
+                          <td>{now?.rate ?? '—'}</td>
+                          <td>{now?.power ?? '—'}</td>
+                          <td>{diff(now?.time, mean, scale)}</td>
+                          <td title={prev?.date}>{diff(now?.time, prev?.time)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </>
+                )}
+              </table>
+            </div>
+          </>
+        )}
+      </ChartCard>
       {open && (
         <Entry
           {...{ date, scores, distance, from, to, teamId }}
@@ -260,7 +423,7 @@ function Results({
           }}
         />
       )}
-    </ChartCard>
+    </>
   );
 }
 
