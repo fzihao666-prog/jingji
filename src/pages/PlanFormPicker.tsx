@@ -12,163 +12,235 @@ export function applyForm(item: TeamPlanSession, form?: PlanForm): TeamPlanSessi
     statsSource: item.statsSource,
   };
 }
+
 export function PlanFormPicker({
   item,
   library,
   project,
   teamId,
   onLibrary,
-  replace,
+  onApply,
 }: {
   item: TeamPlanSession;
   library: PlanLibrary;
   project: string;
   teamId: number;
-  onLibrary: (v: PlanLibrary) => void;
-  replace: (v: TeamPlanSession) => void;
+  onLibrary: (value: PlanLibrary) => void;
+  onApply: (form: PlanForm) => void;
 }) {
   const { forms } = library;
-  const choices = forms.filter((f) => f.session.category === item.category);
-  const [selected, select] = useState(
-    () =>
-      choices.find(
-        (f) =>
-          f.isDefault &&
-          item.content === f.session.content &&
-          JSON.stringify(item.items) === JSON.stringify(f.session.items)
-      )?.name ?? ''
-  );
-  const current = choices.find((f) => f.name === selected);
-  const [name, setName] = useState('');
+  const [name, setName] = useState<string | null>(null);
+  const [managed, setManaged] = useState('');
+  const [rename, setRename] = useState('');
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
   const [error, setError] = useState('');
-  async function save(next: PlanForm[], pick: string) {
+  async function save(next: PlanForm[], message: string, nextManaged?: string) {
     setBusy(true);
     setError('');
+    setNote('');
     try {
       onLibrary(await api.savePlanForms(project, teamId, { ...library, forms: next }));
-      select(pick);
-      setName('');
+      setNote(message);
+      if (nextManaged !== undefined) setManaged(nextManaged);
+      setName(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '保存失败');
+      setError(err instanceof Error ? err.message : '保存失败，请重试。');
     } finally {
       setBusy(false);
     }
   }
   function store(existing?: PlanForm) {
-    const title = existing?.name ?? name.trim();
+    const title = existing?.name ?? name?.trim();
     if (!title || !item.content.trim()) {
-      setError('请填写表单名称和训练内容。');
+      setError('请填写模板名称和训练内容。');
+      return;
+    }
+    if (!existing && forms.some((f) => f.name === title)) {
+      setError('已有同名模板，请换一个名称。');
       return;
     }
     const { statsSource, ...session } = item;
-    const form = { name: title, session, isDefault: existing?.isDefault ?? false };
-    void save(existing ? forms.map((f) => (f === existing ? form : f)) : [...forms, form], title);
+    const sameCategory = existing?.session.category === session.category;
+    const next = { name: title, session, isDefault: !!existing?.isDefault && sameCategory };
+    void save(
+      existing ? forms.map((f) => (f === existing ? next : f)) : [...forms, next],
+      '已保存「' + title + '」'
+    );
   }
-  const presets =
-    item.category === 'physical'
-      ? ['核心', '最大力量', '爆发力', '有氧训练', '慢跑', '拉伸']
-      : item.category === 'recovery'
-        ? ['放松', '拉伸']
-        : [
-            '专项技术',
-            '专项速度',
-            '专项耐力',
-            ...(['ROWING', 'CANOE_SPRINT', 'CANOE_SLALOM', '赛艇', '皮划艇', '激流'].includes(
-              project
-            )
-              ? ['测功仪', '水上训练']
-              : []),
-            ...(project === 'CYCLING' || project === '自行车' ? ['骑行'] : []),
-          ];
+  const current = forms.find((f) => f.name === managed);
   return (
-    <div className="plan-library">
-      <div className="week-plan-actions">
-        <select
-          disabled={busy}
-          aria-label="固定表单"
-          value={current?.name ?? ''}
-          onChange={(e) => {
-            const f = choices.find((c) => c.name === e.target.value);
-            select(e.target.value);
-            if (f) replace(applyForm(item, f));
-          }}
-        >
-          <option value="">自由编排</option>
-          {choices.map((f) => (
-            <option key={f.name} value={f.name}>
-              {f.isDefault ? '★ 小队默认 · ' : ''}
-              {f.name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="预设训练项目"
-          value=""
-          onChange={(e) => {
-            if (e.target.value) replace({ ...item, content: e.target.value });
-          }}
-        >
-          <option value="">预设训练项目</option>
-          {[...new Set([...presets, ...choices.map((c) => c.session.content)])].map((n) => (
-            <option key={n}>{n}</option>
-          ))}
-        </select>
-        {current && (
-          <>
+    <div className="slot-library">
+      <div className="slot-actions slot-template-bar">
+        <strong>常用模板</strong>
+        {forms.length ? (
+          forms.map((form) => (
             <button
+              key={form.name}
               type="button"
-              className="secondary-button"
               disabled={busy}
-              onClick={() => store(current)}
+              className="secondary-button slot-template"
+              onClick={() => onApply(form)}
+              title="添加为新训练项目"
             >
-              更新表单
+              {form.isDefault ? '★ ' : ''}
+              {form.name}
             </button>
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={busy || current.isDefault}
-              onClick={() =>
-                void save(
-                  forms.map((f) =>
-                    f.session.category === item.category ? { ...f, isDefault: f === current } : f
-                  ),
-                  current.name
-                )
-              }
-            >
-              {current.isDefault ? '小队默认' : '设为小队默认'}
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={busy}
-              onClick={() => {
-                if (confirm('删除固定表单「' + current.name + '」？'))
-                  void save(
-                    forms.filter((f) => f !== current),
-                    ''
-                  );
-              }}
-            >
-              删除表单
-            </button>
-          </>
+          ))
+        ) : (
+          <small>暂无模板</small>
+        )}
+        {name === null && (
+          <button
+            className="secondary-button slot-text slot-template-save"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setName(item.content.slice(0, 120));
+              setError('');
+              setNote('');
+            }}
+          >
+            ＋ 保存当前为模板
+          </button>
         )}
       </div>
-      <div className="week-plan-actions">
-        <input
-          aria-label="新表单名称"
-          placeholder="新表单名称"
-          value={name}
-          maxLength={120}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <button type="button" className="secondary-button" disabled={busy} onClick={() => store()}>
-          另存为固定表单
-        </button>
-      </div>
+      {name !== null && (
+        <div className="slot-actions slot-template-edit">
+          <input
+            ref={(input) => {
+              if (input && input.dataset.focused !== 'yes') {
+                input.dataset.focused = 'yes';
+                input.focus();
+                input.select();
+              }
+            }}
+            aria-label="模板名称"
+            value={name}
+            disabled={busy}
+            maxLength={120}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                if (!busy) store();
+              }
+            }}
+          />
+          <button type="button" className="primary-button" disabled={busy} onClick={() => store()}>
+            保存模板
+          </button>
+          <button
+            type="button"
+            className="secondary-button slot-text"
+            disabled={busy}
+            onClick={() => {
+              setName(null);
+              setError('');
+            }}
+          >
+            取消保存
+          </button>
+        </div>
+      )}
+      {!!forms.length && (
+        <details className="slot-template-manage">
+          <summary>管理模板</summary>
+          <div className="slot-actions">
+            <select
+              aria-label="管理模板"
+              value={managed}
+              disabled={busy}
+              onChange={(e) => {
+                setManaged(e.target.value);
+                setRename(e.target.value);
+                setError('');
+              }}
+            >
+              <option value="">选择模板</option>
+              {forms.map((f) => (
+                <option key={f.name} value={f.name}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+            {current && (
+              <>
+                <input
+                  aria-label="修改模板名称"
+                  maxLength={120}
+                  disabled={busy}
+                  value={rename}
+                  onChange={(e) => setRename(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="secondary-button slot-text"
+                  disabled={busy || !rename.trim() || rename.trim() === current.name}
+                  onClick={() => {
+                    const title = rename.trim();
+                    if (forms.some((f) => f.name === title)) {
+                      setError('已有同名模板，请换一个名称。');
+                      return;
+                    }
+                    void save(
+                      forms.map((f) => (f === current ? { ...f, name: title } : f)),
+                      '已重命名为「' + title + '」',
+                      title
+                    );
+                  }}
+                >
+                  重命名
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button slot-text"
+                  disabled={busy}
+                  onClick={() => {
+                    if (confirm('用当前训练项目更新「' + current.name + '」？')) store(current);
+                  }}
+                >
+                  用当前项目更新
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button slot-text"
+                  disabled={busy || current.isDefault}
+                  onClick={() =>
+                    void save(
+                      forms.map((f) =>
+                        f.session.category === current.session.category
+                          ? { ...f, isDefault: f === current }
+                          : f
+                      ),
+                      '已设置小队默认'
+                    )
+                  }
+                >
+                  设为小队默认
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button slot-text danger-button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (confirm('删除模板「' + current.name + '」？'))
+                      void save(
+                        forms.filter((f) => f !== current),
+                        '已删除模板',
+                        ''
+                      );
+                  }}
+                >
+                  删除模板
+                </button>
+              </>
+            )}
+          </div>
+        </details>
+      )}
       {error && <p role="alert">{error}</p>}
+      {note && <p role="status">{note}</p>}
     </div>
   );
 }

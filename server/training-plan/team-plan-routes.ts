@@ -238,7 +238,7 @@ export function registerTeamPlanRoutes(app: Express) {
   app.put('/api/team-plans/forms',requireAuth,roles,(req,res)=>{
     const parsed=weekScope.omit({week:true}).extend({
       revision:z.number().int().nonnegative(),
-      forms:z.array(z.object({name:z.string().trim().min(1).max(120),session:sessionSchema.omit({statsSource:true}),isDefault:z.boolean()}).strict())
+      forms:z.array(z.object({name:z.string().trim().min(1).max(120),session:sessionSchema.refine(s=>s.statsSource===undefined),isDefault:z.boolean()}).strict())
     }).strict().safeParse(req.body)
     if(!parsed.success)return res.status(400).json({message:'请检查表单名称、训练项目和子项参数。'})
     const {teamId,project,revision,forms}=parsed.data

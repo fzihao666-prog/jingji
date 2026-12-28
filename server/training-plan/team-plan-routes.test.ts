@@ -236,6 +236,15 @@ it('计划接口按队伍项目拒绝不适用活动，合法上下文保留且�
   }
 });
 
+it('周模板导入测功仪及力量子项并计算公里',async()=>{
+ const team={project:'ROWING',name:'示例队'}
+ const book=buildWeekPlanWorkbook('2026-12-07',team)
+ const sheet=book.getWorksheet(1)!
+ sheet.getCell('B1').value='周计划'
+ sheet.getCell('C11').value='专项：测功仪\n子项：间歇|30||8|500|桨频=24=次/分\n体能：力量\n子项：深蹲|20||4||重量=50=kg'
+ const result=readWeekPlanWorkbook(Buffer.from(await book.xlsx.writeBuffer()),team)
+ expect(result.data.sessions).toMatchObject([{category:'special',distanceKm:4,durationMin:30,items:[{fields:[{name:'桨频',value:'24'}]}]},{category:'physical',durationMin:20}])
+})
 it.each(['激流', '激流回旋'])('整周计划将「%s」识别为激流项目', async (projectName) => {
   const team = { project: 'CANOE_SLALOM', name: '合成激流队' };
   const book = buildWeekPlanWorkbook('2026-12-07', team);

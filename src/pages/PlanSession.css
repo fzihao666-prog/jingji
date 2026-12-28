@@ -1,3 +1,4 @@
+.plan-part-inputs {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:10px;align-items:end;margin:12px 0}
 .plan-library { display:grid; gap:8px; }
 .plan-library :is(input,select) {max-width:100%; flex:1 1 160px;}
 .plan-parameter {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-block:8px;}
