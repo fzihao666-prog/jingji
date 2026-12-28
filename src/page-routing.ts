@@ -24,7 +24,6 @@ const pageKeys: PageKey[] = [
   'ai-management',
   'bluetooth',
   'data-completeness',
-  'data-import',
   'data-management',
   'reports',
 ];
@@ -37,7 +36,7 @@ export function pageFromLocation({ hash, pathname, search }: Pick<Location, 'has
   const [hashKey, hashQuery] = hash.replace(/^#\/?/, '').split('?');
   const key = hashKey || (pathname === '/training-plans' ? 'training-plans' : '');
   if (key === 'team-training-stats' || key === 'special-schedule') return 'special-overview';
-  if (key === 'data-import-history') return 'data-import';
+  if (key === 'data-import' || key === 'data-import-history') return 'special-overview';
   if (['strength-plan', 'strength-records', 'strength-analysis', 'strength-assessment'].includes(key)) {
     return 'strength-overview';
   }

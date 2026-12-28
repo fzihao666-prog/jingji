@@ -32,7 +32,7 @@ try {
       if (url.pathname.includes('/results/')) {
         return route.fulfill({json:{token:'fixture',fields:items,multipleAttempts:special}});
       }
-      const dimensions=items.map((field,i)=>({name:field.label,score:null,validCount:0,metrics:[{
+      const dimensions=items.map((field)=>({name:field.label,score:null,validCount:0,metrics:[{
         ...field,code:field.key,side:'center',status:'unmeasured',score:null,
         standard:{label:'未配置',value:null,unit:field.unit,token:'fixture'},
       }]}));

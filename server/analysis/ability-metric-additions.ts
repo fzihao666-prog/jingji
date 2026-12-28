@@ -8,7 +8,7 @@ import {
 } from '../../shared/ability-model.ts';
 import { isProject } from '../../shared/projects.ts';
 import { db } from '../core/db.ts';
-import { saveTestProject, testProjectSchema } from '../data-import/test-project-store.ts';
+import { saveTestProject, testProjectDirectory, testProjectSchema } from '../data-import/test-project-store.ts';
 import { testTemplateFieldKey } from '../../shared/test-template.ts';
 import { groupNameKey } from '../data-import/test-template-store.ts';
 import { ImportRequestError } from '../data-import/import-request-error.ts';
@@ -23,7 +23,7 @@ function metricName(name: string) {
 
 // 临时编码只在本次请求使用。保存前替换为目录中的正式编码与测量快照。
 export function attachMetrics(
-  athlete: AbilityAthlete,
+  athlete: Pick<AbilityAthlete, 'project' | 'teamId'>,
   draft: AbilityModelDraft,
   additions: AbilityMetricAddition[]
 ) {
@@ -40,10 +40,11 @@ export function attachMetrics(
       rows.length !== 1 ||
       rows[0].side !== 'center' ||
       rows[0].projectId ||
-      rows[0].target !== null ||
+      (rows[0].target !== null &&
+        !(kind === 'special' && rows[0].basisMode === 'team' && item.standard === undefined)) ||
       rows[0].savedMeasurementKey ||
       rows[0].catalogMeasurementKey ||
-      rows[0].basisMode !== 'system'
+      (rows[0].target === null && rows[0].basisMode !== 'system')
     )
       throw new ImportRequestError('请核对新增测试指标。', 400);
     const { label, unit, direction } = item;
@@ -80,7 +81,19 @@ export function attachMetrics(
       throw new ImportRequestError('同名指标有多个测试口径，请在已有指标中选择。', 409);
     let option = matches[0];
     if (!option) {
-      const saved = saveTestProject(db, { project, teamId, canManageProject: false }, parsed.data);
+      const scope = { project, teamId, canManageProject: false };
+      if (kind === 'special') {
+        // 同名指标改单位或方向时另存测试口径，保留原项目和历史测量。
+        const names = new Set(testProjectDirectory(db, scope).projects.map(p => groupNameKey(p.name)));
+        if (names.has(groupNameKey(label))) {
+          const suffix = ' · ' + unit + (direction === 'lower_better' ? ' 越小越好' : ' 越大越好');
+          const base = label.slice(0, 72 - suffix.length) + suffix;
+          let name = base;
+          for (let i = 2; names.has(groupNameKey(name)); i++) name = base + ' ' + i;
+          parsed.data.name = name;
+        }
+      }
+      const saved = saveTestProject(db, scope, parsed.data);
       catalog = metricCatalog(athlete);
       option = [...catalog.values()].find(
         (m) => m.code === saved.fields[0]?.code && !m.templateProjectId
@@ -95,7 +108,8 @@ export function attachMetrics(
       throw new ImportRequestError('指标类型或口径不匹配，请核对测试项目库。', 409);
     rows[0].code = option.code;
     rows[0].catalogMeasurementKey = abilityMeasurementKey(option.measurement);
-    if (option.label !== label) aliases.set(option.code, label);
+    if (option.label !== label || (kind === 'special' && option.measurement.label !== label))
+      aliases.set(option.code, label);
     if (item.standard !== undefined) {
       const prior = standards.get(option.code);
       if (prior !== undefined && prior !== item.standard)

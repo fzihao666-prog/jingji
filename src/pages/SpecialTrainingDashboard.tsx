@@ -20,7 +20,7 @@ import { PhysicalTestEntryDialog } from '../components/PhysicalTestEntryDialog';
 import { legacyCatalog } from '../components/strength-test-samples';
 import type { StrengthCatalogMetric } from '../../shared/strength-model';
 import { projectCapability } from '../../shared/projects';
-import type { Athlete, Project } from '../types';
+import type { Athlete, Project, ProjectTeam } from '../types';
 import { formatNumber, startOfWeek } from '../utils';
 
 const TeamTrainingStats = lazy(() =>
@@ -32,9 +32,12 @@ const TeamTrainingStats = lazy(() =>
 type Props = {
   renderFilters: (controls: ReactNode) => ReactNode;
   athletes: Athlete[];
-  teamTraining?: { teamId: number | null; date?: string; focus: boolean; openPlan?: boolean };
+  initialChampion?: boolean;
+  teamTraining?: { teamId: number | null; date?: string; focus: boolean; openPlan?:boolean };
   teamId?: number | null;
   teamName?: string;
+  teams?: ProjectTeam[];
+  teamError?: string;
   canEditEntry?: boolean;
   onNavigationGuardChange?: (guard: (() => boolean) | null) => void;
   project: Project;
@@ -50,13 +53,16 @@ export function SpecialTrainingDashboard({
   project,
   teamId = null,
   teamName,
+  teams,
+  teamError,
   canEditEntry = false,
   onNavigationGuardChange,
   renderFilters,
   athletes: roster,
+  initialChampion,
   teamTraining: teamTrainingStats,
 }: Props) {
-  const [tab, setTab] = useState<TrainingTab>(teamTrainingStats?.openPlan ? 'plan' : 'analysis');
+  const [tab, setTab] = useState<TrainingTab>(initialChampion ? 'champion' : teamTrainingStats?.openPlan ? 'plan' : 'analysis');
   const guard = useRef<(() => boolean) | null>(null);
   const registerGuard = useCallback(
     (next: (() => boolean) | null) => {
@@ -261,6 +267,9 @@ export function SpecialTrainingDashboard({
       return (
         <>
           <TeamChampionModel
+            teams={teams}
+            teamError={teamError}
+            canEditEntry={canEditEntry}
             key={project + ':' + teamId}
             project={project}
             teamId={teamId}

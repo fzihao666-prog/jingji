@@ -160,9 +160,9 @@ function Results({
             {person ? (
               <>
                 <strong>
-                  {person.a.name}　{clock(current?.time)}
+                  {person.a.name}{'\u3000'}{clock(current?.time)}
                 </strong>
-                较上次 {diff(current?.time, prior?.time)}　较组均 {diff(current?.time, mean)}{' '}
+                较上次 {diff(current?.time, prior?.time)}{'\u3000'}较组均 {diff(current?.time, mean)}{' '}
                 {current && '第 ' + rank(current) + ' / ' + times.length + ' 名'}
                 {halves(current) != null && halves(prior) != null && (
                   <span>后半程较上次 {diff(halves(current), halves(prior))}</span>
@@ -170,7 +170,7 @@ function Results({
               </>
             ) : (
               <>
-                组均 <strong>{clock(mean)}</strong> 参测 {times.length} / {group.length} 人　
+                组均 <strong>{clock(mean)}</strong> 参测 {times.length} / {group.length} 人{'\u3000'}
                 {group.filter((r) => r.prev && r.now && r.now.time < r.prev.time).length} 人进步
               </>
             )}

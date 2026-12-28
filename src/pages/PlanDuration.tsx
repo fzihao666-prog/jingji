@@ -378,7 +378,7 @@ export function PlanDuration({
           </div>
         ) : (
           <div className="duration-bars">
-            <b>各大项时长</b>　<small>分钟</small>
+            <b>各大项时长</b>{'\u3000'}<small>分钟</small>
             <div className="duration-plot">
               {Array.from({ length: 6 }, (_, i) => (
                 <div className="duration-tick" key={i} style={{ bottom: i * 20 + '%' }}>

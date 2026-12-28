@@ -53,6 +53,23 @@ function withCoachCategories(user: AuthUser) {
   return { ...user, coachCategories: categories };
 }
 
+// 仅显式启用的本机开发进程可暂停密码登录限流，短信验证仍使用原限制。
+function limitPasswordLogin(req: Request, res: Response, next: NextFunction) {
+  if (
+    process.env.NODE_ENV === 'development' &&
+    process.env.JINGJI_LOCAL_UNLIMITED_PASSWORD_LOGIN === '1' &&
+    (process.env.HOST || '127.0.0.1') === '127.0.0.1' &&
+    req.socket.remoteAddress === '127.0.0.1' &&
+    req.ip === '127.0.0.1' &&
+    ['127.0.0.1', 'localhost'].includes(req.hostname) &&
+    !req.get('forwarded') && !req.get('x-forwarded-for')
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    return next();
+  }
+  return limitLogin(req, res, next);
+}
+
 function limitLogin(req: Request, res: Response, next: NextFunction) {
   res.setHeader('Cache-Control', 'no-store');
   if (consumeRateLimit(req, 'login', 12, 15 * 60 * 1000)) {
@@ -513,7 +530,7 @@ export function registerAuthRoutes(
     res.json({ username: null });
   });
 
-  app.post('/api/auth/remembered', limitLogin, (req, res) => {
+  app.post('/api/auth/remembered', limitPasswordLogin, (req, res) => {
     if (!sameOrigin(req)) return res.sendStatus(403);
     const input = rememberedInput.safeParse(req.body);
     const user = rememberedUser(req);
@@ -530,7 +547,7 @@ export function registerAuthRoutes(
     res.status(500).json({ message: LOGIN_ERROR_MESSAGES.SERVER_ERROR, code: 'SERVER_ERROR' });
   });
 
-  app.post('/api/auth/login', limitLogin, async (req, res) => {
+  app.post('/api/auth/login', limitPasswordLogin, async (req, res) => {
     try {
       const remember = rememberOption.safeParse(req.body?.rememberPassword);
       if (!remember.success) return res.status(400).json({ message: '记住密码选项无效。' });
