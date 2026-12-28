@@ -219,8 +219,6 @@ function authorizeImportBatch(user: AuthUser, batchId: string, readOnly = false)
   return assertDataImportBatchAccess(user, batchId, dataImportCandidates(user), readOnly);
 }
 
-const importAccess = requireRole('REG', 'TD', 'DMD');
-
 export function registerDataImportRoutes(app: Express, legacyTestFixtures = false) {
   registerTestTemplateRoutes(app, legacyTestFixtures);
   registerProjectCatalogRoutes(app);
@@ -237,7 +235,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
   app.get(
     '/api/data-import/template',
     requireAuth,
-    importAccess,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
     (req, res) => {
       const kind = cleanString(req.query.kind) as TemplateKind | 'team' | 'daily-training';
       if (kind === 'test' && !legacyTestFixtures)
@@ -302,7 +300,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
   app.get(
     '/api/data-import/batches/:id/errors',
     requireAuth,
-    importAccess,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
     async (req, res) => {
       try {
         authorizeImportBatch(req.authUser!, cleanString(req.params.id), true);
@@ -370,7 +368,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
   app.post(
     '/api/data-import/analyze',
     requireAuth,
-    importAccess,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
     dataImportUpload.single('file'),
     (req, res) => {
       try {
@@ -428,7 +426,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
   app.get(
     '/api/data-import/batches',
     requireAuth,
-    importAccess,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
     (req, res) => {
       const project = cleanString(req.query.project);
       if (!isProject(project))
@@ -468,7 +466,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
     const pending = db.prepare('SELECT project,team,region,city,county FROM data_import_athlete_candidates WHERE batch_id=? AND matched_athlete_id IS NULL AND created_athlete_id IS NULL').all(id) as Array<{ project: string; team: string; region: string; city: string; county: string }>;
     if (pending.some(person => !person.team || !permissionsAllowAthlete(permissions, person))) throw new ImportRequestError('该草稿人员范围无法按当前权限确认，已保留。', 403);
   };
-  app.get('/api/data-import/draft-cleanup', requireAuth, importAccess, (req, res) => {
+  app.get('/api/data-import/draft-cleanup', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const parsed = cleanupPreviewSchema.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ message: '请选择有效项目。' });
@@ -478,7 +476,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
       return res.json({ retentionDays: IMPORT_DRAFT_RETENTION_DAYS, drafts });
     } catch (error) { return res.status(error instanceof ImportRequestError ? error.status : 500).json({ message: error instanceof ImportRequestError ? error.message : '过期草稿预览失败。' }); }
   });
-  app.post('/api/data-import/draft-cleanup', requireAuth, importAccess, (req, res) => {
+  app.post('/api/data-import/draft-cleanup', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {
     const parsed = cleanupSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: '清理参数无效，请重新预览后确认。' });
     try {
@@ -490,7 +488,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
   app.get(
     '/api/data-import/batches/:id',
     requireAuth,
-    importAccess,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
     (req, res) => {
       try {
         authorizeImportBatch(req.authUser!, cleanString(req.params.id), true);
@@ -506,7 +504,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
   app.delete(
     '/api/data-import/batches/:id',
     requireAuth,
-    importAccess,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
     (req, res) => {
       const project = cleanString(req.query.project);
       if (!isProject(project))
@@ -527,7 +525,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
   app.put(
     '/api/data-import/batches/:id/items',
     requireAuth,
-    importAccess,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
     (req, res) => {
       try {
         if (req.body?.corrections !== undefined && !Array.isArray(req.body.corrections))
@@ -555,7 +553,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
   app.put(
     '/api/data-import/batches/:id/athletes',
     requireAuth,
-    importAccess,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
     (req, res) => {
       try {
         const scope = authorizeImportBatch(req.authUser!, cleanString(req.params.id));
@@ -589,7 +587,7 @@ export function registerDataImportRoutes(app: Express, legacyTestFixtures = fals
   app.post(
     '/api/data-import/batches/:id/commit',
     requireAuth,
-    importAccess,
+    requireRole('SCC', 'REG', 'TD', 'DMD'),
     (req, res) => {
       try {
         const conflictPolicy = conflictPolicySchema.safeParse(req.body?.conflictPolicy);

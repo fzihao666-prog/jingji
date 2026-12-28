@@ -287,8 +287,8 @@ function readPeriod(
   const monthStart = `${selectedDate.slice(0, 7)}-01`;
   const yearStart = `${selectedDate.slice(0, 4)}-01-01`;
   const start =
-    period === 'day' ? selectedDate : period === 'week' ? monday(selectedDate) : period === 'month' ? monthStart : yearStart;
-  const next = period === 'day' ? addDays(start,1) :
+    period === 'week' ? monday(selectedDate) : period === 'month' ? monthStart : yearStart;
+  const next =
     period === 'week'
       ? addDays(start, 7)
       : period === 'month'

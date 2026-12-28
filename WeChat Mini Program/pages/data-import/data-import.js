@@ -71,10 +71,7 @@ Page({
       wx.reLaunch({ url: '/pages/login/login' });
       return;
     }
-    if (!importer.canImport(user)) {
-      wx.reLaunch({ url: '/pages/index/index' });
-      return;
-    }
+    if (!importer.canImport(user)) return;
     this.setData({ allowed: true });
     return this.loadScope();
   },

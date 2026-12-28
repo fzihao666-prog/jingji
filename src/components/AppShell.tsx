@@ -43,10 +43,9 @@ export type SpecialPageKey =
   | 'special-power'
   | 'special-records';
 export type DataCollectionPageKey =
-  'bluetooth' | 'data-completeness' | 'data-management' | 'reports';
+  'bluetooth' | 'data-completeness' | 'data-import' | 'data-management' | 'reports';
 export type PageKey =
   | 'overview'
-  | 'week-plans'
   | SpecialPageKey
   | 'strength-overview'
   | 'strength-enode'
@@ -63,6 +62,7 @@ export type PageKey =
 
 const dataCollectionGroups: Array<{ key: DataCollectionPageKey; label: string; roles?: Role[] }> = [
   { key: 'bluetooth', label: '设备管理' },
+  { key: 'data-import', label: '数据导入', roles: ['SCC', 'REG', 'TD', 'DMD'] },
   { key: 'data-completeness', label: '数据采集统计', roles: ['SCC', 'REG', 'TD', 'DMD'] },
   { key: 'reports', label: '报告', roles: ['SCC', 'REG', 'TD', 'DMD'] },
   { key: 'data-management', label: '指标与标准', roles: ['SCC', 'REG', 'TD', 'DMD'] },
@@ -247,10 +247,6 @@ export function AppShell({
               </button>
             );
           })}
-          <button className={page === 'week-plans' ? 'active' : ''} onClick={() => choosePage('week-plans')}>
-            <ClipboardList size={19} strokeWidth={1.8} aria-hidden />
-            <span><strong>训练计划</strong></span>
-          </button>
           <button
             className={page.startsWith('special-') ? 'active' : ''}
             onClick={() => choosePage('special-overview')}
@@ -505,6 +501,7 @@ function isDataCollectionPage(page: PageKey) {
   return (
     page === 'bluetooth' ||
     page === 'data-completeness' ||
+    page === 'data-import' ||
     page === 'data-management' ||
     page === 'reports'
   );

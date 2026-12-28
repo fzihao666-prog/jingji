@@ -1,5 +1,4 @@
 import { trainingLoadCategory } from '../../shared/training-content-category.ts';
-import {fieldText,type PlanField} from '../../shared/team-plan.ts'
 
 // 今日计划提取：从 training_plans.plan_data 的 weeklyPlans 天安排中取指定日期的课表，
 // 与 plan-execution 的计划日判定同源（日期或周次 + 内容非空），不创造第二套计划口径。
@@ -172,17 +171,8 @@ export function extractTodayPlanDay(
         for (const item of contentItems) {
           items.push({
             name: text(item.title),
-            notes: [text(item.description), text(lesson.content),
-              item.minutesPerGroup!=null&&item.groups!=null&&`${item.minutesPerGroup}分钟 × ${item.groups}组`,
-              ...(Array.isArray(item.fields)?(item.fields as PlanField[]).map(fieldText):[])
-              ,...(Array.isArray(item.setChanges)?item.setChanges.map(change=>{
-                const value=record(change)
-                return ['第'+value.order+'组',value.reps!=null&&value.reps+'次',value.kg!=null&&value.kg+'kg'].filter(Boolean).join(' ')
-              }):[])
-            ].filter(Boolean).join(' · '),
+            notes: [text(item.description), text(lesson.content)].filter(Boolean).join(' · '),
             ...metrics,
-            duration:item.durationMin==null?metrics.duration:String(item.durationMin),
-            distance:item.distanceKm==null?metrics.distance:String(item.distanceKm),
           });
         }
       } else {

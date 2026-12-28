@@ -105,6 +105,7 @@ it('空训练图表保留模块与空状态，不生成趋势、FMS、热图或�
       }),
       createElement(TrainingVolumeDashboard, {
         data: { summary, days: [] },
+        physiology: { metrics: [] },
         from: '2026-01-01',
         to: '2026-01-03',
       }),
@@ -213,6 +214,8 @@ it('FMS缺测保留雷达结构和空提示，不伪造零分', () => {
   expect(charts.data.at(-1)).toEqual(expect.arrayContaining([expect.objectContaining({ score: null })]));
   expect(html).not.toContain('training-analytics-empty');
   expect(html).toContain('已完成 0/7 项筛查');
+  expect(html).toMatch(/<details[^>]* open[^>]*><summary>动作明细/);
+  expect(html.match(/<td>—<\/td>/g)).toHaveLength(7);
   expect(charts.radars).not.toContainEqual(expect.objectContaining({ dataKey: 'score' }));
 });
 it('FMS真实零分仍显示评分与雷达，不误判为空状态', () => {
@@ -248,7 +251,7 @@ it('强度空态保留七类图例，缺失显示横线，真实零正常显示'
   expect(zero).toContain('0%');
 });
 
-it('周计划时长全缺失时保留分析卡片和独立负荷图', () => {
+it('训练时长全缺失时保留数轴，负荷与距离仍保留各自数据', () => {
   const day: OverviewPayload['trainingAnalytics']['days'][number] = {
     date: '2026-01-02',
     specialDistanceKm: 5,
@@ -268,35 +271,33 @@ it('周计划时长全缺失时保留分析卡片和独立负荷图', () => {
     data: { summary, days: [day] },
     plan: { summary: { totalDurationMin: null, specialDurationMin: null, physicalDurationMin: null, specialLoadAu: 120, physicalLoadKg: null },
       days: [{ date: day.date, specialDurationMin: null, physicalDurationMin: null, specialLoadAu: 120, physicalLoadKg: null }] },
+    physiology: { metrics: [] },
     from: '2026-01-01',
     to: '2026-01-03',
   }));
+  expect(charts.axes).toContainEqual(expect.objectContaining({ domain: [0, 1], allowDataOverflow: true }));
   expect(charts.data.flat()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ date: day.date, specialDistanceKm: 5, specialDurationMin: null }),
     expect.objectContaining({ date: day.date, specialLoad: 120 }),
   ]));
-  expect(html).toContain('暂无已填写的计划时长');
-  expect(html).toContain('计划时长分析');
-  expect(html).toContain('计划训练负荷分析');
-  expect(html).not.toContain('生理生化');
-  expect(html).not.toContain('>RPE<');
+  expect(html).toContain('暂无训练时长记录');
+  expect(html).toContain('01/03');
+  expect(html).toContain('暂无生理生化数据');
 });
 
 it('计划图表使用填写的分钟数和各自单位，实际数据保持独立', () => {
   const plan = { summary: { totalDurationMin: 150, specialDurationMin: 75, physicalDurationMin: 75, specialLoadAu: 315, physicalLoadKg: 10000 },
-    durationRows: [{kind:'体能',name:'核心',value:30}],
     days: [{ date: '2026-01-02', specialDurationMin: 75, physicalDurationMin: 75, specialLoadAu: 315, physicalLoadKg: 10000 }] };
   const html = renderToStaticMarkup(createElement(TrainingVolumeDashboard, {
     data: { summary: { ...summary, totalDurationMin: 9999 }, days: [] }, plan,
-    from: '2026-01-01', to: '2026-01-03',
+    physiology: { metrics: [] }, from: '2026-01-01', to: '2026-01-03',
   }));
   expect(html).toContain('累计计划时长');
-  expect(html).toContain('共 30 分钟');
-  expect(html).toContain('核心');
-  expect(html).not.toContain('体能与专项计划时长');
   expect(html).toContain('专项负荷（AU）');
   expect(html).toContain('体能负荷（kg）');
   expect(html).not.toContain('9,999');
   expect(charts.data.flat()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ date: '2026-01-02', physicalDurationMin: 75, specialDurationMin: 75 }),
     expect.objectContaining({ date: '2026-01-02', specialLoad: 315, physicalLoad: 10000 }),
     expect.objectContaining({ date: '2026-01-01', specialLoad: null, physicalLoad: null }),
   ]));

@@ -2,17 +2,7 @@ import type { TeamPlanWeek } from './team-plan-week.js';
 
 export const MAX_TEAM_PLAN_SESSIONS = 1000;
 
-export type PlanField={name:string;unit:string;value:string;target:boolean;actual:boolean;byGender?:{male:string;female:string}}
-export type PlanForm={name:string;session:TeamPlanSession;isDefault:boolean}
-export type PlanLibrary={revision:number;forms:PlanForm[]}
 export interface TeamPlanItem {
-  setChanges?: {order:number;reps?:number;kg?:number}[];
-  minutesPerGroup?: number | null;
-  durationMin?: number | null;
-  distanceKm?: number | null;
-  metres?: number | null;
-  groups?: number | null;
-  fields?:PlanField[];
   exerciseCode?: string;
   id: string;
   title: string;
@@ -96,30 +86,12 @@ export function resolveTeamPlanSessions(
       overrides: Pick<TeamPlanOverride, 'athleteId' | 'sessionId' | 'changes'>[];
     };
   },
-  athleteId: number,
-  gender?: string
+  athleteId: number
 ): TeamPlanSession[] {
-  return plan.data.sessions.map((session) => selectGenderTargets({
+  return plan.data.sessions.map((session) => ({
     ...session,
     ...plan.data.overrides.find(
       (item) => item.sessionId === session.id && item.athleteId === athleteId
     )?.changes,
-  },gender));
-}
-
-export function selectGenderTargets(session:TeamPlanSession,gender?:string){
-  const key=/^(男|男子|m|male)$/i.test(gender?.trim()??'')?'male':/^(女|女子|f|female)$/i.test(gender?.trim()??'')?'female':null
-  if(!key||!session.items)return session
-  return {...session,items:session.items.map(item=>({...item,fields:item.fields?.map(f=>{
-    if(!f.byGender)return f
-    const {byGender,...field}=f
-    return {...field,value:byGender[key]}
-  })}))}
-}
-
-export function fieldText(f:PlanField){
- if(!f.target)return ''
- if(!f.byGender)return f.value!==''?f.name+' '+f.value+f.unit:''
- const {male,female}=f.byGender
- return [f.name,male&&'男子 '+male+f.unit,female&&'女子 '+female+f.unit].filter(Boolean).join(' ')
+  }));
 }

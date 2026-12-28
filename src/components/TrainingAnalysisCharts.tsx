@@ -1,4 +1,3 @@
-import { PlanDuration } from '../pages/PlanDuration';
 import { useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import {
@@ -28,6 +27,7 @@ import {
   trainingLoadCategory as classifyTrainingLoad,
 } from '../../shared/training-content-category';
 import './EChart.css';
+import { ProfileTestDetails } from './ProfileTestDetails';
 import { sortTrendRows, TREND_CONNECTS_NULLS } from './trend-connection';
 import { OVERVIEW_METRIC_MAP } from '../../shared/overview-metrics';
 import { STRENGTH_INTENSITY_ZONES } from '../../shared/strength-training';
@@ -524,22 +524,25 @@ export function PhysiologyBiochemistryWaveforms({ data }: { data: PhysiologyHeat
 
 export function TrainingVolumeDashboard({
   data,
+  physiology,
   plan,
   individual = false,
   from,
   to,
 }: {
   data: TrainingAnalytics;
+  physiology: PhysiologyHeatmap;
   plan?: OverviewPayload['plan'];
   individual?: boolean;
   from: string;
   to: string;
 }) {
-  const { summary } = data;
+  const { summary, days } = data;
   const planned = plan?.summary;
-  const actualByDate = new Map(data.days.map(row => [row.date, row]));
   const value = (number: number | null, digits = 1) =>
     number === null ? '—' : formatNumber(number, digits);
+  const [hiddenVolumeSeries, setHiddenVolumeSeries] = useState({ physical: false, special: false });
+  const actualByDate = new Map(days.map((row) => [row.date, row]));
   const loadByDate = new Map((plan?.days ?? []).map((row) => [row.date, row]));
   const trainingLoadDays: Array<{
     date: string;
@@ -554,8 +557,44 @@ export function TrainingVolumeDashboard({
       physicalLoad: row?.physicalLoadKg ?? null,
     });
   }
+  const volumeChartDays = trainingLoadDays.map(({ date }) => ({
+    date,
+    physicalDurationMin: loadByDate.get(date)?.physicalDurationMin ?? null,
+    specialDurationMin: loadByDate.get(date)?.specialDurationMin ?? null,
+    specialDistanceKm: actualByDate.get(date)?.specialDistanceKm ?? null,
+  }));
+  const displayVolumeDays = volumeChartDays;
+  const hasVolumeData = displayVolumeDays.some(
+    (row) => row.physicalDurationMin !== null || row.specialDurationMin !== null
+  );
+  const hasVisibleVolumeData = displayVolumeDays.some(
+    (row) =>
+      (!hiddenVolumeSeries.physical && row.physicalDurationMin !== null) ||
+      (!hiddenVolumeSeries.special && row.specialDurationMin !== null)
+  );
   const hasTrainingLoad = trainingLoadDays.some((row) => row.specialLoad !== null || row.physicalLoad !== null);
   const trainingLoadChartDays = trainingLoadDays;
+  const rpeByDate = new Map(days.map((row) => [row.date, row]));
+  const rpeDays: Array<{
+    date: string;
+    averageRpe: number | null;
+    stdRpe: number | null;
+    rpeCount: number;
+    rpeRange: [number, number] | null;
+  }> = [];
+  for (let date = from; date <= to; date = addDays(date, 1)) {
+    const row = rpeByDate.get(date);
+    rpeDays.push({
+      date,
+      averageRpe: row?.averageRpe ?? null,
+      stdRpe: row?.stdRpe ?? null,
+      rpeCount: row?.rpeCount ?? 0,
+      rpeRange:
+        row?.lowerRpe != null && row?.upperRpe != null ? [row.lowerRpe, row.upperRpe] : null,
+    });
+  }
+  const hasRpe = rpeDays.some((row) => row.averageRpe !== null);
+  const rpeChartDays = rpeDays;
   return (
     <div className="training-analytics-dashboard">
       <section className="training-analytics-summary" aria-label="训练量统计核心摘要">
@@ -623,8 +662,70 @@ export function TrainingVolumeDashboard({
         </article>
       </section>
       <section className="training-analytics-grid" aria-label="训练量统计分析图表">
-        <article className="training-analytics-chart">
-          <PlanDuration totals={plan?.durationRows ?? []} />
+        <article className="training-analytics-chart training-analytics-volume-comparison">
+          <header>
+            <h3>体能与专项计划时长</h3>
+            <small>每日 · 分钟</small>
+          </header>
+          <p className="analysis-caption">{individual ? '按本人计划填写的分钟数统计' : '专项按队伍计划累计，体能按每日已填写时长的队员取平均'}</p>
+          <div className="training-volume-legend" role="group" aria-label="训练类型图例">
+            <button type="button" aria-pressed={!hiddenVolumeSeries.physical}
+              onClick={() => setHiddenVolumeSeries((current) => ({ ...current, physical: !current.physical }))}>
+              <i className="training-volume-physical-key" aria-hidden="true" />{individual ? '体能计划' : '体能计划人均'}
+            </button>
+            <button type="button" aria-pressed={!hiddenVolumeSeries.special}
+              onClick={() => setHiddenVolumeSeries((current) => ({ ...current, special: !current.special }))}>
+              <i className="training-volume-special-key" aria-hidden="true" />专项计划
+            </button>
+          </div>
+          <div className="training-analytics-canvas">
+            {!hasVisibleVolumeData && (
+              <p className="analysis-empty-note">
+                {hasVolumeData ? '当前显示的训练类型暂无时长数据' : '暂无训练时长记录'}
+              </p>
+            )}
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={displayVolumeDays} accessibilityLayer
+                margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
+                <CartesianGrid stroke="#e0e7e8" vertical={false} />
+                <XAxis dataKey="date" minTickGap={24}
+                  tickFormatter={(date) => String(date).slice(5).replace('-', '/')}
+                  tick={{ fontSize: 11, fill: '#52636a' }} axisLine={false} tickLine={false} />
+                <YAxis allowDataOverflow={!hasVisibleVolumeData} domain={[0, hasVisibleVolumeData ? 'auto' : 1]}
+                  tick={{ fontSize: 11, fill: '#52636a' }} axisLine={false} tickLine={false} />
+                <Tooltip content={({ active, label }) => {
+                  const row = displayVolumeDays.find((item) => item.date === String(label));
+                  if (!active || !row) return null;
+                  return <div className="training-volume-tooltip">
+                    <strong>{row.date}</strong>
+                    {!hiddenVolumeSeries.physical && <p>{individual ? '体能计划' : '体能计划人均'}：{row.physicalDurationMin === null ? '缺失' : `${value(row.physicalDurationMin)} 分钟`}</p>}
+                    {!hiddenVolumeSeries.special && <p>专项计划：{row.specialDurationMin === null ? '缺失' : `${value(row.specialDurationMin)} 分钟`}</p>}
+                    {row.specialDistanceKm !== null && <p>实际专项距离：{value(row.specialDistanceKm)} km</p>}
+                  </div>;
+                }} />
+                <Bar dataKey="physicalDurationMin" name="体能训练" fill="var(--volume-physical)"
+                  hide={hiddenVolumeSeries.physical} radius={[2, 2, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+                <Bar dataKey="specialDurationMin" name="专项训练" fill="var(--volume-special)"
+                  hide={hiddenVolumeSeries.special} radius={[2, 2, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          <details className="training-volume-data">
+            <summary>查看训练时长数据</summary>
+            <div className="training-volume-table-scroll" tabIndex={0} role="region" aria-label="每日训练量数据表">
+              <table>
+                <caption>当前筛选范围的每日计划时长与负荷；缺失不代表 0</caption>
+                <thead><tr><th scope="col">日期</th><th scope="col">{individual ? '体能' : '体能人均'}（分钟）</th><th scope="col">专项（分钟）</th><th scope="col">专项负荷（AU）</th><th scope="col">体能负荷（kg）</th><th scope="col">实际专项距离（km）</th></tr></thead>
+                <tbody>{displayVolumeDays.map((row) => <tr key={row.date}>
+                  <th scope="row">{row.date}</th><td>{row.physicalDurationMin === null ? '缺失' : value(row.physicalDurationMin)}</td>
+                  <td>{row.specialDurationMin === null ? '缺失' : value(row.specialDurationMin)}</td>
+                  <td>{value(loadByDate.get(row.date)?.specialLoadAu ?? null)}</td>
+                  <td>{value(loadByDate.get(row.date)?.physicalLoadKg ?? null)}</td>
+                  <td>{row.specialDistanceKm === null ? '缺失' : value(row.specialDistanceKm)}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </details>
         </article>
         <article className="training-analytics-chart training-analytics-load-trend">
           <header>
@@ -721,26 +822,102 @@ export function TrainingVolumeDashboard({
               </ResponsiveContainer>
             )}
           </div>
-          <details className="training-volume-data">
-            <summary>查看每日时长与负荷明细</summary>
-            <div className="training-volume-table-scroll" tabIndex={0} role="region" aria-label="每日训练量数据表">
-              <table>
-                <thead><tr>
-                  <th>日期</th><th>专项计划（分钟）</th><th>{individual ? '体能计划' : '体能计划人均'}（分钟）</th>
-                  <th>专项负荷（AU）</th><th>体能负荷（kg）</th><th>实际专项距离（km）</th>
-                </tr></thead>
-                <tbody>{trainingLoadDays.map(row => (
-                  <tr key={row.date}>
-                    <td>{row.date}</td>
-                    <td>{value(loadByDate.get(row.date)?.specialDurationMin ?? null)}</td>
-                    <td>{value(loadByDate.get(row.date)?.physicalDurationMin ?? null)}</td>
-                    <td>{value(row.specialLoad)}</td><td>{value(row.physicalLoad)}</td>
-                    <td>{value(actualByDate.get(row.date)?.specialDistanceKm ?? null)}</td>
-                  </tr>
-                ))}</tbody>
-              </table>
+        </article>
+        <article className="training-analytics-chart physiology-heatmap-card">
+          <header>
+            <div>
+              <h3>生理生化</h3>
             </div>
-          </details>
+            <small>团队风险状态热力图</small>
+          </header>
+          <PhysiologyBiochemistryHeatmap
+            data={physiology}
+            dates={trainingLoadDays.map(({ date }) => date)}
+          />
+        </article>
+        <article className="training-analytics-chart training-analytics-rpe">
+          <header>
+            <div>
+              <h3>RPE</h3>
+            </div>
+          </header>
+          <div className="training-analytics-canvas">
+            {!hasRpe && <p className="analysis-empty-note">暂无当前周期真实数据</p>}
+            {(
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={rpeChartDays} margin={{ top: 12, right: 10, left: -12, bottom: 0 }}>
+                  <CartesianGrid stroke="#dce7e9" strokeDasharray="3 5" vertical={false} />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={(date) => String(date).slice(5).replace('-', '/')}
+                    tick={{ fontSize: 9, fill: '#62767d' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    domain={[0, 10]}
+                    allowDataOverflow
+                    ticks={[0, 2, 4, 6, 8, 10]}
+                    tick={{ fontSize: 9, fill: '#62767d' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    content={({ active, payload, label }) => {
+                      const row = payload?.[0]?.payload as (typeof rpeDays)[number] | undefined;
+                      if (!active || !row || row.averageRpe === null) return null;
+                      return (
+                        <div
+                          style={{
+                            ...chartTooltipStyle,
+                            background: '#fff',
+                            padding: '10px 12px',
+                            color: '#3d5c65',
+                          }}
+                        >
+                          <div>日期：{String(label).slice(5).replace('-', '/')}</div>
+                          <div>全队平均 RPE：{value(row.averageRpe)}</div>
+                          <div>标准差：{value(row.stdRpe)}</div>
+                          <div>
+                            波动范围：{value(row.rpeRange?.[0] ?? null)} -{' '}
+                            {value(row.rpeRange?.[1] ?? null)}
+                          </div>
+                          <div>有效人数：{row.rpeCount}</div>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Area
+                    type="linear"
+                    dataKey="rpeRange"
+                    name="±1 标准差"
+                    stroke="none"
+                    fill="#b86447"
+                    fillOpacity={0.18}
+                    connectNulls={TREND_CONNECTS_NULLS}
+                    isAnimationActive={false}
+                    tooltipType="none"
+                  />
+                  <Line
+                    type="linear"
+                    dataKey="averageRpe"
+                    name="全队平均 RPE"
+                    stroke="#b86447"
+                    strokeWidth={2.8}
+                    dot={{
+                      r: 3,
+                      fill: '#fff',
+                      stroke: '#b86447',
+                      strokeWidth: 2,
+                    }}
+                    activeDot={{ r: 5 }}
+                    connectNulls={TREND_CONNECTS_NULLS}
+                    isAnimationActive={false}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            )}
+          </div>
         </article>
       </section>
     </div>
@@ -1215,107 +1392,98 @@ export function FmsPersonalChart({ measurements }: { measurements: OverviewMeasu
           : { label: '整体良好', className: 'good' };
   return (
     <div className="fms-personal-layout">
-      <div className="fms-personal-chart fms-radar-redesign">
-        <div className="fms-radar-heading">动作评分 · 0–3分</div>
-        <div className="fms-radar-legend"><span><i />个人得分</span><span><i />达标参考</span></div>
-        {isPlaceholder && <p className="analysis-empty-note">暂无FMS测试数据</p>}
-          <>
-            <div className="fms-radar-stage"><ResponsiveContainer width="100%" height="100%">
-              <RadarChart
-                data={chartData}
-                outerRadius="70%"
-                margin={{ top: 30, right: 48, bottom: 30, left: 48 }}
-              >
-                <PolarGrid gridType="circle" radialLines={true} stroke="#dce7e7" strokeWidth={1} />
-
-                <PolarAngleAxis
-                  dataKey="name"
-                  tick={{
-                    fontSize: 11,
-                    fill: '#36545d',
-                    fontWeight: 600,
-                  }}
-                />
-
-                <PolarRadiusAxis
-                  domain={[0, 3]}
-                  allowDataOverflow
-                  ticks={[0, 1, 2, 3]}
-                  tickCount={4}
-                  axisLine={false}
-                  tick={{
-                    fontSize: 10,
-                    fill: '#8aa0a6',
-                  }}
-                />
-
-                <Tooltip contentStyle={{ borderRadius: 12, padding: '12px 16px', border: '1px solid var(--line)', fontSize: 12 }}
-                  formatter={(value, name) => [`${formatNumber(Number(value), 1)} 分`, name]}
-                />
-
-                <Radar dataKey="target" name="达标参考" stroke="#b18a42" strokeDasharray="5 4" strokeWidth={1.5} fill="transparent" fillOpacity={0} dot={false} isAnimationActive={false} />
-                {!isPlaceholder && (
-                  <Radar
-                    dataKey="score"
-                    name="个人得分"
-                    stroke={hasMissingScores ? 'none' : '#3456ae'}
-                    strokeWidth={3}
-                    fill={hasMissingScores ? 'none' : '#3456ae'}
-                    fillOpacity={0.14}
-                    isAnimationActive={false}
-                    activeDot={!hasMissingScores}
-                    dot={({ cx, cy, value }) =>
-                      typeof value === 'number' ? (
-                        <circle cx={cx} cy={cy} r={4.5} fill="#fff" stroke="#3456ae" strokeWidth={2} />
-                      ) : null
-                    }
-                  />
-                )}
-              </RadarChart>
-            </ResponsiveContainer></div>
-
-            <span className="visually-hidden fms-radar-center">已测 {available.length}/7 项</span>
-          </>
-      <div className="fms-radar-score-list" aria-label="FMS各项实际得分">
-        {data.map(row => <div key={row.name}><span>{row.name}</span><strong>{row.score === null ? '—' : formatNumber(row.score, 1)}</strong></div>)}
-      </div>
-      </div>
-      <aside className="fms-personal-summary">
-        <article>
-          <div className="fms-summary-top">
-            <span>综合评分</span>
-
-            <i className={`fms-status ${status.className}`}>{status.label}</i>
-          </div>
-
-          <strong>
-            {total === null ? '—' : formatNumber(total, 1)}
-            <small>/21</small>
-          </strong>
-
-          <em>已完成 {available.length}/7 项筛查</em>
-        </article>
-
-        <div>
-          {weakest.length ? (
-            weakest.map((row) => (
-              <p key={row.name}>
-                <b>{row.name}</b>
-                <span>
-                  {(row.score || 0) >= 2
-                    ? '动作质量达标'
-                    : `${formatNumber(row.score || 0, 1)} 分，建议优先纠正`}
-                </span>
-              </p>
-            ))
-          ) : (
-            <p>
-              <b>暂无测试</b>
-
-            </p>
-          )}
+      <div className="fms-personal-chart">
+        <div className="fms-radar-heading">
+          <span>综合评分</span>
+          <strong>{total === null ? '—' : formatNumber(total, 1)}<small> / 21</small></strong>
+          <span className={`fms-status ${status.className}`}>{status.label}</span>
         </div>
-      </aside>
+        <div className="fms-radar-legend">
+          {isPlaceholder ? <span>暂无FMS测试数据</span> : <span><i />个人得分</span>}
+          <span><i />达标参考</span>
+        </div>
+        <div className="fms-radar-stage">
+          <ResponsiveContainer width="100%" height="100%">
+            <RadarChart
+              data={chartData}
+              outerRadius="76%"
+              margin={{ top: 30, right: 48, bottom: 30, left: 48 }}
+            >
+              <PolarGrid gridType="circle" radialLines={true} stroke="#dce7e7" strokeWidth={1} />
+
+              <PolarAngleAxis
+                dataKey="name"
+                tick={{
+                  fontSize: 11,
+                  fill: '#36545d',
+                  fontWeight: 600,
+                }}
+              />
+
+              <PolarRadiusAxis
+                domain={[0, 3]}
+                allowDataOverflow
+                ticks={[0, 1, 2, 3]}
+                tickCount={4}
+                axisLine={false}
+                tick={{
+                  fontSize: 10,
+                  fill: '#8aa0a6',
+                }}
+              />
+
+              <Tooltip contentStyle={{ borderRadius: 12, padding: '12px 16px', border: '1px solid var(--line)', fontSize: 12 }}
+                formatter={(value, name) => [`${formatNumber(Number(value), 1)} 分`, name]}
+              />
+
+              <Radar dataKey="target" name="达标参考" stroke="#b18a42" strokeDasharray="5 4" strokeWidth={1.5} fill="transparent" fillOpacity={0} dot={false} isAnimationActive={false} />
+              {!isPlaceholder && (
+                <Radar
+                  dataKey="score"
+                  name="个人得分"
+                  stroke={hasMissingScores ? 'none' : '#3456ae'}
+                  strokeWidth={3}
+                  fill={hasMissingScores ? 'none' : '#3456ae'}
+                  fillOpacity={0.14}
+                  isAnimationActive={false}
+                  activeDot={!hasMissingScores}
+                  dot={({ cx, cy, value }) =>
+                    typeof value === 'number' ? (
+                      <circle cx={cx} cy={cy} r={4.5} fill="#fff" stroke="#3456ae" strokeWidth={2} />
+                    ) : null
+                  }
+                />
+              )}
+            </RadarChart>
+          </ResponsiveContainer>
+          <span className="visually-hidden fms-radar-center">已测 {available.length}/7 项</span>
+        </div>
+      </div>
+      <ProfileTestDetails title="动作明细" note={`已完成 ${available.length}/7 项筛查`}>
+        <table aria-label="FMS各项实际得分">
+          <thead>
+            <tr>
+              <th scope="col">动作</th>
+              <th scope="col">达标参考</th>
+              <th scope="col">个人得分</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((row) => (
+              <tr key={row.name}>
+                <th scope="row">
+                  {row.name}
+                  {weakest.includes(row) && (
+                    <small>{(row.score ?? 0) >= 2 ? '动作质量达标' : '建议优先纠正'}</small>
+                  )}
+                </th>
+                <td>{formatNumber(row.target, 1)} 分</td>
+                <td>{row.score === null ? '—' : formatNumber(row.score, 1) + ' 分'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ProfileTestDetails>
     </div>
   );
 }

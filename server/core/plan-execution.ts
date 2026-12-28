@@ -2,7 +2,6 @@ import { isScheduleOnlyTeamPlan } from '../../shared/team-plan-week.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   readTeamPlansForAthlete,
-  athleteGender,
   resolveTeamPlanSessions,
 } from '../training-plan/team-plan-service.ts';
 import type { TeamPlanSession } from '../../shared/team-plan.ts';
@@ -457,9 +456,8 @@ export function readPlanExecution(
 
   if (hasTeamSchema) {
     for (const athlete of athletes) {
-      const gender=athleteGender(db,athlete.athleteId)
       for (const plan of readTeamPlansForAthlete(db, athlete.athleteId)) {
-        const targetSessions = resolveTeamPlanSessions(plan, athlete.athleteId,gender);
+        const targetSessions = resolveTeamPlanSessions(plan, athlete.athleteId);
         plans.unshift({
           athleteId: athlete.athleteId,
           startDate: plan.startDate,

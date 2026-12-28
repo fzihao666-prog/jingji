@@ -404,5 +404,3 @@
 .training-sync input[type="number"] {width:90px;}
 .training-sync input[type="checkbox"] {width:16px;height:16px;}
 .training-sync .team-training-controls:last-child {justify-content:flex-end;}
-
-.board-empty-ring{margin:16px auto;width:144px;height:144px;border:18px solid var(--mist);border-radius:50%;display:grid;place-items:center;color:var(--muted)}

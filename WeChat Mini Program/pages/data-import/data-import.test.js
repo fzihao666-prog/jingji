@@ -2,24 +2,20 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { expect, it, vi } from 'vitest';
 
-function setup(role = 'TD') {
-  const service = { exports: {} };
-  vm.runInNewContext(readFileSync(new URL('../../services/data-import.js', import.meta.url), 'utf8'), {
-    module: service, require: () => ({})
-  });
+function setup(role = 'SCC') {
   const review = { exports: {} };
   vm.runInNewContext(readFileSync(new URL('./review.js', import.meta.url), 'utf8'), { module: review });
   const team = { id: 1, project: 'ROWING', name: '测试队伍' };
   const app = { globalData: { token: 'synthetic', user: { role }, currentProject: 'ROWING', dataVersion: 0 } };
   const importer = {
-    canImport: service.exports.canImport,
+    canImport: (user) => user.role === 'SCC',
     teams: vi.fn(async () => ({ teams: [team] })),
     template: vi.fn(async () => '/tmp/test.xlsx'),
     excel: vi.fn(), updatePeople: vi.fn(), updateItems: vi.fn(), commitExcel: vi.fn(),
     teamExcel: vi.fn(), enodePreview: vi.fn(), enodeImport: vi.fn()
   };
   const wx = {
-    reLaunch: vi.fn(), chooseMessageFile: vi.fn(), openDocument: vi.fn(({ success }) => success()),
+    chooseMessageFile: vi.fn(), openDocument: vi.fn(({ success }) => success()),
     pageScrollTo: vi.fn(), switchTab: vi.fn(), showModal: vi.fn(({ success }) => success({ confirm: true }))
   };
   const mocks = {
@@ -74,16 +70,7 @@ it('训练或测试人员未匹配时，须从本队档案、新建或排除中�
   expect(importer.updatePeople).toHaveBeenCalledWith(draft, [{ id: 1, matchedAthleteId: null, confirmed: true, excluded: false }]);
 });
 
-it('教练不能从我的进入数据导入，直达时返回首页且不读取队伍', async () => {
-  const { page, importer, wx } = setup('SCC');
-  expect(importer.canImport({ role: 'SCC' })).toBe(false);
-  for (const role of ['TD', 'REG', 'DMD']) expect(importer.canImport({ role })).toBe(true);
-  await page.onLoad();
-  expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/pages/index/index' });
-  expect(importer.teams).not.toHaveBeenCalled();
-});
-
-it('运动员进入页面后不请求管理数据，授权管理人员能下载并打开项目模板', async () => {
+it('运动员进入页面后不请求管理数据，授权教练能下载并打开项目模板', async () => {
   const athlete = setup('ATL');
   await athlete.page.onLoad();
   expect(athlete.importer.teams).not.toHaveBeenCalled();

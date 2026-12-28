@@ -19,7 +19,7 @@ beforeAll(async () => {
   vi.stubEnv('JWT_SECRET', 'synthetic-expired-drafts-test-only');
   initializeDatabase(db, { databasePath: ':memory:', databaseExistedBeforeStartup: false });
   db.prepare(
-    "INSERT INTO users(id,username,password_hash,display_name,role) VALUES (701,'expired-drafts-test','test','虚构管理员','REG'),(702,'expired-drafts-other','test','其他虚构管理员','REG')"
+    "INSERT INTO users(id,username,password_hash,display_name,role) VALUES (701,'expired-drafts-test','test','虚构教练','SCC'),(702,'expired-drafts-other','test','其他虚构教练','SCC')"
   ).run();
   db.exec(
     "INSERT INTO user_area_permissions(user_id,area_level,granted_by) VALUES (701,'national',701); INSERT INTO user_project_permissions(user_id,project,granted_by) VALUES (701,'ROWING',701); INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES (701,'ROWING','清理测试甲队',701); INSERT INTO project_teams(project,name) VALUES ('ROWING','清理测试甲队')"

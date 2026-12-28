@@ -18,13 +18,7 @@ export type TeamPlanCheck = {
 };
 
 export function initializeTeamPlanChecks(db: DatabaseSync) {
-  db.exec(`CREATE TABLE IF NOT EXISTS plan_attendance (
- plan_id INTEGER NOT NULL REFERENCES training_plans(id) ON DELETE CASCADE,
- session_id TEXT NOT NULL, athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
- training_date TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL,
- training_session_id INTEGER REFERENCES training_sessions(id) ON DELETE CASCADE,
- PRIMARY KEY(plan_id,session_id,athlete_id,training_date)
- ); CREATE TABLE IF NOT EXISTS team_plan_item_checks (
+  db.exec(`CREATE TABLE IF NOT EXISTS team_plan_item_checks (
     plan_id INTEGER NOT NULL REFERENCES training_plans(id) ON DELETE CASCADE,
     session_id TEXT NOT NULL,
     item_id TEXT NOT NULL DEFAULT '',

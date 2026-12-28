@@ -19,9 +19,6 @@ export function migrateTeamPlans(db: DatabaseSync) {
   };
   db.exec('BEGIN IMMEDIATE');
   try {
-    db.exec(`CREATE TABLE IF NOT EXISTS team_plan_forms (
-      team_id INTEGER NOT NULL REFERENCES project_teams(id), project TEXT NOT NULL,
-      revision INTEGER NOT NULL, forms TEXT NOT NULL, PRIMARY KEY(team_id,project))`)
     for (const [name, type] of Object.entries(additions))
       if (!columns.has(name)) db.exec(`ALTER TABLE training_plans ADD COLUMN ${name} ${type}`);
     db.exec(

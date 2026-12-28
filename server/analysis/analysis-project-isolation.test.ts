@@ -31,8 +31,6 @@ beforeEach(async () => {
   const app = express();
   app.use(express.json());
   registerAnalysisRoutes(app);
-  const {registerTestTemplateRoutes} = await import('../data-import/test-template-routes.ts');
-  registerTestTemplateRoutes(app);
   registerSpecialTrainingRoutes(app);
   server = await new Promise<Server>((resolve) => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -1166,117 +1164,6 @@ it('专项雷达按测试日期匹配体重与等级，未测时也可查看对�
   expect((await metrics())[0]).toMatchObject({standard:{value:900},score:90});
   await save({id:model.id,revision:model.revision,ergLevel:'BASIC'});
   expect((await metrics())[0]).toMatchObject({standard:{value:950},score:95});
-});
-
-it('无运动员也能按队伍创建专项模型，拒绝越权及修改项目标准',async()=>{
-  db.exec(`
-    INSERT INTO project_teams(id,project,name) VALUES(9911,'ROWING','空队'),(9912,'ROWING','其他队');
-    UPDATE users SET role='SCC' WHERE id=9001;
-    UPDATE user_team_permissions SET project='ROWING',team='空队' WHERE user_id=9001;
-  `);
-  const path='/api/teams/9911/special-models';
-  const save=(url:string,body:unknown)=>fetch(baseUrl+url,{method:'PUT',headers:{
-    Authorization:'Bearer '+jwt.sign({id:9001,sessionVersion:1},secret),'Content-Type':'application/json'
-  },body:JSON.stringify(body)});
-  const addition={code:'inline:0',label:'绕标',unit:'秒',direction:'lower_better'};
-  const draft={teamId:9911,kind:'special',name:'空队测试',dimensions:[{name:'绕标',metrics:[
-    {code:addition.code,side:'center',basisMode:'team',target:40}]}],additions:[addition]};
-  expect(await read(path)).toMatchObject({models:[]});
-  expect((await save(path.replace('9911','9912'),{...draft,teamId:9912})).status).toBe(403);
-  expect((await save(path,{...draft,kind:'fitness'})).status).toBe(400);
-  expect((await save(path,{...draft,additions:[{...addition,standard:55}]})).status).toBe(400);
-  expect((await save(path,draft)).status).toBe(200);
-  expect(await read(path)).toMatchObject({models:[{name:'空队测试',dimensions:[{metrics:[{target:40}]}]}]});
-  db.exec("UPDATE users SET role='OBS' WHERE id=9001");
-  expect((await save(path,draft)).status).toBe(403);
-});
-
-it('小队批量录入按运动员授权，遇到旧版本整批回滚，允许零值',async()=>{
-  db.exec(`
-    INSERT INTO project_teams(id,project,name) VALUES(9911,'ROWING','一队'),(9912,'ROWING','二队');
-    UPDATE athletes SET team_id=9911 WHERE id=9001;
-    INSERT INTO athletes(id,name,project,gender,birth_date,team_id) VALUES
-      (9002,'合成乙','ROWING','男','2000-01-01',9911),(9003,'合成丙','ROWING','男','2000-01-01',9912);
-    UPDATE users SET role='SCC' WHERE id=9001;
-    UPDATE user_team_permissions SET project='ROWING',team='一队' WHERE user_id=9001;
-  `);
-  const request=(url:string,body:unknown,method='PUT')=>fetch(baseUrl+url,{method,headers:{
-    Authorization:'Bearer '+jwt.sign({id:9001,sessionVersion:1},secret),'Content-Type':'application/json'
-  },body:JSON.stringify(body)});
-  const created=await request('/api/teams/9911/special-models',{
-    teamId:9911,kind:'special',name:'批量测试',dimensions:[{name:'计数',metrics:[
-      {code:'inline:0',side:'center',basisMode:'team',target:40}]}],
-    additions:[{code:'inline:0',label:'计数',unit:'次',direction:'higher_better'}]});
-  expect(created.status).toBe(200);
-  const model=await created.json() as AbilityModel;
-  const path='/api/ability-models/batch/2026-01-15/1?'+range+'&kind=special&teamId=9911&modelId='+model.id;
-  const load=(athleteIds=[9001,9002])=>request(path,{revision:model.revision,athleteIds},'POST');
-  expect((await load([9001,9003])).status).toBe(403);
-  const getEntries=async()=>{
-    const result=await load();
-    expect(result.status).toBe(200);
-    return (await result.json() as {entries:(AbilityEntry & {athleteId:number})[]}).entries;
-  };
-  const entries=await getEntries();
-  const rows=entries.map(({athleteId,token,fields},i)=>({athleteId,token,changes:[{key:fields[0].key,value:i*42}]}));
-  const invalid=[rows[0],{...rows[1],token:rows[0].token}];
-  expect((await request(path,{revision:model.revision,rows:invalid})).status).toBe(409);
-  expect((await getEntries()).map(e=>e.fields[0].value)).toEqual([null,null]);
-  expect((await request(path,{revision:model.revision,rows})).status).toBe(200);
-  expect((await getEntries()).map(e=>e.fields[0].value)).toEqual([0,42]);
-  expect((await request(path,{revision:model.revision,rows})).status).toBe(409);
-});
-
-it('教练自建专项指标，按本队模型对标并保留历次成绩',async()=>{
-  db.exec(`
-    INSERT INTO project_teams(id,project,name) VALUES(9911,'ROWING','模型甲队'),(9912,'ROWING','模型乙队');
-    UPDATE athletes SET team_id=9911 WHERE id=9001;
-    UPDATE users SET role='SCC' WHERE id=9001;
-    UPDATE user_team_permissions SET project='ROWING',team='模型甲队' WHERE user_id=9001;
-  `);
-  const root='/api/athletes/9001/ability-models';
-  const path=root+'?'+range+'&kind=special&comparison=1';
-  const put=(url:string,body:unknown)=>fetch(baseUrl+url,{method:'PUT',headers:{
-    Authorization:'Bearer '+jwt.sign({id:9001,sessionVersion:1},secret),'Content-Type':'application/json'
-  },body:JSON.stringify(body)});
-  const metric={code:'inline:0',side:'center',basisMode:'team',target:40};
-  const draft={teamId:9911,kind:'special',name:'自定义测试',dimensions:[{name:'绕标',metrics:[metric]}],
-    additions:[{code:metric.code,label:'绕标',unit:'秒',direction:'lower_better'}]};
-  expect((await put(path,{...draft,teamId:9912})).status).toBe(409);
-  const created=await put(path,draft);
-  const model=await created.json() as AbilityModel;
-  expect(created.status,JSON.stringify(model)).toBe(200);
-  const query=path+'&modelId='+model.id;
-  const payload=await read(query) as AbilityModelsPayload;
-  expect(payload).toMatchObject({comparison:[{standard:40,average:null,percent:null}]});
-  const code=model.dimensions[0].metrics[0].code;
-  const item=payload.catalog.find(m=>m.code===code&&!m.templateProjectId)!;
-  const {testTemplateSelectionKey}=await import('../../shared/test-template.ts');
-  const template=await fetch(baseUrl+'/api/data-import/test-template/download?'+new URLSearchParams({project:'ROWING',team:'模型甲队'}),{
-    method:'POST',headers:{Authorization:'Bearer '+jwt.sign({id:9001,sessionVersion:1},secret),'Content-Type':'application/json'},
-    body:JSON.stringify({fields:[{code}],expected:testTemplateSelectionKey([item])})
-  });
-  if(!template.ok)throw Error(await template.text());
-  expect(Buffer.from(await template.arrayBuffer()).subarray(0,2).toString()).toBe('PK');
-  const result=root+'/results/2026-01-15/1?'+range+'&kind=special&teamId=9911&modelId='+model.id;
-  const entry=await read(result) as AbilityEntry;
-  expect(entry.fields).toHaveLength(1);
-  const response=await put(result,{token:entry.token,changes:[{key:entry.fields[0].key,value:50}]});
-  expect(response.status).toBe(200);
-  expect(await read(query)).toMatchObject({comparison:[{standard:40,average:50,percent:80}]});
-  const updated={id:model.id,revision:model.revision,kind:'special',teamId:9911,name:'调整目标',
-    dimensions:[{name:'绕标',metrics:[{...metric,code:model.dimensions[0].metrics[0].code,target:45}]}]};
-  expect((await put(path,updated)).status).toBe(200);
-  expect((await put(path,updated)).status).toBe(409);
-  expect(await read(query)).toMatchObject({comparison:[{standard:45,average:50,percent:90}]});
-  const other=await put(path,{...draft,name:'改用毫秒',additions:[{...draft.additions[0],unit:'毫秒'}]});
-  const changed=await other.json() as AbilityModel;
-  expect(other.status,JSON.stringify(changed)).toBe(200);
-  expect(changed.dimensions[0].metrics[0].code).not.toBe(code);
-  expect(await read(path+'&modelId='+changed.id)).toMatchObject({comparison:[{unit:'毫秒',average:null}]});
-  expect(await read(query)).toMatchObject({comparison:[{standard:45,average:50,percent:90}]});
-  db.exec("UPDATE users SET role='OBS' WHERE id=9001");
-  expect((await put(path,draft)).status).toBe(403);
 });
 
 it('队伍模型区分体能和专项，档案与管理端共享类型，拒绝混用和跨类型覆盖', async () => {

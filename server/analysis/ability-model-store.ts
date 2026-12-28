@@ -68,7 +68,8 @@ export function teamModels(teamId: number): AbilityModel[] {
   return db
     .prepare(
       `
-    SELECT id,name,model_kind AS kind,erg_level AS ergLevel,dimensions_json AS dimensions,revision FROM athlete_ability_models
+    SELECT id,name,model_kind AS kind,erg_level AS ergLevel,model_gender AS gender,model_event AS event,
+      dimensions_json AS dimensions,revision FROM athlete_ability_models
     WHERE team_id=? ORDER BY name,id
   `
     )
@@ -76,6 +77,8 @@ export function teamModels(teamId: number): AbilityModel[] {
     .map((row) => ({
       id: String(row.id),
       kind: (row.kind ?? undefined) as AbilityModel['kind'],
+      gender: (row.gender ?? undefined) as AbilityModel['gender'],
+      event: row.event ? String(row.event) : undefined,
       ergLevel: (row.ergLevel ?? undefined) as AbilityModel['ergLevel'],
       name: String(row.name),
       revision: Number(row.revision),
@@ -93,16 +96,18 @@ export function storeModel(
     const update = db
       .prepare(
         `
-      UPDATE athlete_ability_models SET name=?,dimensions_json=?,erg_level=?,revision=revision+1
+      UPDATE athlete_ability_models SET name=?,dimensions_json=?,erg_level=?,model_gender=?,model_event=?,revision=revision+1
       WHERE id=? AND team_id=? AND revision=?
     `
       )
-      .run(draft.name, dimensions, draft.ergLevel ?? null, current.id, teamId, current.revision);
+      .run(draft.name, dimensions, draft.ergLevel ?? null, draft.gender ?? null, draft.event ?? null,
+        current.id, teamId, current.revision);
     return update.changes ? { ...draft, id: current.id, revision: current.revision + 1 } : null;
   }
   const id = randomUUID();
   db.prepare(
-    'INSERT INTO athlete_ability_models (id,team_id,name,dimensions_json,model_kind,erg_level) VALUES (?,?,?,?,?,?)'
-  ).run(id, teamId, draft.name, dimensions, draft.kind ?? null, draft.ergLevel ?? null);
+    'INSERT INTO athlete_ability_models (id,team_id,name,dimensions_json,model_kind,erg_level,model_gender,model_event) VALUES (?,?,?,?,?,?,?,?)'
+  ).run(id, teamId, draft.name, dimensions, draft.kind ?? null, draft.ergLevel ?? null,
+    draft.gender ?? null, draft.event ?? null);
   return { ...draft, id, revision: 1 };
 }

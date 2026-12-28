@@ -3,7 +3,6 @@ import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import {
   readTeamPlansForAthlete,
-  athleteGender,
   resolveTeamPlanSessions,
 } from '../training-plan/team-plan-service.ts';
 import { isProject } from '../../shared/projects.ts';
@@ -562,7 +561,6 @@ export function readTodayStatus(db: DatabaseSync, input: { athleteId: number; no
   }[];
   if (hasTeamSchema) {
     // 原有执行计划排在周课表前；只有当天没有执行计划时才展示周课表。
-    const gender=athleteGender(db,input.athleteId)
     const teamPlans = readTeamPlansForAthlete(db, input.athleteId, false);
     for (const plan of teamPlans.sort((a, b) => Number(isScheduleOnlyTeamPlan(b.data)) - Number(isScheduleOnlyTeamPlan(a.data)))) {
       if (plan.publishedAt && beijingDate(new Date(plan.publishedAt)) <= date)
@@ -571,7 +569,7 @@ export function readTodayStatus(db: DatabaseSync, input: { athleteId: number; no
           startDate: plan.startDate,
           endDate: plan.endDate,
           planData: JSON.stringify({
-            sessions: resolveTeamPlanSessions(plan, input.athleteId,gender),
+            sessions: resolveTeamPlanSessions(plan, input.athleteId),
             focus: plan.data.focus,
           }),
         });

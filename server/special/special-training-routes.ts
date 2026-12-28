@@ -1,4 +1,3 @@
-import {registerErgTests} from './erg-tests.ts';
 import { stripImportPersonNameWhitespace } from '../../shared/data-import-person.ts';
 import { saveSubmissionProvenance } from '../report/submission-provenance.ts';
 import { insertSession, sessionSchema } from '../athlete/training-session-service.ts';
@@ -296,7 +295,6 @@ export function readSpecialTestEvents(user: AuthUser, project: string, from: str
 }
 
 export function registerSpecialTrainingRoutes(app: Express) {
-  registerErgTests(app);
   app.post(
     '/api/special-training/sessions',
     requireAuth,

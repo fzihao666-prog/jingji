@@ -34,7 +34,7 @@ export type TeamTrainingMeasure = {
   lessonGroup: TeamTrainingLessonGroup | null;
 };
 
-export const TEAM_TRAINING_PERIODS = ['week', 'month', 'year','day'] as const;
+export const TEAM_TRAINING_PERIODS = ['week', 'month', 'year'] as const;
 export type TeamTrainingPeriod = (typeof TEAM_TRAINING_PERIODS)[number];
 export type TeamTrainingBucket = {
   start: string;

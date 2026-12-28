@@ -293,15 +293,3 @@ it('观察员的专项成绩排名与领跑差值仅使用授权队伍', async (
     db.prepare("UPDATE users SET role = 'SCC' WHERE id = ?").run(coachA);
   }
 });
-
-it('测功仪成绩按队伍授权，重复保存更新同一场次，分段与实际零值保留',async()=>{
-const path='/api/special-tests/erg'
-const row={athleteId:9101,time:390,power:null,rate:32,splits:[96,97,98,99],rates:[31,null,32,33]}
-const body={from:'2026-07-01',to:'2026-07-31',date:'2026-07-28',distance:2000,teamId:101,rows:[row]}
-expect((await json(path,'POST',body,coachB)).status).toBe(403)
-expect((await json(path,'POST',{...body,rows:[row,{...row,athleteId:9201}]},coachA)).status).toBe(403)
-expect((await json(path,'POST',body,coachA)).status).toBe(200)
-const result=await json(path,'POST',{...body,rows:[{...row,power:0}]},coachA)
-expect(result.payload).toMatchObject([{...row,power:0}])
-expect((await json(path+'?from=2026-07-01&to=2026-07-31&distance=2000&teamId=101','GET',undefined,coachA)).payload).toEqual(result.payload)
-})

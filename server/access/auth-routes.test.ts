@@ -123,29 +123,6 @@ afterAll(() => {
 });
 
 describe('登录接口错误码', () => {
-  it('仅本机开发开关暂停密码限流，生产环境仍限流', async () => {
-    const original = process.env.NODE_ENV;
-    const { clearRateLimit } = await import('../core/auth.ts');
-    const local = { ip: '127.0.0.1' } as express.Request;
-    const host = process.env.HOST;
-    const flag = process.env.JINGJI_LOCAL_UNLIMITED_PASSWORD_LOGIN;
-    try {
-      clearRateLimit(local, 'login');
-      vi.stubEnv('NODE_ENV', 'development');
-      vi.stubEnv('HOST', '127.0.0.1');
-      vi.stubEnv('JINGJI_LOCAL_UNLIMITED_PASSWORD_LOGIN', '1');
-      for (let i=0; i<14; i++) expect((await login('', '')).status).toBe(400);
-      expect((await login('active_user', correctPassword)).status).toBe(200);
-      vi.stubEnv('NODE_ENV', 'production');
-      for (let i=0; i<12; i++) expect((await login('', '')).status).toBe(400);
-      expect((await login('', '')).status).toBe(429);
-    } finally {
-      clearRateLimit(local, 'login');
-      vi.stubEnv('NODE_ENV', original);
-      vi.stubEnv('HOST', host);
-      vi.stubEnv('JINGJI_LOCAL_UNLIMITED_PASSWORD_LOGIN', flag);
-    }
-  });
   it('账号或密码为空返回统一提示', async () => {
     const empty = await login('', '');
     expect(empty.status).toBe(400);

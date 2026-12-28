@@ -869,15 +869,6 @@
   white-space: nowrap;
 }
 
-.fms-personal-layout {
-  min-width: 0;
-  padding: 18px 20px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 14px;
-}
-
 .personal-test-section {
   container-type: inline-size;
 }
@@ -895,49 +886,93 @@
   min-width: 0;
 }
 
-/* FMS 与两张雷达图同排：等高，桌面端 FMS 固定较窄，两张雷达图等分填充剩余宽度 */
+/* 同一行的卡片随最高内容等高，单列时各自按内容展开。 */
 .personal-ability-row {
   grid-column: 1 / -1;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
   gap: 16px;
   min-width: 0;
-  height: min(var(--personal-ability-row-height, 780px), 84vh);
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding-bottom: 12px;
-  scroll-snap-type: x proximity;
 }
 
 .personal-ability-row > * {
-  flex: 0 0 var(--personal-ability-row-item, 460px);
-  min-width: var(--personal-ability-row-item, 460px);
-  max-width: var(--personal-ability-row-item, 460px);
-  scroll-snap-align: start;
-  min-height: 0;
+  min-width: 0;
 }
 
 .personal-ability-row > .personal-fms-card {
   padding: 0;
   min-height: 0;
-  overflow: hidden;
 }
 
-.personal-fms-card > .personal-analysis-card-heading {
-  flex: none;
+.personal-ability-row .personal-analysis-card-heading {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 16px;
 }
 
-/* 横排卡头强制一行：覆盖上面共享的 flex-wrap: wrap（仅作用于档案页横排） */
-.personal-ability-row > .personal-fms-card > .personal-analysis-card-heading {
-  flex-wrap: nowrap;
+.personal-ability-row .personal-analysis-card-heading > .ability-card-title {
+  display: block;
+  overflow-wrap: anywhere;
 }
 
-/* FMS 卡内的可滚动正文 */
-.personal-fms-content {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+.personal-ability-row .ability-card-title :is(h3, p) {
+  margin: 0;
+}
+
+.personal-ability-row .personal-analysis-card-heading > :is(.fms-card-actions, .ability-card-actions) {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.personal-ability-row .personal-analysis-card-heading button {
+  min-height: 30px;
+  padding: 0 9px;
+  gap: 5px;
+  border-radius: 7px;
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.personal-ability-row .personal-analysis-card-heading button svg {
+  width: 14px;
+  height: 14px;
+}
+
+@container (width < 380px) {
+  .personal-ability-row :is(.ability-card-actions, .fms-card-actions) button {
+    padding-inline: 7px;
+  }
+
+  .personal-ability-row :is(.ability-card-actions, .fms-card-actions) svg {
+    display: none;
+  }
+}
+
+.personal-ability-row :is(.fms-personal-layout, .ability-radar-body) {
+  padding: 12px 16px 0;
+  min-width: 0;
+}
+
+.personal-ability-row :is(.fms-radar-stage, .ability-radar-result .app-echart) {
+  height: clamp(220px, 78cqi, 350px);
+  min-width: 0;
+}
+
+@container (706px <= width < 1067px) {
+  .personal-ability-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .personal-ability-row > .personal-fms-card {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (width >= 1067px) {
+  .personal-ability-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .aerobic-endurance-card {
@@ -1147,30 +1182,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .personal-ability-row > * {
-    flex-basis: min(var(--personal-ability-row-item, 460px), 82vw);
-    min-width: min(var(--personal-ability-row-item, 460px), 82vw);
-  }
-
   .aerobic-endurance-card {
     grid-column: 1 / -1;
-  }
-}
-@container (width > 760px) {
-  .personal-ability-row {
-    overflow-x: hidden;
-  }
-
-  .personal-ability-row > .personal-fms-card {
-    flex: 0 0 clamp(260px, 35%, 420px);
-    min-width: clamp(260px, 35%, 420px);
-    max-width: clamp(260px, 35%, 420px);
-  }
-
-  .personal-ability-row > .personal-ability-slot {
-    flex: 1 1 0;
-    min-width: 0;
-    max-width: none;
   }
 }
 
@@ -1190,117 +1203,11 @@
   }
 }
 
-.fms-personal-chart {
-  position: relative;
-  min-width: 0;
-  height: 280px;
-  width: 100%;
-}
-
-.fms-personal-chart > .app-content-state {
-  min-height: 0;
-  height: 100%;
-}
-
 .aerobic-trend > .app-content-state {
   min-height: 220px;
 }
 
-.fms-radar-center {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -46%);
-  display: grid;
-  justify-items: center;
-  pointer-events: none;
-}
-
-.fms-radar-center span {
-  color: #82979d;
-  font-size: var(--text-caption);
-  font-weight: var(--weight-bold);
-  letter-spacing: 0.12em;
-}
-
-.fms-radar-center strong {
-  margin-top: 2px;
-  color: #123f47;
-  font:
-    var(--weight-bold) var(--text-heading) Bahnschrift,
-    sans-serif;
-  line-height: 1;
-}
-
-.fms-personal-summary {
-  display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.6fr);
-  gap: 10px;
-  align-items: stretch;
-}
-
-.fms-personal-summary article {
-  min-width: 0;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  color: var(--ink);
-  background: var(--paper);
-  font-variant-numeric: tabular-nums;
-}
-
-.fms-personal-summary article span,
-.fms-personal-summary article em {
-  display: block;
-  color: var(--muted);
-  font-size: var(--text-caption);
-  font-style: normal;
-  font-weight: var(--weight-semibold);
-}
-
-.fms-personal-summary article strong {
-  display: block;
-  margin-top: 5px;
-  color: var(--ink);
-  font:
-    var(--weight-semibold) var(--text-page) Bahnschrift,
-    sans-serif;
-}
-
-.fms-personal-summary article small {
-  margin-left: 4px;
-  font-size: var(--text-caption);
-}
-
-.fms-personal-summary > div {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.fms-personal-summary p {
-  min-width: 0;
-  align-content: start;
-  overflow-wrap: anywhere;
-  margin: 0;
-  padding: 12px 13px;
-  border: 1px solid #dfebec;
-  border-radius: 9px;
-  display: grid;
-  gap: 4px;
-  background: #f7fbfb;
-}
-
-.fms-personal-summary > div > p:only-child {
-  grid-column: 1 / -1;
-}
-
 @container (width <= 420px) {
-  .fms-personal-summary {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .aerobic-metric-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1315,21 +1222,55 @@
   }
 }
 
-.fms-personal-summary b {
-  color: var(--ink);
-  font-size: var(--text-caption);
+.fms-personal-chart {
+  min-width: 0;
 }
 
-.fms-personal-summary p span {
-  color: #6f858c;
-  font-size: var(--text-caption);
-}
-
-.fms-summary-top {
+.fms-radar-heading,
+.fms-radar-legend {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.fms-radar-heading {
+  min-height: 40px;
+}
+
+.fms-radar-heading strong {
+  margin-right: auto;
+  font-size: var(--text-heading);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.fms-radar-heading small {
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.fms-radar-legend {
+  flex-wrap: wrap;
+  justify-content: center;
+  min-height: 36px;
+  gap: 4px 16px;
+  padding-block: 6px 2px;
+  font-size: var(--text-caption);
+  color: #47566a;
+}
+
+.fms-radar-legend i {
+  display: inline-block;
+  width: 16px;
+  margin-right: 6px;
+  border-top: 3px solid #3456ae;
+  vertical-align: middle;
+}
+
+.fms-radar-legend > span:last-child i {
+  border-top: 2px dashed #b18a42;
 }
 
 .fms-status {
@@ -2153,73 +2094,125 @@
   }
 }
 
-
-/* FMS七项评分：参考轮廓与实测分离，分数不再遮盖雷达中心。 */
-.fms-personal-chart.fms-radar-redesign {
-  height: auto;
+.profile-test-details {
   min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: linear-gradient(180deg, #f7fbfa, #fff);
+  border-top: 1px solid var(--line);
 }
 
-.fms-radar-heading,
-.fms-radar-legend,
-.fms-radar-score-list > div {
+.profile-test-details summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--ink);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  list-style: none;
 }
 
-.fms-radar-heading {
-  flex-wrap: wrap;
+.profile-test-details summary:hover {
+  color: var(--river);
+}
+
+.profile-test-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.profile-test-details summary svg {
+  flex: none;
+  margin-left: auto;
+  color: var(--river);
+}
+
+.profile-test-details[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.profile-test-details table {
+  width: 100%;
+  margin-bottom: 12px;
+  table-layout: fixed;
+  border-spacing: 0;
   font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-test-details :is(th, td) {
+  padding: 7px 6px;
+  text-align: right;
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.profile-test-details th {
+  font-weight: var(--weight-semibold);
+}
+
+.profile-test-details th:first-child {
+  width: 40%;
+  text-align: left;
+}
+
+.profile-test-details :is(small, time) {
+  display: block;
+  font-size: var(--text-caption);
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.profile-test-details thead th {
+  height: 48px;
+  padding-block: 5px;
+  background: #f4f6fa;
+  font-size: var(--text-caption);
+  color: #47566a;
+}
+
+.profile-test-details thead th:first-child {
+  border-radius: 7px 0 0 7px;
+}
+
+.profile-test-details thead th:last-child {
+  border-radius: 0 7px 7px 0;
+}
+
+.profile-test-details tbody :is(th, td) {
+  border-bottom: 1px solid var(--line);
+}
+
+.profile-test-details tbody:last-child tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+.profile-test-details tbody td:last-child {
   font-weight: var(--weight-semibold);
   color: var(--ink);
 }
 
-.fms-radar-legend {
-  justify-content: center;
-  flex-wrap: wrap;
-  margin-top: 8px;
-  font-size: var(--text-caption);
-  color: var(--muted);
+.profile-test-details tbody tr:hover {
+  background: #f8fafd;
 }
 
-.fms-radar-legend i {
-  display: inline-block;
-  width: 18px;
-  margin-right: 6px;
-  border-top: 3px solid #3456ae;
-  vertical-align: middle;
+.profile-test-details time {
+  font-size: 11px;
 }
 
-.fms-radar-legend > span:last-child i {
-  border-top: 2px dashed #b18a42;
+.fms-personal-layout .profile-test-details tbody tr {
+  height: 44px;
 }
 
-.fms-radar-stage {
-  height: 250px;
-  min-width: 0;
-}
+@container (width >= 650px) {
+  .personal-ability-row .fms-personal-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+  }
 
-.fms-radar-score-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  align-content: start;
-  gap: 0 14px;
-  min-width: 0;
-}
-
-.fms-radar-score-list > div {
-  padding: 6px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: var(--text-caption);
-}
-
-.fms-radar-score-list strong {
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+  .fms-personal-layout .profile-test-details {
+    border-top: none;
+  }
 }

@@ -6,7 +6,7 @@ it.each(['athletes', 'coaches', 'teams', 'regions', 'accounts', 'ai-management',
   (page) => expect(pageNeedsProject(page)).toBe(false)
 );
 
-it.each(['overview', 'personal', 'special-records', 'strength-overview', 'data-management', 'reports'] as const)(
+it.each(['overview', 'personal', 'special-records', 'strength-overview', 'data-import', 'data-management', 'reports'] as const)(
   '%s 需要选定项目',
   (page) => expect(pageNeedsProject(page)).toBe(true)
 );
@@ -26,9 +26,9 @@ it.each([
   ['/training-plans', '#/strength-enode', '', 'strength-enode'],
   ['/', '#/special-records', '', 'special-records'],
   ['/', '#/data-completeness', '', 'data-completeness'],
-  ['/', '#/data-import', '', 'special-overview'],
+  ['/', '#/data-import', '', 'data-import'],
   ['/', '#/team-training-stats', '', 'special-overview'],
-  ['/', '#/data-import-history', '', 'special-overview'],
+  ['/', '#/data-import-history', '', 'data-import'],
 ])('路径 %s、片段 %s、查询 %s 打开 %s', (pathname, hash, search, page) => {
   expect(pageFromLocation({ pathname, hash, search })).toBe(page);
 });

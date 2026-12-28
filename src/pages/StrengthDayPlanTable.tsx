@@ -78,8 +78,7 @@ export type StrengthPlanTableEntry = {
   actions: StrengthDayPlanAction[];
 };
 
-export function StrengthDayPlanTable({ actions = [], entries, team = false, showDate = Boolean(entries), athleteIds, onSelect, compact }: {
-  compact?: boolean;
+export function StrengthDayPlanTable({ actions = [], entries, team = false, showDate = Boolean(entries), athleteIds, onSelect }: {
   actions?: StrengthDayPlanAction[];
   entries?: StrengthPlanTableEntry[];
   team?: boolean;
@@ -105,19 +104,6 @@ export function StrengthDayPlanTable({ actions = [], entries, team = false, show
   }
   const countRows = (entry: StrengthPlanTableEntry) =>
     Math.max(1, entry.actions.reduce((sum, action) => sum + action.sets.length, 0));
-
-  if (compact) return <div className="table-scroll">
-    <table className="data-table">
-      <caption>个人体能计划</caption>
-      <thead><tr>{showDate && <th>日期</th>}{team && <th>运动员</th>}<th>训练动作</th></tr></thead>
-      <tbody>{scoped.map(entry => <tr key={entry.date + ':' + entry.athleteId}>
-        {showDate && <td>{entry.date}</td>}
-        {team && <td><button type="button" className="secondary-button"
-          onClick={()=>onSelect?.(entry.date,entry.athleteId)}>{entry.athleteName}</button></td>}
-        <td>{entry.actions.map(action=>action.name).join('、') || '暂无个人计划'}</td>
-      </tr>)}</tbody>
-    </table>
-  </div>;
 
   return (
     <>

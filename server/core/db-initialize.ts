@@ -1640,6 +1640,13 @@ export function initializeDatabase(
   if (!hasColumn('athlete_ability_models', 'erg_level')) {
     db.exec('ALTER TABLE athlete_ability_models ADD COLUMN erg_level TEXT');
   }
+  // 旧模型的适用范围不限。不重写维度快照、评分签名或历史参考。
+  if (!hasColumn('athlete_ability_models', 'model_gender')) {
+    db.exec("ALTER TABLE athlete_ability_models ADD COLUMN model_gender TEXT CHECK(model_gender IN ('男','女'))");
+  }
+  if (!hasColumn('athlete_ability_models', 'model_event')) {
+    db.exec('ALTER TABLE athlete_ability_models ADD COLUMN model_event TEXT');
+  }
   db.exec(`CREATE TABLE IF NOT EXISTS ability_test_references (
     project TEXT NOT NULL, identity_key TEXT NOT NULL,
     value_num REAL NOT NULL CHECK(value_num > 0), revision INTEGER NOT NULL DEFAULT 1,

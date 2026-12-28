@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AbilityEntry, AbilityKind } from '../shared/ability-model';
+import type { AbilityEntry, AbilityKind, AbilityStandardsInput, AbilityModelCopyInput } from '../shared/ability-model';
 import type { AbilityModel, AbilityModelDraft, AbilityModelSync, AbilityModelsPayload, AbilityResult, AbilityTeamEditorData, AbilityTeamSummary } from '../shared/ability-model';
 import {
   resetAccountPasswordResponseSchema,
@@ -31,7 +31,7 @@ import type { StrengthActualSet, StrengthDayPlan, StrengthDayPlanImportPreview, 
 import type { StrengthCatalogMetric, StrengthEntryForm } from '../shared/strength-model';
 import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance, StrengthWorkbenchMember } from '../shared/strength-day-status';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
-import type { PlanLibrary, TeamPlan, TeamPlanChartSession, TeamPlanInput } from '../shared/team-plan';
+import type { TeamPlan, TeamPlanChartSession, TeamPlanInput } from '../shared/team-plan';
 import type { TeamTrainingBoard, TeamTrainingColumnMapping, TrainingUploadResult, TrainingConfirmation, TeamTrainingPeriod } from '../shared/team-training-stats';
 import type { WeeklyGenerationInput } from '../shared/team-weekly-generation';
 import type { NamedTestTemplate, TestProject, TestProjectDirectory, TestProjectInput, TestProjectLibraryImport, TestTemplateField, TestTemplatePreview } from '../shared/test-template';
@@ -225,11 +225,6 @@ export type AbilityEntryQuery = {
   athleteId: number; teamId: number; modelId: string | null; kind: AbilityKind;
   from: string; to: string; date: string; attempt: number;
 };
-export type BatchEntryQuery = Omit<AbilityEntryQuery,'athleteId'|'modelId'> & {modelId:string;revision:number};
-function batchEntryPath({teamId,modelId,kind,date,attempt,from,to}:BatchEntryQuery){
-  const params=new URLSearchParams({teamId:String(teamId),modelId,kind,from,to});
-  return `/api/ability-models/batch/${encodeURIComponent(date)}/${attempt}?${params}`;
-}
 function abilityEntryPath({ athleteId, teamId, modelId, kind, from, to, date, attempt }: AbilityEntryQuery) {
   const params = new URLSearchParams({ from, to, kind, teamId: String(teamId), profile: '1' });
   if (modelId) params.set('modelId', modelId);
@@ -1201,14 +1196,6 @@ export const api = {
   abilityManagementTeams(signal?: AbortSignal) {
     return request<AbilityTeamSummary[]>('/api/admin/ability-models', { signal });
   },
-  specialTeamModels(teamId: number, signal?: AbortSignal) {
-    return request<AbilityTeamEditorData>(`/api/teams/${teamId}/special-models`, {signal});
-  },
-  saveSpecialTeamModel(teamId: number, draft: AbilityModelDraft) {
-    return request<AbilityModel>(`/api/teams/${teamId}/special-models`, {
-      method:'PUT', body:JSON.stringify({...draft,teamId}),
-    });
-  },
   teamAbilityModels(teamId: number, signal?: AbortSignal) {
     return request<AbilityTeamEditorData>(`/api/admin/ability-models/${teamId}`, { signal });
   },
@@ -1233,12 +1220,14 @@ export const api = {
     signal?: AbortSignal,
     kind?: AbilityModel['kind'],
     profile = false,
-    comparison = false
+    comparison = false,
+    personal = false
   ) {
     const params = new URLSearchParams({ from, to });
     if (kind) params.set('kind', kind);
     if (profile) params.set('profile', '1');
     if (comparison) params.set('comparison', '1');
+    if (comparison && personal) params.set('personal', '1');
     if (teamId !== null) params.set('teamId', String(teamId));
     if (modelId) params.set('modelId', modelId);
     return request<AbilityModelsPayload>(`/api/athletes/${athleteId}/ability-models?${params}`, {
@@ -1257,6 +1246,30 @@ export const api = {
     return request<{ message: string }>(
       `/api/athletes/${athleteId}/ability-models/default?${params}`,
       { method: 'PUT', body: JSON.stringify({ id }) }
+    );
+  },
+  copyAbilityModel(
+    athleteId: number,
+    from: string,
+    to: string,
+    modelId: string,
+    input: AbilityModelCopyInput
+  ) {
+    return request<AbilityModel>(
+      `/api/athletes/${athleteId}/ability-models/copy?${new URLSearchParams({ from, to, modelId })}`,
+      { method: 'POST', body: JSON.stringify(input) }
+    );
+  },
+  saveAbilityStandards(
+    athleteId: number,
+    from: string,
+    to: string,
+    modelId: string,
+    input: AbilityStandardsInput
+  ) {
+    return request<{ message: string }>(
+      `/api/athletes/${athleteId}/ability-models/standards?${new URLSearchParams({ from, to, modelId })}`,
+      { method: 'PUT', body: JSON.stringify(input) }
     );
   },
   saveAbilityStandard(
@@ -1278,16 +1291,6 @@ export const api = {
       `/api/athletes/${athleteId}/ability-models/standard?${new URLSearchParams({ from, to, modelId })}`,
       { method: 'PUT', body: JSON.stringify(input) }
     );
-  },
-  batchEntries(input:BatchEntryQuery, athleteIds:number[], signal:AbortSignal){
-    return request<{entries:(AbilityEntry & {athleteId:number})[]}>(batchEntryPath(input),{
-      method:'POST',signal,body:JSON.stringify({revision:input.revision,athleteIds})
-    });
-  },
-  saveBatchEntries(input:BatchEntryQuery,rows:{athleteId:number;token:string;changes:{key:string;value:number}[]}[]){
-    return request<{count:number}>(batchEntryPath(input),{
-      method:'PUT',body:JSON.stringify({revision:input.revision,rows})
-    });
   },
   abilityEntry(input: AbilityEntryQuery, signal: AbortSignal) {
     return request<AbilityEntry>(abilityEntryPath(input), { signal });
@@ -1789,12 +1792,6 @@ export const api = {
       specialTestComparison: SpecialTestComparison | null;
     }>(`/api/special-training/overview?${params}`);
   },
-  ergTests(query:import('../shared/erg-tests').ErgQuery,entry?:{date:string;rows:import('../shared/erg-tests').ErgScore[]}){
-const {from,to,distance,teamId}=query
-const params=new URLSearchParams({from,to,distance:String(distance)})
-if(teamId) params.set('teamId',String(teamId))
-return request<import('../shared/erg-tests').ErgResult[]>('/api/special-tests/erg?'+params,entry?{method:'POST',body:JSON.stringify({...query,...entry})}:{})
-},
   async specialTests(
     from: string,
     to: string,
@@ -1827,15 +1824,8 @@ return request<import('../shared/erg-tests').ErgResult[]>('/api/special-tests/er
       body: JSON.stringify({ importId }),
     });
   },
-  savePlanForms(project:string,teamId:number,library:PlanLibrary){
-    return request<PlanLibrary>('/api/team-plans/forms',{method:'PUT',body:JSON.stringify({project,teamId,...library})})
-  },
-  weekActual(id: number, change?: import('../shared/week-actual').ActualAction) {
-    return request<import('../shared/week-actual').WeekActual>(`/api/team-plans/${id}/actual`,
-      change ? { method: 'POST', body: JSON.stringify(change) } : {});
-  },
   teamPlanWeek(query: TeamPlanWeekQuery, signal?: AbortSignal) {
-    return request<{ plans: TeamPlan[]; library?:PlanLibrary; canEdit: boolean; coachNames: string[] }>(
+    return request<{ plans: TeamPlan[]; canEdit: boolean; coachNames: string[] }>(
       `/api/team-plans?${teamPlanWeekQuery(query)}`,
       { signal }
     );

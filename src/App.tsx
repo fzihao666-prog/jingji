@@ -14,7 +14,6 @@ import { ContentState } from './components/PageLayout';
 import { LoginPage } from './pages/LoginPage';
 import type { Athlete, Project, ProjectTeam, TrainingRecord, User } from './types';
 import { addDays, toIsoDate } from './utils';
-import { TeamWeekPage } from './pages/TeamWeekPage';
 import { SYSTEM_MANAGEMENT_ROLES } from '../shared/access';
 import { isProject, PROJECTS } from '../shared/projects';
 
@@ -73,6 +72,9 @@ const RegionAccessPage = lazy(() =>
   import('./pages/RegionAccessPage').then((module) => ({ default: module.RegionAccessPage }))
 );
 const DataCompletenessPage = lazy(() => import('./pages/DataCompletenessPage'));
+const DataImportPage = lazy(() =>
+  import('./pages/DataImportPage').then((module) => ({ default: module.DataImportPage }))
+);
 const ReportsPage = lazy(() =>
   import('./pages/ReportsPage').then((module) => ({ default: module.ReportsPage }))
 );
@@ -156,7 +158,7 @@ export default function App() {
     (requestedPage === 'data-completeness' && user && !['SCC', 'REG', 'TD', 'DMD'].includes(user.role)) ||
     (requestedPage === 'ai-management' && user?.role !== 'DMD') ||
     (!canOpenSystemPages && (requestedPage === 'regions' || requestedPage === 'accounts')) ||
-    (user?.role === 'OBS' && ['athletes', 'coaches', 'teams', 'data-management', 'reports', 'bluetooth'].includes(requestedPage));
+    (user?.role === 'OBS' && ['athletes', 'coaches', 'teams', 'data-import', 'data-management', 'reports', 'bluetooth'].includes(requestedPage));
   const page = restrictedPage ? 'overview' : requestedPage;
   const [routeHash, setRouteHash] = useState(() => window.location.hash);
   const [athletes, setAthletes] = useState<Athlete[]>([]);
@@ -463,13 +465,8 @@ export default function App() {
     return (
       <>
         {page === 'overview' && <OverviewPage {...shared} user={user} filters={trainingFilters} />}
-        {page === 'week-plans' && <TeamWeekPage project={project} teamId={teamId} teamName={teams.find(t=>t.id===teamId)?.name}
-          filters={renderTrainingFilters(undefined,false)} onNavigationGuardChange={setNavigationGuard} />}
         {page === 'special-overview' && (
           <SpecialTrainingDashboard
-            initialChampion={/^#\/?data-import(?:-history)?(?:\?|$)/.test(routeHash)}
-            teams={teams}
-            teamError={teamError}
             renderFilters={(controls) => renderTrainingFilters(controls, false)}
             athletes={projectAthletes}
             project={project}
@@ -483,6 +480,8 @@ export default function App() {
                 ? importedDate : undefined,
               focus: focusTrainingStats && !trainingQuery.has('openPlan'),
               openPlan: trainingQuery.has('openPlan'),
+              onImport: user.role === 'OBS' ? undefined : (id) =>
+                changePage('data-import', '?trainingImport=1' + (id ? '&teamId=' + id : '')),
             } : undefined}
           />
         )}
@@ -503,11 +502,7 @@ export default function App() {
             teamName={teams.find((team) => team.id === teamId)?.name}
             canEditDailyStatus={['SCC', 'REG', 'TD', 'DMD'].includes(user.role)}
             canEditTests={['SCC', 'REG', 'TD', 'DMD'].includes(user.role)}
-            onOpenTestProjectManagement={
-              ['SCC', 'REG', 'TD', 'DMD'].includes(user.role)
-                ? () => changePage('data-management')
-                : undefined
-            }
+            onRosterChanged={() => setRefreshKey(key => key + 1)}
           />
         )}
         {page === 'strength-enode' && (
@@ -530,6 +525,36 @@ export default function App() {
             teamId={teamId}
             athletes={projectAthletes}
             user={user}
+          />
+        )}
+        {page === 'data-import' && user.role !== 'ATL' && (
+          <DataImportPage
+            projects={shared.projects}
+            onProjectChange={shared.onProjectChange}
+            focusTrainingImport={trainingQuery.has('trainingImport')}
+            initialTeamId={Number(trainingQuery.get('teamId')) || undefined}
+            onViewEnode={() => changePage('strength-enode')}
+            onViewTestResults={(id, resultTeamId, date) => {
+              if (!changePage('personal')) return;
+              setTeamSelection({ project, id: resultTeamId });
+              setAthleteId(id);
+              if (date < from) setFrom(date);
+              if (date > to) setTo(date);
+            }}
+            onViewTeamTraining={(id, date, plan) => {
+              const params = new URLSearchParams({ teamTraining: String(id), project });
+              if (date) params.set('date', date);
+              if (plan) params.set('openPlan', '1');
+              if (changePage('special-overview', '?' + params) && plan) {
+                setTeamSelection({ project, id });
+                setAthleteId(null);
+              }
+            }}
+            onNavigationGuardChange={setNavigationGuard}
+            user={user}
+            project={project}
+            athletes={projectAthletes}
+            onChanged={() => setRefreshKey((key) => key + 1)}
           />
         )}
 

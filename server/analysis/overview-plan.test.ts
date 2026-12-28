@@ -212,7 +212,6 @@ it('空授权范围返回空统计', () => {
   plan(db, 1);
   strength(db, 1, '2026-12-07', 60, 10, 10);
   expect(readOverviewPlan(db, { ...scope, teamIds: [], athleteIds: [] })).toEqual({
-    durationRows: [],
     days: [],
     summary: {
       specialDurationMin: null,
@@ -222,49 +221,4 @@ it('空授权范围返回空统计', () => {
       physicalLoadKg: null,
     },
   });
-});
-it('计划时长明细仅累计授权队伍、项目及跨周选中日期，拆分拉伸并保留零值', () => {
-  const db = fixture();
-  plan(db, 1);
-  plan(db, 2, { start: '2026-12-14', end: '2026-12-20' });
-  plan(db, 3, { teamId: 2 });
-  plan(db, 4, { teamId: 3 });
-  const set = db.prepare('UPDATE training_plans SET plan_data = ? WHERE id = ?');
-  const session = { category: 'physical', content: '核心', durationMin: 30 };
-  set.run(
-    JSON.stringify({
-      sessions: [
-        { ...session, date: '2026-12-12' },
-        {
-          ...session,
-          date: '2026-12-13',
-          items: [
-            { title: '卷腹', durationMin: 20 },
-            { title: '拉伸', durationMin: 10 },
-          ],
-        },
-      ],
-    }),
-    1
-  );
-  set.run(
-    JSON.stringify({
-      sessions: [
-        { ...session, date: '2026-12-14' },
-        { ...session, date: '2026-12-14', category: 'special', content: '水上', durationMin: 0 },
-        { ...session, date: '2026-12-15' },
-      ],
-    }),
-    2
-  );
-  const range = { ...scope, from: '2026-12-13', to: '2026-12-14' };
-  const rows = readOverviewPlan(db, range).durationRows;
-  expect(rows).toHaveLength(3);
-  expect(rows).toEqual(expect.arrayContaining([
-    { kind: '体能', name: '核心', value: 50 },
-    { kind: '恢复', name: '拉伸', value: 10 },
-    { kind: '专项', name: '水上', value: 0 },
-  ]));
-  expect(readOverviewPlan(db, { ...scope, teamIds: [3] }).durationRows).toEqual([]);
-  expect(readOverviewPlan(db, { ...scope, teamIds: [2] }).durationRows).not.toEqual([]);
 });

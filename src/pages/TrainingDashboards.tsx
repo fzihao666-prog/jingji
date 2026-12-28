@@ -25,7 +25,7 @@ import {
   PageContainer,
   PageHeader,
 } from '../components/PageLayout';
-import { PhysicalChampionModel } from '../components/PhysicalChampionModel';
+import { TeamChampionModel } from '../components/TeamChampionModel';
 import { PhysicalTestModule } from '../components/PhysicalTestModule';
 import {
   latestMetricTests,
@@ -43,6 +43,7 @@ import {
   useStrengthOverviewCalendar,
 } from './StrengthOverviewCalendar';
 import { StrengthPeriodPlan, StrengthPeriodSummary, useStrengthPeriodSummary } from './StrengthPeriodSummary';
+import { StrengthDayPlanImport } from './StrengthDayPlanImport';
 import { StrengthPlanTrend } from './StrengthPlanTrend';
 import { StrengthWorkbench } from './StrengthWorkbench';
 
@@ -75,7 +76,7 @@ type StrengthProps = {
   project: Project;
   canEditDailyStatus?: boolean;
   canEditTests?: boolean;
-  onOpenTestProjectManagement?: () => void;
+  onRosterChanged?: () => void;
 };
 
 function metricsFromTests(tests: StrengthTest[], catalog: StrengthCatalogMetric[]): CurrentMetric[] {
@@ -420,7 +421,7 @@ export function StrengthTrainingDashboard({
   project,
   canEditDailyStatus = false,
   canEditTests,
-  onOpenTestProjectManagement,
+  onRosterChanged,
 }: StrengthProps) {
   const {
     today,
@@ -611,7 +612,9 @@ export function StrengthTrainingDashboard({
     }
     if (tab === 'champion') {
       return (
-        <PhysicalChampionModel
+        <TeamChampionModel
+          key={project + ':' + teamId}
+          kind="fitness"
           project={project}
           athleteId={athleteId}
           from={from}
@@ -619,8 +622,10 @@ export function StrengthTrainingDashboard({
           teamId={teamId}
           teamName={teamName}
           athletes={athletes}
-          onOpenTestProjectManagement={onOpenTestProjectManagement}
-          canEnterTests={canEditTests}
+          onResultsSaved={() => {
+            silentRefresh.current = true;
+            setFactsRevision((value) => value + 1);
+          }}
         />
       );
     }
@@ -661,7 +666,7 @@ export function StrengthTrainingDashboard({
   }
 
   const planPanel = (
-    <StrengthPeriodPlan project={project} teamId={teamId ?? null} athleteId={athleteId} athletes={athletes}
+    <StrengthPeriodPlan teamId={teamId ?? null} athleteId={athleteId} athletes={athletes}
       from={from} to={to} period={period} summary={periodSummary}
       onSelect={(day, memberId) => {
         chooseDate(day);
@@ -726,6 +731,12 @@ export function StrengthTrainingDashboard({
         to={to}
         period={period}
         summary={periodSummary}
+        actions={canEditDailyStatus && <StrengthDayPlanImport project={project} teamId={teamId ?? null} teamName={teamName}
+          onImported={(createdAthletes) => {
+            if (createdAthletes) onRosterChanged?.();
+            dailyStatus.refresh();
+            setFactsRevision((value) => value + 1);
+          }} />}
         overview={(attendanceCard, loadCard) =>
           loading ? (
             <ContentState
