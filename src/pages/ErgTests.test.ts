@@ -46,6 +46,7 @@ describe('测功仪 P1 工具条与空态', () => {
     );
     expect(html).toContain('全组 › <strong>任晓宁</strong>');
     expect(html).toContain('返回全组');
+    expect(html).toContain('secondary-button erg-back-button');
     expect(html).toContain('录入成绩');
   });
 
@@ -56,7 +57,6 @@ describe('测功仪 P1 工具条与空态', () => {
         athletes: roster,
         canEditEntry: true,
         onEntry: noop,
-        onBack: noop,
         onSelectAthlete: noop,
       })
     );
@@ -69,7 +69,7 @@ describe('测功仪 P1 工具条与空态', () => {
     expect(html).not.toContain('erg-table');
   });
 
-  it('个人无成绩空态说明已参测人数并提供返回全组', () => {
+  it('个人无成绩空态说明已参测人数，返回全组只保留在工具条', () => {
     const html = renderToStaticMarkup(
       createElement(ErgEmptyState, {
         distance: 5000,
@@ -78,13 +78,12 @@ describe('测功仪 P1 工具条与空态', () => {
         athletes: [],
         canEditEntry: false,
         onEntry: noop,
-        onBack: noop,
         onSelectAthlete: noop,
       })
     );
     expect(html).toContain('任晓宁 本期暂无 5000 m 测功仪成绩');
     expect(html).toContain('当前周期已有 12 人参测');
-    expect(html).toContain('返回全组');
+    expect(html).not.toContain('返回全组');
     expect(html).not.toContain('录入本期成绩');
     expect(html).not.toContain('未参测名单');
   });

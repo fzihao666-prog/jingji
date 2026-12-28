@@ -41,6 +41,23 @@
   margin-left: auto;
 }
 
+.erg-toolbar .erg-back-button {
+  --btn-bg: #194fa6;
+  --btn-ink: #fff;
+  --btn-line: #194fa6;
+  --btn-hover: #153e85;
+
+  background: #194fa6;
+  border-color: #194fa6;
+  color: #fff;
+}
+
+.erg-toolbar .erg-back-button:enabled:hover {
+  background: #153e85;
+  border-color: #153e85;
+  color: #fff;
+}
+
 .erg-field-label {
   font-size: var(--text-body);
   font-weight: var(--weight-bold);

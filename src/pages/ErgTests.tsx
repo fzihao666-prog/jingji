@@ -86,7 +86,7 @@ export function ErgToolbar({
       </div>
       <div className="erg-toolbar-right">
         {athleteName && (
-          <button type="button" className="secondary-button" onClick={onBack}>
+          <button type="button" className="secondary-button erg-back-button" onClick={onBack}>
             <ChevronLeft size={16} aria-hidden="true" />
             返回全组
           </button>
@@ -115,7 +115,6 @@ export function ErgEmptyState({
   canEditEntry,
   entryDisabled,
   onEntry,
-  onBack,
   onSelectAthlete,
 }: {
   distance: number;
@@ -125,7 +124,6 @@ export function ErgEmptyState({
   canEditEntry: boolean;
   entryDisabled?: boolean;
   onEntry: () => void;
-  onBack: () => void;
   onSelectAthlete: (id: number) => void;
 }) {
   const [query, setQuery] = useState('');
@@ -153,12 +151,6 @@ export function ErgEmptyState({
           <button type="button" className="primary-button" disabled={entryDisabled} onClick={onEntry}>
             <Plus size={16} aria-hidden="true" />
             录入本期成绩
-          </button>
-        )}
-        {athleteName && (
-          <button type="button" className="secondary-button" onClick={onBack}>
-            <ChevronLeft size={16} aria-hidden="true" />
-            返回全组
           </button>
         )}
       </div>
@@ -293,16 +285,6 @@ function Results({
           </p>
         ) : !data ? (
           <p>正在读取成绩…</p>
-        ) : !times.length ? (
-          <ErgEmptyState
-            distance={distance}
-            athletes={group.map((r) => r.a)}
-            canEditEntry={canEditEntry}
-            entryDisabled={!roster.length}
-            onEntry={() => toggle(true)}
-            onBack={() => select(null)}
-            onSelectAthlete={select}
-          />
         ) : athleteName && !current ? (
           <ErgEmptyState
             distance={distance}
@@ -312,7 +294,15 @@ function Results({
             canEditEntry={canEditEntry}
             entryDisabled={!roster.length}
             onEntry={() => toggle(true)}
-            onBack={() => select(null)}
+            onSelectAthlete={select}
+          />
+        ) : !times.length ? (
+          <ErgEmptyState
+            distance={distance}
+            athletes={group.map((r) => r.a)}
+            canEditEntry={canEditEntry}
+            entryDisabled={!roster.length}
+            onEntry={() => toggle(true)}
             onSelectAthlete={select}
           />
         ) : (
