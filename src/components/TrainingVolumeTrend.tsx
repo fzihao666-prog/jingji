@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import {
   Accessibility,
   Activity,
-  Footprints,
-  Volleyball,
+  Dumbbell,
+  Target,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -36,8 +36,8 @@ type MetricMeta = { label: string; color: string; icon: LucideIcon };
 
 const METRICS: Array<{ key: TrendMetric } & MetricMeta> = [
   { key: 'total', label: '总训练时长', color: '#2862b5', icon: Activity },
-  { key: 'physical', label: '体能', color: typeColors.体能, icon: Footprints },
-  { key: 'special', label: '专项', color: typeColors.专项, icon: Volleyball },
+  { key: 'physical', label: '体能', color: typeColors.体能, icon: Dumbbell },
+  { key: 'special', label: '专项', color: typeColors.专项, icon: Target },
   { key: 'recovery', label: '恢复', color: typeColors.恢复, icon: Accessibility },
 ];
 
