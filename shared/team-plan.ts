@@ -117,9 +117,20 @@ export function selectGenderTargets(session:TeamPlanSession,gender?:string){
   })}))}
 }
 
+function fieldValueText(value:string,unit:string){
+ if(unit==='分:秒'){
+  const m=/^(\d+)[:：]([0-5]?\d)(?:\.(\d+))?$/.exec(value.trim())
+  if(m){
+   const frac=(m[3]??'').replace(/0+$/,'')
+   return m[1]+'分'+m[2]+(frac?'.'+frac:'')+'秒'
+  }
+ }
+ return value+unit
+}
+
 export function fieldText(f:PlanField){
  if(!f.target)return ''
- if(!f.byGender)return f.value!==''?f.name+' '+f.value+f.unit:''
+ if(!f.byGender)return f.value!==''?f.name+' '+fieldValueText(f.value,f.unit):''
  const {male,female}=f.byGender
- return [f.name,male&&'男子 '+male+f.unit,female&&'女子 '+female+f.unit].filter(Boolean).join(' ')
+ return [f.name,male&&'男子 '+fieldValueText(male,f.unit),female&&'女子 '+fieldValueText(female,f.unit)].filter(Boolean).join(' ')
 }

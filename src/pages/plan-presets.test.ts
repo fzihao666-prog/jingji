@@ -41,3 +41,34 @@ it('逐组覆盖默认重量，摘要与导出反映单组调整', () => {
   expect(summarize(input)).toContain('2,550 kg');
   expect(sessionText(input)).toContain('第1组 110kg');
 });
+it('目标成绩识别中英文冒号分秒并按小数显示，其余单位不受影响', () => {
+  const text = (value: string, byGender?: { male: string; female: string }) =>
+    sessionText({
+      ...base,
+      content: '测功仪',
+      items: [
+        {
+          ...part,
+          fields: [
+            {
+              name: '目标成绩',
+              value,
+              unit: '分:秒',
+              target: true,
+              actual: false,
+              ...(byGender ? { byGender } : {}),
+            },
+            { name: '组间歇', value: '10', unit: '秒', target: true, actual: false },
+          ],
+        },
+      ],
+    });
+  expect(text('6:40.0')).toContain('目标成绩 6分40秒');
+  expect(text('6：40.0')).toContain('目标成绩 6分40秒');
+  expect(text('6:40.5')).toContain('目标成绩 6分40.5秒');
+  expect(text('6：40.47')).toContain('目标成绩 6分40.47秒');
+  expect(text('6:40')).toContain('目标成绩 6分40秒');
+  expect(text('6：60.0')).toContain('目标成绩 6：60.0分:秒');
+  expect(text('', { male: '6:40.0', female: '6：41.5' })).toContain('男子 6分40秒 女子 6分41.5秒');
+  expect(text('6:40.0')).toContain('组间歇 10秒');
+});
