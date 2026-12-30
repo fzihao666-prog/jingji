@@ -11,9 +11,11 @@ import {
   Users,
 } from 'lucide-react';
 import { api } from '../api';
+import { EChart } from '../components/EChart';
 import { ChartCard } from '../components/PageLayout';
 import { TemplatePreviewDialog } from '../components/TemplatePreviewDialog';
 import type { Athlete } from '../types';
+import type { EChartsOption } from 'echarts';
 import { ergDistances, type ErgScore, type ErgResult, type ErgQuery } from '../../shared/erg-tests';
 import './ErgTests.css';
 
@@ -54,6 +56,76 @@ function deltaText(a?: number | null, b?: number | null) {
   if (a == null || b == null) return '—';
   const d = Number((a - b).toFixed(1));
   return d ? (d < 0 ? '快 ' : '慢 ') + Math.abs(d) + ' 秒' : '持平';
+}
+
+export type ErgSplitRow = {
+  label: string;
+  now: number | null;
+  prior: number | null;
+  rate: number | null;
+};
+
+export function ergSplitRows(
+  current?: ErgResult,
+  prior?: ErgResult,
+  distance = 2000
+): ErgSplitRow[] {
+  return Array.from({ length: distance / 500 }, (_, i) => ({
+    label: (i + 1) * 500 + ' m',
+    now: current?.splits[i] ?? null,
+    prior: prior?.splits[i] ?? null,
+    rate: current?.rates[i] ?? null,
+  }));
+}
+
+export function ergHistory(
+  scores: ErgResult[],
+  athleteId: number | null | undefined,
+  protocol?: string,
+  limit = 3
+): ErgResult[] {
+  if (athleteId == null) return [];
+  return scores
+    .filter((s) => s.athleteId === athleteId && (protocol == null || s.protocol === protocol))
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, limit);
+}
+
+function chartColor(name: string, fallback: string) {
+  return typeof document === 'undefined'
+    ? fallback
+    : getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
+export function ergPaceOption(rows: ErgSplitRow[]): EChartsOption {
+  const currentColor = chartColor('--signal', '#b91c1c');
+  const priorColor = chartColor('--muted', '#596273');
+  return {
+    animation: false,
+    grid: { top: 34, left: 52, right: 14, bottom: 28 },
+    legend: { top: 0, right: 0, itemWidth: 14, itemHeight: 8 },
+    tooltip: { trigger: 'axis', valueFormatter: (v) => clock(Number(v)) },
+    xAxis: { type: 'category', data: rows.map((r) => r.label), boundaryGap: false },
+    yAxis: { type: 'value', scale: true, axisLabel: { formatter: (v) => clock(Number(v)) } },
+    series: [
+      {
+        name: '本次',
+        type: 'line',
+        data: rows.map((r) => r.now),
+        symbolSize: 6,
+        lineStyle: { color: currentColor, width: 2 },
+        itemStyle: { color: currentColor },
+      },
+      {
+        name: '上次',
+        type: 'line',
+        data: rows.map((r) => r.prior),
+        symbolSize: 5,
+        lineStyle: { color: priorColor, type: 'dashed', width: 1.5 },
+        itemStyle: { color: priorColor },
+      },
+    ],
+  };
 }
 
 export type ErgRow = { a: Athlete; now?: ErgResult; prev?: ErgResult };
@@ -461,6 +533,7 @@ function Results({
   const person = group.find((r) => r.a.id === chosen);
   const current = person?.now,
     prior = person?.prev;
+  const history = ergHistory(scores, chosen, focus?.protocol);
   const athleteName = person?.a.name;
   const prevDate = scores
     .filter(
@@ -545,70 +618,54 @@ function Results({
           />
         ) : (
           <>
-            {person && halves(current) != null && halves(prior) != null && (
-              <div className="erg-summary">后半程较上次 {diff(halves(current), halves(prior))}</div>
-            )}
-            {!person && (
-              <div className="erg-table-bar">
-                <div className="erg-table-bar-left">
-                  <strong>全组成绩</strong>
-                  <span>
-                    最近测试 {focus?.date} · {times.length} / {group.length} 人已测
-                  </span>
-                </div>
-                <div className="erg-table-bar-right">
-                  <span className="erg-roster-search">
-                    <Search size={14} aria-hidden="true" />
-                    <input
-                      type="search"
-                      aria-label="搜索全组运动员"
-                      value={query}
-                      onChange={(event) => setQuery(event.target.value)}
-                      placeholder="姓名、编号"
-                    />
-                  </span>
-                  <div className="erg-filter-switch" role="group" aria-label="参测筛选">
-                    {['全部', '已测', '未测'].map((label, i) => (
-                      <button
-                        key={label}
-                        type="button"
-                        aria-pressed={filter === i}
-                        onClick={() => setFilter(i)}
-                      >
-                        {label} {[group.length, times.length, group.length - times.length][i]}
-                      </button>
-                    ))}
+            {person ? (
+              <ErgPersonView
+                current={current}
+                prior={prior}
+                distance={distance}
+                history={history}
+                secondHalfDiff={
+                  halves(current) != null && halves(prior) != null
+                    ? diff(halves(current), halves(prior))
+                    : null
+                }
+              />
+            ) : (
+              <>
+                <div className="erg-table-bar">
+                  <div className="erg-table-bar-left">
+                    <strong>全组成绩</strong>
+                    <span>
+                      最近测试 {focus?.date} · {times.length} / {group.length} 人已测
+                    </span>
+                  </div>
+                  <div className="erg-table-bar-right">
+                    <span className="erg-roster-search">
+                      <Search size={14} aria-hidden="true" />
+                      <input
+                        type="search"
+                        aria-label="搜索全组运动员"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder="姓名、编号"
+                      />
+                    </span>
+                    <div className="erg-filter-switch" role="group" aria-label="参测筛选">
+                      {['全部', '已测', '未测'].map((label, i) => (
+                        <button
+                          key={label}
+                          type="button"
+                          aria-pressed={filter === i}
+                          onClick={() => setFilter(i)}
+                        >
+                          {label} {[group.length, times.length, group.length - times.length][i]}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
-            <div className="table-scroll">
-              <table className="data-table erg-table">
-                {person ? (
-                  <>
-                    <thead>
-                      <tr>
-                        {['分段', '本次', '上次 ' + (prior?.date ?? ''), '变化', '桨频 / spm'].map(
-                          (l) => (
-                            <th key={l}>{l}</th>
-                          )
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {Array.from({ length: distance / 500 }, (_, i) => (
-                        <tr key={i}>
-                          <td>{(i + 1) * 500} m</td>
-                          <td>{clock(current?.splits[i])}</td>
-                          <td>{clock(prior?.splits[i])}</td>
-                          <td>{diff(current?.splits[i], prior?.splits[i])}</td>
-                          <td>{current?.rates[i] ?? '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </>
-                ) : (
-                  <>
+                <div className="table-scroll">
+                  <table className="data-table erg-table">
                     <thead>
                       <tr>
                         <th>排名</th>
@@ -655,10 +712,10 @@ function Results({
                         </tr>
                       )}
                     </tbody>
-                  </>
-                )}
-              </table>
-            </div>
+                  </table>
+                </div>
+              </>
+            )}
           </>
         )}
       </ChartCard>
@@ -675,6 +732,102 @@ function Results({
         />
       )}
     </>
+  );
+}
+
+export function ErgPersonView({
+  current,
+  prior,
+  distance,
+  history,
+  secondHalfDiff,
+}: {
+  current?: ErgResult;
+  prior?: ErgResult;
+  distance: number;
+  history: ErgResult[];
+  secondHalfDiff?: ReactNode;
+}) {
+  const rows = ergSplitRows(current, prior, distance);
+  const hasSplits = rows.some((r) => r.now != null || r.prior != null);
+  return (
+    <div className="erg-personal-grid">
+      <section className="erg-person-splits">
+        <div className="erg-person-heading">分段明细</div>
+        <div className="table-scroll">
+          <table className="data-table erg-table">
+            <thead>
+              <tr>
+                {[
+                  '分段',
+                  '本次',
+                  '上次 ' + (prior?.date ?? ''),
+                  '配速 / 500 m',
+                  '变化',
+                  '桨频 / spm',
+                ].map((l) => (
+                  <th key={l}>{l}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.label}>
+                  <td>{r.label}</td>
+                  <td>
+                    <b>{clock(r.now)}</b>
+                  </td>
+                  <td>{clock(r.prior)}</td>
+                  <td>{clock(r.now)}</td>
+                  <td>{diff(r.now, r.prior)}</td>
+                  <td>{r.rate ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="erg-person-total">
+          <span>
+            总用时 <strong>{clock(current?.time)}</strong>
+          </span>
+          <span>
+            后半程较上次 <strong>{secondHalfDiff ?? '—'}</strong>
+          </span>
+          <span>
+            平均桨频 <strong>{current?.rate ?? '—'}</strong> spm
+          </span>
+          <span>
+            平均功率 <strong>{current?.power ?? '—'}</strong> W
+          </span>
+        </div>
+      </section>
+      <section className="erg-person-side">
+        <div className="erg-person-heading">分段配速走势</div>
+        <div className="erg-person-chart">
+          {hasSplits ? (
+            <EChart label="分段配速走势" option={ergPaceOption(rows)} preserveTrendGaps />
+          ) : (
+            <p className="erg-person-chart-none">暂无分段配速数据</p>
+          )}
+        </div>
+        <div className="erg-person-heading">近期成绩</div>
+        <ul className="erg-person-history">
+          {history.length ? (
+            history.map((s) => (
+              <li key={s.date + ':' + s.protocol + ':' + s.time}>
+                <span>{s.date}</span>
+                <b className="erg-person-history-time">{clock(s.time)}</b>
+                <span>
+                  {s.rate ?? '—'} spm · {s.power ?? '—'} W
+                </span>
+              </li>
+            ))
+          ) : (
+            <li className="erg-person-history-none">暂无历史成绩</li>
+          )}
+        </ul>
+      </section>
+    </div>
   );
 }
 

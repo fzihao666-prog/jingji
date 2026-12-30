@@ -6,10 +6,14 @@ import type { ErgResult } from '../../shared/erg-tests';
 import {
   ErgEmptyState,
   ErgKpis,
+  ErgPersonView,
   ErgTests,
   ErgToolbar,
   ergGroupKpis,
+  ergHistory,
+  ergPaceOption,
   ergPersonKpis,
+  ergSplitRows,
   ergTableRows,
   type ErgRow,
 } from './ErgTests';
@@ -195,5 +199,69 @@ describe('测功仪 P2 指标卡与全组表格', () => {
     expect((html.match(/class="erg-kpi"/g) ?? [])).toHaveLength(4);
     expect(html).toContain('参测率');
     expect(html).toContain('erg-kpi-sub good');
+  });
+});
+
+describe('测功仪 P3 个人态双栏', () => {
+  it('分段行按 500 m 生成，缺失值保留为空而不补零', () => {
+    const current = result(1, 400, '2026-12-28', {
+      splits: [100, null, 100, 100],
+      rates: [30, null, 30, 30],
+    });
+    const prior = result(1, 410, '2026-12-21', { splits: [102, 103, 103, 102] });
+    const rows = ergSplitRows(current, prior, 2000);
+    expect(rows).toHaveLength(4);
+    expect(rows.map((r) => r.label)).toEqual(['500 m', '1000 m', '1500 m', '2000 m']);
+    expect(rows[0]).toEqual({ label: '500 m', now: 100, prior: 102, rate: 30 });
+    expect(rows[1]).toEqual({ label: '1000 m', now: null, prior: 103, rate: null });
+  });
+
+  it('近期成绩按同人同 protocol 日期倒序取最近三条', () => {
+    const scores = [
+      result(1, 405, '2026-12-14', { protocol: '0' }),
+      result(1, 400, '2026-12-28', { protocol: '0' }),
+      result(1, 410, '2026-12-21', { protocol: '0' }),
+      result(1, 800, '2026-12-27', { protocol: '1' }),
+      result(2, 390, '2026-12-28', { protocol: '0' }),
+      result(1, 420, '2026-12-07', { protocol: '0' }),
+    ];
+    expect(ergHistory(scores, 1, '0').map((s) => s.date)).toEqual([
+      '2026-12-28',
+      '2026-12-21',
+      '2026-12-14',
+    ]);
+    expect(ergHistory(scores, null, '0')).toEqual([]);
+  });
+
+  it('个人态双栏渲染分段明细、走势图与近期成绩，不跨缺失段补点', () => {
+    const current = result(1, 400, '2026-12-28', { splits: [100, null, 100, 100] });
+    const option = ergPaceOption(ergSplitRows(current, undefined, 2000));
+    const series = option.series as { type: string; data: (number | null)[] }[];
+    expect(series).toHaveLength(2);
+    expect(series[0].type).toBe('line');
+    expect(series[0].data).toEqual([100, null, 100, 100]);
+    const html = renderToStaticMarkup(
+      createElement(ErgPersonView, {
+        current,
+        distance: 2000,
+        history: [current],
+        secondHalfDiff: createElement('span', null, '快 2 秒'),
+      })
+    );
+    expect(html).toContain('erg-personal-grid');
+    expect(html).toContain('分段明细');
+    expect(html).toContain('配速 / 500 m');
+    expect(html).toContain('aria-label="分段配速走势"');
+    expect(html).toContain('近期成绩');
+    expect(html).toContain('快 2 秒');
+    const noSplits = renderToStaticMarkup(
+      createElement(ErgPersonView, {
+        current: result(1, 400, '2026-12-28', { splits: [null, null, null, null] }),
+        distance: 2000,
+        history: [],
+      })
+    );
+    expect(noSplits).toContain('暂无分段配速数据');
+    expect(noSplits).not.toContain('aria-label="分段配速走势"');
   });
 });
