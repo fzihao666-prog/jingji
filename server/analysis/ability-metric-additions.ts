@@ -4,7 +4,6 @@ import {
   abilityMetricKind,
   type AbilityMetricAddition,
   type AbilityModelDraft,
-  type AbilityModelInput,
 } from '../../shared/ability-model.ts';
 import { isProject } from '../../shared/projects.ts';
 import { db } from '../core/db.ts';
@@ -14,8 +13,6 @@ import { groupNameKey } from '../data-import/test-template-store.ts';
 import { ImportRequestError } from '../data-import/import-request-error.ts';
 import { metricCatalog } from './ability-model-store.ts';
 import type { AbilityAthlete } from './ability-model-service.ts';
-import { abilityStandard } from './ability-standards.ts';
-import { readPhysicalReferences } from './physical-champion-service.ts';
 
 function metricName(name: string) {
   return groupNameKey(name).replace(/^2(?:km|公里|000m)测功仪$/, '2000米测功仪');
@@ -114,39 +111,4 @@ export function attachMetrics(
     catalog.set(key, { ...option, measurement: { ...option.measurement, label } });
   }
   return { catalog, standards };
-}
-
-export function addStandards(
-  athleteId: number,
-  athlete: AbilityAthlete,
-  model: AbilityModelInput,
-  date: string,
-  standards: Map<string, number>
-) {
-  if (!standards.size) return;
-  const refs = readPhysicalReferences(db, athlete.project);
-  for (const [code, value] of standards) {
-    const input = model.dimensions
-      .flatMap((d) => d.metrics)
-      .find((m) => m.code === code && !m.projectId && m.side === 'center' && m.measurement)!;
-    const { identity, display } = abilityStandard(
-      db,
-      athleteId,
-      athlete,
-      model,
-      input,
-      input.measurement!,
-      date,
-      refs
-    );
-    if (display.value === value && (display.physicalId || display.revision)) continue;
-    if (!identity || display.revision)
-      throw new ImportRequestError(
-        '该指标已有标准或适用范围不明确。可留空沿用原配置，在指标明细中维护标准。',
-        409
-      );
-    db.prepare(
-      'INSERT INTO ability_test_references(project,identity_key,value_num) VALUES(?,?,?)'
-    ).run(athlete.project, identity, value);
-  }
 }

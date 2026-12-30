@@ -514,11 +514,6 @@ export default function App() {
             teamName={teams.find((team) => team.id === teamId)?.name}
             canEditDailyStatus={['SCC', 'REG', 'TD', 'DMD'].includes(user.role)}
             canEditTests={['SCC', 'REG', 'TD', 'DMD'].includes(user.role)}
-            onOpenTestProjectManagement={
-              ['SCC', 'REG', 'TD', 'DMD'].includes(user.role)
-                ? () => changePage('data-management')
-                : undefined
-            }
           />
         )}
         {page === 'strength-enode' && (

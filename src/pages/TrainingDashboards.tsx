@@ -25,7 +25,7 @@ import {
   PageContainer,
   PageHeader,
 } from '../components/PageLayout';
-import { PhysicalChampionModel } from '../components/PhysicalChampionModel';
+import { TeamChampionModel } from '../components/TeamChampionModel';
 import { PhysicalTestModule } from '../components/PhysicalTestModule';
 import {
   latestMetricTests,
@@ -75,7 +75,6 @@ type StrengthProps = {
   project: Project;
   canEditDailyStatus?: boolean;
   canEditTests?: boolean;
-  onOpenTestProjectManagement?: () => void;
 };
 
 function metricsFromTests(tests: StrengthTest[], catalog: StrengthCatalogMetric[]): CurrentMetric[] {
@@ -422,7 +421,6 @@ export function StrengthTrainingDashboard({
   project,
   canEditDailyStatus = false,
   canEditTests,
-  onOpenTestProjectManagement,
 }: StrengthProps) {
   const {
     today,
@@ -613,7 +611,9 @@ export function StrengthTrainingDashboard({
     }
     if (tab === 'champion') {
       return (
-        <PhysicalChampionModel
+        <TeamChampionModel
+          key={project + ':' + teamId}
+          kind="fitness"
           project={project}
           athleteId={athleteId}
           from={from}
@@ -621,8 +621,10 @@ export function StrengthTrainingDashboard({
           teamId={teamId}
           teamName={teamName}
           athletes={athletes}
-          onOpenTestProjectManagement={onOpenTestProjectManagement}
-          canEnterTests={canEditTests}
+          onResultsSaved={() => {
+            silentRefresh.current = true;
+            setFactsRevision((value) => value + 1);
+          }}
         />
       );
     }

@@ -79,6 +79,10 @@ export type AbilityStoredMetric = AbilityMetricInput & { measurement?: AbilityMe
 export type AbilityDraftMetric = AbilityMetricInput & {
   savedMeasurementKey?: string;
   catalogMeasurementKey?: string;
+  /** 仅提交已改动的队伍冠军值，不存入模型维度或评分签名。 */
+  standard?: number;
+  expectedRevision?: number;
+  standardToken?: string;
 };
 
 export const abilityKindLabels = { fitness: '体能', special: '专项' } as const;
@@ -89,7 +93,12 @@ export function abilityMetricKind(testType: string): AbilityKind | undefined {
   if (testType === '体能测试' || testType === '力量素质测试') return 'fitness';
 }
 
-export type AbilityModelInput<Metric = AbilityStoredMetric> = {
+export type AbilityModelScope = {
+  gender?: '男' | '女' | null;
+  event?: string | null;
+};
+
+export type AbilityModelInput<Metric = AbilityStoredMetric> = AbilityModelScope & {
   kind?: AbilityKind;
   ergLevel?: ErgLevel;
   name: string;
@@ -97,6 +106,24 @@ export type AbilityModelInput<Metric = AbilityStoredMetric> = {
 };
 
 export type AbilityModel = AbilityModelInput & { id: string; revision: number };
+export type AbilityModelCopyInput = AbilityModelScope & {
+  teamId: number;
+  revision: number;
+  name: string;
+};
+
+export type AbilityStandardChange = {
+  dimension: number;
+  metric: number;
+  token: string;
+  expectedRevision: number;
+  value: number;
+};
+export type AbilityStandardsInput = {
+  teamId: number;
+  revision: number;
+  values: AbilityStandardChange[];
+};
 export type AbilityModelDraft = AbilityModelInput<AbilityDraftMetric> & {
   additions?: AbilityMetricAddition[];
   id?: string;
@@ -187,9 +214,14 @@ export type TeamComparisonMetric = {
   sampleCount: number;
   percent: number | null;
   mixed: boolean;
+  date?: string | null;
+  direction?: 'higher_better' | 'lower_better' | 'neutral';
+  canSetStandard?: boolean;
 };
 
 export type AbilityModelsPayload = {
+  gender?: string | null;
+  event?: string;
   teamDefaultId?: string;
   comparison?: TeamComparisonMetric[];
   historicalScores?: { date: string; scores: number[] }[];

@@ -25,13 +25,15 @@ function wrapDialogFocus(event: KeyboardEvent<HTMLDialogElement>) {
   }
 }
 
-export function TemplatePreviewDialog({ title, busy, onClose, preview, children, className, subtitle, footer, closeLabel = '关闭预览',footerClose=false }: {
-  footerClose?:boolean;
+export function TemplatePreviewDialog({ title, busy, onClose, preview, children, className, subtitle, footer, headingIcon, headingArt, footerClose = false, closeLabel = '关闭预览' }: {
+  footerClose?: boolean;
   title: string;
   busy: boolean;
   onClose: () => void;
   preview?: ReactNode;
-  closeLabel?: string;
+  closeLabel?: string | null;
+  headingIcon?: ReactNode;
+  headingArt?: ReactNode;
   className?: string;
   subtitle?: ReactNode;
   footer?: ReactNode;
@@ -58,11 +60,13 @@ export function TemplatePreviewDialog({ title, busy, onClose, preview, children,
       if (!busy) onClose();
     }}>
       <header className="template-preview-heading">
+        {headingIcon}
         <div>
           <h2 ref={heading} tabIndex={-1} id={titleId}>{title}</h2>
           {subtitle && <p className="template-preview-subtitle">{subtitle}</p>}
         </div>
-        {!footerClose&&<button type="button" className="secondary-button" disabled={busy} onClick={onClose}>{closeLabel}</button>}
+        {headingArt}
+        {!footerClose && closeLabel && <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>{closeLabel}</button>}
       </header>
       {preview && <div className="template-preview-pinned">{preview}</div>}
       <div className="template-preview-body test-template-panel">{children}</div>

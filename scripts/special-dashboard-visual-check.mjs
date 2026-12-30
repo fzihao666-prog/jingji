@@ -104,16 +104,10 @@ try {
     assert.ok(headings.includes(name));
   assert.equal(await page.getByLabel('专项训练运动员筛选').count(), 0);
   assert.equal(await page.getByRole('heading', { name: '专项表现趋势', exact: true }).count(), 0);
-  const champion = await page.locator('.special-champion-model').innerHTML();
   const firstChart = page.locator('.app-echart').first();
   await firstChart.scrollIntoViewIfNeeded();
   await firstChart.screenshot({ path: '/tmp/special-dashboard-volume.png' });
   await page.screenshot({ path: '/tmp/special-dashboard-desktop.png', fullPage: true });
-  assert.equal(
-    await page.locator('.special-champion-model').innerHTML(),
-    champion,
-    '冠军模型发生非预期变化'
-  );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(150);
   assert.ok(
@@ -133,9 +127,12 @@ try {
   await page.getByRole('heading', { name: '专项重要数据概览', exact: true }).waitFor();
   await page.getByText('暂无专项训练量数据', { exact: true }).waitFor();
   assert.equal(await page.locator('.app-echart').count(), 0, '项目切换后残留旧图表');
+  await page.getByRole('tab', { name: '冠军模型', exact: true }).click();
+  await page.getByRole('heading', { name: '专项冠军模型', exact: true }).waitFor();
+  assert.equal(await page.getByText('专项项目参考资料', { exact: false }).count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    '专项首页浏览器回归通过：真实接口、无运动员筛选、无表现趋势、日期联动、四张图表、冠军模型不变、项目切换、移动端布局。'
+    '专项首页浏览器回归通过：真实接口、无运动员筛选、无表现趋势、日期联动、四张图表、仅显示队伍冠军模型、项目切换、移动端布局。'
   );
 } finally {
   await browser?.close();
