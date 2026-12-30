@@ -2,7 +2,17 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { Athlete } from '../types';
-import { ErgEmptyState, ErgTests, ErgToolbar } from './ErgTests';
+import type { ErgResult } from '../../shared/erg-tests';
+import {
+  ErgEmptyState,
+  ErgKpis,
+  ErgTests,
+  ErgToolbar,
+  ergGroupKpis,
+  ergPersonKpis,
+  ergTableRows,
+  type ErgRow,
+} from './ErgTests';
 
 const roster: Athlete[] = [
   { id: 1, name: '任晓宁' } as Athlete,
@@ -86,5 +96,104 @@ describe('测功仪 P1 工具条与空态', () => {
     expect(html).not.toContain('返回全组');
     expect(html).not.toContain('录入本期成绩');
     expect(html).not.toContain('未参测名单');
+  });
+});
+
+const result = (athleteId: number, time: number, date: string, extra: Partial<ErgResult> = {}) =>
+  ({
+    athleteId,
+    time,
+    rate: 30,
+    power: 300,
+    splits: [time / 4, time / 4, time / 4, time / 4],
+    rates: [30, 30, 30, 30],
+    date,
+    protocol: '2000m',
+    editable: false,
+    ...extra,
+  }) as ErgResult;
+
+const p2Roster: Athlete[] = [...roster, { id: 3, name: '党万博' } as Athlete];
+const rows: ErgRow[] = [
+  { a: p2Roster[0], now: result(1, 400, '2026-12-28'), prev: result(1, 410, '2026-12-21') },
+  { a: p2Roster[1], now: result(2, 420, '2026-12-28'), prev: result(2, 415, '2026-12-21') },
+  { a: p2Roster[2] },
+];
+
+describe('测功仪 P2 指标卡与全组表格', () => {
+  it('全组指标卡沿用现有口径，缺失显示占位符', () => {
+    const kpis = ergGroupKpis({
+      group: rows,
+      times: [400, 420],
+      mean: 410,
+      distance: 2000,
+      prevDate: '2026-12-21',
+    });
+    expect(kpis).toHaveLength(4);
+    expect([kpis[0].value, kpis[0].unit, kpis[0].sub]).toEqual([
+      '2',
+      '/ 3 人',
+      '67% · 1 人未测',
+    ]);
+    expect([kpis[1].value, kpis[1].sub]).toEqual(['6:50.0', '配速 1:42.5 / 500 m']);
+    expect([kpis[2].value, kpis[2].sub, kpis[2].good]).toEqual([
+      '6:40.0',
+      '任晓宁 · 快组均 10.0 秒',
+      true,
+    ]);
+    expect([kpis[3].value, kpis[3].unit, kpis[3].sub]).toEqual(['1', '人', '较上期 12-21']);
+
+    const solo = ergGroupKpis({ group: rows.slice(0, 1), times: [400], mean: 400, distance: 2000 });
+    expect(solo[2].sub).toBe('任晓宁 · 与组均持平');
+
+    const empty = ergGroupKpis({ group: [], times: [], mean: null, distance: 2000 });
+    expect(empty[0].value).toBe('0');
+    expect(empty.slice(1).map((k) => k.value)).toEqual(['—', '—', '—']);
+  });
+
+  it('个人指标卡不伪造缺失成绩', () => {
+    const kpis = ergPersonKpis({
+      current: rows[0].now,
+      prior: rows[0].prev,
+      mean: 410,
+      place: 1,
+      total: 2,
+      distance: 2000,
+      date: '2026-12-28',
+    });
+    expect(kpis.map((k) => k.value)).toEqual(['6:40.0', '1', '快 10 秒', '快 10 秒']);
+    expect(kpis[2].good).toBe(true);
+    expect(kpis[3].good).toBe(true);
+
+    const missed = ergPersonKpis({
+      mean: null,
+      place: null,
+      total: 0,
+      distance: 2000,
+    });
+    expect(missed.map((k) => k.value)).toEqual(['—', '—', '—', '—']);
+  });
+
+  it('全组表格支持搜索、参测筛选与排序，未测恒排末尾', () => {
+    expect(ergTableRows(rows, '', 0, 'time', 1, 2000, 410).map((r) => r.a.name)).toEqual([
+      '任晓宁',
+      '任玉瑞',
+      '党万博',
+    ]);
+    expect(ergTableRows(rows, '', 1, 'time', 1, 2000, 410).map((r) => r.a.id)).toEqual([1, 2]);
+    expect(ergTableRows(rows, '', 2, 'time', 1, 2000, 410).map((r) => r.a.id)).toEqual([3]);
+    expect(ergTableRows(rows, '任', 0, 'time', 1, 2000, 410).map((r) => r.a.id)).toEqual([1, 2]);
+    expect(ergTableRows(rows, '', 0, 'time', -1, 2000, 410).map((r) => r.a.id)).toEqual([
+      2, 1, 3,
+    ]);
+    const byName = ergTableRows(rows, '', 0, 'name', 1, 2000, 410).map((r) => r.a.name);
+    expect(byName).toEqual([...byName].sort((a, b) => a.localeCompare(b, 'zh-CN')));
+  });
+
+  it('指标卡组件渲染四张卡片', () => {
+    const html = renderToStaticMarkup(createElement(ErgKpis, { items: ergGroupKpis({ group: rows, times: [400, 420], mean: 410, distance: 2000 }) }));
+    expect((html.match(/class="erg-kpi"/g) ?? [])).toHaveLength(4);
+    expect(html).toContain('参测率');
+    expect(html).toContain('erg-kpi-sub good');
   });
 });

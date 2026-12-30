@@ -1,5 +1,15 @@
-import { useState, useEffect, Fragment } from 'react';
-import { ChevronLeft, Plus, Search, Timer } from 'lucide-react';
+import { useState, useEffect, Fragment, type ReactNode } from 'react';
+import {
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Search,
+  Timer,
+  TrendingUp,
+  Trophy,
+  Users,
+} from 'lucide-react';
 import { api } from '../api';
 import { ChartCard } from '../components/PageLayout';
 import { TemplatePreviewDialog } from '../components/TemplatePreviewDialog';
@@ -40,6 +50,199 @@ function diff(a?: number | null, b?: number | null, scale?: number) {
     </span>
   );
 }
+function deltaText(a?: number | null, b?: number | null) {
+  if (a == null || b == null) return '—';
+  const d = Number((a - b).toFixed(1));
+  return d ? (d < 0 ? '快 ' : '慢 ') + Math.abs(d) + ' 秒' : '持平';
+}
+
+export type ErgRow = { a: Athlete; now?: ErgResult; prev?: ErgResult };
+export type ErgSortKey = 'time' | 'name' | 'pace' | 'rate' | 'power' | 'diff' | 'prev';
+
+export function ergTableRows(
+  rows: ErgRow[],
+  query: string,
+  filter: number,
+  sortKey: ErgSortKey,
+  dir: 1 | -1,
+  distance: number,
+  mean: number | null
+): ErgRow[] {
+  const q = query.trim();
+  const shown = rows.filter((r) => {
+    if (filter === 1 && !r.now) return false;
+    if (filter === 2 && r.now) return false;
+    return !q || (r.a.name + (r.a.athleteNumber ?? '')).includes(q);
+  });
+  const value = (r: ErgRow): number | null => {
+    switch (sortKey) {
+      case 'time':
+        return r.now?.time ?? null;
+      case 'pace':
+        return r.now ? (r.now.time * 500) / distance : null;
+      case 'rate':
+        return r.now?.rate ?? null;
+      case 'power':
+        return r.now?.power ?? null;
+      case 'diff':
+        return r.now && mean != null ? r.now.time - mean : null;
+      case 'prev':
+        return r.now && r.prev ? r.now.time - r.prev.time : null;
+      default:
+        return null;
+    }
+  };
+  return shown.sort((x, y) => {
+    if (sortKey === 'name') return x.a.name.localeCompare(y.a.name, 'zh-CN') * dir;
+    const xv = value(x),
+      yv = value(y);
+    if (xv == null && yv == null) return 0;
+    if (xv == null) return 1;
+    if (yv == null) return -1;
+    return (xv - yv) * dir;
+  });
+}
+
+export type ErgKpiItem = {
+  label: string;
+  value: string;
+  unit?: string;
+  sub: string;
+  icon: ReactNode;
+  good?: boolean;
+};
+
+export function ErgKpis({ items }: { items: ErgKpiItem[] }) {
+  return (
+    <div className="erg-kpis">
+      {items.map((item) => (
+        <div className="erg-kpi" key={item.label}>
+          <div className="erg-kpi-body">
+            <span className="erg-kpi-label">{item.label}</span>
+            <div className="erg-kpi-value">
+              {item.value}
+              {item.unit && <small>{item.unit}</small>}
+            </div>
+            <span className={'erg-kpi-sub' + (item.good ? ' good' : '')}>{item.sub}</span>
+          </div>
+          <span className="erg-kpi-icon" aria-hidden="true">
+            {item.icon}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ergGroupKpis({
+  group,
+  times,
+  mean,
+  distance,
+  prevDate,
+}: {
+  group: ErgRow[];
+  times: number[];
+  mean: number | null;
+  distance: number;
+  prevDate?: string;
+}): ErgKpiItem[] {
+  const fastestTime = times.length ? Math.min(...times) : null;
+  const fastest = fastestTime == null ? undefined : group.find((r) => r.now?.time === fastestTime);
+  const improved = group.filter((r) => r.prev && r.now && r.now.time < r.prev.time).length;
+  return [
+    {
+      label: '参测率',
+      value: String(times.length),
+      unit: '/ ' + group.length + ' 人',
+      sub: times.length
+        ? Math.round((times.length / group.length) * 100) +
+          '% · ' +
+          (group.length - times.length) +
+          ' 人未测'
+        : '本期暂无成绩',
+      icon: <Users size={18} aria-hidden="true" />,
+    },
+    {
+      label: '组均成绩',
+      value: clock(mean),
+      sub:
+        mean != null
+          ? '配速 ' + clock((mean * 500) / distance) + ' / 500 m'
+          : '无有效样本',
+      icon: <Timer size={18} aria-hidden="true" />,
+    },
+    {
+      label: '最快成绩',
+      value: clock(fastestTime),
+      sub:
+        fastest?.now && mean != null
+          ? fastest.a.name +
+            (mean - fastest.now.time < 0.05
+              ? ' · 与组均持平'
+              : ' · 快组均 ' + (mean - fastest.now.time).toFixed(1) + ' 秒')
+          : '等待录入',
+      icon: <Trophy size={18} aria-hidden="true" />,
+      good: fastestTime != null,
+    },
+    {
+      label: '较上次进步',
+      value: times.length ? String(improved) : '—',
+      unit: times.length ? '人' : undefined,
+      sub: prevDate ? '较上期 ' + prevDate.slice(5) : '无对比样本',
+      icon: <TrendingUp size={18} aria-hidden="true" />,
+    },
+  ];
+}
+
+export function ergPersonKpis({
+  current,
+  prior,
+  mean,
+  place,
+  total,
+  distance,
+  date,
+}: {
+  current?: ErgResult;
+  prior?: ErgResult;
+  mean: number | null;
+  place: number | null;
+  total: number;
+  distance: number;
+  date?: string;
+}): ErgKpiItem[] {
+  return [
+    {
+      label: '本次总用时',
+      value: clock(current?.time),
+      sub: (date ? date + ' · ' : '') + distance + ' m',
+      icon: <Timer size={18} aria-hidden="true" />,
+    },
+    {
+      label: '队内排名',
+      value: place == null ? '—' : String(place),
+      unit: place == null ? undefined : '/ ' + total + ' 人',
+      sub: place === 1 ? '最快成绩' : place == null ? '本期未测' : '按总用时排序',
+      icon: <Trophy size={18} aria-hidden="true" />,
+    },
+    {
+      label: '较上次',
+      value: deltaText(current?.time, prior?.time),
+      sub: prior?.date ? '上期 ' + prior.date.slice(5) + ' · ' + clock(prior.time) : '无对比样本',
+      icon: <TrendingUp size={18} aria-hidden="true" />,
+      good: current != null && prior != null && current.time < prior.time,
+    },
+    {
+      label: '较组均',
+      value: deltaText(current?.time, mean),
+      sub: mean != null ? '组均 ' + clock(mean) : '无有效样本',
+      icon: <Users size={18} aria-hidden="true" />,
+      good: current != null && mean != null && current.time < mean,
+    },
+  ];
+}
+
 export function ErgToolbar({
   distance,
   setDistance,
@@ -215,6 +418,9 @@ function Results({
   const [open, toggle] = useState(false);
   const [retry, reload] = useState(0);
   const [notice, tell] = useState('');
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState(0);
+  const [sort, setSort] = useState<{ key: ErgSortKey; dir: 1 | -1 }>({ key: 'time', dir: 1 });
   useEffect(() => {
     let live = true;
     api.ergTests({ teamId, from, to, distance }).then(
@@ -234,7 +440,7 @@ function Results({
   const group = roster
     .map((a) => {
       const now = scores.find(
-        (s) => s.athleteId === a.id && s.date === focus?.date && s.protocol === focus.protocol
+        (s) => s.athleteId === a.id && s.date === focus?.date && s.protocol === focus?.protocol
       );
       const prev =
         now &&
@@ -256,6 +462,37 @@ function Results({
   const current = person?.now,
     prior = person?.prev;
   const athleteName = person?.a.name;
+  const prevDate = scores
+    .filter(
+      (s) =>
+        s.date < (focus?.date ?? '') && (!focus?.protocol || s.protocol === focus.protocol)
+    )
+    .map((s) => s.date)
+    .sort()
+    .pop();
+  const kpis = athleteName
+    ? ergPersonKpis({
+        current,
+        prior,
+        mean,
+        place: current ? rank(current) : null,
+        total: times.length,
+        distance,
+        date: focus?.date,
+      })
+    : ergGroupKpis({ group, times, mean, distance, prevDate });
+  const shownRows = ergTableRows(group, query, filter, sort.key, sort.dir, distance, mean);
+  function toggleSort(key: ErgSortKey) {
+    setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: 1 }));
+  }
+  const sortHead = (label: string, key: ErgSortKey) => (
+    <th aria-sort={sort.key === key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" className="erg-sort-btn" onClick={() => toggleSort(key)}>
+        {label}
+        <ArrowUpDown size={13} aria-hidden="true" />
+      </button>
+    </th>
+  );
   return (
     <>
       <ErgToolbar
@@ -269,6 +506,7 @@ function Results({
       />
       <ChartCard title="测功仪">
         {notice && <span role="status">{notice}</span>}
+        <ErgKpis items={kpis} />
         {error ? (
           <p role="alert">
             {error}
@@ -307,26 +545,43 @@ function Results({
           />
         ) : (
           <>
-            <div className="erg-summary">
-              {focus?.date}
-              {person ? (
-                <>
-                  <strong>
-                    {person.a.name}　{clock(current?.time)}
-                  </strong>
-                  较上次 {diff(current?.time, prior?.time)}　较组均 {diff(current?.time, mean)}{' '}
-                  {current && '第 ' + rank(current) + ' / ' + times.length + ' 名'}
-                  {halves(current) != null && halves(prior) != null && (
-                    <span>后半程较上次 {diff(halves(current), halves(prior))}</span>
-                  )}
-                </>
-              ) : (
-                <>
-                  组均 <strong>{clock(mean)}</strong> 参测 {times.length} / {group.length} 人　
-                  {group.filter((r) => r.prev && r.now && r.now.time < r.prev.time).length} 人进步
-                </>
-              )}
-            </div>
+            {person && halves(current) != null && halves(prior) != null && (
+              <div className="erg-summary">后半程较上次 {diff(halves(current), halves(prior))}</div>
+            )}
+            {!person && (
+              <div className="erg-table-bar">
+                <div className="erg-table-bar-left">
+                  <strong>全组成绩</strong>
+                  <span>
+                    最近测试 {focus?.date} · {times.length} / {group.length} 人已测
+                  </span>
+                </div>
+                <div className="erg-table-bar-right">
+                  <span className="erg-roster-search">
+                    <Search size={14} aria-hidden="true" />
+                    <input
+                      type="search"
+                      aria-label="搜索全组运动员"
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="姓名、编号"
+                    />
+                  </span>
+                  <div className="erg-filter-switch" role="group" aria-label="参测筛选">
+                    {['全部', '已测', '未测'].map((label, i) => (
+                      <button
+                        key={label}
+                        type="button"
+                        aria-pressed={filter === i}
+                        onClick={() => setFilter(i)}
+                      >
+                        {label} {[group.length, times.length, group.length - times.length][i]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
             <div className="table-scroll">
               <table className="data-table erg-table">
                 {person ? (
@@ -356,43 +611,49 @@ function Results({
                   <>
                     <thead>
                       <tr>
-                        {[
-                          '排名',
-                          '运动员',
-                          '总用时',
-                          '配速 / 500 m',
-                          '桨频 / spm',
-                          '功率 / W',
-                          '快 ← 组均 → 慢',
-                          '较上次',
-                        ].map((l) => (
-                          <th key={l}>{l}</th>
-                        ))}
+                        <th>排名</th>
+                        {sortHead('运动员', 'name')}
+                        {sortHead('总用时', 'time')}
+                        {sortHead('配速 / 500 m', 'pace')}
+                        {sortHead('桨频 / spm', 'rate')}
+                        {sortHead('功率 / W', 'power')}
+                        {sortHead('快 ← 组均 → 慢', 'diff')}
+                        {sortHead('较上次', 'prev')}
                       </tr>
                     </thead>
                     <tbody>
-                      {group.map(({ a, now, prev }) => (
-                        <tr key={a.id}>
-                          <td>{now ? rank(now) : '—'}</td>
-                          <td>
-                            <button
-                              type="button"
-                              className="secondary-button"
-                              onClick={() => select(a.id)}
-                            >
-                              {a.name} ›
-                            </button>
+                      {shownRows.length ? (
+                        shownRows.map(({ a, now, prev }) => (
+                          <tr
+                            key={a.id}
+                            className="erg-row-clickable"
+                            onClick={() => select(a.id)}
+                            title={'查看 ' + a.name + ' 分段明细'}
+                          >
+                            <td>{now ? rank(now) : '—'}</td>
+                            <td className="erg-name-cell">
+                              <button type="button" className="erg-name-link">
+                                {a.name}
+                              </button>
+                              <ChevronRight size={14} className="erg-row-arrow" aria-hidden="true" />
+                            </td>
+                            <td>
+                              <b>{now ? clock(now.time) : '未测'}</b>
+                            </td>
+                            <td>{now ? clock((now.time * 500) / distance) : '—'}</td>
+                            <td>{now?.rate ?? '—'}</td>
+                            <td>{now?.power ?? '—'}</td>
+                            <td>{diff(now?.time, mean, scale)}</td>
+                            <td title={prev?.date}>{diff(now?.time, prev?.time)}</td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan={8} className="erg-table-none">
+                            没有匹配的运动员
                           </td>
-                          <td>
-                            <b>{now ? clock(now.time) : '未测'}</b>
-                          </td>
-                          <td>{now ? clock((now.time * 500) / distance) : '—'}</td>
-                          <td>{now?.rate ?? '—'}</td>
-                          <td>{now?.power ?? '—'}</td>
-                          <td>{diff(now?.time, mean, scale)}</td>
-                          <td title={prev?.date}>{diff(now?.time, prev?.time)}</td>
                         </tr>
-                      ))}
+                      )}
                     </tbody>
                   </>
                 )}
