@@ -1,5 +1,12 @@
-import { useMemo, useEffect, useState } from 'react';
+import { Fragment, useMemo, useEffect, useState } from 'react';
 import { CheckCheck, ClipboardList, Copy, Save } from 'lucide-react';
+import { isErgSession } from '../../shared/erg-tests';
+import {
+  ErgResultForm,
+  emptyErgDraft,
+  parseErgDraft,
+  type ErgDraft,
+} from '../components/ErgResultForm';
 import {
   resolveTeamPlanSessions,
   type TeamPlan,
@@ -27,6 +34,7 @@ type Draft = {
   duration: string;
   distance: string;
   rpe: string;
+  erg?: ErgDraft;
 };
 const labels = { duration: '时长（分）', distance: '距离（km）', rpe: '实际 RPE' };
 const keys = Object.keys(labels) as (keyof typeof labels)[];
@@ -46,6 +54,7 @@ export function WeekActualPanel({
   const [error, warn] = useState('');
   const [notice, tell] = useState('');
   const [draft, set] = useState<Record<number, Draft>>({});
+  const [ergOpen, setErgOpen] = useState<Record<number, boolean>>({});
   useEffect(() => {
     let live = true;
     api.weekActual(plan.id).then(
@@ -108,6 +117,7 @@ export function WeekActualPanel({
     sessions.some((s) => s.id === r.sessionId && s.date === r.date)
   );
   const session = sessions.find((s) => s.id === active);
+  const ergSession = !!session && isErgSession(session.content, session.activityCode);
   const saved = records.filter((r) => r.sessionId === active);
   const available = data.athletes.filter((a) => !saved.some((r) => r.athleteId === a.id));
   const selected = available.filter((a) => draft[a.id]);
@@ -116,6 +126,7 @@ export function WeekActualPanel({
     if (busy || (dirty && !confirm('放弃未保存的实际记录？'))) return;
     select(id);
     set({});
+    setErgOpen({});
     warn('');
     tell('');
   };
@@ -241,19 +252,26 @@ export function WeekActualPanel({
             onSubmit={(e) => {
               e.preventDefault();
               if (busy || blocked || !selected.length) return;
-              const num = (v: string) => (v === '' ? null : Number(v));
-              void submit({
-                kind: 'save',
-                sessionId: active,
-                rows: selected.map(({ id }) => ({
-                  athleteId: id,
-                  status: draft[id].status,
-                  note: draft[id].note,
-                  duration: num(draft[id].duration),
-                  distance: num(draft[id].distance),
-                  rpe: num(draft[id].rpe),
-                })),
-              });
+              try {
+                const num = (v: string) => (v === '' ? null : Number(v));
+                void submit({
+                  kind: 'save',
+                  sessionId: active,
+                  rows: selected.map(({ id, name }) => ({
+                    athleteId: id,
+                    status: draft[id].status,
+                    note: draft[id].note,
+                    duration: num(draft[id].duration),
+                    distance: num(draft[id].distance),
+                    rpe: num(draft[id].rpe),
+                    ...(ergSession && draft[id].erg
+                      ? { ergResult: parseErgDraft(draft[id].erg!, name) }
+                      : {}),
+                  })),
+                });
+              } catch (e) {
+                warn(e instanceof Error ? e.message : '请核对测功仪成绩');
+              }
             }}
           >
             <fieldset disabled={busy}>
@@ -367,7 +385,8 @@ export function WeekActualPanel({
                     </div>
                   ));
                 return (
-                  <div key={id} className="actual-row">
+                  <Fragment key={id}>
+                  <div className="actual-row">
                     <label>
                       <input
                         type="checkbox"
@@ -395,7 +414,9 @@ export function WeekActualPanel({
                             ...empty,
                             ...draft[id],
                             status,
-                            ...(status === '未参加' ? { duration: '', distance: '', rpe: '' } : {}),
+                            ...(status === '未参加'
+                              ? { duration: '', distance: '', rpe: '', erg: undefined }
+                              : {}),
                           };
                         set(next);
                       }}
@@ -432,6 +453,29 @@ export function WeekActualPanel({
                       }
                     />
                   </div>
+                  {ergSession && draft[id] && draft[id].status !== '未参加' && (
+                    <div className="actual-erg-row">
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={!!blocked}
+                        onClick={() => setErgOpen({ ...ergOpen, [id]: !ergOpen[id] })}
+                      >
+                        {ergOpen[id] ? '收起' : '填写'} {name} 测功仪成绩
+                        {draft[id].erg ? ' · 已填' : ''}
+                      </button>
+                      {ergOpen[id] && (
+                        <ErgResultForm
+                          label={name}
+                          value={draft[id].erg ?? emptyErgDraft()}
+                          onChange={(erg) =>
+                            set({ ...draft, [id]: { ...empty, ...draft[id], erg } })
+                          }
+                        />
+                      )}
+                    </div>
+                  )}
+                  </Fragment>
                 );
               })}
             </fieldset>

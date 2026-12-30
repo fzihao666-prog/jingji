@@ -16,10 +16,16 @@ import { ChartCard } from '../components/PageLayout';
 import { TemplatePreviewDialog } from '../components/TemplatePreviewDialog';
 import type { Athlete } from '../types';
 import type { EChartsOption } from 'echarts';
-import { ergDistances, type ErgScore, type ErgResult, type ErgQuery } from '../../shared/erg-tests';
+import {
+  ergDistances,
+  type ErgScore,
+  type ErgResult,
+  type ErgQuery,
+  type ErgSource,
+} from '../../shared/erg-tests';
 import './ErgTests.css';
 
-type Props = Omit<ErgQuery, 'distance'> & {
+type Props = Omit<ErgQuery, 'distance' | 'source'> & {
   roster: Athlete[];
   date: string;
   selectedAthleteId: number | null;
@@ -315,9 +321,17 @@ export function ergPersonKpis({
   ];
 }
 
+const ergSources: { key: ErgSource; label: string }[] = [
+  { key: 'manual', label: '测试录入' },
+  { key: 'training', label: '平时训练' },
+  { key: 'all', label: '全部来源' },
+];
+
 export function ErgToolbar({
   distance,
   setDistance,
+  source = 'manual',
+  setSource,
   athleteName,
   canEditEntry,
   onEntry,
@@ -326,6 +340,8 @@ export function ErgToolbar({
 }: {
   distance: number;
   setDistance: (n: number) => void;
+  source?: ErgSource;
+  setSource?: (s: ErgSource) => void;
   athleteName?: string;
   canEditEntry: boolean;
   onEntry: () => void;
@@ -355,6 +371,23 @@ export function ErgToolbar({
             </button>
           ))}
         </div>
+        {setSource && (
+          <>
+            <span className="erg-field-label">来源</span>
+            <div className="erg-filter-switch" role="group" aria-label="成绩来源">
+              {ergSources.map((s) => (
+                <button
+                  key={s.key}
+                  type="button"
+                  aria-pressed={source === s.key}
+                  onClick={() => setSource(s.key)}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
         <span className="erg-crumb">
           全组{athleteName ? <> › <strong>{athleteName}</strong></> : ''}
         </span>
@@ -471,7 +504,16 @@ export function ErgEmptyState({
 
 export function ErgTests(p: Props) {
   const [distance, setDistance] = useState<number>(2000);
-  return <Results {...p} distance={distance} key={distance} setDistance={setDistance} />;
+  const [source, setSource] = useState<ErgSource>('manual');
+  return (
+    <Results
+      {...p}
+      distance={distance}
+      setDistance={setDistance}
+      source={source}
+      setSource={setSource}
+    />
+  );
 }
 function Results({
   teamId,
@@ -484,7 +526,14 @@ function Results({
   canEditEntry,
   distance,
   setDistance,
-}: Props & { distance: number; setDistance: (n: number) => void }) {
+  source,
+  setSource,
+}: Props & {
+  distance: number;
+  setDistance: (n: number) => void;
+  source: ErgSource;
+  setSource: (s: ErgSource) => void;
+}) {
   const [data, set] = useState<ErgResult[]>();
   const [error, fail] = useState('');
   const [open, toggle] = useState(false);
@@ -495,7 +544,7 @@ function Results({
   const [sort, setSort] = useState<{ key: ErgSortKey; dir: 1 | -1 }>({ key: 'time', dir: 1 });
   useEffect(() => {
     let live = true;
-    api.ergTests({ teamId, from, to, distance }).then(
+    api.ergTests({ teamId, from, to, distance, source }).then(
       (r) => {
         if (live) set(r);
       },
@@ -506,7 +555,7 @@ function Results({
     return () => {
       live = false;
     };
-  }, [teamId, from, to, distance, retry]);
+  }, [teamId, from, to, distance, source, retry]);
   const scores = data ?? [];
   const focus = scores.find((s) => s.date >= from);
   const group = roster
@@ -571,6 +620,8 @@ function Results({
       <ErgToolbar
         distance={distance}
         setDistance={setDistance}
+        source={source}
+        setSource={setSource}
         athleteName={athleteName}
         canEditEntry={canEditEntry}
         entryDisabled={!data || !roster.length}
@@ -721,7 +772,7 @@ function Results({
       </ChartCard>
       {open && (
         <Entry
-          {...{ date, scores, distance, from, to, teamId }}
+          {...{ date, scores, distance, from, to, teamId, source }}
           people={person ? [person.a] : roster}
           close={() => toggle(false)}
           saved={(rows, n) => {
@@ -839,6 +890,7 @@ function Entry({
   from,
   to,
   teamId,
+  source,
   close,
   saved,
 }: ErgQuery & {
@@ -907,7 +959,7 @@ function Entry({
       }
       if (!rows.length) throw Error('请填写成绩');
       wait(true);
-      saved(await api.ergTests({ from, to, distance, teamId }, { date, rows }), rows.length);
+      saved(await api.ergTests({ from, to, distance, teamId, source }, { date, rows }), rows.length);
     } catch (e) {
       fail(e instanceof Error ? e.message : '保存失败');
       wait(false);

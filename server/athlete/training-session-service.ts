@@ -16,6 +16,18 @@ const optionalNumber = (max: number) =>
     .transform((value) => (value === undefined || value === null || (typeof value === 'string' && value.trim() === '') ? null : Number(value)))
     .refine((value) => value === null || (Number.isFinite(value) && value >= 0 && value <= max));
 
+export const ergResultSchema = z
+  .object({
+    distance: z.union([z.literal(2000), z.literal(5000), z.literal(6000)]),
+    time: z.number().positive().finite().max(3600),
+    rate: z.number().min(0).max(100).nullable(),
+    power: z.number().min(0).max(3000).nullable(),
+    splits: z.array(z.number().positive().finite().max(3600).nullable()).max(12),
+    rates: z.array(z.number().min(0).max(100).nullable()).max(12),
+  })
+  .refine((v) => v.splits.length === v.distance / 500 && v.rates.length === v.distance / 500)
+  .refine((v) => v.splits.every((x) => x === null || x <= v.time));
+
 // 本人填报与教练代填共用同一份校验，保证两条写入路径口径一致。
 export const sessionSchema = z
   .strictObject({
@@ -40,6 +52,7 @@ export const sessionSchema = z
     maxHeartRate: optionalNumber(250),
     averagePowerW: optionalNumber(3000),
     strokeRateSpm: optionalNumber(100),
+    ergResult: ergResultSchema.optional(),
   })
   .refine(
     (row) =>
@@ -96,6 +109,49 @@ function saveContext(athleteId: number, sessionId: number, row: SessionInput, is
   else db.prepare(`INSERT INTO training_session_metrics(training_session_id, metric_code, value_num, unit, source)
     VALUES (?, 'cadenceRpm', ?, 'rpm', 'manual') ON CONFLICT(training_session_id, metric_code) DO UPDATE SET value_num = excluded.value_num`)
     .run(sessionId, row.cadenceRpm);
+}
+
+export function deleteSessionErgResult(sessionId: number): void {
+  const context = 'training_session:' + sessionId;
+  const rows = db
+    .prepare("SELECT id FROM test_sessions WHERE context_key = ? AND source = 'training_report'")
+    .all(context) as { id: number }[];
+  for (const r of rows) {
+    db.prepare('DELETE FROM test_measurements WHERE test_session_id = ?').run(r.id);
+    db.prepare('DELETE FROM test_sessions WHERE id = ?').run(r.id);
+  }
+}
+
+function syncErgResult(athleteId: number, sessionId: number, row: SessionInput, createdBy: number | null): void {
+  const context = 'training_session:' + sessionId;
+  deleteSessionErgResult(sessionId);
+  const erg = row.ergResult;
+  if (!erg) return;
+  const code = erg.distance === 2000 ? 'erg_2k_sec' : erg.distance === 5000 ? 'erg_5000_sec' : 'erg_6k_sec';
+  const protocol = '测功仪 ' + erg.distance + ' m';
+  const prefix = 'erg_' + erg.distance + '_';
+  const inserted = db
+    .prepare(`INSERT INTO test_sessions(athlete_id,test_date,test_type,protocol,source,quality,is_demo,created_by,
+    project_code,project_status,project_source,protocol_code,context_key,attempt_order)
+    VALUES(?,?,'专项测试',?,'training_report','valid',0,?,'ROWING','confirmed','authenticated_write',?,?,1)`)
+    .run(athleteId, row.date, protocol, createdBy, protocol, context);
+  const testSessionId = Number(inserted.lastInsertRowid);
+  const definition = db.prepare(
+    "INSERT INTO metric_definitions(code,label,domain,unit,direction,frequency,projects_json) VALUES(?,?,'special',?,?,'phase','[\"ROWING\"]') ON CONFLICT(code) DO NOTHING"
+  );
+  const write = db.prepare(
+    "INSERT INTO test_measurements(test_session_id,metric_code,value_num,unit,source) VALUES(?,?,?,?,'training_report') ON CONFLICT(test_session_id,metric_code,side) DO UPDATE SET value_num=excluded.value_num"
+  );
+  const put = (key: string, value: number | null, label: string, unit: string) => {
+    if (value === null) return;
+    definition.run(key, protocol + label, unit, unit === 's' ? 'lower_better' : 'neutral');
+    write.run(testSessionId, key, value, unit);
+  };
+  put(code, erg.time, '用时', 's');
+  put(prefix + 'rate', erg.rate, '平均桨频', 'spm');
+  put(prefix + 'power', erg.power, '平均功率', 'W');
+  erg.splits.forEach((v, i) => put(prefix + 'split_' + i, v, '第' + (i + 1) + '段用时', 's'));
+  erg.rates.forEach((v, i) => put(prefix + 'rate_' + i, v, '第' + (i + 1) + '段桨频', 'spm'));
 }
 
 export function readSession(athleteId: number, id: number): SessionRow | undefined {
@@ -192,6 +248,7 @@ export function insertSession(
     const id = Number(inserted.lastInsertRowid);
     saveContext(athleteId, id, row, true);
     saveTrainingPlanLink(db, id, link);
+    syncErgResult(athleteId, id, row, createdBy);
     if (ownTransaction) db.exec('COMMIT');
     return id;
   } catch (error) {
@@ -258,6 +315,7 @@ export function updateSession(
     athleteId
   );
   saveContext(athleteId, id, row);
+  syncErgResult(athleteId, id, row, existing.createdBy);
   if (ownTransaction) db.exec('COMMIT');
   } catch (error) {
     if (ownTransaction && db.isTransaction) db.exec('ROLLBACK');

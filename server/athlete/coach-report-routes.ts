@@ -6,6 +6,7 @@ import { requireAuth, requireRole } from '../core/auth.ts';
 import { db } from '../core/db.ts';
 import { hasAthleteAccess } from '../core/permissions.ts';
 import {
+  deleteSessionErgResult,
   insertSession,
   listSessions,
   parseSessionId,
@@ -115,6 +116,7 @@ export function registerCoachReportRoutes(app: Express) {
     if (existing.source !== COACH_REPORT_SOURCE)
       return res.status(403).json({ message: '只能删除教练代填的训练记录。' });
     db.prepare('DELETE FROM training_sessions WHERE id = ? AND athlete_id = ?').run(id, athleteId);
+    deleteSessionErgResult(id);
     audit(user.id, 'DELETE_COACH_TRAINING_SESSION', 'training_session', id, { athleteId });
     return res.json({ message: '训练记录已删除。' });
   });

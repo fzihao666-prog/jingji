@@ -72,3 +72,17 @@
 .actual-dialog fieldset {
   overflow-x: auto;
 }
+
+.actual-erg-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 630px;
+  padding: 6px 0 12px;
+}
+
+.actual-dialog .erg-result-form-totals label {
+  align-items: flex-start;
+  gap: 4px;
+}

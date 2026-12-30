@@ -5,6 +5,7 @@ import { requireAuth } from '../core/auth.ts';
 import { db } from '../core/db.ts';
 import { hasAthleteAccess } from '../core/permissions.ts';
 import {
+  deleteSessionErgResult,
   listSessions,
   parseSessionId,
   readSession,
@@ -91,6 +92,7 @@ export function registerSelfTrainingRoutes(app: Express) {
     if (existing.source !== 'athlete_self_report' || existing.createdBy !== req.authUser!.id)
       return res.status(403).json({ message: '只能删除本人填报的训练记录。' });
     db.prepare('DELETE FROM training_sessions WHERE id = ? AND athlete_id = ?').run(id, athleteId);
+    deleteSessionErgResult(id);
     return res.json({ message: '训练记录已删除。' });
   });
 }

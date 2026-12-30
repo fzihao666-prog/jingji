@@ -3,6 +3,14 @@ import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
 const pageSource = readFileSync(new URL('./training-entry.js', import.meta.url), 'utf8');
+const ergResult = (() => {
+  const module = { exports: {} };
+  vm.runInNewContext(readFileSync(new URL('../../utils/erg-result.js', import.meta.url), 'utf8'), {
+    module,
+    exports: module.exports,
+  });
+  return module.exports;
+})();
 
 function emptyTrainingForm() {
   return JSON.parse(JSON.stringify({
@@ -51,6 +59,8 @@ describe('训练填报页', () => {
       require(path) {
         if (path.includes('register-data')) return dictionary.exports;
         if (path.includes('utils/date')) return { todayBeijing: () => '2026-01-01' };
+        if (path.includes('utils/erg-result')) return ergResult;
+        if (path.includes('utils/erg-result')) return ergResult;
         return {};
       },
     });
@@ -101,6 +111,7 @@ describe('训练填报页', () => {
         if (path.includes('services/api')) return api;
         if (path.includes('utils/context')) return { loadContext: () => Promise.resolve({ user: { role: 'ATL' } }) };
         if (path.includes('utils/date')) return { todayBeijing: () => '2026-01-01' };
+        if (path.includes('utils/erg-result')) return ergResult;
         if (path.includes('utils/form-draft')) return formDraft;
         return {};
       },
@@ -147,6 +158,8 @@ describe('训练填报页', () => {
           };
         }
         if (path.includes('utils/date')) return { todayBeijing: () => '2026-01-01' };
+        if (path.includes('utils/erg-result')) return ergResult;
+        if (path.includes('utils/erg-result')) return ergResult;
         return {};
       },
       getApp() { return { globalData: {} }; },
@@ -188,6 +201,8 @@ describe('训练填报页', () => {
           if (path.includes('services/api')) return { myTrainingSessions: () => Promise.resolve({ sessions: [] }) };
           if (path.includes('utils/context')) return { loadContext: () => Promise.resolve({ user: { role: 'ATL' } }) };
           if (path.includes('utils/date')) return { todayBeijing: () => '2026-01-01' };
+          if (path.includes('utils/erg-result')) return ergResult;
+        if (path.includes('utils/erg-result')) return ergResult;
           if (path.includes('utils/form-draft')) return formDraft;
           return {};
         },
@@ -254,6 +269,7 @@ function submissionPage(storage = createDraftStorage(), options = {}) {
       if (path.includes('utils/form-draft')) return formDraft;
       if (path.includes('utils/submission-key')) return submission();
       if (path.includes('utils/date')) return { todayBeijing: () => '2026-01-01' };
+      if (path.includes('utils/erg-result')) return ergResult;
       return {};
     },
   });
@@ -383,7 +399,7 @@ describe('已发布训练课填报入口', () => {
 it('小程序拒绝水上或排球只填距离，骑行距离可提交',async()=>{
  const dictionary={exports:{}};vm.runInNewContext(readFileSync(new URL('../../data/register-data.js',import.meta.url),'utf8'),{module:dictionary});
  let definition;const toasts=[];let saves=0;
- vm.runInNewContext(pageSource,{Page(value){definition=value;},require(path){if(path.includes('register-data'))return dictionary.exports;if(path.includes('utils/date'))return {todayBeijing:()=> '2026-01-01'};return {};},wx:{showToast(value){toasts.push(value.title);}},getApp(){return {globalData:{user:{id:1}}};}});
+ vm.runInNewContext(pageSource,{Page(value){definition=value;},require(path){if(path.includes('register-data'))return dictionary.exports;if(path.includes('utils/date'))return {todayBeijing:()=> '2026-01-01'};if(path.includes('utils/erg-result'))return ergResult;return {};},wx:{showToast(value){toasts.push(value.title);}},getApp(){return {globalData:{user:{id:1}}};}});
  const page={...definition,data:JSON.parse(JSON.stringify(definition.data)),setData(values){Object.assign(this.data,values);},persistDraft(){},clearDraft(){},async loadPage(){},async saveAction(){saves++;return {};}};
  page.data.isCoach=true;
  for(const [project,activity] of [['ROWING','on_water'],['VOLLEYBALL','volleyball_technique'],['CYCLING_ROAD','cycling']]){page.configureProject(project);page.data.form={...page.data.form,content:'实际训练',duration:'',distance:'10',activityCode:activity};await page.save();}

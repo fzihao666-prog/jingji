@@ -15,6 +15,7 @@ const query = z.object({
   distance: z.coerce.number().refine((n) => ergDistances.some((d) => d === n)),
   from: date,
   to: date,
+  source: z.enum(['manual', 'training', 'all']).optional().default('manual'),
 });
 const batch = query.extend({
   date,
@@ -41,7 +42,7 @@ export function registerErgTests(app: Express) {
         : query.safeParse({ ...req.query, teamId: req.query.teamId ?? null });
     if (!parsed.success || parsed.data.from > parsed.data.to)
       return res.status(400).json({ message: '请核对日期、距离和实测数据' });
-    const { teamId, distance, from, to } = parsed.data;
+    const { teamId, distance, from, to, source } = parsed.data;
     const input = req.method === 'POST' ? batch.parse(req.body) : undefined;
     const count = distance / 500;
     if (
@@ -121,11 +122,12 @@ export function registerErgTests(app: Express) {
       if (ids.size) {
         const rows = db
           .prepare(
-            `SELECT s.id,s.athlete_id athleteId,s.test_date date,coalesce(nullif(s.protocol_code,''),s.protocol) protocol,s.protocol_version version,s.context_key context,m.metric_code metric,m.value_num value,m.unit
+            `SELECT s.id,s.athlete_id athleteId,s.test_date date,s.source,coalesce(nullif(s.protocol_code,''),s.protocol) protocol,s.protocol_version version,s.context_key context,m.metric_code metric,m.value_num value,m.unit
 FROM test_sessions s JOIN test_measurements m ON s.id=m.test_session_id
 WHERE s.project_code='ROWING' AND s.project_status='confirmed' AND s.test_type='专项测试' AND s.athlete_id IN (${[...ids].map(() => '?')})
 AND lower(s.source) NOT GLOB '*demo*' AND lower(s.source) NOT GLOB '*seed*' AND lower(m.source) NOT GLOB '*demo*' AND lower(m.source) NOT GLOB '*seed*' AND s.test_date<=? AND s.is_demo=0 AND m.is_demo=0 AND s.quality IN ('valid','partial') AND m.quality IN ('valid','partial') AND m.side='center'
-AND (m.metric_code IN (?,?) OR instr(m.metric_code,?)=1) ORDER BY s.test_date DESC,s.id DESC`
+AND (m.metric_code IN (?,?) OR instr(m.metric_code,?)=1) ${source === 'manual' ? "AND s.source='manual' AND m.source='manual'" : source === 'training' ? "AND s.source='training_report' AND m.source='training_report'" : "AND s.source IN ('manual','training_report') AND m.source IN ('manual','training_report')"}
+ORDER BY s.test_date DESC,s.id DESC`
           )
           .all(...ids, to, code, distance === 5000 ? 'erg_5k_sec' : code, prefix) as {
           id: number;
@@ -134,6 +136,7 @@ AND (m.metric_code IN (?,?) OR instr(m.metric_code,?)=1) ORDER BY s.test_date DE
           protocol: string;
           version: string;
           context: string;
+          source: string;
           metric: string;
           value: number;
           unit: string;
@@ -141,13 +144,15 @@ AND (m.metric_code IN (?,?) OR instr(m.metric_code,?)=1) ORDER BY s.test_date DE
         for (const r of rows) {
           let score = scores.get(r.id);
           if (!score) {
-            const key = JSON.stringify([r.protocol, r.version, r.context]);
+            const context = r.context.startsWith('training_session:') ? '' : r.context;
+            const key = JSON.stringify([r.protocol, r.version, context]);
             if (!groups.has(key)) groups.set(key, String(groups.size));
             score = {
               athleteId: r.athleteId,
               date: r.date,
               protocol: groups.get(key)!,
-              editable: r.protocol === protocol && !r.version && !r.context,
+              editable: r.protocol === protocol && !r.version && !r.context && r.source === 'manual',
+              source: r.source,
               time: 0,
               power: null,
               rate: null,
@@ -168,9 +173,17 @@ AND (m.metric_code IN (?,?) OR instr(m.metric_code,?)=1) ORDER BY s.test_date DE
         }
       }
       db.exec('COMMIT');
+      const manualKeys = new Set(
+        [...scores.values()]
+          .filter((r) => r.source === 'manual')
+          .map((r) => r.athleteId + ':' + r.date)
+      );
+      const list = [...scores.values()].filter(
+        (r) => !(r.source === 'training_report' && manualKeys.has(r.athleteId + ':' + r.date))
+      );
       const prior = new Set<string>();
       return res.json(
-        [...scores.values()].filter((r) => {
+        list.filter((r) => {
           if (!r.time || r.time < 0) return false;
           if (r.date >= from) return true;
           const key = r.athleteId + ':' + r.protocol;

@@ -1,3 +1,5 @@
+import type { ErgResultInput } from './erg-tests.js';
+
 export type Attendance = { status?: '完成' | '部分完成' | '未参加'; note?: string };
 export type ActualValues = { duration: number | null; distance: number | null; rpe: number | null };
 export type WeekActual = {
@@ -22,5 +24,5 @@ export type ActualAction =
   | {
       kind: 'save';
       sessionId: string;
-      rows: (ActualValues & Attendance & { athleteId: number })[];
+      rows: (ActualValues & Attendance & { athleteId: number; ergResult?: ErgResultInput })[];
     };

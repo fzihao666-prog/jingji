@@ -1,4 +1,10 @@
 const api = require('../../services/api');
+const {
+  DISTANCES,
+  emptyErgResult,
+  isErgSession,
+  buildErgResult,
+} = require('../../utils/erg-result');
 const { loadContext } = require('../../utils/context');
 const { todayBeijing } = require('../../utils/date');
 const {
@@ -38,6 +44,17 @@ function emptyForm() {
     maxHeartRate: '',
     averagePowerW: '',
     strokeRateSpm: '',
+    ergResult: emptyErgResult(),
+  };
+}
+
+function ergFlags(form) {
+  return {
+    isErg: isErgSession(form.content, form.activityCode),
+    ergDistanceIndex: Math.max(
+      0,
+      DISTANCES.indexOf(Number(form.ergResult && form.ergResult.distance))
+    ),
   };
 }
 
@@ -98,6 +115,9 @@ Page({
     activityOptions: ['未分类'],
     activityIndex: 0,
     showAdvanced: false,
+    isErg: false,
+    ergDistanceOptions: DISTANCES.map((d) => String(d)),
+    ergDistanceIndex: 0,
   },
 
   onLoad(options) {
@@ -131,6 +151,8 @@ Page({
       activityCodes: codes,
       activityOptions: codes.map((code) => activityLabels[code] || '未分类'),
       activityIndex: 0,
+      isErg: false,
+      ergDistanceIndex: 0,
       form: {
         ...emptyForm(),
         activityCode: 'unknown',
@@ -147,22 +169,24 @@ Page({
     const code = this.data.activityCodes[index];
     if (!code) return;
     const water = code === 'on_water' || code === 'ergometer';
+    const form = {
+      ...this.data.form,
+      activityCode: code,
+      rulesVersion: sportRules[this._trainingProject]?.version,
+      intensitySystem: '',
+      intensityZone: '',
+      averagePowerW: ['cycling', 'on_water', 'ergometer'].includes(code)
+        ? this.data.form.averagePowerW
+        : '',
+      strokeRateSpm: water ? this.data.form.strokeRateSpm : '',
+      cadenceRpm: code === 'cycling' ? this.data.form.cadenceRpm : '',
+    };
     this.setData({
       ...quantityRule(this._trainingProject, code),
       ...intensityView(this._trainingProject, code),
+      ...ergFlags(form),
       activityIndex: index,
-      form: {
-        ...this.data.form,
-        activityCode: code,
-        rulesVersion: sportRules[this._trainingProject]?.version,
-        intensitySystem: '',
-        intensityZone: '',
-        averagePowerW: ['cycling', 'on_water', 'ergometer'].includes(code)
-          ? this.data.form.averagePowerW
-          : '',
-        strokeRateSpm: water ? this.data.form.strokeRateSpm : '',
-        cadenceRpm: code === 'cycling' ? this.data.form.cadenceRpm : '',
-      },
+      form,
     });
     this.persistDraft();
   },
@@ -229,21 +253,23 @@ Page({
       target.category
     ];
     // 只带入任务信息；实际时长、距离与RPE由填报人确认。
+    const form = {
+      ...emptyForm(),
+      ...request,
+      date: target.date,
+      trainingType,
+      content: target.content,
+      activityCode: target.activityCode || 'unknown',
+      intensitySystem: target.intensitySystem || '',
+      rulesVersion: sportRules[this._trainingProject]?.version,
+      rpe: '',
+    };
     this.setData({
       ...intensityView(this._trainingProject, target.activityCode, target.intensitySystem),
       ...quantityRule(this._trainingProject, target.activityCode),
+      ...ergFlags(form),
       activityIndex: Math.max(0, this.data.activityCodes.indexOf(target.activityCode || 'unknown')),
-      form: {
-        ...emptyForm(),
-        ...request,
-        date: target.date,
-        trainingType,
-        content: target.content,
-        activityCode: target.activityCode || 'unknown',
-        intensitySystem: target.intensitySystem || '',
-        rulesVersion: sportRules[this._trainingProject]?.version,
-        rpe: '',
-      },
+      form,
       typeIndex: this.data.typeOptions.indexOf(trainingType),
       planLabel: `${plan.title} V${plan.version} · ${target.period || target.date}`,
     });
@@ -262,6 +288,7 @@ Page({
       athleteIndex: index,
       editId: 0,
       planLabel: '',
+      ...ergFlags(emptyForm()),
       form: emptyForm(),
       typeIndex: 0,
       intensityIndex: 1,
@@ -271,7 +298,31 @@ Page({
   },
 
   onInput(event) {
-    this.setData({ [`form.${event.currentTarget.dataset.field}`]: event.detail.value });
+    const field = event.currentTarget.dataset.field;
+    this.setData({
+      [`form.${field}`]: event.detail.value,
+      ...(field === 'content'
+        ? { isErg: isErgSession(event.detail.value, this.data.form.activityCode) }
+        : {}),
+    });
+    this.persistDraft();
+  },
+  onErgDistanceChange(event) {
+    const index = Number(event.detail.value) || 0;
+    const distance = DISTANCES[index];
+    if (!distance) return;
+    this.setData({
+      ergDistanceIndex: index,
+      'form.ergResult': emptyErgResult(distance),
+    });
+    this.persistDraft();
+  },
+  onErgInput(event) {
+    const { ergField, index } = event.currentTarget.dataset;
+    const key = index === undefined
+      ? `form.ergResult.${ergField}`
+      : `form.ergResult.${ergField}[${index}]`;
+    this.setData({ [key]: event.detail.value });
     this.persistDraft();
   },
   onDateChange(event) {
@@ -346,7 +397,14 @@ Page({
               draft.intensitySystem,
               draft.intensityZone
             ),
-            form: { ...emptyForm(), ...draft },
+            ...ergFlags({ ...emptyForm(), ...draft }),
+            form: {
+              ...emptyForm(),
+              ...draft,
+              ergResult: draft.ergResult && typeof draft.ergResult === 'object'
+                ? draft.ergResult
+                : emptyErgResult(),
+            },
             typeIndex: Math.max(0, this.data.typeOptions.indexOf(draft.trainingType)),
             intensityIndex: Math.max(0, this.data.intensityOptions.indexOf(draft.intensityZone)),
             activityIndex: Math.max(0, this.data.activityCodes.indexOf(draft.activityCode)),
@@ -366,11 +424,14 @@ Page({
       (item) => Number(item.id) === Number(event.currentTarget.dataset.id)
     );
     if (!session) return;
-    const form = {};
-    Object.keys(emptyForm()).forEach((key) => {
-      form[key] = session[key] === null || session[key] === undefined ? '' : String(session[key]);
-    });
+    const form = { ergResult: emptyErgResult() };
+    Object.keys(emptyForm())
+      .filter((key) => key !== 'ergResult')
+      .forEach((key) => {
+        form[key] = session[key] === null || session[key] === undefined ? '' : String(session[key]);
+      });
     this.setData({
+      ...ergFlags({ ...form, activityCode: session.activityCode }),
       ...quantityRule(this._trainingProject, session.activityCode),
       ...intensityView(
         this._trainingProject,
@@ -414,6 +475,7 @@ Page({
     this.setData({
       editId: 0,
       planLabel: '',
+      ...ergFlags(emptyForm()),
       form: emptyForm(),
       typeIndex: 0,
       intensityIndex: 1,
@@ -436,7 +498,17 @@ Page({
 
   async save() {
     if (this.data.saving) return;
-    const form = this.data.form;
+    const form = { ...this.data.form };
+    if (isErgSession(form.content, form.activityCode)) {
+      try {
+        form.ergResult = buildErgResult(form.ergResult);
+      } catch (error) {
+        wx.showToast({ title: error.message, icon: 'none' });
+        return;
+      }
+    } else {
+      delete form.ergResult;
+    }
     const requirement = quantityRule(this._trainingProject || this.data.project, form.activityCode);
     if (
       !form.content ||
@@ -466,6 +538,7 @@ Page({
       this.setData({
         editId: 0,
         planLabel: '',
+        ...ergFlags(emptyForm()),
         form: emptyForm(),
         typeIndex: 0,
         intensityIndex: 1,

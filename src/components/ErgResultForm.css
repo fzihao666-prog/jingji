@@ -1,0 +1,48 @@
+.erg-result-form {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+
+.erg-result-form-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.erg-result-form-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.erg-result-form-totals label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.erg-result-form-totals input,
+.erg-result-form-splits input {
+  width: 130px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: inherit;
+  background: var(--paper);
+  font: inherit;
+}
+
+.erg-result-form-splits td {
+  padding: 4px 6px;
+}
+
+.erg-result-form-splits th {
+  font-size: var(--text-small);
+}

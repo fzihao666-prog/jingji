@@ -10,6 +10,7 @@ import {
 } from '../core/team-plan-checks.ts';
 import { TrainingPlanLinkError } from '../core/training-plan-links.ts';
 import {
+  ergResultSchema,
   insertSession,
   sessionSchema,
   TrainingInputError,
@@ -44,6 +45,7 @@ const action = z.discriminatedUnion('kind', [
           duration: metric,
           distance: metric,
           rpe: metric,
+          ergResult: ergResultSchema.optional(),
         })
       )
       .min(1),

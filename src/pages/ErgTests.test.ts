@@ -265,3 +265,22 @@ describe('测功仪 P3 个人态双栏', () => {
     expect(noSplits).not.toContain('aria-label="分段配速走势"');
   });
 });
+
+describe('测功仪来源筛选', () => {
+  it('工具条提供测试录入、平时训练、全部来源胶囊，默认选中测试录入', () => {
+    const html = renderToStaticMarkup(
+      createElement(ErgToolbar, {
+        distance: 2000,
+        setDistance: noop,
+        source: 'manual',
+        setSource: noop,
+        canEditEntry: true,
+        onEntry: noop,
+        onBack: noop,
+      })
+    );
+    expect(html).toContain('aria-label="成绩来源"');
+    expect(html).toMatch(/aria-pressed="true"[^>]*>测试录入<\/button>/);
+    for (const label of ['平时训练', '全部来源']) expect(html).toContain('>' + label + '</button>');
+  });
+});
