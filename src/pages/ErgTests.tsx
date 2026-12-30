@@ -374,7 +374,14 @@ export function ErgToolbar({
         {setSource && (
           <>
             <span className="erg-field-label">来源</span>
-            <div className="erg-filter-switch" role="group" aria-label="成绩来源">
+            <div
+              className="week-plan-switch solid-switch"
+              data-count={ergSources.length}
+              data-index={ergSources.findIndex((s) => s.key === source)}
+              role="group"
+              aria-label="成绩来源"
+            >
+              <span className="week-plan-switch-thumb" aria-hidden="true" />
               {ergSources.map((s) => (
                 <button
                   key={s.key}
@@ -388,11 +395,11 @@ export function ErgToolbar({
             </div>
           </>
         )}
+      </div>
+      <div className="erg-toolbar-right">
         <span className="erg-crumb">
           全组{athleteName ? <> › <strong>{athleteName}</strong></> : ''}
         </span>
-      </div>
-      <div className="erg-toolbar-right">
         {athleteName && (
           <button type="button" className="secondary-button erg-back-button" onClick={onBack}>
             <ChevronLeft size={16} aria-hidden="true" />

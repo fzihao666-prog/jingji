@@ -279,8 +279,9 @@ describe('测功仪来源筛选', () => {
         onBack: noop,
       })
     );
-    expect(html).toContain('aria-label="成绩来源"');
+    expect(html).toContain('class="week-plan-switch solid-switch" data-count="3" data-index="0" role="group" aria-label="成绩来源"');
     expect(html).toMatch(/aria-pressed="true"[^>]*>测试录入<\/button>/);
     for (const label of ['平时训练', '全部来源']) expect(html).toContain('>' + label + '</button>');
+    expect(html).toMatch(/erg-toolbar-right"><span class="erg-crumb">全组/);
   });
 });
