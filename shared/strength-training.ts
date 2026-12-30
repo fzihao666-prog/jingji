@@ -16,6 +16,8 @@ export const STRENGTH_CONTENT_ANALYSIS_CATEGORIES = [
   '爆发力',
   '核心力量',
   '动作准备',
+  '力量耐力',
+  '心肺耐力',
 ] as const;
 export type StrengthContentAnalysisCategory = (typeof STRENGTH_CONTENT_ANALYSIS_CATEGORIES)[number];
 

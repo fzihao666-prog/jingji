@@ -279,6 +279,8 @@ function TrainingStructure({
       '#b45309',
       '#64748b',
       '#16a3b6',
+      '#0d9488',
+      '#db2777',
       '#475569',
     ][index],
   }));
