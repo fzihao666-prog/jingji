@@ -240,6 +240,8 @@ export function initializeDatabase(
     plan_json TEXT,
     planned_duration_min INTEGER,
     actual_duration_min INTEGER,
+    completion_status TEXT NOT NULL DEFAULT '完成' CHECK(completion_status IN ('完成', '部分完成', '未参加')),
+    actual_note TEXT NOT NULL DEFAULT '',
     plan_version INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (project, athlete_id, training_date)
   );
@@ -462,6 +464,12 @@ export function initializeDatabase(
   }
   if (!hasColumn('strength_day_statuses', 'actual_duration_min')) {
     db.exec('ALTER TABLE strength_day_statuses ADD COLUMN actual_duration_min INTEGER');
+  }
+  if (!hasColumn('strength_day_statuses', 'completion_status')) {
+    db.exec("ALTER TABLE strength_day_statuses ADD COLUMN completion_status TEXT NOT NULL DEFAULT '完成'");
+  }
+  if (!hasColumn('strength_day_statuses', 'actual_note')) {
+    db.exec("ALTER TABLE strength_day_statuses ADD COLUMN actual_note TEXT NOT NULL DEFAULT ''");
   }
   migrateStrengthDayStatuses(db, databaseExistedBeforeStartup && databasePath !== ':memory:'
     ? join(dirname(databasePath), 'backups', `before-strength-day-status-${randomUUID()}.db`)

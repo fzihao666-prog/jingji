@@ -28,6 +28,10 @@
   font-size: var(--text-caption);
 }
 
+.strength-workbench-batch-button {
+  margin-inline-start: auto;
+}
+
 .strength-workbench-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));

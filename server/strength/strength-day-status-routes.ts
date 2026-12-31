@@ -3,7 +3,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { isProject } from '../../shared/projects.ts';
 import { STRENGTH_DAY_STATUSES, type StrengthPersonalAttendance, type StrengthTeamAttendance, type StrengthWorkbenchMember } from '../../shared/strength-day-status.ts';
-import type { StrengthPlannedAction } from '../../shared/strength-day-plan.ts';
+import { STRENGTH_COMPLETION_STATUSES, type StrengthActualSet, type StrengthPlannedAction } from '../../shared/strength-day-plan.ts';
 import { STRENGTH_CONTENT_ANALYSIS_CATEGORIES } from '../../shared/strength-training.ts';
 import { trainingLoadCategory, type TrainingContentSource } from '../../shared/training-content-category.ts';
 import { requireAuth, requireRole } from '../core/auth.ts';
@@ -63,6 +63,8 @@ const planUpdate = planScope.extend({
 const actualUpdate = planScope.extend({
   version: z.number().int().nonnegative(),
   actualDurationMin: duration,
+  completionStatus: z.enum(STRENGTH_COMPLETION_STATUSES).optional(),
+  actualNote: z.string().trim().max(300).optional(),
   sets: z.array(z.object({
     id: z.uuid(),
     actualReps: z.number().int().nonnegative().nullable(),
@@ -74,8 +76,34 @@ const actualUpdate = planScope.extend({
     && Number.isFinite((durationMin ?? 0) * (rpe ?? 0))
   )).min(1),
 });
+const batchActualUpdate = z.object({
+  project, date,
+  rows: z.array(z.object({
+    athleteId: z.number().int().positive(),
+    version: z.number().int().nonnegative(),
+    status: z.enum(STRENGTH_COMPLETION_STATUSES),
+    note: z.string().trim().max(300),
+    actualDurationMin: duration,
+    sets: z.array(z.object({
+      id: z.uuid(),
+      actualReps: z.number().int().nonnegative().nullable(),
+      actualWeightKg: z.number().nonnegative().nullable(),
+      durationMin: duration.optional().nullable(),
+      rpe: z.number().min(0).max(10).optional().nullable(),
+    }).strict().refine(({ actualReps, actualWeightKg, durationMin, rpe }) =>
+      Number.isFinite((actualReps ?? 0) * (actualWeightKg ?? 0))
+      && Number.isFinite((durationMin ?? 0) * (rpe ?? 0))
+    )).max(200),
+  }).strict()).min(1).max(500),
+}).strict();
 
-type PlanRow = { status: string; planJson: string | null; plannedDurationMin: number | null; actualDurationMin: number | null; version: number };
+function actualValues(status: typeof STRENGTH_COMPLETION_STATUSES[number], sets: StrengthActualSet[]): StrengthActualSet[] {
+  return status === '未参加'
+    ? sets.map(({ id }) => ({ id, actualReps: null, actualWeightKg: null, durationMin: null, rpe: null }))
+    : sets;
+}
+
+type PlanRow = { status: string; planJson: string | null; plannedDurationMin: number | null; actualDurationMin: number | null; completionStatus: typeof STRENGTH_COMPLETION_STATUSES[number]; actualNote: string; version: number };
 
 function permitted(user: AuthUser, athleteId: number, project: string) {
   return hasAthleteAccess(user, athleteId) && Boolean(
@@ -222,14 +250,15 @@ export function registerStrengthDayStatusRoutes(app: Express) {
       athlete.data ?? null, athlete.data ?? null, JSON.stringify(accessibleAthleteIds(req.authUser!)));
     const ids = JSON.stringify(roster.map(({ id }) => id));
     const plans = db.prepare(`SELECT athlete_id AS athleteId, training_date AS date, plan_json AS planJson,
-      planned_duration_min AS plannedDurationMin, actual_duration_min AS actualDurationMin, status
+      planned_duration_min AS plannedDurationMin, actual_duration_min AS actualDurationMin,
+      completion_status AS completionStatus, actual_note AS actualNote, plan_version AS version, status
       FROM strength_day_statuses WHERE project = ? AND training_date BETWEEN ? AND ?
       AND athlete_id IN (SELECT value FROM json_each(?)) ORDER BY training_date`)
-      .all(project, from, to, ids) as { athleteId: number; date: string; planJson: string | null; plannedDurationMin: number | null; actualDurationMin: number | null; status: string }[];
-    const entries = plans.map(({ athleteId, date, planJson, plannedDurationMin, actualDurationMin, status }) => {
+      .all(project, from, to, ids) as { athleteId: number; date: string; planJson: string | null; plannedDurationMin: number | null; actualDurationMin: number | null; completionStatus: typeof STRENGTH_COMPLETION_STATUSES[number]; actualNote: string; version: number; status: string }[];
+    const entries = plans.map(({ athleteId, date, planJson, plannedDurationMin, actualDurationMin, completionStatus, actualNote, version, status }) => {
       const actions = planJson ? JSON.parse(planJson) as StrengthPlannedAction[] : [];
       const actual = readStrengthDayActual({ project, athleteId, date }, actions);
-      return { athleteId, date, status, plannedDurationMin, actualDurationMin, actions, actual };
+      return { athleteId, date, status, plannedDurationMin, actualDurationMin, completionStatus, actualNote, version, actions, actual };
     });
     const days = entries.filter(entry => entry.actions.length > 0).map(({ date, actions, actual }) => {
       const plannedLoad = actions.flatMap(action => action.sets).reduce((sum, set) => sum + set.plannedReps * set.plannedWeightKg, 0);
@@ -270,7 +299,7 @@ export function registerStrengthDayStatusRoutes(app: Express) {
       return res.status(403).json({ message: '无权查看该运动员的当日训练情况。' });
     res.setHeader('Cache-Control', 'no-store');
     const days = db.prepare(`SELECT d.training_date AS date, d.status, d.plan_json IS NOT NULL AS hasPlan,
-      d.plan_json IS NOT NULL AND NOT EXISTS (
+      d.plan_json IS NOT NULL AND d.completion_status = '完成' AND NOT EXISTS (
         SELECT 1 FROM json_each(d.plan_json) action CROSS JOIN json_each(action.value, '$.sets') planned
         WHERE NOT EXISTS (
           SELECT 1 FROM strength_day_actual_inputs input
@@ -303,7 +332,8 @@ export function registerStrengthDayStatusRoutes(app: Express) {
 
   const planPath = '/api/athletes/:athleteId/strength-day-plan';
   const readPlan = db.prepare(`SELECT status, plan_json AS planJson,
-    planned_duration_min AS plannedDurationMin, actual_duration_min AS actualDurationMin, plan_version AS version
+    planned_duration_min AS plannedDurationMin, actual_duration_min AS actualDurationMin,
+    completion_status AS completionStatus, actual_note AS actualNote, plan_version AS version
     FROM strength_day_statuses WHERE project = ? AND athlete_id = ? AND training_date = ?`);
   const writePlan = db.prepare(`UPDATE strength_day_statuses SET plan_json = ?, planned_duration_min = ?, plan_version = plan_version + 1
     WHERE project = ? AND athlete_id = ? AND training_date = ? AND status = '在训' AND plan_version = ?
@@ -314,8 +344,9 @@ export function registerStrengthDayStatusRoutes(app: Express) {
     ON CONFLICT(project, athlete_id, training_date) DO NOTHING
     RETURNING plan_version AS version`);
   function planResult(project: string, athleteId: number, date: string, actions: StrengthPlannedAction[], version: number,
-    durations: Pick<PlanRow, 'plannedDurationMin' | 'actualDurationMin'> = { plannedDurationMin: null, actualDurationMin: null }) {
-    return { plannedDurationMin: durations.plannedDurationMin, actualDurationMin: durations.actualDurationMin,
+    durations: Partial<Pick<PlanRow, 'plannedDurationMin' | 'actualDurationMin' | 'completionStatus' | 'actualNote'>> = {}) {
+    return { plannedDurationMin: durations.plannedDurationMin ?? null, actualDurationMin: durations.actualDurationMin ?? null,
+      completionStatus: durations.completionStatus ?? '完成', actualNote: durations.actualNote ?? '',
       actions, version, actual: readStrengthDayActual({ project, athleteId, date }, actions) };
   }
 
@@ -402,7 +433,7 @@ export function registerStrengthDayStatusRoutes(app: Express) {
     const body = actualUpdate.safeParse(req.body);
     if (!id.success || !body.success)
       return res.status(400).json({ message: '请核对训练组、实际次数和重量。' });
-    const { project, date, version, actualDurationMin, sets } = body.data;
+    const { project, date, version } = body.data;
     const athleteId = id.data;
     const scope = { project, athleteId, date };
     db.exec('BEGIN IMMEDIATE');
@@ -417,6 +448,10 @@ export function registerStrengthDayStatusRoutes(app: Express) {
         return res.status(409).json({ message: '当日需要标记为在训并已有计划，才能录入实际完成情况。' });
       }
       const actions = JSON.parse(row.planJson) as StrengthPlannedAction[];
+      const completionStatus = body.data.completionStatus ?? row.completionStatus;
+      const actualNote = body.data.actualNote ?? row.actualNote;
+      const actualDurationMin = completionStatus === '未参加' ? null : body.data.actualDurationMin;
+      const sets = actualValues(completionStatus, body.data.sets);
       const plannedIds = new Set(actions.flatMap((action) => action.sets.map((set) => set.id)));
       if (plannedIds.size !== sets.length || new Set(sets.map((set) => set.id)).size !== sets.length
         || sets.some((set) => !plannedIds.has(set.id))) {
@@ -430,6 +465,7 @@ export function registerStrengthDayStatusRoutes(app: Express) {
         && (actualById.get(id)?.actualWeightKg ?? null) === actualWeightKg
         && (actualById.get(id)?.durationMin ?? null) === (durationMin ?? null)
         && (actualById.get(id)?.rpe ?? null) === (rpe ?? null))
+        && row.completionStatus === completionStatus && row.actualNote === actualNote
         && row.actualDurationMin === actualDurationMin) {
         db.exec('COMMIT');
         return res.json(existing);
@@ -439,15 +475,59 @@ export function registerStrengthDayStatusRoutes(app: Express) {
         return res.status(409).json({ message: '计划或实测数据已更新，请重新打开弹窗后录入。' });
       }
       saveStrengthDayActual(scope, actions, sets, req.authUser!.id, actualDurationMin);
-      db.prepare(`UPDATE strength_day_statuses SET actual_duration_min = ?, plan_version = plan_version + 1
-        WHERE project = ? AND athlete_id = ? AND training_date = ?`).run(actualDurationMin, project, athleteId, date);
+      db.prepare(`UPDATE strength_day_statuses SET actual_duration_min = ?, completion_status = ?, actual_note = ?, plan_version = plan_version + 1
+        WHERE project = ? AND athlete_id = ? AND training_date = ?`).run(actualDurationMin, completionStatus, actualNote, project, athleteId, date);
       const result = planResult(project, athleteId, date, actions, row.version + 1,
-        { plannedDurationMin: row.plannedDurationMin, actualDurationMin });
+        { plannedDurationMin: row.plannedDurationMin, actualDurationMin, completionStatus, actualNote });
       db.exec('COMMIT');
       return res.json(result);
     } catch (error) {
       if (db.isTransaction) db.exec('ROLLBACK');
       throw error;
+    }
+  });
+
+  app.put('/api/strength-day-actual-batch', requireAuth, requireRole('SCC', 'REG', 'TD', 'DMD'), (req, res) => {
+    const body = batchActualUpdate.safeParse(req.body);
+    if (!body.success) return res.status(400).json({ message: '请核对批量实际完成数据。' });
+    const { project, date, rows } = body.data;
+    const user = req.authUser!;
+    const uniqueAthletes = new Set(rows.map(row => row.athleteId));
+    if (uniqueAthletes.size !== rows.length)
+      return res.status(400).json({ message: '批量名单中存在重复运动员。' });
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const results: Array<ReturnType<typeof planResult> & { athleteId: number }> = [];
+      for (const rowInput of rows) {
+        const athleteId = rowInput.athleteId;
+        if (!permitted(user, athleteId, project)) throw new Error('无权录入所选运动员的实际完成情况。');
+        const current = readPlan.get(project, athleteId, date) as PlanRow | undefined;
+        if (!current?.planJson || current.status !== '在训') throw new Error('所选运动员没有可录入的当日体能计划。');
+        if (current.version !== rowInput.version) throw new Error('部分运动员的计划已变化，请刷新后重试。');
+        const actions = JSON.parse(current.planJson) as StrengthPlannedAction[];
+        const plannedIds = new Set(actions.flatMap(action => action.sets.map(set => set.id)));
+        const values = actualValues(rowInput.status, rowInput.sets);
+        if (values.length !== plannedIds.size || new Set(values.map(set => set.id)).size !== values.length || values.some(set => !plannedIds.has(set.id)))
+          throw new Error('部分运动员的训练组已变化，请刷新后重试。');
+        saveStrengthDayActual({ project, athleteId, date }, actions, values, user.id, rowInput.status === '未参加' ? null : rowInput.actualDurationMin);
+        db.prepare(`UPDATE strength_day_statuses SET actual_duration_min = ?, completion_status = ?, actual_note = ?, plan_version = plan_version + 1
+          WHERE project = ? AND athlete_id = ? AND training_date = ?`).run(
+          rowInput.status === '未参加' ? null : rowInput.actualDurationMin,
+          rowInput.status, rowInput.note, project, athleteId, date);
+        results.push({ athleteId, ...planResult(project, athleteId, date, actions, current.version + 1, {
+          plannedDurationMin: current.plannedDurationMin,
+          actualDurationMin: rowInput.status === '未参加' ? null : rowInput.actualDurationMin,
+          completionStatus: rowInput.status,
+          actualNote: rowInput.note,
+        }) });
+      }
+      db.exec('COMMIT');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ plans: results });
+    } catch (error) {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      const message = error instanceof Error ? error.message : '批量保存实际完成失败。';
+      return res.status(message.startsWith('无权') ? 403 : 409).json({ message });
     }
   });
 }

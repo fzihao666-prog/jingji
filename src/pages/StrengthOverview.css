@@ -590,6 +590,20 @@
   border-bottom: 1px solid var(--line);
 }
 
+.strength-actual-meta {
+  display: grid;
+  grid-template-columns: 8em minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 10px;
+  font-size: var(--text-small);
+}
+
+.strength-actual-meta label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
 .strength-plan-duration-field {
   display: inline-flex;
   align-items: center;

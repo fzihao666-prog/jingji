@@ -1,0 +1,26 @@
+.strength-batch-dialog { width: min(1180px, calc(100% - 24px)); }
+.strength-batch-progress { display: grid; gap: 6px; margin-top: 10px; }
+.strength-batch-progress > span { height: 9px; background: var(--line); border-radius: 999px; overflow: hidden; }
+.strength-batch-progress i { display: block; height: 100%; background: #1769e0; border-radius: inherit; }
+.strength-batch-toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--mist); }
+.strength-batch-search { display: flex; align-items: center; gap: 6px; flex: 1 1 240px; background: var(--paper); border: 1px solid var(--line); border-radius: 7px; padding: 0 9px; }
+.strength-batch-search input { border: 0; outline: 0; min-width: 0; flex: 1; padding: 8px 0; font: inherit; background: transparent; }
+.strength-batch-body { padding: 12px 16px; overflow: auto; max-height: min(62vh, 680px); }
+.strength-batch-athlete { border: 1px solid var(--line); border-radius: 9px; margin-bottom: 8px; overflow: hidden; }
+.strength-batch-athlete.is-selected { border-color: #9ebff5; }
+.strength-batch-athlete-head { display: grid; grid-template-columns: minmax(170px, 1.2fr) 1fr 1fr 130px auto; gap: 10px; align-items: center; padding: 9px 10px; background: var(--paper); }
+.strength-batch-athlete-head label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.strength-batch-athlete-head select, .strength-batch-detail input { width: 100%; min-width: 0; padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: var(--paper); }
+.strength-batch-detail { padding: 0 10px 10px; background: var(--mist); }
+.strength-batch-detail table { width: 100%; border-collapse: collapse; font-size: var(--text-small); }
+.strength-batch-detail th, .strength-batch-detail td { padding: 6px; border-top: 1px solid var(--line); text-align: left; }
+.strength-batch-detail th { font-weight: 600; }
+.strength-batch-note { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 8px; align-items: center; margin-top: 8px; }
+.strength-batch-dialog footer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.strength-batch-selected { margin-right: auto; font-weight: 600; color: #1558b8; }
+@media (max-width: 760px) {
+  .strength-batch-athlete-head { grid-template-columns: 1fr 1fr; }
+  .strength-batch-athlete-head label { grid-column: 1 / -1; }
+  .strength-batch-detail { overflow-x: auto; }
+  .strength-batch-detail table { min-width: 650px; }
+}

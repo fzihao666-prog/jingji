@@ -27,7 +27,7 @@ import type {
   SpecialTrainingAthlete,
 } from '../shared/special-training';
 import type { SPORT_MODULES, SportRules } from '../shared/sport-rules';
-import type { StrengthActualSet, StrengthDayPlan, StrengthDayPlanImportPreview, StrengthDayPlanImportResult } from '../shared/strength-day-plan';
+import type { StrengthActualSet, StrengthCompletionStatus, StrengthDayPlan, StrengthDayPlanImportPreview, StrengthDayPlanImportResult } from '../shared/strength-day-plan';
 import type { StrengthCatalogMetric, StrengthEntryForm } from '../shared/strength-model';
 import type { StrengthDayStatus, StrengthPersonalAttendance, StrengthTeamAttendance, StrengthWorkbenchMember } from '../shared/strength-day-status';
 import type { BasicSubmissionReport, SubmissionReport } from '../shared/submission-report';
@@ -1482,7 +1482,7 @@ export const api = {
     return request<{
       days: { date: string; plannedLoad: number; actualLoad: number | null }[];
       actualLoads: { date: string; load: number }[];
-      entries: (Omit<StrengthDayPlan, 'version'> & {
+      entries: (StrengthDayPlan & {
         date: string;
         athleteId: number;
         status: string;
@@ -1536,11 +1536,30 @@ export const api = {
     date: string,
     version: number,
     sets: StrengthActualSet[],
-    actualDurationMin: number | null
+    actualDurationMin: number | null,
+    completionStatus: StrengthCompletionStatus,
+    actualNote: string
   ) {
     return request<StrengthDayPlan>(`/api/athletes/${athleteId}/strength-day-actual`, {
       method: 'PUT',
-      body: JSON.stringify({ project, date, version, sets, actualDurationMin }),
+      body: JSON.stringify({ project, date, version, sets, actualDurationMin, completionStatus, actualNote }),
+    });
+  },
+  saveStrengthDayActualBatch(
+    project: Project,
+    date: string,
+    rows: Array<{
+      athleteId: number;
+      version: number;
+      status: StrengthCompletionStatus;
+      note: string;
+      sets: StrengthActualSet[];
+      actualDurationMin: number | null;
+    }>
+  ) {
+    return request<{ plans: Array<StrengthDayPlan & { athleteId: number }> }>('/api/strength-day-actual-batch', {
+      method: 'PUT',
+      body: JSON.stringify({ project, date, rows }),
     });
   },
   dailySrpe(

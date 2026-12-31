@@ -16,10 +16,15 @@ export type StrengthPlannedAction = {
 export type StrengthDayPlan = {
   plannedDurationMin?: number | null;
   actualDurationMin?: number | null;
+  completionStatus?: StrengthCompletionStatus;
+  actualNote?: string;
   actions: StrengthPlannedAction[];
   actual: StrengthActualSet[];
   version: number;
 };
+
+export const STRENGTH_COMPLETION_STATUSES = ['完成', '部分完成', '未参加'] as const;
+export type StrengthCompletionStatus = typeof STRENGTH_COMPLETION_STATUSES[number];
 
 export const STRENGTH_DAY_ACTUAL_SOURCE = 'strength_day_actual';
 

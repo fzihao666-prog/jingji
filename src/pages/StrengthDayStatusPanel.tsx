@@ -4,7 +4,7 @@ import { api } from '../api';
 import { ChartCard } from '../components/PageLayout';
 import type { Project } from '../types';
 import { withActual } from './StrengthDayPlanTable';
-import type { StrengthActualSet, StrengthDayPlan, StrengthPlannedAction } from '../../shared/strength-day-plan';
+import type { StrengthActualSet, StrengthCompletionStatus, StrengthDayPlan, StrengthPlannedAction } from '../../shared/strength-day-plan';
 import { StrengthDayPlanDialog } from './StrengthDayPlanDialog';
 import { hasRecordedActual, StrengthDayActualDialog } from './StrengthDayActualDialog';
 
@@ -129,10 +129,10 @@ export function StrengthDayStatusPanel({
     }
   }
 
-  async function saveActual(sets: StrengthActualSet[], actualDurationMin: number | null) {
+  async function saveActual(sets: StrengthActualSet[], actualDurationMin: number | null, completion: StrengthCompletionStatus, note: string) {
     if (!recordingActual) return;
     try {
-      const saved = await api.saveStrengthDayActual(athleteId, project, date, recordingActual.version, sets, actualDurationMin);
+      const saved = await api.saveStrengthDayActual(athleteId, project, date, recordingActual.version, sets, actualDurationMin, completion, note);
       setPlan(saved);
       refresh();
     } catch (error) {
@@ -193,6 +193,7 @@ export function StrengthDayStatusPanel({
       {editingPlan && <StrengthDayPlanDialog name={name} date={date} actions={editingPlan.actions} plannedDurationMin={editingPlan.plannedDurationMin}
         onSave={savePlan} onClose={() => setEditingPlan(null)} />}
       {recordingActual && <StrengthDayActualDialog name={name} date={date} actions={withActual(recordingActual)}
+        completionStatus={recordingActual.completionStatus} actualNote={recordingActual.actualNote}
         actualDurationMin={recordingActual.actualDurationMin} readOnly={hasRecordedActual(recordingActual)}
         onSave={saveActual} onClose={() => setRecordingActual(null)} />}
     </ChartCard>

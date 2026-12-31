@@ -89,17 +89,26 @@ it('每日SRPE校验登录、项目和人员范围，阅览账号可读取授权
   const path = `${baseUrl}/api/strength/daily-srpe?athleteIds=99001&project=ROWING&from=2026-12-11&to=2026-12-11`;
   const headers = { Authorization: `Bearer ${jwt.sign({ id: 99001, sessionVersion: 1 }, secret)}` };
   expect((await fetch(path)).status).toBe(401);
-  expect((await fetch(path.replace('project=ROWING', 'project=VOLLEYBALL'), {headers})).status).toBe(403);
-  expect((await fetch(path.replace('project=ROWING', 'project=invalid'), {headers})).status).toBe(400);
+  expect(
+    (await fetch(path.replace('project=ROWING', 'project=VOLLEYBALL'), { headers })).status
+  ).toBe(403);
+  expect((await fetch(path.replace('project=ROWING', 'project=invalid'), { headers })).status).toBe(
+    400
+  );
   db.exec(`INSERT INTO project_teams(id,project,name) VALUES(99031,'ROWING','阅览测试队');
     UPDATE athletes SET team_id=99031,team='阅览测试队' WHERE id=99001;
     INSERT INTO users(id,username,password_hash,display_name,role) VALUES(99031,'srpe_observer','synthetic','合成阅览账号','OBS');
     INSERT INTO user_project_permissions(user_id,project,granted_by) VALUES(99031,'ROWING',99001);
     INSERT INTO user_team_permissions(user_id,project,team,granted_by) VALUES(99031,'ROWING','阅览测试队',99001);
     INSERT INTO athletes(id,name,project) VALUES(99032,'无权测试队员','ROWING');`);
-  const observer = { Authorization: `Bearer ${jwt.sign({id:99031,sessionVersion:1}, secret)}` };
-  expect((await fetch(path, {headers:observer})).status).toBe(200);
-  expect((await fetch(path.replace('athleteIds=99001','athleteIds=99032'),{headers:observer})).status).toBe(403);
+  const observer = {
+    Authorization: `Bearer ${jwt.sign({ id: 99031, sessionVersion: 1 }, secret)}`,
+  };
+  expect((await fetch(path, { headers: observer })).status).toBe(200);
+  expect(
+    (await fetch(path.replace('athleteIds=99001', 'athleteIds=99032'), { headers: observer }))
+      .status
+  ).toBe(403);
 });
 
 it('旧库升级及重复启动后通过实际完成接口保存、读取和重试，保留原关联与时长', async () => {
@@ -133,10 +142,16 @@ it('旧库升级及重复启动后通过实际完成接口保存、读取和重�
   });
   expect(response.status).toBe(200);
   expect(
-    db.prepare('SELECT duration_min, rpe FROM strength_day_actual_inputs WHERE athlete_id=99001').get()
+    db
+      .prepare('SELECT duration_min, rpe FROM strength_day_actual_inputs WHERE athlete_id=99001')
+      .get()
   ).toEqual({ duration_min: 30, rpe: 7 });
   expect(
-    db.prepare('SELECT duration_min, rpe FROM strength_result_sets WHERE training_session_id IN (SELECT id FROM training_sessions WHERE athlete_id=99001)').get()
+    db
+      .prepare(
+        'SELECT duration_min, rpe FROM strength_result_sets WHERE training_session_id IN (SELECT id FROM training_sessions WHERE athlete_id=99001)'
+      )
+      .get()
   ).toEqual({ duration_min: 30, rpe: 7 });
   expect(
     db.prepare('SELECT rpe, srpe FROM training_sessions WHERE athlete_id=99001').get()
@@ -254,4 +269,100 @@ it.each([0, null])('保存后重新读取并原值重存，计划与实际时长
       )
       .get()
   ).toEqual({ duration_min: 0, duration_reported: minutes === null ? 0 : 1 });
+});
+
+function actualFixture() {
+  const date = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
+  const project = 'ROWING';
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: 'Bearer ' + jwt.sign({ id: 99001, sessionVersion: 1 }, secret),
+  };
+  const rows = (['完成', '部分完成', '未参加'] as const).map((status, index) => {
+    const athleteId = 99101 + index;
+    db.prepare('INSERT INTO athletes(id,name,project) VALUES(?,?,?)').run(
+      athleteId,
+      '演示' + '甲乙丙'[index],
+      project
+    );
+    const actions = [
+      { id: actionId, name: '深蹲', sets: [{ id: setId, plannedReps: 10, plannedWeightKg: 20 }] },
+    ];
+    db.prepare(
+      "INSERT INTO strength_day_statuses(project,athlete_id,training_date,status,plan_json,plan_version) VALUES(?,?,?,'在训',?,1)"
+    ).run(project, athleteId, date, JSON.stringify(actions));
+    return {
+      athleteId,
+      version: 1,
+      status,
+      note: '备注' + index,
+      actualDurationMin: 5,
+      sets: [
+        { id: setId, actualReps: index === 1 ? 6 : 10, actualWeightKg: 20, durationMin: 5, rpe: 4 },
+      ],
+    };
+  });
+  return { date, project, headers, rows };
+}
+
+it('批量实录回滚、三种状态回读、单人仅改备注和改为未参加', async () => {
+  const { date, project, headers, rows } = actualFixture();
+  const put = (path: string, body: object) =>
+    fetch(baseUrl + path, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ date, project, ...body }),
+    });
+  const batch = '/api/strength-day-actual-batch';
+  const path = '/api/athletes/99101/strength-day-actual';
+  const read = async () =>
+    (
+      await fetch(
+        baseUrl + '/api/athletes/99101/strength-day-plan?project=' + project + '&date=' + date,
+        { headers }
+      )
+    ).json();
+  expect((await put(batch, { rows: [rows[0], rows[0]] })).status).toBe(400);
+  expect((await put(batch, { rows: [rows[0], { ...rows[1], version: 0 }] })).status).toBe(409);
+  expect((await put(batch, { rows: [rows[0], { ...rows[2], sets: [] }] })).status).toBe(409);
+  expect((await put(batch, { rows: [rows[0], { ...rows[1], athleteId: 999999 }] })).status).toBe(
+    403
+  );
+  expect(await read()).toMatchObject({ version: 1, actual: [] });
+  expect((await put(batch, { rows })).status).toBe(200);
+  const summary = await (
+    await fetch(
+      baseUrl + '/api/strength-day-summary?project=' + project + '&from=' + date + '&to=' + date,
+      { headers }
+    )
+  ).json();
+  expect(summary).toMatchObject({
+    entries: expect.arrayContaining([
+      expect.objectContaining({ athleteId: 99101, completionStatus: '完成', actualNote: '备注0' }),
+      expect.objectContaining({
+        athleteId: 99102,
+        completionStatus: '部分完成',
+        actualNote: '备注1',
+        actual: [expect.objectContaining({ actualReps: 6 })],
+      }),
+      expect.objectContaining({
+        athleteId: 99103,
+        completionStatus: '未参加',
+        actualNote: '备注2',
+        actual: [],
+        actualDurationMin: null,
+      }),
+    ]),
+  });
+  const single = { sets: rows[0].sets, actualDurationMin: 5, version: 2, actualNote: '新备注' };
+  expect((await put(path, single)).status).toBe(200);
+  expect(await read()).toMatchObject({ version: 3, actualNote: '新备注', actual: rows[0].sets });
+  expect((await put(path, { ...single, version: 3, completionStatus: '未参加' })).status).toBe(200);
+  expect(await read()).toMatchObject({
+    version: 4,
+    completionStatus: '未参加',
+    actual: [],
+    actualDurationMin: null,
+  });
+  expect(db.prepare('SELECT id FROM training_sessions WHERE athlete_id=99101').all()).toEqual([]);
 });

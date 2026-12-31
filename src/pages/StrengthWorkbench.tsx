@@ -7,6 +7,7 @@ import { formatNumber } from '../utils';
 import { buildPagerItems, pageRange } from '../utils/pagination';
 import { hasRecordedActual, StrengthDayActualDialog } from './StrengthDayActualDialog';
 import { StrengthDayPlanDialog } from './StrengthDayPlanDialog';
+import { StrengthDayActualBatchDialog } from './StrengthDayActualBatchDialog';
 import { withActual } from './StrengthDayPlanTable';
 import type { useStrengthPeriodSummary } from './StrengthPeriodSummary';
 import { strengthWorkbenchRows, type WorkbenchFilter } from './strength-workbench';
@@ -81,6 +82,7 @@ export function StrengthWorkbench({ project, teamName, date, summary, onSaved }:
   const [filter, setFilter] = useState<WorkbenchFilter | null>('unplanned');
   const [page, setPage] = useState(1);
   const [editor, setEditor] = useState<{ member: Target; mode: Mode; plan: StrengthDayPlan; canRecord: boolean }>();
+  const [batchOpen, setBatchOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState('');
   const request = useRef<AbortController | null>(null);
@@ -91,6 +93,10 @@ export function StrengthWorkbench({ project, teamName, date, summary, onSaved }:
   const { result, error, retry } = summary;
   const members = result?.workbench;
   const rows = members ? strengthWorkbenchRows(members, result.entries) : [];
+  const batchEntries = result?.entries.filter(entry => entry.date === date && entry.status === '在训' && entry.actions.length > 0).map(entry => ({
+    ...entry,
+    athleteName: members?.find(member => member.id === entry.athleteId)?.name ?? String(entry.athleteId),
+  })) ?? [];
   const visible = filter === null ? rows : rows.filter(row => row.matches[filter]);
   const pager = pageRange(page, pageSize, visible.length);
 
@@ -135,6 +141,7 @@ export function StrengthWorkbench({ project, teamName, date, summary, onSaved }:
     <header className="strength-workbench-heading">
       <BarChart3 size={22} aria-hidden="true" /><h2 id={heading} ref={headingElement} tabIndex={-1}>今日训练工作台</h2>
       <span>{teamName ?? '全部授权运动员'}</span>
+      {batchEntries.length > 0 && <button type="button" className="primary-button strength-workbench-batch-button" onClick={() => setBatchOpen(true)}>批量录入实际</button>}
     </header>
     <div className="strength-workbench-cards">
       {cards.map(([key, label, Icon, tone]) => (
@@ -165,7 +172,9 @@ export function StrengthWorkbench({ project, teamName, date, summary, onSaved }:
             <tbody>{visible.slice(pager.start - 1, pager.end).map(row => {
               const planned = row.setCount > 0;
               const planAction = planned ? '编辑计划' : '添加计划';
-              const actual = row.matches.completed ? `已达成（${row.recordedCount} 组）`
+              const actual = row.completionStatus === '未参加' ? '未参加'
+                : row.completionStatus === '部分完成' ? `部分完成（已录 ${row.recordedCount}/${row.setCount} 组）`
+                : row.matches.completed ? `已达成（${row.recordedCount} 组）`
                 : row.matches.incomplete ? `次数未达计划（${row.recordedCount} 组）`
                 : planned && row.recordedCount === row.setCount ? `已录（${row.recordedCount} 组）`
                 : row.hasActualInput ? `已录 ${row.recordedCount}/${row.setCount} 组 · 待补录`
@@ -214,11 +223,14 @@ export function StrengthWorkbench({ project, teamName, date, summary, onSaved }:
         saved();
       }} />}
     {editor?.mode === 'actual' && <StrengthDayActualDialog name={editor.member.name} date={date}
-      actions={withActual(editor.plan)} actualDurationMin={editor.plan.actualDurationMin} readOnly={hasRecordedActual(editor.plan)} onClose={close} onSave={async (sets, actualDurationMin) => {
-        await api.saveStrengthDayActual(editor.member.id, project, date, editor.plan.version, sets, actualDurationMin);
+      completionStatus={editor.plan.completionStatus} actualNote={editor.plan.actualNote}
+      actions={withActual(editor.plan)} actualDurationMin={editor.plan.actualDurationMin} readOnly={hasRecordedActual(editor.plan)} onClose={close} onSave={async (sets, actualDurationMin, completion, note) => {
+        await api.saveStrengthDayActual(editor.member.id, project, date, editor.plan.version, sets, actualDurationMin, completion, note);
         saved();
       }} />}
     {editor?.mode === 'compare' && <Comparison name={editor.member.name} date={date} plan={editor.plan}
       canRecord={editor.canRecord} onClose={close} onRecord={() => setEditor({ ...editor, mode: 'actual' })} />}
+    {batchOpen && <StrengthDayActualBatchDialog project={project} date={date} entries={batchEntries}
+      onClose={() => setBatchOpen(false)} onSaved={() => { setBatchOpen(false); onSaved(); }} />}
   </section>;
 }

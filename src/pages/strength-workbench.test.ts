@@ -3,6 +3,16 @@ import { strengthWorkbenchRows, type WorkbenchEntry } from './strength-workbench
 
 const actions = [{ id: 'action', name: '深蹲', sets: [{ id: 'set', plannedReps: 6, plannedWeightKg: 80 }] }];
 
+it('未参加已登记，部分完成即使次数达标也不计为已完成', () => {
+  const members = [1, 2].map(id => ({ id, name: String(id), injuryStatus: null, hasPhysicalSession: false }));
+  const rows = strengthWorkbenchRows(members, [
+    { athleteId: 1, status: '在训', actions, actual: [], completionStatus: '未参加' },
+    { athleteId: 2, status: '在训', actions, actual: [{ id: 'set', actualReps: 6, actualWeightKg: 80 }], completionStatus: '部分完成' },
+  ]);
+  expect(rows[0].matches).toMatchObject({ missing: false, completed: false, incomplete: true });
+  expect(rows[1].matches).toMatchObject({ missing: false, completed: false, incomplete: true });
+});
+
 it('逐日状态、计划与实录筛出对应运动员，伤病限制按训练情况统计', () => {
   const members = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id => ({
     id, name: String(id), injuryStatus: id === 4 ? 'rehab' as const : null, hasPhysicalSession: id === 3,
