@@ -381,6 +381,44 @@
 .slot-editor .slot-inline-actions {
   gap: 2px;
 }
+.slot-editor button.slot-training-requirements {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #1463c1;
+  font: inherit;
+  cursor: pointer;
+}
+
+.slot-editor .slot-training-requirements[aria-expanded='true'] {
+  color: #004698;
+  font-weight: 600;
+}
+
+.slot-editor .slot-training-requirements[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.slot-editor .slot-training-requirements:hover {
+  color: #0053df;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.slot-editor .slot-training-requirements:active {
+  color: #102e66;
+}
+
+.slot-editor .slot-training-requirements:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
 .slot-editor .slot-text {
   background: transparent;
   border-color: transparent;

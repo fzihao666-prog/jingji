@@ -18,14 +18,23 @@ const optionalNumber = (max: number) =>
 
 export const ergResultSchema = z
   .object({
-    distance: z.union([z.literal(2000), z.literal(5000), z.literal(6000)]),
+    distance: z.number().int().positive().max(500000),
+    groupMetres: z.number().int().positive().optional(),
+    elapsed: z.number().positive().max(86400).optional(),
+    averageHeartRate: z.number().positive().max(250).optional(),
+    maxHeartRate: z.number().positive().max(250).optional(),
+    hearts: z.array(z.number().positive().max(250).nullable()).max(100).optional(),
+    powers: z.array(z.number().min(0).max(3000).nullable()).max(100).optional(),
     time: z.number().positive().finite().max(3600),
     rate: z.number().min(0).max(100).nullable(),
     power: z.number().min(0).max(3000).nullable(),
-    splits: z.array(z.number().positive().finite().max(3600).nullable()).max(12),
-    rates: z.array(z.number().min(0).max(100).nullable()).max(12),
+    splits: z.array(z.number().positive().finite().max(3600).nullable()).max(100),
+    rates: z.array(z.number().min(0).max(100).nullable()).max(100),
   })
-  .refine((v) => v.splits.length === v.distance / 500 && v.rates.length === v.distance / 500)
+  .refine((v) => (v.groupMetres || [2000,5000,6000].includes(v.distance)) &&
+    v.splits.length === v.distance / (v.groupMetres ?? 500) &&
+    [v.rates,v.hearts,v.powers].every(a=>!a || a.length===v.splits.length) &&
+    (!v.elapsed || v.elapsed>=v.time) && (!v.maxHeartRate || (v.averageHeartRate??0)<=v.maxHeartRate))
   .refine((v) => v.splits.every((x) => x === null || x <= v.time));
 
 // 本人填报与教练代填共用同一份校验，保证两条写入路径口径一致。
@@ -56,9 +65,8 @@ export const sessionSchema = z
   })
   .refine(
     (row) =>
-      row.averageHeartRate === null ||
-      row.maxHeartRate === null ||
-      row.averageHeartRate <= row.maxHeartRate,
+      (row.averageHeartRate ?? row.ergResult?.averageHeartRate ?? 0) <=
+      (row.maxHeartRate ?? row.ergResult?.maxHeartRate ?? 250),
     { path: ['averageHeartRate'] }
   );
 
@@ -123,18 +131,22 @@ export function deleteSessionErgResult(sessionId: number): void {
 }
 
 function syncErgResult(athleteId: number, sessionId: number, row: SessionInput, createdBy: number | null): void {
-  const context = 'training_session:' + sessionId;
   deleteSessionErgResult(sessionId);
   const erg = row.ergResult;
   if (!erg) return;
-  const code = erg.distance === 2000 ? 'erg_2k_sec' : erg.distance === 5000 ? 'erg_5000_sec' : 'erg_6k_sec';
-  const protocol = '测功仪 ' + erg.distance + ' m';
-  const prefix = 'erg_' + erg.distance + '_';
+  storeErgScore(athleteId,sessionId,row.date,createdBy,erg);
+}
+
+export function storeErgScore(athleteId:number,sessionId:number,date:string,createdBy:number|null,erg:z.infer<typeof ergResultSchema>,part?:{protocol:string; attempt:number; itemId:string; distance:number; timed:boolean; step:number; heart:number|null;peak:number|null; custom:boolean}){
+  const context='training_session:'+sessionId;
+  const code = part?.custom ? 'erg_interval_sec' : erg.groupMetres ? 'erg_interval_sec' : erg.distance === 2000 ? 'erg_2k_sec' : erg.distance === 5000 ? 'erg_5000_sec' : 'erg_6k_sec';
+  const protocol = part?.protocol ?? (erg.groupMetres ? '测功仪 '+erg.groupMetres+' m × '+erg.splits.length : '测功仪 ' + erg.distance + ' m');
+  const prefix = part?.custom || erg.groupMetres ? 'erg_interval_' : 'erg_' + erg.distance + '_';
   const inserted = db
     .prepare(`INSERT INTO test_sessions(athlete_id,test_date,test_type,protocol,source,quality,is_demo,created_by,
     project_code,project_status,project_source,protocol_code,context_key,attempt_order)
-    VALUES(?,?,'专项测试',?,'training_report','valid',0,?,'ROWING','confirmed','authenticated_write',?,?,1)`)
-    .run(athleteId, row.date, protocol, createdBy, protocol, context);
+    VALUES(?,?,'专项测试',?,'training_report','valid',0,?,'ROWING','confirmed','authenticated_write',?,?,?)`)
+    .run(athleteId, date, protocol, createdBy, protocol, context,part?.attempt??1);
   const testSessionId = Number(inserted.lastInsertRowid);
   const definition = db.prepare(
     "INSERT INTO metric_definitions(code,label,domain,unit,direction,frequency,projects_json) VALUES(?,?,'special',?,?,'phase','[\"ROWING\"]') ON CONFLICT(code) DO NOTHING"
@@ -147,10 +159,21 @@ function syncErgResult(athleteId: number, sessionId: number, row: SessionInput, 
     definition.run(key, protocol + label, unit, unit === 's' ? 'lower_better' : 'neutral');
     write.run(testSessionId, key, value, unit);
   };
+  if(part){
+    put(prefix+'distance',part.distance,'实际距离','m');
+    put(prefix+'heart',part.heart,'平均心率','bpm');
+    put(prefix+'peak',part.peak,'最高心率','bpm');
+    put(prefix+'step',part.step,'分段长度',part.timed?'s':'m');
+  }
+  put(prefix+'metres',erg.groupMetres??null,'单组距离','m');
+  if(erg.groupMetres) put(prefix+'groups',erg.splits.length,'完成组数','组');
+  put(prefix+'elapsed',erg.elapsed??null,'含间歇总时间','s');
+  erg.hearts?.forEach((v,i)=>put(prefix+'hr_'+i,v,'第'+(i+1)+'段心率','bpm'));
+  erg.powers?.forEach((v,i)=>put(prefix+'power_'+i,v,'第'+(i+1)+'段功率','W'));
   put(code, erg.time, '用时', 's');
   put(prefix + 'rate', erg.rate, '平均桨频', 'spm');
   put(prefix + 'power', erg.power, '平均功率', 'W');
-  erg.splits.forEach((v, i) => put(prefix + 'split_' + i, v, '第' + (i + 1) + '段用时', 's'));
+  erg.splits.forEach((v, i) => put(prefix + (part?.timed?'distance_':'split_') + i, v, '第' + (i + 1) + (part?.timed?'段距离':'段用时'),part?.timed?'m':'s'));
   erg.rates.forEach((v, i) => put(prefix + 'rate_' + i, v, '第' + (i + 1) + '段桨频', 'spm'));
 }
 
@@ -238,10 +261,10 @@ export function insertSession(
         row.distance === null ? 0 : 1,
         row.rpe,
         (row.duration !== null && row.rpe !== null ? row.duration * row.rpe : null),
-        row.averageHeartRate,
-        row.maxHeartRate,
-        row.averagePowerW,
-        row.strokeRateSpm,
+        row.averageHeartRate ?? row.ergResult?.averageHeartRate ?? null,
+        row.maxHeartRate ?? row.ergResult?.maxHeartRate ?? null,
+        row.averagePowerW ?? row.ergResult?.power ?? null,
+        row.strokeRateSpm ?? row.ergResult?.rate ?? null,
         source,
         createdBy
       );
@@ -307,10 +330,10 @@ export function updateSession(
     row.distance === null ? 0 : 1,
     row.rpe,
     (row.duration !== null && row.rpe !== null ? row.duration * row.rpe : null),
-    row.averageHeartRate,
-    row.maxHeartRate,
-    row.averagePowerW,
-    row.strokeRateSpm,
+    row.averageHeartRate ?? row.ergResult?.averageHeartRate ?? null,
+    row.maxHeartRate ?? row.ergResult?.maxHeartRate ?? null,
+    row.averagePowerW ?? row.ergResult?.power ?? null,
+    row.strokeRateSpm ?? row.ergResult?.rate ?? null,
     id,
     athleteId
   );

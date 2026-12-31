@@ -1,3 +1,118 @@
+.template-preview-dialog.actual-grid .erg-sheet input.erg-mark,
+.template-preview-dialog.actual-grid .erg-sheet tbody tr:not(.erg-inline) td input.erg-mark {
+  width: 15px;
+  min-width: 15px;
+  height: 15px;
+  min-height: 15px;
+  padding: 0;
+  margin: 0 5px 0 0;
+  vertical-align: middle;
+  cursor: pointer;
+  accent-color: #1558b8;
+}
+.actual-grid .erg-sheet tbody tr:has(.erg-mark:checked) td:first-child {
+  background: #edf5ff;
+}
+.actual-grid .erg-batch > .week-plan-actions:last-child {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.actual-dialog fieldset > div:first-child:not(.erg-batch) {
+  display: grid;
+  gap: 6px;
+}
+.actual-grid .erg-batch:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  background: var(--mist);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 12px;
+}
+.template-preview-dialog.actual-grid .test-template-panel .erg-batch > select {
+  flex: 1 1 305px;
+  width: auto;
+  max-width: 380px;
+}
+.actual-grid .erg-batch .week-plan-actions {
+  gap: 8px;
+  font-size: 13px;
+}
+.actual-grid .erg-batch .week-plan-actions:last-child {
+  margin-left: auto;
+}
+.actual-grid .erg-batch .week-plan-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: auto;
+}
+.actual-grid .erg-batch .week-plan-actions button {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: inherit;
+}
+.actual-grid .erg-tools button[aria-expanded=true] {
+  color: #10479d;
+  font-weight: 600;
+}
+.actual-grid .template-preview-body,
+.actual-grid #actual-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.actual-grid #actual-form fieldset {
+  display: contents;
+}
+.actual-grid #actual-form {
+  gap: 6px;
+}
+.actual-grid #actual-form fieldset > :not(.erg-sheet) {
+  flex-shrink: 0;
+}
+.actual-grid #actual-form .erg-sheet {
+  min-height: 140px;
+  max-height: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.actual-grid .erg-sheet::-webkit-scrollbar {
+  height: 15px;
+  width: 14px;
+}
+.actual-grid .erg-sheet::-webkit-scrollbar-track {
+  background: #edf2f8;
+}
+.actual-grid .erg-sheet::-webkit-scrollbar-thumb {
+  background: #8196b1;
+  border: 2px solid #edf2f8;
+  border-radius: 9px;
+}
+.actual-grid .erg-sheet::-webkit-scrollbar-thumb:hover {
+  background: #46658e;
+}
+.actual-grid .erg-sheet td.duration-error {
+  background: #fff1ed;
+  box-shadow: inset 0 0 0 2px #be3328;
+}
+.actual-grid .duration-error small {
+  display: block;
+  padding-bottom: 4px;
+}
+.actual-grid .duration-error small,
+.actual-grid .duration-prompt {
+  color: #aa221a;
+}
+.actual-grid .duration-prompt {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
 .actual-summary {
   font-size: var(--text-small);
   padding: 8px;

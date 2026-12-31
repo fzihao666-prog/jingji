@@ -31,7 +31,7 @@ it('按运动项目提供测功仪，自动补齐指标且保留已有桨频', (
     { ...base, content: '测功仪' },
     { ...part, fields: [{ name: '桨频', value: '24', unit: '次/分', target: true, actual: true }] }
   );
-  expect(fields.map((f) => f.name)).toEqual(['桨频', '组间歇', '目标成绩', '心率', '功率']);
+  expect(fields.map((f) => f.name)).toEqual(['桨频', '组间歇', '目标成绩', '心率', '功率', '目标配速']);
   expect(fields[0].value).toBe('24');
 });
 it('逐组覆盖默认重量，摘要与导出反映单组调整', () => {

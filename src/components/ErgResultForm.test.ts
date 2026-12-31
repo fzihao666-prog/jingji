@@ -31,7 +31,11 @@ describe('测功仪实际成绩表单', () => {
 
   it('必填项缺失或分段超出总用时给出提示', () => {
     expect(() => parseErgDraft({ ...valid(), time: '6:60.0' })).toThrow('总用时');
-    expect(() => parseErgDraft({ ...valid(), rate: '' })).toThrow('平均桨频');
+    expect(parseErgDraft({ ...valid(), rate: '' }).rate).toBeNull();
+    const result=parseErgDraft({...emptyErgDraft(),time:'11:51.3',elapsed:'27:51.3',metres:'250',groups:'16',hearts:['155']});
+    expect(result.distance).toBe(4000);
+    expect(result.hearts?.[0]).toBe(155);
+    expect(result.splits).toHaveLength(16);
     expect(() => parseErgDraft({ ...valid(), time: '1:00' })).toThrow('第 1 段');
   });
 });

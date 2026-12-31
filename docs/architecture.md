@@ -1,4 +1,5 @@
 # 竞迹系统架构
+测功仪子项的 ergMode、ergSplit 保存在计划 JSON。专项实际的 ergItems 按计划子项 ID 校验后随同一个人课次事务保存，training_session 上下文与 attempt_order 关联子项顺序。标准距离成绩沿用原统计，其余通过 /api/special-tests/erg 的 details=1 按日期、人员、来源及训练规格查询。
 
 > 本文描述当前代码库的实际架构、模块边界、核心数据流和演进约束。
 >

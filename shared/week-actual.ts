@@ -12,7 +12,7 @@ export type WeekActual = {
     reason: string;
     revision: number;
   }[];
-  records: (ActualValues & Attendance & { athleteId: number; sessionId: string; date: string })[];
+  records: (ActualValues & Attendance & { athleteId: number; sessionId: string; date: string; ergScores?: { itemId:string; metrics: Record<string,number> }[] })[];
 };
 export type ActualAction =
   | {
@@ -24,5 +24,5 @@ export type ActualAction =
   | {
       kind: 'save';
       sessionId: string;
-      rows: (ActualValues & Attendance & { athleteId: number; ergResult?: ErgResultInput })[];
+      rows: (ActualValues & Attendance & { athleteId: number; ergResult?: ErgResultInput; ergItems?: import("./erg-plan.js").PlannedErg[] })[];
     };

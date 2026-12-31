@@ -1,5 +1,6 @@
+import {ergPlan} from '../../shared/erg-plan';
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { ChevronDown, Plus } from 'lucide-react';
 import type { TeamPlanItem, TeamPlanSession, PlanField } from '../../shared/team-plan';
 import { metricsFor, presetOf } from './plan-presets';
 export function PlanPartInputs({
@@ -38,8 +39,13 @@ export function PlanPartInputs({
     (erg || part.metres == null);
   const split = fields.some((f) => f.byGender);
   const count = fields.length + (split ? 1 : 0) + (tech || water ? 3 : 1);
+  const [more, showMore] = useState(false);
+  const targets: Record<string,string> = {桨频:'目标桨频',目标成绩:'单组目标成绩',心率:'目标心率区间',功率:'目标功率'};
+  const extra = (name:string) => erg && ['心率','功率','目标配速'].includes(name);
+  const spec=ergPlan(part);
+  if(erg && !spec.grouped)targets['目标成绩']='目标总用时';
   const columns = erg
-    ? 'repeat(8,minmax(0,1fr)) 112px'
+    ? 'repeat(auto-fit,minmax(108px,1fr))'
     : 'minmax(105px,1.5fr) repeat(' + count + ', minmax(0,1fr)) ' + (strength ? '158px' : '112px');
 
   function patch(i: number, p: Partial<PlanField> | null) {
@@ -69,6 +75,7 @@ export function PlanPartInputs({
           onChange={(e) => {
             const v = e.target.value === '' ? null : e.target.valueAsNumber;
             const next = { ...part, [key]: v };
+            if(erg && key==='metres' && !spec.grouped)next.groups=1;
             if (key === 'groups') setPage(0);
             if (key === 'minutesPerGroup' && v == null) next.durationMin = null;
             if (
@@ -110,18 +117,32 @@ export function PlanPartInputs({
       data-split={split}
       className={'slot-part' + (index > 0 ? ' slot-following' : '')}
     >
+      {erg && <div className="week-plan-actions">
+       <label>训练方式 <select value={spec.mode} onChange={event=>{
+         const mode=event.target.value as TeamPlanItem['ergMode'];
+         change({...part,ergMode:mode,ergSplit:undefined,minutesPerGroup:null,
+          metres:mode==='time'?null:part.metres,groups:mode==='interval'?part.groups??1:1,
+          distanceKm:null,fields:fields.filter(f=>mode==='interval'||f.name!=='组间歇')});
+       }}>
+        <option value="distance">固定距离</option><option value="time">固定时间</option><option value="interval">分组间歇</option>
+       </select></label>
+       {!spec.grouped && <label>每段{spec.timed?'分钟':'米'} <input style={{width:86}} type="number" min={1}
+         value={part.ergSplit??(spec.timed?5:500)} onChange={e=>change({...part,ergSplit:Number(e.target.value)||undefined})}/></label>}
+       {spec.valid && <strong>{spec.grouped?spec.metres*spec.count+' 米':spec.count+' 段'}</strong>}
+      </div>}
       <div
         className={'slot-grid slot-data' + (compact ? ' slot-compact-row' : '')}
         style={compact ? { gridTemplateColumns: columns } : undefined}
       >
         {!erg && title}
         {(tech || water) && number('minutesPerGroup', '每组时长（分钟）')}
-        {(erg || part.metres != null) && number('metres', '单组距离（米）')}
-        {number('groups', '组数')}
+        {(erg ? !spec.timed : part.metres != null) && number('metres', erg && !spec.grouped?'训练距离（米）':'单组距离（米）')}
+        {(!erg || spec.grouped) && number('groups', '组数')}
         {(tech || water) && number('distanceKm', '距离（公里）')}
-        {fields.map((f, i) => (
+        {erg && number("durationMin","计划用时（分钟）")}
+        {fields.map((f, i) => extra(f.name) || (erg && !spec.grouped && f.name==="组间歇") ? null : (
           <div className="slot-field" key={i}>
-            {erg && i === 1 && number('durationMin', '计划用时（分钟）')}
+
             {f.byGender ? (
               <div key={i} className="slot-pair">
                 {(['male', 'female'] as const).map((k) => (
@@ -143,11 +164,11 @@ export function PlanPartInputs({
             ) : (
               <label key={i}>
                 <span className="slot-field-label">
-                  {f.name}
+                  {erg ? targets[f.name] ?? f.name : f.name}
                   {f.unit ? '（' + f.unit + '）' : ''}
                 </span>
                 <input
-                  aria-label={f.name + (f.unit ? '（' + f.unit + '）' : '')}
+                  aria-label={(erg ? targets[f.name] ?? f.name : f.name) + (f.unit ? '（' + f.unit + '）' : '')}
                   maxLength={100}
                   placeholder="选填"
                   value={f.value}
@@ -200,6 +221,19 @@ export function PlanPartInputs({
           </button>
         </div>
       </div>
+      {erg && <div>
+        <button
+          type="button"
+          className="slot-training-requirements"
+          aria-expanded={more}
+          onClick={() => showMore(!more)}
+        >
+          更多训练要求 <ChevronDown size={14} aria-hidden="true" />
+        </button>
+        {more && <div className="slot-grid">{fields.map((f,i)=>extra(f.name) && <label key={i}>{targets[f.name] ?? f.name}（{f.unit}）
+          <input value={f.value} maxLength={100} placeholder={f.name==='心率'?'下限–上限':'选填'} onChange={e=>patch(i,{value:e.target.value})}/>
+        </label>)}</div>}
+      </div>}
       {editing && (
         <div className="slot-options">
           {erg && (

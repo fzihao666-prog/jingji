@@ -1811,6 +1811,16 @@ export const api = {
       specialTestComparison: SpecialTestComparison | null;
     }>(`/api/special-training/overview?${params}`);
   },
+  ergHistoryRows(query:import('../shared/erg-tests').ErgQuery) {
+    const params=new URLSearchParams({details:'1',from:query.from,to:query.to,distance:String(query.distance),source:query.source??'all'});
+    if(query.teamId) params.set('teamId',String(query.teamId));
+    return request<import('../shared/erg-plan').ErgHistoryRow[]>('/api/special-tests/erg?'+params);
+  },
+  saveErgWorkbook(teamId: number | null, rows: (import('../server/data-import/ergometer-workbook').ErgRecord & { athleteId: number; replace: boolean })[]) {
+    return request<{ conflicts: number[] }>('/api/special-tests/erg/batch', {
+      method: 'POST', body: JSON.stringify({ teamId, rows }),
+    });
+  },
   ergTests(query:import('../shared/erg-tests').ErgQuery,entry?:{date:string;rows:import('../shared/erg-tests').ErgScore[]}){
 const {from,to,distance,teamId,source}=query
 const params=new URLSearchParams({from,to,distance:String(distance)})

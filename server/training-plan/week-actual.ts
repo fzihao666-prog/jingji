@@ -1,3 +1,6 @@
+import {ergPlan} from '../../shared/erg-plan.ts';
+import {ergDistances,isErgSession} from '../../shared/erg-tests.ts';
+import {storeErgScore} from '../athlete/training-session-service.ts';
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole } from '../core/auth.ts';
@@ -23,6 +26,14 @@ import type { WeekActual } from '../../shared/week-actual.ts';
 
 const sessionId = z.string().min(1).max(100);
 const metric = z.number().finite().nullable();
+const optionalMetric=(max:number)=>z.number().min(0).max(max).nullable();
+const score=z.object({
+  itemId:sessionId,time:z.number().positive().max(86400),distance:z.number().positive().max(500000),
+  elapsed:optionalMetric(86400),rate:optionalMetric(100),power:optionalMetric(3000),
+  heart:optionalMetric(250),peak:optionalMetric(250),
+  values:z.array(z.number().positive().nullable()).min(1).max(100),
+  rates:z.array(optionalMetric(100)).max(100),hearts:z.array(optionalMetric(250)).max(100),powers:z.array(optionalMetric(3000)).max(100)
+}).refine(r=>(r.elapsed===null||r.elapsed>=r.time)&&(r.peak??250)>=(r.heart??0)&&[r.rates,r.hearts,r.powers].every(a=>a.length===r.values.length));
 const action = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('check'),
@@ -45,6 +56,7 @@ const action = z.discriminatedUnion('kind', [
           duration: metric,
           distance: metric,
           rpe: metric,
+          ergItems:z.array(score).min(1).max(100).optional(),
           ergResult: ergResultSchema.optional(),
         })
       )
@@ -75,7 +87,7 @@ function handle(req: Request, res: Response) {
     const snapshot = (): WeekActual => {
       const records = db
         .prepare(
-          `SELECT s.athlete_id AS athleteId,l.session_id AS sessionId,s.session_date AS date,
+          `SELECT s.id AS trainingId,s.athlete_id AS athleteId,l.session_id AS sessionId,s.session_date AS date,
  CASE WHEN s.duration_reported=1 THEN s.duration_min END AS duration,
  CASE WHEN s.distance_reported=1 THEN s.distance_km END AS distance,s.rpe,a.status,a.note
  FROM training_plan_execution_links l JOIN training_sessions s ON s.id=l.training_session_id
@@ -87,12 +99,36 @@ function handle(req: Request, res: Response) {
  AND lower(s.source) NOT LIKE '%estimated%' AND lower(s.source) NOT LIKE '%synthetic%'
  AND lower(s.source) NOT LIKE '%simulation%'`
         )
-        .all(plan.rootId, plan.teamId, plan.project) as WeekActual['records'];
+        .all(plan.rootId, plan.teamId, plan.project) as unknown as (WeekActual['records'][number] & {trainingId?:number})[];
+      if(plan.project==='ROWING' && records.length && plan.data.sessions.some(s=>isErgSession(s.content,s.activityCode))){
+        const indexed=new Map(records.map(r=>[r.trainingId,r]));
+        const scores=db.prepare(`SELECT l.training_session_id trainingId,
+          json_extract(session.value, '$.items[' || (t.attempt_order - 1) || '].id') itemId,
+          json_group_object(m.metric_code,m.value_num) metrics
+          FROM training_plan_execution_links l JOIN training_plans p ON p.id=l.plan_id
+          JOIN json_each(p.plan_data,'$.sessions') session ON json_extract(session.value,'$.id')=l.session_id
+          JOIN test_sessions t ON t.context_key='training_session:'||l.training_session_id
+          JOIN training_sessions s ON s.id=l.training_session_id AND s.athlete_id=t.athlete_id
+          JOIN test_measurements m ON m.test_session_id=t.id
+          WHERE p.root_id=? AND p.team_id=? AND t.source='training_report' AND t.project_code='ROWING'
+          AND t.is_demo=0 AND m.is_demo=0 AND m.source='training_report' AND m.metric_code GLOB 'erg_*'
+          GROUP BY t.id`).all(plan.rootId,plan.teamId) as {trainingId:number;itemId:string|null;metrics:string}[];
+        for(const score of scores){
+          const record=indexed.get(score.trainingId);
+          if(!record || !score.itemId)continue;
+          const metrics:Record<string,number>={};
+          for(const [key,value] of Object.entries(JSON.parse(score.metrics) as Record<string,number>)){
+            metrics[/^erg_(2k|6k|5000)_sec$/.test(key)?'sec':key.replace(/^erg_(interval|\d+)_/,'')]=value;
+          }
+          (record.ergScores??=[]).push({itemId:score.itemId,metrics});
+        }
+      }
+      for(const record of records)delete record.trainingId;
       const absent = db
         .prepare(
           "SELECT a.athlete_id AS athleteId,a.session_id AS sessionId,a.training_date AS date,a.status,a.note,null AS duration,null AS distance,null AS rpe FROM plan_attendance a JOIN training_plans p ON p.id=a.plan_id WHERE p.root_id=? AND p.team_id=? AND a.status='未参加'"
         )
-        .all(plan.rootId, plan.teamId) as WeekActual['records'];
+        .all(plan.rootId, plan.teamId) as unknown as WeekActual['records'];
       for (const a of absent)
         if (
           !records.some(
@@ -168,8 +204,14 @@ function handle(req: Request, res: Response) {
           continue;
         }
         const target = resolveTeamPlanSessions(plan, athleteId).find((t) => t.id === s.id)!;
+        const {ergItems, ...base}=values;
+        if(ergItems && (values.ergResult||plan.project!=='ROWING'||!isErgSession(target.content,target.activityCode)||new Set(ergItems.map(e=>e.itemId)).size!==ergItems.length))
+          throw new Conflict('请核对测功仪子项');
+        const only=ergItems?.length===1?ergItems[0]:undefined;
         const row = sessionSchema.safeParse({
-          ...values,
+          ...base,
+          ...(ergItems?{distance:ergItems.reduce((sum,e)=>sum+e.distance,0)/1000,
+            averageHeartRate:only?.heart,maxHeartRate:only?.peak,averagePowerW:only?.power,strokeRateSpm:only?.rate}:{}),
           teamPlanId: id,
           planSessionId: s.id,
           date: s.date,
@@ -180,7 +222,25 @@ function handle(req: Request, res: Response) {
         });
         if (!row.success)
           throw new TrainingInputError(member.name + '的时长、距离、RPE 或训练内容不符合填报要求');
-        saveAttendance(insertSession(athleteId, row.data, COACH_REPORT_SOURCE, user.id));
+        const trainingId=insertSession(athleteId,row.data,COACH_REPORT_SOURCE,user.id);
+        saveAttendance(trainingId);
+        for(const result of ergItems??[]){
+          const index=target.items?.findIndex(item=>item.id===result.itemId)??-1;
+          const item=target.items?.[index];
+          if(!item)throw new Conflict('测功仪子项已变更');
+          const spec=ergPlan(item);
+          const total=spec.timed?result.distance:result.time;
+          const sum=result.values.reduce<number>((acc,n)=>acc+(n??0),0);
+          const count=spec.free?1:spec.grouped?(spec.timed?result.time/spec.step:result.distance/spec.metres):Math.ceil((spec.timed?result.time:result.distance)/spec.step);
+          if(!spec.valid||count!==result.values.length||count>spec.count||sum>total+0.1||
+            (result.values.every(n=>n!=null)&&Math.abs(total-sum)>0.1))
+            throw new Conflict(member.name+'的分段和合计不匹配');
+          const standard=!spec.grouped&&!spec.timed&&spec.step===500&&ergDistances.some(d=>d===result.distance)&&result.distance===spec.target;
+          const protocol=standard?'测功仪 '+result.distance+' m':'测功仪 '+spec.label;
+          storeErgScore(athleteId,trainingId,s.date,user.id,{...result,
+            groupMetres:spec.grouped&&!spec.timed?spec.metres:undefined,splits:result.values,elapsed:result.elapsed??undefined},
+            {protocol,attempt:index+1,itemId:item.id,custom:!standard,step:spec.step,timed:spec.timed,distance:result.distance,heart:result.heart,peak:result.peak});
+        }
       }
     }
     if (change)

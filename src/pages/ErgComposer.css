@@ -1,0 +1,272 @@
+.template-preview-dialog.slot-editor.erg-composer {
+  width: min(1440px, 96vw);
+}
+.erg-composer .template-preview-body {
+  padding: 0;
+}
+.erg-composer .slot-work {
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 0;
+}
+.erg-composer .slot-rail {
+  padding: 18px 14px;
+  background: #f7f9fc;
+  border-right: 1px solid #e1e7ef;
+}
+.erg-composer .slot-entry {
+  padding: 22px;
+  display: block;
+}
+.erg-composer .template-preview-heading h2,
+.actual-grid .template-preview-heading h2 {
+  border-left: 4px solid #b41434;
+  padding-left: 12px;
+  font-size: 20px;
+}
+.erg-composer .template-preview-heading > div:first-child,
+.actual-grid .template-preview-heading > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.erg-composer .template-preview-heading .slot-library {
+  margin-left: auto;
+}
+.erg-composer button.erg-stage,
+.erg-composer button.erg-add,
+.erg-composer .erg-line button {
+  background: transparent;
+  color: #274565;
+  border: 0;
+  font: inherit;
+  border-radius: 8px;
+  cursor: pointer;
+  padding: 9px 16px;
+}
+.erg-composer button.erg-stage {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  gap: 6px;
+  padding: 12px;
+}
+.erg-stage small {
+  font-size: 13px;
+  color: #64758e;
+}
+.erg-composer button.erg-stage[aria-pressed='true'] {
+  background: #edf4ff;
+  color: #1558b8;
+  box-shadow: inset 0 0 0 1px #a3c7ff;
+}
+.erg-composer .erg-stage[aria-pressed='true'] small,
+.erg-composer button.erg-add,
+.erg-composer .erg-line .erg-more {
+  color: #1659bc;
+}
+.erg-composer .erg-more:hover {
+  text-decoration: underline;
+}
+.erg-composer .erg-more[aria-expanded='true'] {
+  font-weight: bold;
+}
+.erg-line,
+.erg-fields,
+.erg-total {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.erg-seg {
+  display: flex;
+  background: #eff2f7;
+  padding: 4px;
+  border-radius: 9px;
+  flex-wrap: wrap;
+}
+.erg-composer .erg-line .erg-seg button[aria-pressed='true'] {
+  background: white;
+  color: #1354ae;
+  font-weight: bold;
+  box-shadow: 0 1px 4px #18335822;
+}
+.erg-line button:hover,
+.erg-stage:hover {
+  color: #1558b8;
+}
+.erg-fields {
+  padding: 20px 0;
+}
+.erg-fields label {
+  flex: 1 1 130px;
+  color: #50617a;
+}
+.erg-fields label span {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  border: 1px solid #c8d3e2;
+  border-radius: 7px;
+  padding: 0 10px;
+  margin-top: 6px;
+  background: white;
+}
+.erg-composer .erg-fields span input {
+  border: 0;
+  padding: 8px 0;
+  font-size: 17px;
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+}
+.erg-total {
+  background: #f1f6ff;
+  padding: 16px 18px;
+  justify-content: space-between;
+  color: #526681;
+  border-radius: 9px;
+  margin-bottom: 12px;
+}
+.erg-total b {
+  color: #104ea8;
+  font-size: 18px;
+  padding-left: 8px;
+}
+.erg-rest {
+  margin-left: auto;
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+}
+.erg-composer .erg-rest input {
+  width: auto;
+}
+.erg-management {
+  margin: 10px 0;
+}
+.erg-management summary {
+  cursor: pointer;
+  color: #586d86;
+}
+.erg-composer .slot-entry > .slot-bottom,
+.erg-composer .slot-erg,
+.erg-composer .slot-entry > .slot-total,
+.erg-management:not([open]) ~ .slot-title,
+.erg-management:not([open]) ~ .slot-plan-fields {
+  display: none;
+}
+@media (max-width: 760px) {
+  .erg-composer .slot-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .erg-composer .slot-rail {
+    max-height: 155px;
+    overflow: auto;
+  }
+}
+.template-preview-dialog.erg-composer .erg-build .erg-fields label span input {
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent;
+  padding: 10px 0;
+  font-size: 17px;
+  height: auto;
+}
+.template-preview-dialog.erg-composer .erg-fields label span:focus-within {
+  outline: 2px solid #2463dc;
+}
+.template-preview-dialog.erg-composer .erg-fields label span input:focus {
+  outline: 0;
+}
+.template-preview-dialog.actual-grid
+  .erg-part-selector
+  button:is(.secondary-button, .primary-button) {
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  border-radius: 0;
+  color: #253d5c;
+  padding: 7px 4px;
+  font-size: 15px;
+  font-weight: 400;
+}
+.template-preview-dialog.actual-grid .erg-part-selector button.primary-button {
+  border-bottom: 3px solid #1659bc;
+  color: #1557bb;
+  font-weight: 600;
+}
+.template-preview-dialog.actual-grid .erg-sheet tbody tr:not(.erg-inline) td :is(input, select) {
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  border-radius: 0;
+  padding: 4px 1px;
+  height: 38px;
+  min-width: 0;
+  font: inherit;
+  width: 100%;
+  text-align: center;
+  color: inherit;
+}
+.template-preview-dialog.actual-grid
+  .erg-sheet
+  tbody
+  tr:not(.erg-inline)
+  td
+  input[data-field^='v'] {
+  width: 65px;
+}
+.template-preview-dialog.actual-grid
+  .erg-sheet
+  tbody
+  tr:not(.erg-inline)
+  td
+  input[data-field^='r'] {
+  width: 44px;
+}
+.template-preview-dialog.actual-grid .erg-sheet tbody tr:not(.erg-inline) td input:focus {
+  outline: 2px solid #1659df;
+  outline-offset: -2px;
+}
+.template-preview-dialog.actual-grid .erg-sheet tbody tr:not(.erg-inline) td select {
+  appearance: none;
+  cursor: pointer;
+}
+.template-preview-dialog.actual-grid .erg-sheet tr[data-state='已完成'] td:nth-child(2) {
+  color: #047756;
+}
+.template-preview-dialog.actual-grid .erg-sheet tr[data-state='待核对'] td:nth-child(2) select {
+  appearance: auto;
+}
+.template-preview-dialog.actual-grid .erg-sheet tbody tr:not(.erg-inline) td:nth-child(n + 6) {
+  min-width: 48px;
+}
+.template-preview-dialog.actual-grid
+  .erg-sheet
+  tbody
+  tr:not(.erg-inline)
+  td:has(input[data-field^='v']) {
+  min-width: 66px;
+}
+.template-preview-dialog.actual-grid
+  .erg-sheet
+  tbody
+  tr:not(.erg-inline)
+  td:has(input[data-field^='v'])
+  input {
+  width: 100%;
+}
+.template-preview-dialog.actual-grid
+  .erg-sheet
+  tbody
+  tr:not(.erg-inline)
+  td:has(input[data-field^='r'])
+  input {
+  width: 100%;
+}
+.template-preview-dialog:is(.actual-grid, .erg-composer) .template-preview-footer .primary-button {
+  color: white;
+  background: #1755b4;
+}

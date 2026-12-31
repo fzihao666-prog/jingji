@@ -6,6 +6,9 @@ export type PlanField={name:string;unit:string;value:string;target:boolean;actua
 export type PlanForm={name:string;session:TeamPlanSession;isDefault:boolean}
 export type PlanLibrary={revision:number;forms:PlanForm[]}
 export interface TeamPlanItem {
+  ergMode?: 'distance' | 'time' | 'interval' | 'timedInterval' | 'free';
+  finalRest?: boolean;
+  ergSplit?: number;
   setChanges?: {order:number;reps?:number;kg?:number}[];
   minutesPerGroup?: number | null;
   durationMin?: number | null;

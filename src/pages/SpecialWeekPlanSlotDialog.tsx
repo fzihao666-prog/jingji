@@ -1,3 +1,5 @@
+import {ErgComposer,partTitle} from './ErgComposer';
+import {ergPlan} from '../../shared/erg-plan';
 import { Check, Coffee, Copy, History, Plus, Star } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../api';
@@ -58,6 +60,7 @@ export function SpecialWeekPlanSlotDialog({
   onClose,
   onSave,
 }: Props) {
+  const [partId,selectPart]=useState('');
   const [customIds, setCustomIds] = useState<string[]>([]);
   const [initial] = useState(() => sessions.map(withErgPart));
   const [draft, set] = useState(initial),
@@ -139,6 +142,7 @@ export function SpecialWeekPlanSlotDialog({
       const bad = s.items?.find(
         (p) =>
           !p.title.trim() ||
+          (p.ergMode && !ergPlan(p).valid) ||
           (p.minutesPerGroup != null && !p.groups) ||
           p.fields?.some((f) => !f.name.trim()) ||
           p.setChanges?.some((v) => v.order > (p.groups ?? 0))
@@ -155,7 +159,7 @@ export function SpecialWeekPlanSlotDialog({
           !s.content.trim()
             ? '请填写训练项目名称'
             : bad
-              ? '请检查子项名称、组数和指标名称'
+              ? '请检查子项名称、距离、时长和组数（测功仪最多 100 段）'
               : '时长或距离超过可填范围'
         );
         return;
@@ -182,6 +186,9 @@ export function SpecialWeekPlanSlotDialog({
     )
       onClose();
   }
+  const current=draft.find(item=>item.id===active);
+  const composing=!pick&&!rest&&current&&presetOf(current).name==='测功仪'?current:undefined;
+  const chosen=composing?.items?.find(item=>item.id===partId)??composing?.items?.[0];
   if (!onSave)
     return (
       <TemplatePreviewDialog title={title} busy={false} closeLabel="关闭" onClose={onClose}>
@@ -194,15 +201,16 @@ export function SpecialWeekPlanSlotDialog({
     );
   return (
     <TemplatePreviewDialog
-      className="slot-editor"
-      title={title}
-      subtitle={teamName && teamName + ' · 全队计划'}
+      className={composing?'slot-editor erg-composer':'slot-editor'}
+      title={composing?'编排测功仪训练':title}
+      headingArt={composing&&library&&teamId&&onLibrary?<PlanFormPicker item={composing} library={library} teamId={teamId} project={project} onLibrary={onLibrary} onApply={form=>append(applyForm(fresh(),form))}/>:undefined}
+      subtitle={composing?[title,teamName].filter(Boolean).join(' · '):teamName && teamName + ' · 全队计划'}
       busy={busy}
       footerClose
       onClose={cancel}
       footer={
         <>
-          <strong aria-live="polite">{summary}</strong>
+          <strong aria-live="polite">{composing?'本课合计　'+(composing.distanceKm!=null?Math.round(composing.distanceKm*1000).toLocaleString('en-US')+' 米':summary):summary}</strong>
           {error && <span role="alert">{error}</span>}
           {pick && draft.length > 0 ? (
             <button
@@ -360,8 +368,17 @@ export function SpecialWeekPlanSlotDialog({
         ) : (
           <div className="slot-work">
             <aside className="slot-rail" aria-label="本时段训练">
-              <h3>本时段训练</h3>
+              <h3>{composing?'本课训练顺序':'本时段训练'}</h3>
+              {composing&&<>
+              {composing.items?.map((item,i)=><button key={item.id} type="button" className="erg-stage" aria-pressed={chosen===item} onClick={()=>selectPart(item.id)}>
+                {partTitle(item,i)}<small>{ergPlan(item).valid?ergPlan(item).label:'待填写'}</small>
+              </button>)}
+              <button type="button" className="erg-add" disabled={(composing.items?.length??0)>=50} onClick={()=>{
+                const part=makePart(composing);change(composing,{items:[...composing.items??[],part]});selectPart(part.id)
+              }}>＋ 添加子项</button>
+              </>}
               {draft.map((row) => {
+                if(row===composing)return null;
                 const Icon = presetOf(row).icon;
                 return (
                   <button
@@ -414,6 +431,7 @@ export function SpecialWeekPlanSlotDialog({
                 const next = parts.slice();
                 next.splice(index + 1, 0, part);
                 change(s, { items: next });
+                if(erg)selectPart(part.id);
                 requestAnimationFrame(() =>
                   document
                     .getElementById('part-' + part.id)
@@ -428,6 +446,12 @@ export function SpecialWeekPlanSlotDialog({
                   id={'slot-' + s.id}
                   data-kind={s.category}
                 >
+                  {erg&&chosen&&<ErgComposer key={chosen.id} session={s} part={chosen} change={next=>change(s,{items:parts.map(item=>item===chosen?next:item)})} addGroup={()=>insert(parts.indexOf(chosen),true)}/>}
+                  {erg&&<details className="erg-management"><summary>子项和课次设置</summary>
+                  <div className="slot-actions">
+                  <button type="button" onClick={()=>insert(parts.indexOf(chosen!),true)} disabled={parts.length>=50}>复制子项</button>
+                  {parts.length>1&&<button type="button" onClick={()=>change(s,{items:parts.filter(item=>item!==chosen)})}>删除子项</button>}
+                  </div></details>}
                   <div className="slot-actions slot-title">
                     <span>{categories[s.category]}</span>
                     {customIds.includes(s.id) || !s.content.trim() ? (
@@ -481,7 +505,7 @@ export function SpecialWeekPlanSlotDialog({
                       </button>
                     </div>
                   </div>
-                  {library && teamId && onLibrary && (
+                  {!erg && library && teamId && onLibrary && (
                     <PlanFormPicker
                       key={s.id}
                       item={s}
@@ -538,7 +562,7 @@ export function SpecialWeekPlanSlotDialog({
                         )}
                       </div>
                     )}
-                    {parts.map((p, j) => (
+                    {!erg && parts.map((p, j) => (
                       <PlanPartInputs
                         key={p.id}
                         index={j}

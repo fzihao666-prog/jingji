@@ -1,4 +1,5 @@
 import {
+  ChevronRight,
   Download,
   FileDown,
   FileSpreadsheet,
@@ -688,23 +689,7 @@ function WeekPlanCard({
                     const slotKey = planWeekSlotKey(day.date, code);
                     const slot = weekInfo.slots[slotKey];
                     const change = importChanges?.slots[slotKey];
-                    const text =
-                      summary ? arranged.map(item => <PlanSession key={item.id} session={item} compact={compact} />) :
-                      (slot === 'rest' ? (
-                        planWeekSlotLabel(slot)
-                      ) : (
-                        <>
-                          <span aria-hidden="true">—</span>
-                          <span className="visually-hidden">{planWeekSlotLabel(slot)}</span>
-                        </>
-                      ));
-                    return (
-                      <td
-                        key={day.date}
-                        data-scheduled={!!summary}
-                        data-rest={!summary && slot === 'rest'}
-                      >
-                        {edit || arranged.length > 0 ? (
+                    const renderCell = (items: TeamPlanSession[]) => (
                           <button
                             type="button"
                             className="week-plan-cell"
@@ -723,7 +708,7 @@ function WeekPlanCard({
                               const { clientWidth, clientHeight } = document.documentElement;
                               setHover({
                                 anchor,
-                                sessions: arranged,
+                                sessions: items,
                                 label: `${day.label} ${label} · ${day.date}`,
                                 position: weekPlanPreviewPosition(
                                   anchor.getBoundingClientRect(),
@@ -742,19 +727,56 @@ function WeekPlanCard({
                               });
                             }}
                           >
-                            <span data-empty={!summary}>{text}</span>
+                            <span data-empty={!summary}>{summary ? items.map(item => (
+                              <PlanSession key={item.id} session={item} compact={compact} />
+                            )) : slot === 'rest' ? planWeekSlotLabel(slot) : (
+                              <>
+                                <span aria-hidden="true">—</span>
+                                <span className="visually-hidden">未安排</span>
+                              </>
+                            )}</span>
                             {change && (
                               <small className="week-plan-import-change" data-change={change}>
                                 {change}
                               </small>
                             )}
                           </button>
-                        ) : (
-                          <span className="week-plan-empty-cell">{text}</span>
+                    );
+                    return (
+                      <td
+                        key={day.date}
+                        data-scheduled={!!summary}
+                        data-rest={!summary && slot === 'rest'}
+                      >
+                        {canRecord && summary ? arranged.map((item, index) => {
+                          const registered = new Set(progress?.records
+                            .filter(row => row.sessionId === item.id && row.date === item.date)
+                            .map(row => row.athleteId));
+                          return (
+                            <div className="week-plan-recordable" key={item.id}>
+                              {renderCell([item])}
+                              <div className="week-plan-actions">
+                                <button
+                                  type="button"
+                                  className="week-actual-link"
+                                  title={day.date + ' ' + label + ' 第' + (index + 1) + '项 ' + item.content}
+                                  onClick={() => {
+                                    closeHover();
+                                    setActualId(item.id);
+                                  }}
+                                >
+                                  录入实际完成
+                                  {progress && <span>{registered.size}/{progress.athletes.length}</span>}
+                                  <ChevronRight size={14} aria-hidden />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        }) : edit || summary ? renderCell(arranged) : (
+                          <span className="week-plan-empty-cell">
+                            {slot === 'rest' ? planWeekSlotLabel(slot) : '—'}
+                          </span>
                         )}
-                        {canRecord && summary && <div className="week-plan-actions">
-                          <button type="button" className="secondary-button" onClick={() => { closeHover(); setActualId(arranged[0].id); }}>实际完成 {progress && arranged.map(s=>new Set(progress.records.filter(r=>r.date===s.date&&r.sessionId===s.id).map(r=>r.athleteId)).size+"/"+progress.athletes.length).join(" · ")}</button>
-                        </div>}
                       </td>
                     );
                   })}

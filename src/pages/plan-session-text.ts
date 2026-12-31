@@ -22,9 +22,11 @@ export function sessionText(s: TeamPlanSession) {
     ...(s.items ?? []).map((item) =>
       [
         item.title,
+        item.ergMode==='time'?'固定时间 · 每'+(item.ergSplit??5)+'分钟分段':
+        item.ergMode==='distance'?'固定距离 · 每'+(item.ergSplit??500)+'米分段':item.ergMode==='interval'?'分组间歇':'',
         item.minutesPerGroup!=null ? item.minutesPerGroup+' 分钟 × '+item.groups+' 组（合计 '+item.durationMin+' 分钟）':item.durationMin!=null && item.durationMin+' 分钟',
         item.metres!=null && item.metres+' 米',
-        item.minutesPerGroup==null && item.groups!=null && item.groups+' 组',
+        item.ergMode!=='time' && item.ergMode!=='distance' && item.minutesPerGroup==null && item.groups!=null && item.groups+' 组',
         item.distanceKm!=null && item.distanceKm+' km',
         item.description,
         ...(item.fields ?? []).map(fieldText),

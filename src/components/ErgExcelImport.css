@@ -1,0 +1,20 @@
+.erg-correction-row {
+  background: #fff8ed;
+  padding: 8px;
+}
+.erg-corrections, .erg-corrections label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  white-space: normal;
+}
+.erg-corrections input {
+  max-width: 130px;
+}
+.erg-corrections [aria-invalid="true"] {
+  border-color: #b42318;
+}
+.erg-corrections [role="alert"] {
+  color: #a01c17;
+}

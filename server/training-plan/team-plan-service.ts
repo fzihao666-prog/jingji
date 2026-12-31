@@ -33,6 +33,9 @@ const fields = {
 import {rollup} from '../../shared/plan-detail.ts'
 const item = z
   .object({
+    ergMode:z.enum(['distance','time','interval','timedInterval','free']).optional(),
+    finalRest:z.boolean().optional(),
+    ergSplit:z.number().positive().max(100000).optional(),
     durationMin:metric.optional(), distanceKm:metric.optional(),minutesPerGroup:metric.optional(),
     metres:z.number().positive().max(100000).nullable().optional(),
     groups:z.number().int().positive().max(100000).nullable().optional(),

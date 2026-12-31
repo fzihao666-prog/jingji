@@ -1,4 +1,6 @@
-import { useState, useEffect, Fragment, type ReactNode } from 'react';
+import {normalizeErgTime} from '../../shared/erg-tests';
+import { ErgExcelImport } from '../components/ErgExcelImport';
+import { useState, useEffect, Fragment, type ReactNode, useRef } from 'react';
 import {
   ArrowUpDown,
   ChevronLeft,
@@ -38,7 +40,7 @@ function clock(value?: number | null) {
   return Math.floor(t / 600) + ':' + ((t % 600) / 10).toFixed(1).padStart(4, '0');
 }
 function seconds(s: string) {
-  const parts = s.trim().replace('：', ':').split(':');
+  const parts = normalizeErgTime(s.trim()).split(':');
   if (!s.trim()) return null;
   if (!/^(?:\d+:)?\d+(?:\.\d+)?$/.test(parts.join(':')) || (parts.length === 2 && +parts[1] >= 60))
     return NaN;
@@ -522,6 +524,27 @@ export function ErgTests(p: Props) {
     />
   );
 }
+function OtherScores({rows,people}:{rows:import('../../shared/erg-plan').ErgHistoryRow[];people:Athlete[]}){
+ const [filter,choose]=useState('');
+ const protocols=[...new Set(rows.map(r=>r.protocol))];
+ const active=protocols.includes(filter)?filter:protocols[0];
+ const scores=rows.filter(r=>r.protocol===active&&r.metrics.sec);
+ if(!scores.length)return null;
+ const distances=scores.filter(r=>r.metrics.distance);
+ return <ChartCard title="测功仪 · 分组及其他项目">
+ <select aria-label="训练规格" value={active} onChange={e=>choose(e.target.value)}>
+ {protocols.map(key=><option key={key}>{key}</option>)}</select>
+ <p>{scores.length} 条成绩 · {new Set(scores.map(r=>r.athleteId)).size} 人
+ {distances.length>0&&' · 综合配速 '+clock(distances.reduce((a,r)=>a+r.metrics.sec,0)*500/distances.reduce((a,r)=>a+r.metrics.distance,0))+' /500 m'}</p>
+ <div className="table-scroll"><table className="data-table"><thead><tr>
+ {['日期','姓名','来源','距离 m','有效用时','配速/500 m','桨频','逐段成绩'].map(label=><th key={label}>{label}</th>)}
+ </tr></thead><tbody>{scores.map(({id,date,athleteId,metrics:m,source})=>
+ <tr key={id}><td>{date}</td><td>{people.find(p=>p.id===athleteId)?.name}</td><td>{source==='manual'?'测试录入':'平时训练'}</td>
+ <td>{m.distance??'—'}</td><td>{clock(m.sec)}</td><td>{m.distance?clock(m.sec*500/m.distance):'—'}</td><td>{m.rate??'—'}</td>
+ <td>{Array.from({length:100},(_,i)=>m['distance_'+i]!=null?m['distance_'+i]+'米':m['split_'+i]!=null?clock(m['split_'+i]):null)
+ .map((v,i)=>v?'第'+(i+1)+'段 '+v+(m['rate_'+i]!=null?' / '+m['rate_'+i]+' spm':''):null).filter(Boolean).join(' · ')||'—'}</td></tr>)}</tbody></table></div>
+ </ChartCard>
+}
 function Results({
   teamId,
   from,
@@ -542,10 +565,18 @@ function Results({
   setSource: (s: ErgSource) => void;
 }) {
   const [data, set] = useState<ErgResult[]>();
+  const [other,historyRows]=useState<import('../../shared/erg-plan').ErgHistoryRow[]>([]);
+
   const [error, fail] = useState('');
   const [open, toggle] = useState(false);
   const [retry, reload] = useState(0);
   const [notice, tell] = useState('');
+  useEffect(()=>{
+    let live=true;
+    historyRows([]);
+    api.ergHistoryRows({teamId,from,to,distance,source}).then(rows=>{if(live)historyRows(rows)},e=>{if(live)fail(e.message)});
+    return ()=>{live=false};
+  },[teamId,from,to,distance,source,retry]);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState(0);
   const [sort, setSort] = useState<{ key: ErgSortKey; dir: 1 | -1 }>({ key: 'time', dir: 1 });
@@ -635,6 +666,7 @@ function Results({
         onEntry={() => toggle(true)}
         onBack={() => select(null)}
       />
+      <OtherScores rows={other.filter(r=>roster.some(a=>a.id===r.athleteId)&&(!chosen||chosen===r.athleteId))} people={roster}/>
       <ChartCard title="测功仪">
         {notice && <span role="status">{notice}</span>}
         <ErgKpis items={kpis} />
@@ -785,7 +817,8 @@ function Results({
           saved={(rows, n) => {
             set(rows);
             toggle(false);
-            tell('已保存 ' + n + ' 人的成绩');
+            reload(value=>value+1);
+            tell('已保存 ' + n + ' 条成绩');
           }}
         />
       )}
@@ -911,6 +944,15 @@ function Entry({
   const [error, fail] = useState('');
   const [expanded, expand] = useState<number>();
   const [draft, set] = useState<Record<number, Record<string, string>>>({});
+  const [workbook, setWorkbook] = useState<(import('../../server/data-import/ergometer-workbook').ErgRecord & { athleteId: number; replace: boolean })[]>([]);
+  const [conflicts, setConflicts] = useState<number[]>([]);
+  const staged = useRef(workbook);
+  const [pendingImport, setPendingImport] = useState(0);
+  function updateWorkbook(next: typeof workbook, remaining: number[] = []) {
+    staged.current = next;
+    setWorkbook(next);
+    setConflicts(remaining);
+  }
   const segments = Array.from({ length: distance / 500 }, (_, i) => i);
   const initial = (id: number) =>
     scores.find((s) => s.athleteId === id && s.date === date && s.editable);
@@ -938,7 +980,7 @@ function Entry({
         disabled={busy}
         placeholder={time ? '分:秒' : '—'}
         value={value(a.id, key)}
-        onChange={(e) => set({ ...draft, [a.id]: { ...draft[a.id], [key]: e.target.value } })}
+        onChange={(e) => set({ ...draft, [a.id]: { ...draft[a.id], [key]: time ? normalizeErgTime(e.target.value) : e.target.value } })}
       />
     );
   }
@@ -964,6 +1006,19 @@ function Entry({
           throw Error(a.name + ' 请核对总用时和分段时间');
         rows.push({ athleteId, time, rate: num('rate'), power: num('power'), splits, rates });
       }
+      if (workbook.length) {
+        if (rows.length) throw Error('请先保存手工录入的成绩，再导入 Excel');
+        if (workbook.some(row => row.splits.some(split => split.seconds == null))) throw Error('请核对表中的逐组用时');
+        wait(true);
+        const result = await api.saveErgWorkbook(teamId, workbook);
+        if (result.conflicts.length) {
+          setConflicts(result.conflicts);
+          wait(false);
+          return;
+        }
+        saved(await api.ergTests({ from, to, distance, teamId, source }), workbook.length);
+        return;
+      }
       if (!rows.length) throw Error('请填写成绩');
       wait(true);
       saved(await api.ergTests({ from, to, distance, teamId, source }, { date, rows }), rows.length);
@@ -985,12 +1040,22 @@ function Entry({
           <button className="secondary-button" type="button" disabled={busy} onClick={close}>
             取消
           </button>
-          <button type="button" className="primary-button" disabled={busy} onClick={save}>
+          <button type="button" className="primary-button" disabled={busy || pendingImport > 0} onClick={save}>
             保存成绩
           </button>
         </>
       }
     >
+      <ErgExcelImport people={people} disabled={busy} onPending={setPendingImport} apply={(record, id, replace) => {
+        if (record.splits.length !== record.groups || record.splits.some(split => split.seconds == null))
+          return '缺少完整用时';
+        const current = staged.current;
+        const index = current.findIndex(entry => entry.athleteId === id && entry.date === record.date &&
+          entry.metres === record.metres && entry.groups === record.groups && entry.restSeconds === record.restSeconds);
+        if (index >= 0 && !replace) return '工作簿内有重复成绩';
+        const row = { ...record, athleteId: id, replace: false };
+        updateWorkbook(index < 0 ? [...current, row] : current.map((entry, i) => i === index ? row : entry));
+      }}>{corrections => (
       <div className="table-scroll">
         <table className="data-table erg-table">
           <thead>
@@ -1001,6 +1066,33 @@ function Entry({
             </tr>
           </thead>
           <tbody>
+            {corrections()}
+            {workbook.map((row, index) => (
+              <tr key={row.sheet + ':' + row.row}>
+                <td>{people.find(person => person.id === row.athleteId)?.name}<br />{row.date}</td>
+                <td>{clock(row.splits.reduce((sum, split) => sum + (split.seconds ?? 0), 0))}
+                  <details><summary>逐组用时</summary>
+                    {row.splits.map((split, splitIndex) => <label key={split.order}>第 {split.order} 组（秒）
+                      <input type="number" min="0.01" step="any" value={split.seconds ?? ''} onChange={event => {
+                        const seconds = event.target.valueAsNumber;
+                        updateWorkbook(workbook.map((entry, i) => i !== index ? entry : {
+                          ...entry, splits: entry.splits.map((item, j) => j === splitIndex ? {
+                            ...item, seconds: Number.isFinite(seconds) && seconds > 0 ? seconds : null,
+                          } : item),
+                        }), conflicts);
+                      }} />
+                      {split.seconds == null && <span role="alert">请填写有效用时</span>}
+                    </label>)}
+                  </details>
+                </td>
+                <td colSpan={2}>{row.metres} m × {row.groups} {row.restSeconds != null && ' · 间歇 ' + row.restSeconds + ' 秒'}</td>
+                <td colSpan={2}>{conflicts.includes(index) ? <>
+                  已有成绩
+                  <button type="button" onClick={() => updateWorkbook(workbook.map((entry, i) => i === index ? {...entry, replace: true} : entry), conflicts.filter(i => i !== index))}>采用导入值</button>
+                  <button type="button" onClick={() => updateWorkbook(workbook.filter((_, i) => i !== index), conflicts.filter(i => i !== index).map(i => i > index ? i - 1 : i))}>保留原值</button>
+                </> : row.replace ? '已选择采用导入值' : '待保存'}</td>
+              </tr>
+            ))}
             {people.map((a) => {
               const t = seconds(value(a.id, 'time'));
               return (
@@ -1041,6 +1133,7 @@ function Entry({
           </tbody>
         </table>
       </div>
+      )}</ErgExcelImport>
     </TemplatePreviewDialog>
   );
 }
