@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 
 /** 扩展每日训练状态，保留子表外键、计划与实际完成记录。 */
 export function migrateStrengthDayStatuses(db: DatabaseSync, backupPath?: string) {
+  repairLegacyStatusReferences(db);
   const schema = db
     .prepare(
       "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'strength_day_statuses'"
@@ -56,20 +57,79 @@ export function migrateStrengthDayStatuses(db: DatabaseSync, backupPath?: string
     }
   }
 
-  // 关闭外键检查并启用旧式改名，避免子表外键随临时表改名。
+  // 不改名原表：先创建新表，再替换原表。这样子表外键始终指向
+  // strength_day_statuses，不会把临时表名写进 sqlite_schema。
   db.exec('PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON;');
   try {
     db.exec('BEGIN IMMEDIATE');
-    db.exec('ALTER TABLE strength_day_statuses RENAME TO strength_day_statuses_legacy_status');
-    db.exec(nextSchema);
-    db.exec(
-      `INSERT INTO strength_day_statuses (${fields.join(', ')}) SELECT ${values.join(', ')} FROM strength_day_statuses_legacy_status`
+    const temporaryTable = 'strength_day_statuses_next_status';
+    db.exec(`DROP TABLE IF EXISTS ${temporaryTable}`);
+    const nextSchemaForTemporaryTable = nextSchema.replace(
+      /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["']?strength_day_statuses["']?/iu,
+      `CREATE TABLE ${temporaryTable}`
     );
-    db.exec('DROP TABLE strength_day_statuses_legacy_status');
+    db.exec(nextSchemaForTemporaryTable);
+    db.exec(
+      `INSERT INTO ${temporaryTable} (${fields.join(', ')}) SELECT ${values.join(', ')} FROM strength_day_statuses`
+    );
+    db.exec('DROP TABLE strength_day_statuses');
+    db.exec(`ALTER TABLE ${temporaryTable} RENAME TO strength_day_statuses`);
     for (const object of objects) db.exec(object.sql);
     for (const { name } of [{ name: 'strength_day_statuses' }, ...dependents]) {
       if (db.prepare(`PRAGMA foreign_key_check("${name.replaceAll('"', '""')}")`).all().length)
         throw new Error('每日训练状态迁移外键校验失败');
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw error;
+  } finally {
+    db.exec(
+      `PRAGMA legacy_alter_table = ${legacyAlter ? 'ON' : 'OFF'}; PRAGMA foreign_keys = ${foreignKeys ? 'ON' : 'OFF'};`
+    );
+  }
+}
+
+/**
+ * 修复旧版本迁移留下的子表外键：旧版本先把主表改名为
+ * strength_day_statuses_legacy_status，导致子表 sqlite_schema 保存了这个临时表名。
+ */
+function repairLegacyStatusReferences(db: DatabaseSync) {
+  const legacyName = 'strength_day_statuses_legacy_status';
+  const dependents = db
+    .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND sql LIKE ?")
+    .all(`%${legacyName}%`) as { name: string; sql: string }[];
+  if (!dependents.length) return;
+
+  const foreignKeys = (db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number })
+    .foreign_keys;
+  const legacyAlter = (
+    db.prepare('PRAGMA legacy_alter_table').get() as { legacy_alter_table: number }
+  ).legacy_alter_table;
+  db.exec('PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON;');
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    for (const dependent of dependents) {
+      const temporaryTable = `${dependent.name}_legacy_repair`;
+      const columns = db
+        .prepare(`PRAGMA table_info("${dependent.name.replaceAll('"', '""')}")`)
+        .all() as { name: string }[];
+      const fields = columns.map(({ name }) => `"${name.replaceAll('"', '""')}"`);
+      const repairedSchema = dependent.sql
+        .replace(
+          new RegExp(
+            `CREATE\\s+TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?["']?${dependent.name}["']?`,
+            'iu'
+          ),
+          `CREATE TABLE ${temporaryTable}`
+        )
+        .replaceAll(legacyName, 'strength_day_statuses');
+      db.exec(repairedSchema);
+      db.exec(
+        `INSERT INTO ${temporaryTable} (${fields.join(', ')}) SELECT ${fields.join(', ')} FROM "${dependent.name.replaceAll('"', '""')}"`
+      );
+      db.exec(`DROP TABLE "${dependent.name.replaceAll('"', '""')}"`);
+      db.exec(`ALTER TABLE ${temporaryTable} RENAME TO "${dependent.name.replaceAll('"', '""')}"`);
     }
     db.exec('COMMIT');
   } catch (error) {
