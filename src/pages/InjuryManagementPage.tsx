@@ -15,6 +15,8 @@ import { AppCard, ContentState, PageContainer, PageHeader, SectionHeader } from 
 import { DateToolbar } from '../components/DateToolbar';
 import { EChart } from '../components/EChart';
 import { InjuryRecoveryModule } from '../components/InjuryRecoveryModule';
+import { RehabRecords } from '../components/RehabRecords';
+import { canUseRehab } from '../rehab-access';
 import { AthleteSelectorBar } from './AthleteSelectorBar';
 import type { Athlete, InjuryFeedback, InjuryRecord, PainTrend, Project, ProjectTeam, User } from '../types';
 import type { EChartsOption } from 'echarts';
@@ -62,12 +64,13 @@ type Props = {
   onAthleteChange: (id: number) => void;
   user: User;
   onOpenProfile: (athlete: Athlete) => void;
+  onAthleteCreated: (athlete: Athlete) => void;
   onOpenTestModule?: (kind: 'strength' | 'special', athlete: Athlete) => void;
 };
 
 type PainChange = InjuryRow & { previousPainScore: number | null; change: number };
 
-export function InjuryManagementPage({ project, projects, teamId, teams, athletes, athleteId, from, to, onRangeChange, onProjectChange, onTeamChange, onAthleteChange, user, onOpenProfile, onOpenTestModule }: Props) {
+export function InjuryManagementPage({ project, projects, teamId, teams, athletes, athleteId, from, to, onRangeChange, onProjectChange, onTeamChange, onAthleteChange, user, onOpenProfile, onOpenTestModule, onAthleteCreated }: Props) {
   const [rows, setRows] = useState<InjuryRow[]>([]);
   const [pendingFeedbackRows, setPendingFeedbackRows] = useState<InjuryFeedback[]>([]);
   const [loading, setLoading] = useState(true);
@@ -157,7 +160,7 @@ export function InjuryManagementPage({ project, projects, teamId, teams, athlete
     <PageContainer className="injury-management-page">
       <PageHeader
         eyebrow="健康与恢复"
-        title="伤病管理"
+        title={canUseRehab(user) ? "运动康复" : "伤病管理"}
         supportingContent={<p className="page-supporting-text">关注队伍健康状态、训练限制与复查安排</p>}
         actions={<button type="button" className="primary-button" data-action="edit" onClick={openNewRecord}><ClipboardPlus size={16} aria-hidden="true" />新增伤病记录</button>}
       />
@@ -183,6 +186,17 @@ export function InjuryManagementPage({ project, projects, teamId, teams, athlete
           onChange={onAthleteChange}
         />
       </div>
+
+      {canUseRehab(user) && <RehabRecords
+        key={`${project}:${teamId ?? ''}:${from}:${to}`}
+        project={project}
+        teamId={teamId}
+        teams={teams.filter((team) => teamId === null || team.id === teamId)}
+        athletes={athletes}
+        from={from}
+        to={to}
+        onCreated={onAthleteCreated}
+      />}
 
       {loading ? <ContentState kind="loading" title="正在读取伤病数据" icon={<LoaderCircle className="spin" size={22} />} /> : error ? (
         <ContentState kind="error" title="伤病数据加载失败" description={error} action={<button type="button" className="secondary-button" onClick={load}>重试</button>} />
@@ -232,7 +246,27 @@ export function InjuryManagementPage({ project, projects, teamId, teams, athlete
         </>
       )}
 
-      {selected && <div className="injury-drawer-overlay" role="presentation" onPointerDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><aside className="injury-drawer" role="dialog" aria-modal="true" aria-labelledby="injury-drawer-title"><header><div><span>运动员伤病详情</span><h2 id="injury-drawer-title">{selected.name}</h2></div><button type="button" className="icon-button" onClick={() => setSelected(null)} aria-label="关闭详情"><X size={18} /></button></header><div className="injury-drawer-body"><InjuryRecoveryModule athlete={selected} user={user} focusRecordId={selectedRecordId} onSaved={load} onOpenTestModule={(kind) => onOpenTestModule?.(kind, selected)} /><button type="button" className="secondary-button injury-profile-button" onClick={() => onOpenProfile(selected)}>查看完整运动员档案</button></div></aside></div>}
+      {selected && (
+        <div className="injury-drawer-overlay" role="presentation"
+          onPointerDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}>
+          <aside className="injury-drawer" role="dialog" aria-modal="true" aria-labelledby="injury-drawer-title">
+            <header>
+              <div><span>运动员伤病详情</span><h2 id="injury-drawer-title">{selected.name}</h2></div>
+              <button type="button" className="icon-button" onClick={() => setSelected(null)} aria-label="关闭详情">
+                <X size={18} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="injury-drawer-body">
+              <InjuryRecoveryModule athlete={selected} user={user} focusRecordId={selectedRecordId} onSaved={load}
+                onOpenTestModule={(kind) => onOpenTestModule?.(kind, selected)} />
+              {canUseRehab(user) && <RehabRecords key={selected.id}
+                project={selected.project} athletes={[selected]} athlete={selected} />}
+              <button type="button" className="secondary-button injury-profile-button"
+                onClick={() => onOpenProfile(selected)}>查看完整运动员档案</button>
+            </div>
+          </aside>
+        </div>
+      )}
       {newRecordOpen && <div className="injury-picker-overlay" role="presentation"><section className="injury-picker" role="dialog" aria-modal="true" aria-labelledby="injury-picker-title"><header><h2 id="injury-picker-title">选择运动员</h2><button type="button" className="icon-button" onClick={() => setNewRecordOpen(false)} aria-label="关闭"><X size={18} /></button></header><label><span>运动员</span><select value={newAthleteId} onChange={(event) => setNewAthleteId(Number(event.target.value))}>{athletes.map((athlete) => <option value={athlete.id} key={athlete.id}>{athlete.name} · {athlete.athleteNumber || athlete.id}</option>)}</select></label><footer><button type="button" className="secondary-button" onClick={() => setNewRecordOpen(false)}>取消</button><button type="button" className="primary-button" onClick={() => { const athlete = athleteById.get(newAthleteId); if (athlete) setSelected(athlete); setNewRecordOpen(false); }}>继续</button></footer></section></div>}
     </PageContainer>
   );

@@ -1,3 +1,4 @@
+import { canUseRehab } from '../rehab-access';
 import { SYSTEM_MANAGEMENT_ROLES } from '../../shared/access';
 import {
   ChartNoAxesCombined,
@@ -69,7 +70,7 @@ const dataCollectionGroups: Array<{ key: DataCollectionPageKey; label: string; r
   { key: 'data-management', label: '指标与标准', roles: ['SCC', 'REG', 'TD', 'DMD'] },
 ];
 
-const directNavItems: Array<{
+const defaultDirectNavItems: Array<{
   key: PageKey;
   label: string;
   icon: typeof ChartNoAxesCombined;
@@ -146,6 +147,9 @@ export function AppShell({
   const visibleDataCollectionGroups = dataCollectionGroups.filter(
     (item) => !item.roles || item.roles.includes(user.role)
   );
+  const directNavItems = canUseRehab(user) ? defaultDirectNavItems.map((item) =>
+    item.key === 'injury-management' ? { ...item, label: '运动康复' } : item
+  ) : defaultDirectNavItems;
   const dataCollectionCurrent = visibleDataCollectionGroups.find((item) => item.key === page);
   const visibleOrganizationGroups = organizationGroups.filter((item) =>
     item.roles.includes(user.role)

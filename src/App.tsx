@@ -1,3 +1,4 @@
+import { canUseRehab } from './rehab-access';
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, getToken, setToken } from './api';
 import { pageFromLocation, pageNeedsProject } from './page-routing';
@@ -475,7 +476,8 @@ export default function App() {
     return (
       <>
         {page === 'overview' && (
-          <OverviewPage {...shared} period={overviewPeriod} user={user} filters={trainingFilters} />
+          <OverviewPage {...shared} period={overviewPeriod} user={user} filters={trainingFilters}
+            onOpenRehab={canUseRehab(user) ? () => changePage('injury-management') : undefined} />
         )}
         {page === 'week-plans' && <TeamWeekPage project={project} teamId={teamId} teamName={teams.find(t=>t.id===teamId)?.name}
           filters={renderTrainingFilters(undefined,false)} onNavigationGuardChange={setNavigationGuard} />}
@@ -603,6 +605,9 @@ export default function App() {
               setRecords([]);
             }}
             onAthleteChange={setAthleteId}
+            onAthleteCreated={(created) => setAthletes((current) =>
+              [...current.filter((athlete) => athlete.id !== created.id), created]
+            )}
             user={user}
             onOpenProfile={(athlete) => {
               if (!changePage('personal')) return;

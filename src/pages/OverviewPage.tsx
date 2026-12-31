@@ -47,6 +47,7 @@ type Props = {
   onProjectChange: (project: Project) => void;
   user: User;
   period?: OverviewPeriod;
+  onOpenRehab?: () => void;
 };
 
 type CardSize = 'metric' | 'third' | 'half' | 'wide' | 'full';
@@ -329,7 +330,12 @@ export function OverviewPage(props: Props) {
     ),
     'injury-analysis': (
       <AppCard variant="chart" className="professional-panel analysis-feature-panel">
-        <PanelHeading title="运动损伤评估" subtitle={`${scopeLabel} · 最新伤病记录 · 训练可用性`} />
+        {props.onOpenRehab ? (
+          <div className="training-analytics-heading-row">
+            <PanelHeading title="运动损伤评估" subtitle={`${scopeLabel} · 最新伤病记录 · 训练可用性`} />
+            <button type="button" className="secondary-button" onClick={props.onOpenRehab}>查看康复</button>
+          </div>
+        ) : <PanelHeading title="运动损伤评估" subtitle={`${scopeLabel} · 最新伤病记录 · 训练可用性`} />}
         <InjuryAssessmentChart
           injuries={overview?.injuries || []}
           athleteCount={scopeAthleteCount}
