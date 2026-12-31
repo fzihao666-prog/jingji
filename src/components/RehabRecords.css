@@ -1,0 +1,175 @@
+.rehab-records,
+.rehab-form,
+.rehab-form fieldset,
+.rehab-detail {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rehab-records p,
+.rehab-detail p {
+  margin: 0;
+}
+
+.rehab-actions,
+.rehab-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+
+.rehab-filters label,
+.rehab-form label {
+  display: grid;
+  gap: 5px;
+  font-size: 0.875rem;
+}
+
+.rehab-filters input,
+.rehab-filters select,
+.rehab-form input,
+.rehab-form textarea,
+.rehab-form select {
+  border: 1px solid var(--border, #eaebec);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.rehab-dialog {
+  width: min(620px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  border: 1px solid var(--border, #eaebec);
+  border-radius: 12px;
+  padding: 20px;
+  color: inherit;
+}
+
+.rehab-dialog::backdrop {
+  background: rgb(22 35 51 / 45%);
+}
+
+.rehab-dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.rehab-dialog h2 {
+  margin: 0;
+}
+
+.rehab-form fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.rehab-form textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.rehab-upload {
+  border: 1px dashed var(--border, #eaebec);
+  padding: 10px;
+  border-radius: 6px;
+}
+
+.rehab-files {
+  padding-left: 20px;
+  margin: 0;
+}
+
+.rehab-files li {
+  overflow-wrap: anywhere;
+}
+
+.rehab-files button {
+  margin-left: 8px;
+}
+
+.rehab-preview {
+  max-width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+}
+
+.rehab-history-item {
+  border-top: 1px solid var(--border, #eaebec);
+  padding: 10px 0;
+}
+
+.rehab-history-item summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.rehab-history-item summary span,
+.rehab-history-item summary small {
+  display: block;
+  margin: 4px 0 0 16px;
+}
+
+.rehab-history-item summary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rehab-detail {
+  margin: 12px 0 0 16px;
+  justify-items: start;
+}
+
+.rehab-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rehab-import-dialog {
+  width: min(1040px, calc(100% - 24px));
+}
+
+.rehab-import {
+  display: grid;
+  gap: 12px;
+}
+
+.rehab-import p {
+  margin: 0;
+}
+
+.rehab-import-table {
+  overflow: auto;
+}
+
+.rehab-import-table table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 790px;
+  text-align: left;
+}
+
+.rehab-import-table :is(th, td) {
+  padding: 8px;
+  border-bottom: 1px solid var(--border, #eaebec);
+  vertical-align: top;
+}
+
+.rehab-import-table small {
+  display: block;
+  max-width: 240px;
+  overflow-wrap: anywhere;
+}
+
+.rehab-import-table select {
+  max-width: 175px;
+  margin: 3px 0;
+}

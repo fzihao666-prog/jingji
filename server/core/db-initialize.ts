@@ -325,6 +325,51 @@ export function initializeDatabase(
     FOREIGN KEY (processed_by) REFERENCES users(id)
   );
 
+  CREATE TABLE IF NOT EXISTS rehab_athlete_requests (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    request_id TEXT NOT NULL,
+    athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, request_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS rehab_records (
+    id INTEGER PRIMARY KEY,
+    athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+    injury_id INTEGER REFERENCES injury_records(id) ON DELETE SET NULL,
+    service_date TEXT NOT NULL,
+    treatment TEXT NOT NULL,
+    assessment TEXT NOT NULL,
+    minutes INTEGER,
+    pain_before INTEGER,
+    pain_after INTEGER,
+    condition TEXT NOT NULL,
+    review_date TEXT,
+    created_by INTEGER NOT NULL REFERENCES users(id),
+    updated_by INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    revision INTEGER NOT NULL DEFAULT 1,
+    request_id TEXT NOT NULL,
+    last_request_id TEXT NOT NULL,
+    UNIQUE (created_by, request_id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_rehab_records_athlete_date
+    ON rehab_records (athlete_id, service_date DESC, id DESC);
+
+  CREATE INDEX IF NOT EXISTS idx_rehab_records_request
+    ON rehab_records (request_id);
+
+  CREATE TABLE IF NOT EXISTS rehab_attachments (
+    id INTEGER PRIMARY KEY,
+    record_id INTEGER NOT NULL REFERENCES rehab_records(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    content BLOB NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_rehab_attachments_record ON rehab_attachments (record_id, id);
+
   CREATE TABLE IF NOT EXISTS special_test_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     test_date TEXT NOT NULL,

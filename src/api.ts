@@ -1,3 +1,6 @@
+import type {
+  RehabImportEdit, RehabImportPreview, RehabImportReceipt, RehabRecord, RehabRecordInput,
+} from '../shared/rehab-records';
 import { z } from 'zod';
 import type { AbilityEntry, AbilityKind, AbilityStandardsInput, AbilityModelCopyInput } from '../shared/ability-model';
 import type { AbilityModel, AbilityModelDraft, AbilityModelSync, AbilityModelsPayload, AbilityResult, AbilityTeamEditorData, AbilityTeamSummary } from '../shared/ability-model';
@@ -125,7 +128,7 @@ export class ApiRequestError extends Error {
 type ApiRequestOptions = RequestInit & {
   /** 为 false 时不附加令牌，401 也不触发会话清理与刷新（登录、注册等免登录接口）。 */
   auth?: boolean;
-  responseType?: 'json' | 'blob' | 'image' | 'docx' | 'xlsx';
+  responseType?: 'json' | 'blob' | 'image' | 'docx' | 'xlsx' | 'rehab-download';
   /** 请求超时毫秒数；仅对需要快速失败的接口（如登录）启用。 */
   timeoutMs?: number;
 };
@@ -195,6 +198,11 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
   }
   if (isJson && payload === null) {
     throw new ApiRequestError('服务响应异常，请稍后重试', { status: response.status });
+  }
+  if (responseType === 'rehab-download') {
+    if (response.headers.get('content-type')?.split(';')[0] !== 'application/octet-stream')
+      throw new ApiRequestError('附件响应格式异常。');
+    return (await response.blob()) as T;
   }
   if (responseType === 'image') {
     if (!response.headers.get('content-type')?.includes('image/jpeg'))
@@ -953,6 +961,51 @@ export const api = {
     return request<{ message: string; id: number }>('/api/strength-tests', {
       method: 'POST',
       body: JSON.stringify(input),
+    });
+  },
+  async downloadRehabImportTemplate(project: string, teamId: number) {
+    const params = new URLSearchParams({ project, teamId: String(teamId) });
+    const blob = await request<Blob>(`/api/rehab/import/template?${params}`, { responseType: 'xlsx' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '竞迹康复记录模板.xlsx';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  },
+  previewRehabImport(project: string, teamId: number, file: File, edits: RehabImportEdit[]) {
+    const params = new URLSearchParams({ project, teamId: String(teamId) });
+    const body = new FormData();
+    body.set('file', file);
+    body.set('review', JSON.stringify({ edits }));
+    return request<RehabImportPreview>(`/api/rehab/import/preview?${params}`, { method: 'POST', body });
+  },
+  commitRehabImport(
+    project: string, teamId: number, file: File, edits: RehabImportEdit[],
+    selected: { row: number; athleteId: number; injuryId: number | null }[],
+  ) {
+    const params = new URLSearchParams({ project, teamId: String(teamId) });
+    const body = new FormData();
+    body.set('file', file);
+    body.set('review', JSON.stringify({ edits, selected }));
+    return request<RehabImportReceipt>(`/api/rehab/import/commit?${params}`, { method: 'POST', body });
+  },
+  rehabRecords(query: URLSearchParams, signal?: AbortSignal) {
+    return request<{ records: RehabRecord[]; total: number; people: number; pageSize: number }>(
+      `/api/rehab/records?${query}`, { signal }
+    );
+  },
+  saveRehabRecord(athleteId: number, record: RehabRecordInput, files: File[]) {
+    const body = new FormData();
+    body.set('record', JSON.stringify(record));
+    files.forEach((file) => body.append('files', file));
+    return request<{ id: number }>(`/api/rehab/athletes/${athleteId}/records`, { method: 'POST', body });
+  },
+  rehabAttachment(athleteId: number, fileId: number, image: boolean) {
+    return request<Blob>(`/api/rehab/athletes/${athleteId}/attachments/${fileId}`, {
+      responseType: image ? 'image' : 'rehab-download',
     });
   },
   async injuryRecords(athleteId: number) {

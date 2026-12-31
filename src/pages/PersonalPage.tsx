@@ -1,3 +1,5 @@
+import { RehabRecords } from '../components/RehabRecords';
+import { canUseRehab } from '../rehab-access';
 import { Pencil } from 'lucide-react';
 import { ageAtBirthMonth } from '../../shared/age';
 import {
@@ -424,6 +426,12 @@ export function PersonalPage(props: Props) {
                   asOfDate={props.to}
                   onSaved={() => setInjuryRevision((revision) => revision + 1)}
                 />
+                {canUseRehab(props.user) && <RehabRecords
+                  key={selectedAthlete.id}
+                  project={selectedAthlete.project}
+                  athletes={[selectedAthlete]}
+                  athlete={selectedAthlete}
+                />}
               </DeferredProfileContent>
             </div>
           )}

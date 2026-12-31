@@ -1,3 +1,4 @@
+import { canManageRehab } from './rehab-access.ts';
 import { testTemplateCatalog } from '../data-import/test-template-store.ts';
 import { athleteProfilePosition } from '../../shared/athlete-profile-position.ts';
 import { registerFmsEditRoutes } from './fms-edit-routes.ts';
@@ -291,13 +292,21 @@ export function registerAthleteRoutes(app: Express) {
     requireRole('SCC', 'REG', 'TD', 'DMD'),
     (req, res) => {
       const currentUser = req.authUser!;
-      const parsed = adminAthleteProfileSchema.safeParse(req.body);
+      const quickRequest = z.uuid().optional().safeParse(req.body?.rehabRequestId);
+      if (!quickRequest.success) return res.status(400).json({ message: '建档请求格式无效。' });
+      const quickId = quickRequest.data;
+      if (quickId && !canManageRehab(currentUser))
+        return res.status(403).json({ message: '当前账号无权通过康复入口建档。' });
+      const input = { ...req.body };
+      delete input.rehabRequestId;
+      const parsed = adminAthleteProfileSchema.safeParse(quickId ? input : req.body);
       if (!parsed.success) return res.status(400).json({ message: '运动员资料格式无效。' });
       const payload = readAthleteAdminPayload(parsed.data);
       const username = cleanString(parsed.data.username).toLowerCase();
       const password = parsed.data.password || '';
       const createAccount = parsed.data.createAccount === true;
       const errors = athletePayloadErrors(payload);
+      if (quickId && createAccount) errors.push('康复建档仅创建运动员档案');
       if (createAccount && currentUser.role === 'SCC')
         errors.push('教练可创建和维护运动员档案，但不能直接创建登录账号');
       if (createAccount && !/^[a-z0-9_]{4,24}$/.test(username))
@@ -341,8 +350,23 @@ export function registerAthleteRoutes(app: Express) {
         .some((teamCoach) => teamCoach.id === payload.coachId))
         return res.status(409).json(coachScopeConflict);
 
-      db.exec('BEGIN');
+      db.exec(quickId ? 'BEGIN IMMEDIATE' : 'BEGIN');
       try {
+        if (quickId) {
+          const prior = db.prepare(`
+            SELECT a.id, a.project, a.team_id AS teamId, a.active
+            FROM rehab_athlete_requests r JOIN athletes a ON a.id = r.athlete_id
+            WHERE r.user_id = ? AND r.request_id = ?
+          `).get(currentUser.id, quickId) as
+            { id: number; project: string; teamId: number; active: number } | undefined;
+          if (prior) {
+            db.exec('COMMIT');
+            if (!prior.active || prior.project !== payload.project || prior.teamId !== selectedTeam!.id ||
+                !hasAthleteAccess(currentUser, prior.id))
+              return res.status(409).json({ message: '已有建档请求，请重新选择运动员。' });
+            return res.json({ id: prior.id, athleteNumber: formatAthleteNumber(prior.id), accountId: null });
+          }
+        }
         const athleteResult = db
           .prepare(
             `
@@ -363,6 +387,9 @@ export function registerAthleteRoutes(app: Express) {
             athleteProfileComplete(payload) ? 'complete' : 'incomplete'
           );
         const athleteId = Number(athleteResult.lastInsertRowid);
+        if (quickId) db.prepare(
+          'INSERT INTO rehab_athlete_requests (user_id, request_id, athlete_id) VALUES (?, ?, ?)'
+        ).run(currentUser.id, quickId, athleteId);
         upsertAthleteOrigin({
           athleteId,
           province: payload.region,
